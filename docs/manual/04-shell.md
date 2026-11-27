@@ -137,7 +137,7 @@ Linux のシェルと同じです: 成功 0、例外で止まった 139、Ctrl-C
 全部の一覧は [第 13 章](13-commands.md) にあります。
 
 ```sh
-help                         # コマンドの一覧
+help [NAME]                  # コマンドの一覧（種類ごと）。NAME なら詳しい説明
 cd DIR / pwd
 history [-c]
 which NAME

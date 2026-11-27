@@ -10,7 +10,7 @@
 
 | コマンド | 意味 |
 |---|---|
-| `help` | コマンドの一覧 |
+| `help [NAME]` | コマンドの一覧（種類ごとに、書き方と説明をそろえて）。NAME ならそのコマンドの詳しい説明 |
 | `cd [DIR]`・`pwd` | フォルダの移動・今のフォルダ |
 | `export NAME=VALUE`・`unset NAME`・`env [-i] [-u N] [N=V]… [CMD]` | 環境変数 |
 | `set -- ARG…`・`shift [N]`・`local`・`return [N]` | 位置の引数、関数の中 |

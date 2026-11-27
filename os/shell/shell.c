@@ -1022,63 +1022,97 @@ static int cmd_sh(int argc, char **argv);
 static int cmd_break(int argc, char **argv);
 static int cmd_continue(int argc, char **argv);
 
+// help の見出し（表の順に出す）
+enum { H_NONE, H_PROG, H_FILE, H_SHELL, H_SYS, H_DEV };
+static const char *const help_groups[] = {
+    [H_PROG]  = "プログラムを動かす・作る",
+    [H_FILE]  = "ファイルとフォルダ",
+    [H_SHELL] = "シェル",
+    [H_SYS]   = "機械の様子と設定",
+    [H_DEV]   = "開発・試験用",
+};
+
+// usage は書き方、desc は一覧に出す短い説明、detail は help NAME で足す説明（なくてよい）。
+// usage が nullptr のもの（:・[・logout など）は、同じ関数のほかの項目の説明を使う（help には出さない）
 static const struct {
     const char *name;
     int (*fn)(int argc, char **argv);
-    const char *help;
+    int group;
+    const char *usage, *desc, *detail;
 } commands[] = {
-    { "help",   cmd_help,   "コマンドの一覧" },
-    { "cd",     cmd_cd,     "cd [DIR]        ディレクトリの移動" },
-    { "pwd",    cmd_pwd,    "pwd             現在のディレクトリ" },
-    { "write",  cmd_write,  "write FILE      入力した内容をファイルに書く" },
-    { "history", cmd_history, "history [-c]    履歴の一覧（-c で消す）" },
-    { "which",  cmd_which,  "which NAME...   組み込みのコマンドか、どこのアプリか（PATH）" },
-    { "export", cmd_export, "export NAME=VALUE  環境変数（PATH など。残すなら /.profile に書く）" },
-    { "env",    cmd_env,    "env [-i] [-u N] [N=V]... [CMD]  環境変数の一覧・変えて動かす" },
-    { "unset",  cmd_unset,  "unset NAME...   環境変数を消す" },
-    { "true",   cmd_true,   "true / false    何もせず、終了の値 0 / 1 で終わる" },
-    { ":",      cmd_true,   nullptr },
-    { "false",  cmd_false,  nullptr },
-    { "timeout", cmd_timeout, "timeout DURATION CMD...  CMD が DURATION（秒。m・h・d も）より長く動いたら止める（終了の値 124）" },
-    { "test",   cmd_test,   "test EXPR / [ EXPR ]  条件（-e -f -d -s -n -z、= !=、-eq -lt など、! -a -o）。真なら 0" },
-    { "[",      cmd_test,   nullptr },
-    { "break",  cmd_break,  "break [N] / continue [N]  for・while・until の繰り返しを抜ける・次へ" },
-    { "continue", cmd_continue, nullptr },
-    { "local",  cmd_local,  "local NAME[=値]  関数の中だけの変数" },
-    { "return", cmd_return, "return [N]      関数から戻る" },
-    { "shift",  cmd_shift,  "shift [N]       位置の引数（$1…）をずらす" },
-    { "source", cmd_source, "source FILE [ARG...] / . FILE  ファイルのコマンドを今のシェルで動かす" },
-    { ".",      cmd_source, nullptr },
-    { "sh",     cmd_sh,     "sh FILE [ARG...] / sh -c CMD  ファイル・文字列のコマンドを別のシェルとして動かす" },
-    { "set",    cmd_set,    "set -- ARG...   位置の引数を変える（set だけなら変数の一覧）" },
-    { "dmesg",  cmd_dmesg,  "dmesg [-c|-C]   カーネルの記録（起動の表示、例外、Wi-Fi・USB・サービスのできごと）。-c は表示して消す、-C は消す" },
-    { "make",   cmd_make,   "make [-C DIR] [目標] [変数=値] Makefile の選び方（make posix など）を覚えてコンパイルする（.monocs-make。make clean で忘れる）" },
-    { "cc",     slimcc_cmd, "cc [-o PROG] FILE.c...  実行ファイルを作る（-c なら .o。-I -D -std= -lNAME。--report: 作らずに、使う OS の機能の一覧）" },
-    { "ld",     slimld_cmd, "ld -o kernel8.img FILE.o... LIB.a...  リンカ（slimld）。今は Monocs のカーネルを作る専用" },
-    { "baud",   cmd_baud,   "baud [BPS]      UART のボーレート（10 秒以内に y で確定。上限 3000000）" },
-    { "recv",   cmd_recv,   "recv PATH SIZE CRC32 [BLOCK]  ファイルを受け取る（tools/uart/nos.py から使う）" },
-    { "tryboot", cmd_tryboot, "tryboot [status|confirm] 試しの起動の様子・確認（nos.py kernel が使う）" },
-    { "watchdog", cmd_watchdog, "watchdog [on|off]  固まったら・止まったら再起動する（off で止まったまま）" },
-    { "reboot", cmd_reboot, "reboot [tryboot] 再起動する（tryboot: 次の 1 回だけ tryboot.txt で起動）" },
-    { "exit",   cmd_exit,   "exit            telnet・ssh の接続を閉じる（logout も同じ）" },
-    { "logout", cmd_exit,   nullptr },
-    { "poweroff", cmd_poweroff, "poweroff        SD カードに書き出して止まる（その後、電源を切ってよい。halt も同じ）" },
-    { "halt",   cmd_poweroff, nullptr },
-    { "mem",    cmd_mem,    "mem [-r]        ヒープ（いちばん多かったときも。-r で戻す）とファイルのキャッシュの使用量" },
-    { "wifi",   cmd_wifi,   "wifi [start|scan|connect|disconnect|status]  内蔵 Wi-Fi（connect は /etc/wpa_supplicant.conf か SSID PASS）" },
-    { "sandbox", sandbox_cmd, "sandbox FILE.c [ARGS]  サンドボックス（EL0）で動かす（画面・キー・時刻・眠る・乱数・文字列・malloc。OS のメモリ・ファイル・ネットワークは使えない）" },
-    { "cweb",   cweb_cmd,   "cweb URL|FILE.c[#sha256=…]  C の Web のブラウザ（ページはサンドボックスの C のプログラム。cweb_go でリンクへ、cweb_back か Ctrl-C で戻る、Ctrl-\\ で終わる）" },
-    { "sbtest", cmd_sbtest, "sbtest          サンドボックス（EL0）の段階 2 を試す（開発用）" },
-    { "sdtest", cmd_sdtest, "sdtest [N] | sdtest hs [N]  SD カードの SDHOST のドライバを試す（hs: 50MHz を、区画の最後の空きクラスタで）" },
-    { "clock",  cmd_clock,  "clock           CPU のクロック（ファームウェアの値と実測）と温度" },
-    { "usb",    cmd_usb,    "usb             USB のコンソール（CDC-ACM）とネットワーク（CDC-ECM、lwIP）の状態" },
-    { "run",    cmd_run,    "run FILE[.c]|DIR|- [ARGS]  その場でコンパイルして動かす（ファイルは作らない。.c は省ける。-std= -D -I -l も。- は打ち込んだもの）" },
-    { "cache",  cmd_cache,  "cache [clear [NAME|PATH]...]  コンパイルのキャッシュ（/var/cache/slimcc）の量。clear で消す（NAME・PATH ならそのプログラムだけ）" },
-    { "svc",    cmd_svc,    "svc [list|start FILE.c|DIR [ARGS]|stop NAME]  サービス（コア 3 で裏で動くプログラム）" },
-    { "sync",   cmd_sync,   "sync            遅らせている SD カードへの書き込みを、すぐに済ませる" },
-    { "date",   cmd_date,   "date [-s @秒] [-z +0900]  日時（nos.py がつなぐたびに Pi 5 の日時を送る）" },
-    { "uptime", cmd_uptime, "uptime          起動からの時間" },
-    { "perf",   cmd_perf,   "perf [-e EV,...] [-c] CMD...  CPU の性能カウンタでキャッシュのミスなどを数える（-l で一覧）" },
+    { "run",      cmd_run,      H_PROG, "run FILE[.c]|DIR|- [ARGS]", "その場でコンパイルして動かす",
+      "ファイルは作らない（2 回目からはキャッシュ）。.c は省ける。-std= -D -I -lNAME も使える。- はキーボードから打ち込んだもの" },
+    { "make",     cmd_make,     H_PROG, "make [-C DIR] [目標] [変数=値]", "Makefile の作り方でコンパイルする",
+      "選んだ作り方（make posix など）はフォルダの .monocs-make に覚える。make clean で忘れる" },
+    { "cc",       slimcc_cmd,   H_PROG, "cc [-o PROG] FILE.c...", "実行ファイルを作る",
+      "-c なら .o。-I -D -std= -lNAME。--report: 作らずに、使う OS の機能の一覧を出す" },
+    { "sandbox",  sandbox_cmd,  H_PROG, "sandbox FILE.c|URL [ARGS]", "サンドボックス（EL0）で動かす",
+      "画面・キー・時刻・眠る・乱数・文字列・malloc は使える。OS のメモリ・ファイル・ネットワークは使えない" },
+    { "cweb",     cweb_cmd,     H_PROG, "cweb URL|FILE.c[#sha256=…]", "C の Web のブラウザ",
+      "ページはサンドボックスの C のプログラム。cweb_go でリンクへ、cweb_back か Ctrl-C で戻る、Ctrl-\\ で終わる" },
+    { "svc",      cmd_svc,      H_PROG, "svc [list|start FILE|DIR [ARGS]|stop NAME]", "サービス（コア 3 で裏で動く）",
+      "起動のときに始めるものは /etc/services.txt に書く" },
+    { "cache",    cmd_cache,    H_PROG, "cache [clear [NAME|PATH]...]", "コンパイルのキャッシュの量・消す",
+      "置き場所は /var/cache/slimcc。clear NAME・PATH ならそのプログラムの分だけ消す" },
+    { "ld",       slimld_cmd,   H_PROG, "ld -o kernel8.img FILE.o... LIB.a...", "リンカ（カーネルを作る専用）", nullptr },
+
+    { "cd",       cmd_cd,       H_FILE, "cd [DIR]", "フォルダを移る", "DIR を省くと /" },
+    { "pwd",      cmd_pwd,      H_FILE, "pwd", "今のフォルダ", nullptr },
+    { "write",    cmd_write,    H_FILE, "write FILE", "打ち込んだ内容をファイルに書く", nullptr },
+    { "sync",     cmd_sync,     H_FILE, "sync", "SD カードへの書き込みをすぐ済ませる",
+      "ふだんは最初の書き込みから 1 秒以内にまとめて書く" },
+
+    { "help",     cmd_help,     H_SHELL, "help [NAME]", "コマンドの一覧・NAME の詳しい説明", nullptr },
+    { "history",  cmd_history,  H_SHELL, "history [-c]", "打ったコマンドの履歴（-c で消す）", nullptr },
+    { "which",    cmd_which,    H_SHELL, "which NAME...", "組み込みか、どこのアプリか", nullptr },
+    { "export",   cmd_export,   H_SHELL, "export NAME=VALUE...", "環境変数を決める",
+      "電源を切ると消える。残すなら /root/.profile に書く" },
+    { "env",      cmd_env,      H_SHELL, "env [-i] [-u N] [N=V]... [CMD]", "環境変数の一覧・変えて動かす", nullptr },
+    { "unset",    cmd_unset,    H_SHELL, "unset [-f] NAME...", "変数（-f は関数）を消す", nullptr },
+    { "set",      cmd_set,      H_SHELL, "set [-- ARG...]", "変数の一覧・位置の引数を変える", nullptr },
+    { "sh",       cmd_sh,       H_SHELL, "sh FILE [ARG...] | sh -c CMD", "別のシェルとして動かす", nullptr },
+    { "source",   cmd_source,   H_SHELL, "source FILE [ARG...]", "今のシェルで動かす（. も同じ）", nullptr },
+    { ".",        cmd_source,   H_NONE, nullptr, nullptr, nullptr },
+    { "test",     cmd_test,     H_SHELL, "test EXPR | [ EXPR ]", "条件を調べる（真なら 0）",
+      "-e -f -d -s -n -z、= !=、-eq -ne -lt -le -gt -ge、! -a -o" },
+    { "[",        cmd_test,     H_NONE, nullptr, nullptr, nullptr },
+    { "true",     cmd_true,     H_SHELL, "true | false", "終了の値 0・1 で終わる（: は true と同じ）", nullptr },
+    { ":",        cmd_true,     H_NONE, nullptr, nullptr, nullptr },
+    { "false",    cmd_false,    H_NONE, nullptr, nullptr, nullptr },
+    { "timeout",  cmd_timeout,  H_SHELL, "timeout [-s SIG] [-k DUR] DUR CMD...", "時間を過ぎたら止める（124）",
+      "DUR は秒（m・h・d も）。--preserve-status・-v も GNU と同じ" },
+    { "local",    cmd_local,    H_SHELL, "local NAME[=値]...", "関数の中だけの変数", nullptr },
+    { "return",   cmd_return,   H_SHELL, "return [N]", "関数から戻る", nullptr },
+    { "shift",    cmd_shift,    H_SHELL, "shift [N]", "位置の引数（$1…）をずらす", nullptr },
+    { "break",    cmd_break,    H_SHELL, "break [N] | continue [N]", "繰り返しを抜ける・次へ", nullptr },
+    { "continue", cmd_continue, H_NONE, nullptr, nullptr, nullptr },
+    { "exit",     cmd_exit,     H_SHELL, "exit", "telnet・ssh の接続を閉じる（logout も同じ）", nullptr },
+    { "logout",   cmd_exit,     H_NONE, nullptr, nullptr, nullptr },
+
+    { "mem",      cmd_mem,      H_SYS, "mem [-r]", "メモリとファイルのキャッシュの使用量",
+      "いちばん多かったときの量も出す。-r でそれを今の量に戻す" },
+    { "clock",    cmd_clock,    H_SYS, "clock", "CPU のクロック・電圧・温度", nullptr },
+    { "usb",      cmd_usb,      H_SYS, "usb", "USB のシリアルとネットワークの状態", nullptr },
+    { "wifi",     cmd_wifi,     H_SYS, "wifi [start|scan|connect|disconnect|status]", "内蔵 Wi-Fi",
+      "connect は /etc/wpa_supplicant.conf か SSID PASS。ほかに pm・perf・events など" },
+    { "date",     cmd_date,     H_SYS, "date [-s @秒] [-z +0900]", "日時（-s で決める）", nullptr },
+    { "uptime",   cmd_uptime,   H_SYS, "uptime", "起動からの時間", nullptr },
+    { "dmesg",    cmd_dmesg,    H_SYS, "dmesg [-c|-C]", "カーネルの記録",
+      "起動の表示・例外・Wi-Fi・USB・サービスのできごと。-c は出して消す、-C は消すだけ" },
+    { "perf",     cmd_perf,     H_SYS, "perf [-e EV,...] [-c] CMD...", "性能カウンタで数える",
+      "キャッシュのミスなど。-l で数えられるものの一覧。perf record CMD でどの関数か" },
+    { "watchdog", cmd_watchdog, H_SYS, "watchdog [on|off|status]", "固まったら再起動する", "off で止まったままにする" },
+    { "reboot",   cmd_reboot,   H_SYS, "reboot [tryboot]", "再起動する", "tryboot: 次の 1 回だけ tryboot.txt で起動する" },
+    { "poweroff", cmd_poweroff, H_SYS, "poweroff", "書き出して止まる（halt も同じ）", "その後は電源を切ってよい" },
+    { "halt",     cmd_poweroff, H_NONE, nullptr, nullptr, nullptr },
+    { "baud",     cmd_baud,     H_SYS, "baud [BPS]", "UART の速さ",
+      "10 秒以内に y を打つと決まる（打たなければ戻る）。上限 3000000" },
+
+    { "recv",     cmd_recv,     H_DEV, "recv PATH SIZE CRC32 [BLOCK]", "ファイルを受け取る（nos.py が使う）", nullptr },
+    { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },
+    { "sbtest",   cmd_sbtest,   H_DEV, "sbtest", "サンドボックスの試験", nullptr },
+    { "sdtest",   cmd_sdtest,   H_DEV, "sdtest [N] | sdtest hs [N]", "SD カードのドライバの試験",
+      "hs: 50MHz を、区画の最後の空きクラスタで試す" },
 };
 
 // ---- アプリ（PATH: 既定は /apps:/bin） ----
@@ -1465,19 +1499,177 @@ static int cmd_dmesg(int argc, char **argv)
 }
 
 
-static int cmd_help(int, char **)
+// ---- help（2026-11-27。前は 1 行に書き方と説明を続けて書いていて、列がそろわず、長い行が端末の幅で折り返されて
+// 読みづらかった。ユーザーの「help が見づらい」から）: 種類ごとに見出しを付け、書き方の列をそろえ、説明は端末の幅で
+// 折り返す（全角は 2 桁）。help NAME で詳しい説明。アプリの名前は ls と同じく上から下へ列に並べる ----
+
+int wcwidth(wchar_t c);     // os/libc/wcwidth.c
+
+// UTF-8 の 1 文字の長さと表示の幅
+static int help_char(const char *s, int *width)
 {
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        if (commands[i].help)
-            printf("  %s\n", commands[i].help);
+    unsigned char c = (unsigned char)*s;
+    int l = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    unsigned cp = l == 1 ? c : (unsigned)(c & (0x3F >> (l - 1)));
+    for (int k = 1; k < l; k++) {
+        if (((unsigned char)s[k] & 0xC0) != 0x80) {
+            l = k;
+            break;
+        }
+        cp = cp << 6 | ((unsigned char)s[k] & 0x3F);
+    }
+    int w = wcwidth((wchar_t)cp);
+    *width = w < 0 ? 1 : w;
+    return l;
+}
+
+static int help_width(const char *s)
+{
+    int total = 0, w;
+    while (*s) {
+        s += help_char(s, &w);
+        total += w;
+    }
+    return total;
+}
+
+static int help_cols(void)
+{
+    int cols = term_cols();     // パイプ（help | less）でも端末の幅に合わせる
+    return cols < 40 ? 40 : cols > 160 ? 160 : cols;
+}
+
+// text を今の桁 col から書き、cols 桁で折り返す（続きの行は indent 桁から）。行の半分より先に区切りやすいところ
+// （空白・、・。・）の後）があれば、そこで折り返す
+static void help_wrap(const char *text, int col, int indent, int cols)
+{
+    const char *p = text;
+    while (*p) {
+        int avail = cols - 1 - col, w = 0, cw;
+        const char *q = p, *brk = nullptr;
+        while (*q) {
+            int l = help_char(q, &cw);
+            if (w + cw > avail)
+                break;
+            w += cw;
+            q += l;
+            // 区切りで折り返すのは、行の半分より先のときだけ（手前すぎると、短い行が並んで読みにくい）
+            if (w * 2 >= avail &&
+                (q[-1] == ' ' || !strncmp(q - l, "、", 3) || !strncmp(q - l, "。", 3) || !strncmp(q - l, "）", 3)))
+                brk = q;
+        }
+        const char *end = *q && brk && brk > p ? brk : q;
+        if (end == p)                   // 1 文字も入らない（ふつうは起きない）
+            end = p + help_char(p, &cw);
+        const char *e = end;
+        while (e > p && e[-1] == ' ')
+            e--;
+        fwrite(p, 1, (size_t)(e - p), stdout);
+        putchar('\n');
+        p = end;
+        while (*p == ' ')
+            p++;
+        if (*p)
+            printf("%*s", indent, "");
+        col = indent;
+    }
+}
+
+static int help_entry(int i)
+{
+    if (commands[i].usage)
+        return i;
+    for (int k = 0; k < (int)(sizeof(commands) / sizeof(commands[0])); k++)
+        if (commands[k].fn == commands[i].fn && commands[k].usage)
+            return k;
+    return -1;
+}
+
+static int help_one(const char *name)
+{
+    int i = find_builtin(name), cols = help_cols();
+    if (i >= 0 && (i = help_entry(i)) >= 0) {
+        printf("%s\n    ", commands[i].usage);
+        help_wrap(commands[i].desc, 4, 4, cols);
+        if (commands[i].detail) {
+            printf("    ");
+            help_wrap(commands[i].detail, 4, 4, cols);
+        }
+        return 0;
+    }
+    char path[LINE_MAX_LEN];
+    if (find_app(name, path, sizeof(path))) {
+        printf("%s: アプリ（%s）。使い方は %s --help で出るものが多い\n", name, path, name);
+        return 0;
+    }
+    fprintf(stderr, "help: %s: no such command\n", name);
+    return 1;
+}
+
+static int cmd_help(int argc, char **argv)
+{
+    if (argc > 1) {
+        int status = 0;
+        for (int i = 1; i < argc; i++)
+            status |= help_one(argv[i]);
+        return status;
+    }
+    int n = (int)(sizeof(commands) / sizeof(commands[0])), cols = help_cols();
+    bool color = isatty(1);
+    // 書き方の列の幅: 長すぎるもの（30 桁より上）は数えず、そのものは説明を次の行に
+    int ucol = 0;
+    for (int i = 0; i < n; i++) {
+        int w = commands[i].usage ? help_width(commands[i].usage) : 0;
+        if (w <= 30 && w > ucol)
+            ucol = w;
+    }
+    int desc_col = 2 + ucol + 2;
+    for (int g = 1; g < (int)(sizeof(help_groups) / sizeof(help_groups[0])); g++) {
+        printf(color ? "\n\x1b[1m%s\x1b[0m\n" : "\n%s\n", help_groups[g]);
+        for (int i = 0; i < n; i++) {
+            if (commands[i].group != g || !commands[i].usage)
+                continue;
+            int w = help_width(commands[i].usage);
+            printf("  %s", commands[i].usage);
+            if (w > ucol) {
+                printf("\n%*s", desc_col, "");
+            } else {
+                printf("%*s", desc_col - 2 - w, "");
+            }
+            help_wrap(commands[i].desc, desc_col, desc_col, cols);
+        }
+    }
     load_apps();
     if (napps) {
-        printf("  アプリ（PATH=%s。名前だけで動かせる）:", getenv("PATH") ? getenv("PATH") : "");
-        for (int i = 0; i < napps; i++)
-            printf(" %s", app_names[i]);
-        printf("\n");
+        const char *path = getenv("PATH") ? getenv("PATH") : "";
+        printf(color ? "\n\x1b[1mアプリ（PATH=%s。名前だけで動かせる）\x1b[0m\n" : "\nアプリ（PATH=%s。名前だけで動かせる）\n",
+               path);
+        int cw = 0;
+        for (int i = 0; i < napps; i++) {
+            int w = help_width(app_names[i]);
+            if (w > cw)
+                cw = w;
+        }
+        cw += 2;
+        int per = (cols - 2) / cw;
+        if (per < 1)
+            per = 1;
+        int rows = (napps + per - 1) / per;
+        for (int r = 0; r < rows; r++) {
+            printf("  ");
+            for (int c = 0; c < per; c++) {
+                int i = c * rows + r;
+                if (i >= napps)
+                    break;
+                fputs(app_names[i], stdout);
+                if (c == per - 1 || (c + 1) * rows + r >= napps)
+                    break;
+                printf("%*s", cw - help_width(app_names[i]), "");
+            }
+            putchar('\n');
+        }
     }
-    printf("  実行中のプログラムは Ctrl-C で止められます\n");
+    printf("\nhelp NAME で詳しい説明。実行中のプログラムは Ctrl-C で止められます\n");
     return 0;
 }
 
