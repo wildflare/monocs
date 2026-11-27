@@ -28,10 +28,50 @@
 #include <pwd.h>
 #include <wchar.h>
 #include <wctype.h>
+#include <dirent.h>
+#include <ftw.h>
 
 static volatile sig_atomic_t got;
 static void on_sig(int sig) { got = sig; }
 static void on_info(int sig, siginfo_t *info, void *ctx) { (void)ctx; got = 100 + (info->si_signo == sig); }   // 番号は Linux と picolibc で違うので出さない
+
+// nftw・ftw（2026-11-27、fd）: 見たものを「種類 深さ 名前」で覚え、順は readdir で違うので並べてから出す
+static char ftw_seen[32][64];
+static int ftw_n, ftw_first_root;
+static long ftw_bytes;
+static int ftw_rec(const char *path, const struct stat *st, int type, struct FTW *f)
+{
+    if (ftw_n == 0)
+        ftw_first_root = f->level == 0;
+    if (ftw_n < 32)
+        snprintf(ftw_seen[ftw_n++], 64, "%d %d %s", type, f->level, path + f->base);
+    if (type == FTW_F)
+        ftw_bytes += st->st_size;
+    return 0;
+}
+static int ftw_skip(const char *path, const struct stat *st, int type, struct FTW *f)
+{
+    (void)st;
+    ftw_n++;
+    return type == FTW_D && strcmp(path + f->base, "sub") == 0 ? FTW_SKIP_SUBTREE : FTW_CONTINUE;
+}
+static int ftw_old(const char *path, const struct stat *st, int type)
+{
+    (void)path;
+    (void)st;
+    ftw_n += type == FTW_F ? 1 : 100;
+    return 0;
+}
+static int ftw_rm(const char *path, const struct stat *st, int type, struct FTW *f)
+{
+    (void)st;
+    (void)f;
+    ftw_n++;
+    if (type == FTW_DP && f->level == 0)
+        ftw_first_root = ftw_n;
+    return remove(path);
+}
+static int cmp_str(const void *a, const void *b) { return strcmp(a, b); }
 
 static int cmp_r(const void *a, const void *b, void *arg)
 {
@@ -436,6 +476,64 @@ int main(int argc, char **argv)
     volatile double dv = -2.5;
     printf("builtin math %g %g %g %g %g %g %g\n", __builtin_ceil(dv), __builtin_floor(dv), __builtin_trunc(dv),
            __builtin_round(dv), __builtin_fabs(dv), __builtin_sqrt(6.25), (double)__builtin_floorf(1.5f));
+    // nftw・ftw・dirfd と fstatat・futimens・utimensat・lchown（2026-11-27、fd）
+    {
+        mkdir("ftwt", 0755);
+        mkdir("ftwt/sub", 0755);
+        mkdir("ftwt/sub/deep", 0755);
+        mkdir("ftwt/empty", 0755);
+        const char *fs[] = {"ftwt/a.txt", "ftwt/sub/b.txt", "ftwt/sub/deep/c.txt"};
+        for (int i = 0; i < 3; i++) {
+            FILE *f = fopen(fs[i], "w");
+            fputs(i == 0 ? "abc" : i == 1 ? "hello" : "1234567", f);
+            fclose(f);
+        }
+        ftw_n = 0;
+        int r = nftw("ftwt", ftw_rec, 8, FTW_PHYS);
+        qsort(ftw_seen, ftw_n, 64, cmp_str);
+        printf("nftw %d n %d root first %d bytes %ld:", r, ftw_n, ftw_first_root, ftw_bytes);
+        for (int i = 0; i < ftw_n; i++)
+            printf(" [%s]", ftw_seen[i]);
+        printf("\n");
+        ftw_n = 0;
+        int r2 = nftw("ftwt/", ftw_skip, 8, FTW_PHYS | FTW_ACTIONRETVAL);
+        int n2 = ftw_n;
+        ftw_n = 0;
+        int r3 = ftw("ftwt", ftw_old, 8);
+        errno = 0;
+        int r4 = nftw("ftwt-nothere", ftw_rec, 8, 0);
+        printf("nftw skip %d %d ftw %d %d none %d %d\n", r2, n2, r3, ftw_n, r4, errno == ENOENT);
+        DIR *d = opendir("ftwt");
+        struct stat st;
+        int q1 = fstatat(dirfd(d), "sub", &st, 0) == 0 && S_ISDIR(st.st_mode);
+        int q2 = fstatat(dirfd(d), "a.txt", &st, AT_SYMLINK_NOFOLLOW) == 0 ? (int)st.st_size : -1;
+        errno = 0;
+        int q3 = fstatat(dirfd(d), "nothere", &st, 0);
+        int q3e = errno == ENOENT;
+        int q4 = fstatat(AT_FDCWD, "ftwt/sub/b.txt", &st, 0) == 0 ? (int)st.st_size : -1;
+        struct timespec ts[2] = {{.tv_sec = 1500000000}, {.tv_sec = 1500000000}};
+        int u1 = utimensat(dirfd(d), "sub/b.txt", ts, 0);
+        stat("ftwt/sub/b.txt", &st);
+        long m1 = (long)st.st_mtime;
+        closedir(d);
+        int fd = open("ftwt/a.txt", O_WRONLY | O_APPEND);
+        write(fd, "def", 3);
+        ts[1].tv_sec = 1600000000;
+        int u2 = futimens(fd, ts);
+        close(fd);
+        stat("ftwt/a.txt", &st);
+        long m2 = (long)st.st_mtime, sz = (long)st.st_size;
+        struct timespec omit[2] = {{.tv_nsec = UTIME_OMIT}, {.tv_nsec = UTIME_OMIT}};
+        int u3 = utimensat(AT_FDCWD, "ftwt/a.txt", omit, 0);
+        stat("ftwt/a.txt", &st);
+        int u3same = (long)st.st_mtime == m2;
+        printf("fstatat %d %d %d %d %d utimensat %d %ld futimens %d %ld %ld omit %d %d lchown %d\n", q1, q2, q3, q3e,
+               q4, u1, m1, u2, m2, sz, u3, u3same, lchown("ftwt/a.txt", getuid(), getgid()));
+        ftw_n = 0;
+        ftw_first_root = 0;
+        int r5 = nftw("ftwt", ftw_rm, 8, FTW_DEPTH | FTW_PHYS);
+        printf("nftw rm %d n %d root last %d gone %d\n", r5, ftw_n, ftw_first_root == ftw_n, stat("ftwt", &st) != 0);
+    }
     struct passwd *pw = getpwuid(0);
     printf("getpwuid %s %s\n", pw ? pw->pw_name : "-", pw ? pw->pw_dir : "-");
     return 0;

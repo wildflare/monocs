@@ -229,7 +229,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
 - **ctype**、**math**（double・float・一部の long double）、`isnan` などのマクロ
 - **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_settime` `settimeofday` `nanosleep`
-- **ファイル**: `open` `close` `read` `write` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）
+- **ファイル**: `open` `close` `read` `write` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）
 - **プログラムの実行**: `system`（→ 6.4）
 - **形だけのもの**: `getpid`（動かすたびに変わる番号）、`kill`（今のアプリにだけ送れる。→ 6.5）
 - **プログラムの実行**: `popen` `pclose`（一時ファイルを使う。→ 6.4）

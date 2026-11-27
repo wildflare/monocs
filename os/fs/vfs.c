@@ -1554,6 +1554,39 @@ int utime(const char *path, const struct utimbuf *times)
     return r == FR_OK ? 0 : set_errno(r);
 }
 
+int vfs_fd_path_for_utime(int fd, char *out, size_t size)
+{
+    if (fd >= 0 && fd < FD_CONSOLE_COUNT)
+        return 1;
+    if (socket_is_fd(fd) || pipe_is_fd(fd)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (null_fd(fd))
+        return 1;
+    klock_acquire(&vfs_lock);
+    struct vfs_file *f = get_file(fd);
+    int r = -1;
+    if (f) {
+        size_t l = strlen(f->key);
+        if (l == 0 || l + 1 > size) {
+            errno = ENAMETOOLONG;
+        } else {
+            FRESULT fr = FR_OK;
+            if (!f->fc && (f->fil.flag & FA_WRITE))
+                fr = f_sync(&f->fil);
+            if (fr != FR_OK) {
+                set_errno(fr);
+            } else {
+                memcpy(out, f->key, l + 1);
+                r = 0;
+            }
+        }
+    }
+    klock_release(&vfs_lock);
+    return r;
+}
+
 // FAT の属性（MONOCS_FAT_*: 読み出し専用 1、隠し 2、システム 4、アーカイブ 32。FatFs の AM_* と同じ値）を
 // set で立て、clear で消す（両方 0 なら読むだけ）。今の属性を返す。だめなら -1（errno）
 int monocs_fat_attr(const char *path, int set, int clear)

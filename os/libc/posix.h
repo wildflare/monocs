@@ -22,7 +22,10 @@ void posix_app_end(const PosixApp *outer);
 
 char *app_setlocale(int category, const char *name);   // アプリの setlocale（"" は環境変数から）
 
-void mman_close_owner(int owner);  // 持ち主が終わったら mmap を外す（os/libc/mman.c）
+void mman_close_owner(int owner);
+
+// *at の関数のパス（os/libc/dirent.c。dirfd の値か AT_FDCWD から。だめなら NULL と errno）
+const char *posix_at_path(int dfd, const char *path, char *out, size_t size);  // 持ち主が終わったら mmap を外す（os/libc/mman.c）
 
 // アプリに渡す struct tm（glibc と同じく tm_gmtoff・tm_zone 付き。先頭は picolibc の struct tm と同じ）と、それを
 // 埋める localtime などの版（os/libc/posix.c。OS API の表で差し替える。2026-11-20）

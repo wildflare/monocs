@@ -404,6 +404,66 @@ int utimes(const char *path, const struct timeval tv[2])
     return utime(path, &t);
 }
 
+// futimens・utimensat（ナノ秒の形。2026-11-27、fd のコピーが日時を写す）: FAT が持つのは書き換えた日時（2 秒の単位）
+// だけなので、times[1] だけを使う（times[0] の読んだ日時は持てない）。UTIME_NOW・UTIME_OMIT は Linux と同じ値
+// （picolibc の sys/stat.h にはない）
+#ifndef UTIME_NOW
+#define UTIME_NOW   ((1l << 30) - 1l)
+#define UTIME_OMIT  ((1l << 30) - 2l)
+#endif
+
+static int utime_ts(const char *path, const struct timespec times[2])
+{
+    if (!times || times[1].tv_nsec == UTIME_NOW)
+        return utime(path, nullptr);
+    for (int i = 0; i < 2; i++) {
+        long ns = times[i].tv_nsec;
+        if (ns != UTIME_NOW && ns != UTIME_OMIT && (ns < 0 || ns >= 1000000000l)) {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    if (times[1].tv_nsec == UTIME_OMIT) {
+        struct stat st;
+        return stat(path, &st);
+    }
+    struct utimbuf t = {.actime = times[1].tv_sec, .modtime = times[1].tv_sec};
+    return utime(path, &t);
+}
+
+int futimens(int fd, const struct timespec times[2])
+{
+    char path[512];
+    int r = vfs_fd_path_for_utime(fd, path, sizeof(path));
+    if (r != 0)
+        return r < 0 ? -1 : 0;
+    return utime_ts(path, times);
+}
+
+// AT_SYMLINK_NOFOLLOW は何も変えない（シンボリックリンクがない）
+int utimensat(int dfd, const char *path, const struct timespec times[2], int flags)
+{
+    (void)flags;
+    char buf[1024];
+    const char *p = posix_at_path(dfd, path, buf, sizeof(buf));
+    return p ? utime_ts(p, times) : -1;
+}
+
+// lchown: chown と同じ（持ち主の印がない。os/fs/vfs.c）
+int lchown(const char *path, uid_t owner, gid_t group)
+{
+    return chown(path, owner, group);
+}
+
+// mkfifo: FAT には名前付きパイプを作れない（Linux の vfat と同じ EPERM。同じプログラムの中の pipe は os/libc/pipe.c）
+int mkfifo(const char *path, mode_t mode)
+{
+    (void)path;
+    (void)mode;
+    errno = EPERM;
+    return -1;
+}
+
 // ---- プロセス（2026-11-20、vim）----
 // Monocs にはプロセスがない（同時に動くアプリは 1 つ。別のプログラムは system()・popen で、アプリの中で入れ子に動く）。
 // fork・exec・dup・wait は、Linux のプログラムがつながるように同じ名前で置き、いつも失敗する（ENOSYS）。pipe は

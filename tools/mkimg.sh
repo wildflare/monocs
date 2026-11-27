@@ -47,7 +47,7 @@ mmd -i "$PART" ::/usr/include/ncursesw 2>/dev/null || true
 mcopy -o -i "$PART" os/api/include/ncursesw/curses.h os/api/include/ncursesw/ncurses.h ::/usr/include/ncursesw/
 # ソケット・poll（picolibc にないもの、使えないもの（poll.h・arpa/inet.h）を Linux と同じ形のもので置き換える）
 mmd -i "$PART" ::/usr/include/netinet 2>/dev/null || true
-mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/pthread.h os/api/include/omp.h os/api/include/dlfcn.h os/api/include/termcap.h os/api/include/utime.h ::/usr/include/
+mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/pthread.h os/api/include/omp.h os/api/include/dlfcn.h os/api/include/termcap.h os/api/include/utime.h os/api/include/ftw.h ::/usr/include/
 mcopy -o -i "$PART" os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
 mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h ::/usr/include/netinet/
 mcopy -o -i "$PART" os/api/include/arpa/inet.h ::/usr/include/arpa/

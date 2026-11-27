@@ -50,6 +50,7 @@ extern char gnu_qsort_r[] __asm__("qsort_r");
 #include "../drivers/wifi_auto.h"
 #include "api.h"
 #include "include/curses.h"
+#include "include/ftw.h"
 
 // picolibc の wchar.h は XSI（_XOPEN_SOURCE）のときだけ宣言する。カーネルは -std=c23 なので自分で書く
 int wcwidth(wchar_t c);

@@ -4,11 +4,23 @@
 // Linux のプログラムは、親へ移る項目として .. があることを前提にすることがある。2026-11-14）。
 // DIR.offset に、返した「.」「..」の数を持つ（picolibc の readdir 用で、ここでは使わない）
 
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include "../fs/vfs.h"
+#include "posix.h"
+
+// dirfd（2026-11-27、fd の fstatat(dirfd(d), 名前)）: Monocs の DIR はファイルの fd を持たないので、dirfd は
+// DIRFD_BASE + フォルダの番号を返し、開いたフォルダの絶対パスを番号ごとに覚える（opendir で書き、closedir で消す）。
+// その値は fstatat・utimensat などの *at の関数にだけ使える（read・fchdir などには使えない）
+#define DIRFD_BASE      0x4000
+#define DIRFD_PATH      512
+static char dir_path[VFS_MAX_DIRS][DIRFD_PATH];
 
 DIR *opendir(const char *path)
 {
@@ -23,6 +35,8 @@ DIR *opendir(const char *path)
         return nullptr;
     }
     d->offset = 0;
+    if (d->fd >= 0 && d->fd < VFS_MAX_DIRS && !realpath(path, dir_path[d->fd]))
+        dir_path[d->fd][0] = '\0';
     return d;
 }
 
@@ -55,7 +69,59 @@ bool monocs_dirent_hidden(void *dir)
 
 int closedir(DIR *d)
 {
+    if (d->fd >= 0 && d->fd < VFS_MAX_DIRS)
+        dir_path[d->fd][0] = '\0';
     int r = vfs_dir_close(d->fd);
     free(d);
     return r;
+}
+
+int dirfd(DIR *d)
+{
+    if (!d || d->fd < 0 || d->fd >= VFS_MAX_DIRS) {
+        errno = EINVAL;
+        return -1;
+    }
+    return DIRFD_BASE + d->fd;
+}
+
+// *at の関数のパス: path が / で始まるか dfd が AT_FDCWD ならそのまま、dirfd の値ならそのフォルダからのパスを out に
+// 作る。だめなら NULL（errno。ほかの fd は ENOTDIR、知らない値は EBADF。Linux と同じ）
+const char *posix_at_path(int dfd, const char *path, char *out, size_t size)
+{
+    if (!path) {
+        errno = EFAULT;
+        return nullptr;
+    }
+    if (path[0] == '/' || dfd == AT_FDCWD)
+        return path;
+    int h = dfd - DIRFD_BASE;
+    if (h < 0 || h >= VFS_MAX_DIRS || !dir_path[h][0]) {
+        errno = dfd >= 0 && dfd < DIRFD_BASE ? ENOTDIR : EBADF;
+        return nullptr;
+    }
+    if (path[0] == '\0') {     // AT_EMPTY_PATH なしの空のパスは ENOENT（Linux と同じ）
+        errno = ENOENT;
+        return nullptr;
+    }
+    size_t a = strlen(dir_path[h]), b = strlen(path);
+    if (a + 1 + b + 1 > size) {
+        errno = ENAMETOOLONG;
+        return nullptr;
+    }
+    memcpy(out, dir_path[h], a);
+    size_t k = a;
+    if (k == 0 || out[k - 1] != '/')
+        out[k++] = '/';
+    memcpy(out + k, path, b + 1);
+    return out;
+}
+
+// FAT にはシンボリックリンクがないので、AT_SYMLINK_NOFOLLOW でも stat と同じ
+int fstatat(int dfd, const char *restrict path, struct stat *restrict st, int flags)
+{
+    (void)flags;
+    char buf[DIRFD_PATH * 2];
+    const char *p = posix_at_path(dfd, path, buf, sizeof(buf));
+    return p ? stat(p, st) : -1;
 }
