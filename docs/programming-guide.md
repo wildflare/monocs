@@ -57,7 +57,7 @@ int main(int argc, char **argv)
 }
 ```
 
-- Monocs のシェルで: `cc -o hello /usr/share/samples/hello.c && ./hello a b`（`argv[0]` は打ったパス、`argv[1]` から引数）。`make hello`（今のフォルダの hello.c から）でもよい。
+- Monocs のシェルで: `cc -o hello /usr/share/samples/hello.c && ./hello a b`（`argv[0]` は打ったとおり（`./hello`。PATH の名前で動かしたものは名前だけ。Linux と同じ）、`argv[1]` から引数）。`make hello`（今のフォルダの hello.c から）でもよい。
 - Pi 5 から送って動かす: `python3 tools/uart/nos.py run hello.c a b`（`/tmp` に送り、作って動かす）。
 - 送るだけ: `nos.py push LOCAL /tmp/hello.c`、フォルダごと: `nos.py pushdir DIR /root/apps/名前`（/root/apps に置けば名前で動く）。
 - Monocs の上で直接書く: エディタ `mi`（`mi /root/apps/hello.c`）。
@@ -203,7 +203,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 4.3 使えるもの
 
-- C23 の機能（`nullptr`、`constexpr`、`typeof`、`auto`、`[[maybe_unused]]` などの属性、`_BitInt`、`#embed` など）、VLA、文の式 `({ ... })`、`__attribute__((weak/aligned/packed/always_inline/...))`、`__builtin_*` の主なもの、C11 のアトミック（`<stdatomic.h>`。LSE ではなく ldaxr/stlxr のループになる）、GCC の `__atomic_*`・`__sync_*`（2026-11-20 から。中身は C11 のアトミックと同じ。メモリの順序の引数は見ずにいつも seq_cst。nand の形はない）、数学関数の `__builtin_ceil`・`floor`・`trunc`・`round`・`fabs`・`sqrt`（と `f` の形）。どれも動くことを確かめてある。
+- C23 の機能（`nullptr`、`constexpr`、`typeof`、`auto`、`[[maybe_unused]]` などの属性、`_BitInt`、`#embed` など）、VLA、文の式 `({ ... })`、`__attribute__((weak/aligned/packed/always_inline/...))`、`__builtin_*` の主なもの、C11 のアトミック（`<stdatomic.h>`。LSE ではなく ldaxr/stlxr のループになる）、GCC の `__atomic_*`・`__sync_*`（2026-11-20 から。中身は C11 のアトミックと同じ。メモリの順序の引数は見ずにいつも seq_cst。nand の形はない）、数学関数の `__builtin_ceil`・`floor`・`trunc`・`round`・`fabs`・`sqrt`（と `f` の形）、`__builtin_memcpy`・`memmove`・`memset`・`strlen`（2026-11-27。同じ名前の関数を呼ぶ）。どれも動くことを確かめてある。
 - インラインアセンブリ（制約 r、w、m、i、Z、g、X、数字、修飾子 w、x、s、d、q など）。条件フラグの出力（`=@cc…`）とビットフィールドへの出力は未対応。
 
 ### 4.4 エラーの見方
@@ -252,7 +252,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
   - `dlopen` `dlsym` `dlclose` `dlerror`（`<dlfcn.h>`）: 共有ライブラリはないので、`dlopen` はいつも NULL を返し、理由を `dlerror` で返す（読み込めなかったときの道で動く）
   - GCC の `__atomic_*`・`__sync_*` の組み込み関数（コンパイラ。→ 4.3）
 - **Linux のプログラムがよく使うもの**（2026-11-14）:
-  - 引数: `getopt` `getopt_long` `getopt_long_only`（`optind` は Linux と同じく 1 から。アプリごとに初めに戻る）、`getsubopt`
+  - 引数: `getopt` `getopt_long` `getopt_long_only`（`optind` は Linux と同じく 1 から。アプリごとに初めに戻る。「-」だけの語は glibc と同じくオプションでない: picolibc はオプションとみなすので、OS の表で包んでいる。2026-11-27）、`getsubopt`
   - 環境変数: `setenv` `unsetenv` `putenv`（アプリが終わると元に戻る。Linux で子のプロセスの変更が親に残らないのと同じ。`putenv` は文字列の写しを入れる）
   - 待つ: `sleep` `usleep`
   - 文字列: `strsep` `stpcpy` `stpncpy` `strlcpy` `strlcat` `memmem` `memrchr` `strchrnul` `strverscmp` `strsignal` `strerror_r`（GNU 版と POSIX 版） `explicit_bzero` `bzero` `bcopy` `index` `rindex` `ffs`
@@ -266,7 +266,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、`fork` `exec*` `dup` `dup2`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv`、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`・`dup`（形だけ。→ 5.1）、IPv6・Unix ドメインのソケット・`sendmsg`・`recvmsg`（→ 11.1）。
+`ualarm`、`fork` `exec*` `dup` `dup2`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv`、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`・`dup`（形だけ。→ 5.1）、IPv6・Unix ドメインのソケット（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 
@@ -566,14 +566,16 @@ if (h >= 0) {
 
 `#include <sys/socket.h>`・`<netinet/in.h>`・`<netinet/tcp.h>`・`<arpa/inet.h>`・`<netdb.h>`・`<poll.h>`・`<sys/select.h>` で、Linux のネットワークのプログラムがそのままコンパイルできる（構造体の並び・定数の値は Linux の glibc と同じ。中身は上の Monocs の API）。
 
-- 使えるもの: `socket`（`AF_INET` の `SOCK_STREAM`・`SOCK_DGRAM`、`SOCK_NONBLOCK`）、`bind`・`listen`・`accept`・`accept4`・`connect`・`send`・`recv`・`sendto`・`recvfrom`・`shutdown`・`close`、`read`・`write`、`getsockname`・`getpeername`、`setsockopt`・`getsockopt`（`SO_RCVTIMEO`・`SO_SNDTIMEO` は効く。`SO_ERROR`・`SO_TYPE` を返す。`SO_REUSEADDR`・`TCP_NODELAY` などは受け取るだけ）、`fcntl(F_SETFL, O_NONBLOCK)`・`ioctl(FIONBIO / FIONREAD)`。
+- 使えるもの: `socket`（`AF_INET` の `SOCK_STREAM`・`SOCK_DGRAM`、`SOCK_NONBLOCK`）、`bind`・`listen`・`accept`・`accept4`・`connect`・`send`・`recv`・`sendto`・`recvfrom`・`sendmsg`・`recvmsg`（iov を集める・配る。制御の情報は `IP_RECVTTL` の `IP_TTL` だけ）・`shutdown`・`close`、`read`・`write`・`readv`・`writev`、`getsockname`・`getpeername`、`setsockopt`・`getsockopt`（`SO_RCVTIMEO`・`SO_SNDTIMEO` は効く。`SO_ERROR`・`SO_TYPE` を返す。`SO_REUSEADDR`・`TCP_NODELAY` などは受け取るだけ）、`fcntl(F_SETFL, O_NONBLOCK)`・`ioctl(FIONBIO / FIONREAD)`。
 - 名前とアドレス: `getaddrinfo`・`freeaddrinfo`・`gai_strerror`（`ai_socktype` が 0 なら TCP・UDP・RAW の 3 つ。glibc と同じ）、`getnameinfo`（逆引きはせず数字を返す）、`gethostbyname`、`getservbyname`（よく使うサービスだけ）、`inet_pton`・`inet_ntop`・`inet_aton`・`inet_addr`・`inet_ntoa`、`htons` など、`gethostname`（"monocs"）。
 - まとめて待つ: `select`・`pselect`・`poll`。キー入力（fd 0）・ソケット・ファイルをまとめて待てる（待つ間は眠る）。fd 0 は、termios の行の入力（ICANON）でも 1 文字届けば「読める」とする（Linux は行が終わるまで読めない）。
 - ソケットの fd は 16 から（ファイルは 3〜15）。アプリが閉じ忘れたものは、アプリの終わりに閉じる。
 - `bind(INADDR_ANY)` は USB と Wi-Fi のどちらからも受ける（Linux と同じ）。**Wi-Fi の LAN に守りなしで開く**ので、USB からだけ受けたいサーバーは `192.168.7.2` に bind する。
 - 待つ操作は、待たない形（`O_NONBLOCK`・`MSG_DONTWAIT`）なら EAGAIN（connect は EINPROGRESS）。待つ間に SA_RESTART のないシグナルの関数が呼ばれたら EINTR。つながっていない TCP に送ると EPIPE と SIGPIPE（`MSG_NOSIGNAL` がなければ。Linux と同じ）。
 - `alarm` も使える（SIGALRM。ほかのシグナルと同じく、アプリが待っているところで届く）。
-- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、Unix ドメインのソケット、`SOCK_RAW`、マルチキャスト、`sendmsg`・`recvmsg`、`dup`・`dup2`、127.0.0.1（ループバック。つなぐと ECONNREFUSED）。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
+- `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release "0.1"（仮の版）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
+- ping のソケット（2026-11-27）: `socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく、ICMP の頭（`<netinet/ip_icmp.h>` の `struct icmphdr`。type は `ICMP_ECHO` だけ、ほかは EINVAL）と中身を `sendto` で送り、識別子（`bind` の `sin_port`。なければ空いている番号。`getsockname` で見られる）の合う echo の応答を `recvfrom`・`recvmsg` で受け取る（IP の頭は除く）。識別子とチェックサムはソケットが入れる。`IP_TTL` で送る TTL、`IP_RECVTTL` で受けた TTL（`recvmsg` の制御の情報）。例: `/usr/bin/ping.c`。同時に 4 つまで。
+- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、Unix ドメインのソケット、`SOCK_RAW`、マルチキャスト、`dup`・`dup2`、127.0.0.1（ループバック。つなぐと ECONNREFUSED）。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
 - Monocs のコンパイラ（slimcc）は `__builtin_bswap32` などを知らないので、`<endian.h>` の `be32toh` などは使えない（`htonl` などは Monocs のヘッダーが自分で書いているので使える）。
 - 確かめ方: `sh tools/test/netapi.sh`（相手のいらないもの。実機で Linux と出力を比べる）、`python3 tools/test/sockets/run.py example.com`（Pi 5 を相手に TCP・UDP・select のサーバー・DNS と HTTP）。
 - 使われているポート: 80（HTTP のサービス）、23（telnet のサービス）、22（SSH のサービス。`ssh ユーザー名@アドレス`。USB からはパスワードなし、Wi-Fi からは `passwd` のパスワードか `/root/.ssh/authorized_keys` の公開鍵（ECDSA・RSA））、7（カーネルの TCP エコー）。123（SNTP）は問い合わせる側。

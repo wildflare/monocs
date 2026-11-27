@@ -1,0 +1,51 @@
+=== printf 'Hello World\n' | xxd
+00000000: 4865 6c6c 6f20 576f 726c 640a            Hello World.
+exit 0
+=== printf '#include <stdio.h>\nint main(void) { return 0; }\n' | xxd
+00000000: 2369 6e63 6c75 6465 203c 7374 6469 6f2e  #include <stdio.
+00000010: 683e 0a69 6e74 206d 6169 6e28 766f 6964  h>.int main(void
+00000020: 2920 7b20 7265 7475 726e 2030 3b20 7d0a  ) { return 0; }.
+exit 0
+=== printf 'Hello World\n' | xxd -p
+48656c6c6f20576f726c640a
+exit 0
+=== printf 'Hello World\n' | xxd -l 5
+00000000: 4865 6c6c 6f                             Hello
+exit 0
+=== printf 'Hello World\n' | xxd -s 6
+00000006: 576f 726c 640a                           World.
+exit 0
+=== printf 'Hello World\n' | xxd -c 8
+00000000: 4865 6c6c 6f20 576f  Hello Wo
+00000008: 726c 640a            rld.
+exit 0
+=== printf 'Hello World\n' | xxd -g 1
+00000000: 48 65 6c 6c 6f 20 57 6f 72 6c 64 0a              Hello World.
+exit 0
+=== printf 'Hello World\n' | xxd -g 4
+00000000: 48656c6c 6f20576f 726c640a           Hello World.
+exit 0
+=== printf '\x00\x7f\xff' | xxd -u
+00000000: 007F FF                                  ...
+exit 0
+=== printf 'ABC' | xxd -i
+  0x41, 0x42, 0x43
+exit 0
+=== printf 'ABC' > abc.bin; xxd -i abc.bin
+unsigned char abc_bin[] = {
+  0x41, 0x42, 0x43
+};
+unsigned int abc_bin_len = 3;
+exit 0
+=== printf 'Hello World\n' | xxd -p | xxd -r -p
+Hello World
+exit 0
+=== printf 'Hello World\n' | xxd | xxd -r
+Hello World
+exit 0
+=== seq 1 50 > s; xxd s | xxd -r | cmp - s; echo $?
+0
+exit 0
+=== seq 1 50 > s; xxd -p s | xxd -r -p | cmp - s; echo $?
+0
+exit 0

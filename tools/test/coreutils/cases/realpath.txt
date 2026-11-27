@@ -1,0 +1,10 @@
+realpath a.txt | sed "s|$PWD|PWD|"
+realpath d/sub/../f1.c ./d/./empty/ | sed "s|$PWD|PWD|"
+realpath nothere | sed "s|$PWD|PWD|"
+realpath nodir/x; echo $?
+realpath -e nothere; echo $?
+realpath -m nodir/x/../y | sed "s|$PWD|PWD|"
+realpath /
+realpath //usr/../tmp/.
+realpath -q nodir/x; echo $?
+realpath

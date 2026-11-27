@@ -134,7 +134,59 @@ int main(int argc, char **argv)
     gettimeofday(&t1, NULL);
     sec = (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6;
     printf("udp timeout: %zd %s ~2s %d\n", un, errno == EAGAIN ? "EAGAIN" : strerror(errno), sec > 1.8 && sec < 2.6);
+
+    // 4b. sendmsg・recvmsg（2026-11-27）: iov 2 つで送り、iov 2 つで受ける。受ける入れ物が小さいと MSG_TRUNC
+    {
+        char a[] = "hello ", b[] = "msg";
+        struct iovec siov[2] = {{a, 6}, {b, 3}};
+        struct msghdr sm = {.msg_name = &to, .msg_namelen = sizeof to, .msg_iov = siov, .msg_iovlen = 2};
+        ssize_t sn = sendmsg(us, &sm, 0);
+        char r1[4], r2[16] = "";
+        struct iovec riov[2] = {{r1, 4}, {r2, sizeof r2 - 1}};
+        struct sockaddr_in rf;
+        struct msghdr rm = {.msg_name = &rf, .msg_namelen = sizeof rf, .msg_iov = riov, .msg_iovlen = 2};
+        ssize_t rn = recvmsg(us, &rm, 0);
+        printf("sendmsg %zd recvmsg %zd \"%.4s|%s\" from port %d flags %d\n", sn, rn, r1, r2,
+               ntohs(rf.sin_port) == atoi(argv[3]), rm.msg_flags);
+        sendmsg(us, &sm, 0);
+        struct iovec small = {r1, 4};
+        rm = (struct msghdr){.msg_iov = &small, .msg_iovlen = 1};
+        rn = recvmsg(us, &rm, 0);
+        printf("recvmsg small %zd trunc %d\n", rn, (rm.msg_flags & MSG_TRUNC) != 0);
+    }
     close(us);
+
+    // 4c. ping のソケット（SOCK_DGRAM の IPPROTO_ICMP。2026-11-27）と IP_RECVTTL
+    {
+        int ps = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+        int on = 1;
+        setsockopt(ps, IPPROTO_IP, IP_RECVTTL, &on, sizeof on);
+        setsockopt(ps, SOL_SOCKET, SO_RCVTIMEO, &tmo, sizeof tmo);
+        unsigned char req[8 + 16] = {8, 0};     // ICMP_ECHO。識別子とチェックサムはソケットが入れる
+        req[7] = 1;                             // 番号 1
+        memcpy(req + 8, "monocs ping test", 16);
+        ssize_t pn = sendto(ps, req, sizeof req, 0, (struct sockaddr *)&to, sizeof to);
+        unsigned char rep[64];
+        char ctl[64];
+        struct iovec iov = {rep, sizeof rep};
+        struct msghdr m = {.msg_iov = &iov, .msg_iovlen = 1, .msg_control = ctl, .msg_controllen = sizeof ctl};
+        ssize_t rn = recvmsg(ps, &m, 0);
+        int ttl = -1;
+        for (struct cmsghdr *c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+            if (c->cmsg_level == SOL_IP && c->cmsg_type == IP_TTL)
+                memcpy(&ttl, CMSG_DATA(c), sizeof ttl);
+        struct sockaddr_in me2;
+        socklen_t ml = sizeof me2;
+        getsockname(ps, (struct sockaddr *)&me2, &ml);
+        printf("ping socket: sent %zd reply %zd type %d seq %d data %s ttl>0 %d id %d\n", pn, rn, rn > 0 ? rep[0] : -1,
+               rn >= 8 ? rep[7] : -1, rn == (ssize_t)sizeof req && !memcmp(rep + 8, req + 8, 16) ? "match" : "bad",
+               ttl > 0, rn >= 8 && (rep[4] << 8 | rep[5]) == ntohs(me2.sin_port));
+        unsigned char bad[8] = {13, 0};         // ICMP_ECHO 以外は送れない（Linux と同じ EINVAL）
+        errno = 0;
+        printf("ping socket non-echo: %zd %s\n", sendto(ps, bad, sizeof bad, 0, (struct sockaddr *)&to, sizeof to),
+               errno == EINVAL ? "EINVAL" : strerror(errno));
+        close(ps);
+    }
 
     // 5. 名前を引いて HTTP（Wi-Fi の先）
     if (argc > 5) {

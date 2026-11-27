@@ -1,0 +1,10 @@
+cmp a.txt a.txt; echo $?
+cmp a.txt b.txt; echo $?
+cmp -s a.txt b.txt; echo $?
+cmp -l a.txt b.txt; echo $?
+cmp -b a.txt b.txt
+printf 'line1\nline2\n' > short; cmp short a.txt; echo $?
+cmp a.txt nothere; echo $?
+cat a.txt | cmp - a.txt; echo $?
+cmp -n 7 a.txt b.txt; echo $?
+cmp -i 6 a.txt b.txt; echo $?

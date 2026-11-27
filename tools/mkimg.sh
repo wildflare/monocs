@@ -42,14 +42,14 @@ mmd -i "$PART" ::/root ::/root/apps ::/tmp ::/var ::/usr/bin ::/usr/sbin ::/usr/
 mmd -i "$PART" ::/usr/lib/slimcc
 mcopy -s -i "$PART" cc/slimcc_headers/include ::/usr/lib/slimcc/
 mcopy -s -i "$PART" build/picolibc-install/include ::/usr/
-mcopy -o -i "$PART" os/api/include/monocs.h os/api/include/monocs_auth.h os/api/include/monocs_sysstat.h os/api/include/curses.h os/api/include/ncurses.h os/api/include/glob.h ::/usr/include/
+mcopy -o -i "$PART" os/api/include/monocs.h os/api/include/monocs_auth.h os/api/include/monocs_sysstat.h os/api/include/monocs_netinfo.h os/api/include/curses.h os/api/include/ncurses.h os/api/include/glob.h ::/usr/include/
 mmd -i "$PART" ::/usr/include/ncursesw 2>/dev/null || true
 mcopy -o -i "$PART" os/api/include/ncursesw/curses.h os/api/include/ncursesw/ncurses.h ::/usr/include/ncursesw/
 # ソケット・poll（picolibc にないもの、使えないもの（poll.h・arpa/inet.h）を Linux と同じ形のもので置き換える）
 mmd -i "$PART" ::/usr/include/netinet 2>/dev/null || true
 mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/pthread.h os/api/include/omp.h os/api/include/dlfcn.h os/api/include/termcap.h os/api/include/utime.h os/api/include/ftw.h ::/usr/include/
-mcopy -o -i "$PART" os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
-mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h ::/usr/include/netinet/
+mcopy -o -i "$PART" os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
+mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h os/api/include/netinet/ip_icmp.h ::/usr/include/netinet/
 mcopy -o -i "$PART" os/api/include/arpa/inet.h ::/usr/include/arpa/
 
 # サンプルプログラム
@@ -61,6 +61,9 @@ mcopy -i "$PART" bin/*.c ::/usr/bin/
 for d in bin/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/bin/
 done
+# awk（The One True Awk。third_party/awk の文法から作ったものと一緒に、フォルダ /usr/bin/awk。tools/awk/mkawk.sh）
+sh tools/awk/mkawk.sh build/awk
+mcopy -s -i "$PART" build/awk ::/usr/bin/
 mcopy -i "$PART" services/*.c ::/usr/sbin/
 for d in services/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/sbin/

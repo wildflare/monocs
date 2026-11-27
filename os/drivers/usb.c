@@ -423,6 +423,11 @@ static void eth_start_tx(void)
     eth_tx_frames++;
 }
 
+bool usb_eth_active(void)
+{
+    return eth_active;
+}
+
 bool usb_eth_send(const void *frame, uint32_t len)
 {
     if (!eth_active || len == 0 || len > ETH_FRAME_MAX)

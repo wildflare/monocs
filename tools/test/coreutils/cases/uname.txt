@@ -1,0 +1,4 @@
+uname | wc -w
+uname -s -m | wc -w
+uname -x; echo $?
+uname foo; echo $?

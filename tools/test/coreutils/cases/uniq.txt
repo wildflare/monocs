@@ -1,0 +1,14 @@
+sort words.txt | uniq
+sort words.txt | uniq -c
+sort words.txt | uniq -d
+sort words.txt | uniq -u
+sort words.txt | uniq -D
+printf 'a\nA\na\nb\n' | uniq -i
+printf 'a\nA\na\nb\n' | uniq -ic
+printf 'x 1\ny 1\nz 2\n' | uniq -f 1
+printf 'ab\nac\nbd\n' | uniq -s 1
+printf 'ab\nac\nbd\n' | uniq -w 1
+printf 'a\na\n' > in; uniq in out; cat out
+uniq nothere; echo $?
+uniq -Dc a.txt; echo $?
+printf 'a\0a\0b\0' | uniq -z | od -c

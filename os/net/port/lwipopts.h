@@ -28,7 +28,7 @@
 #define LWIP_IPV4               1
 #define LWIP_IPV6               0
 #define LWIP_ICMP               1
-#define LWIP_RAW                0
+#define LWIP_RAW                1       // ping のソケット（os/net/icmp_api.c。2026-11-27）
 #define LWIP_UDP                1
 #define LWIP_TCP                1
 #define LWIP_DHCP               1       // 内蔵 Wi-Fi のアドレス

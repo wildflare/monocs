@@ -36,3 +36,9 @@ struct ip4_addr;
 struct netif *net_netif_of_addr(const struct ip4_addr *addr);
 // 今処理しているパケットが届いた口（lwIP のコールバックの中で。NET_IF_*）
 int net_input_kind(void);
+
+// 口の様子（アプリには monocs_netinfo.h の monocs_netif_list）
+#include "../api/include/monocs_netinfo.h"
+bool net_ready(void);    // lwIP が使える（USB の機器がない QEMU では偽）
+int net_netif_list(monocs_netif *out, int max);
+int net_netconn_list(monocs_netconn *out, int max);

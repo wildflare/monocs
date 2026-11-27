@@ -183,7 +183,12 @@ static bool is_dev_null(const char *path)
 
 bool console_redirect_out(const char *path, bool append)
 {
+    // 今の向け先にまとめていた分を先に書き出す（2026-11-27。前は捨てていて、{ echo a; echo b | cat; } > f の
+    // a が、パイプの最初の段が向け先を変えたときに消えた）
     fflush(stdout);
+    OUT_LOCK();
+    out_flush_locked();
+    OUT_UNLOCK();
     if (is_dev_null(path)) {
         out_null = true;
         return true;
@@ -370,9 +375,12 @@ void _exit(int status)
 // LANG は、アプリの setlocale(LC_ALL, "") が選ぶロケール（Monocs の文字はいつも UTF-8。os/libc/posix.c）。
 // TERM は端末の型（2026-11-20、vim）。Monocs の端末はどれも xterm と同じに扱う（os/curses/curses.c、os/libc/termcap.c）。
 // Linux では ssh・端末ソフトが渡すもの
-// export で変えると picolibc の setenv が environ を作り直す
-static char *default_environ[] = { "HOME=/root", "PATH=/root/apps:/usr/bin", "LANG=C.UTF-8", "TERM=xterm-256color",
-                                   clock_tz_string, nullptr };
+// export で変えると picolibc の setenv が environ を作り直す。
+// 文字列は書き換えられる配列に置く（Linux と同じ。awk は「=」を一時的に 0 にして名前と値に分ける。2026-11-27。
+// 文字列リテラルのままでは読み出し専用の .rodata にあり、書くと例外になった）
+static char env_home[] = "HOME=/root", env_path[] = "PATH=/root/apps:/usr/bin", env_lang[] = "LANG=C.UTF-8",
+            env_term[] = "TERM=xterm-256color";
+static char *default_environ[] = { env_home, env_path, env_lang, env_term, clock_tz_string, nullptr };
 char **environ = default_environ;
 
 

@@ -20,7 +20,11 @@ typedef struct {
 void posix_app_begin(PosixApp *outer);
 void posix_app_end(const PosixApp *outer);
 
-char *app_setlocale(int category, const char *name);   // アプリの setlocale（"" は環境変数から）
+char *app_setlocale(int category, const char *name);
+struct option;
+int app_getopt(int argc, char *const argv[], const char *opts);
+int app_getopt_long(int argc, char *const argv[], const char *opts, const struct option *longs, int *idx);
+int app_getopt_long_only(int argc, char *const argv[], const char *opts, const struct option *longs, int *idx);   // アプリの setlocale（"" は環境変数から）
 
 void mman_close_owner(int owner);
 

@@ -1,0 +1,20 @@
+env printf 'hello\n'
+env printf '%s-%s\n' a b c d e
+env printf '%d %i %o %x %X %u\n' 42 -7 8 255 255 3
+env printf '%5d|%-5d|%05d|%+d|% d\n' 3 3 3 3 3
+env printf '%.3f %e %g %G\n' 3.14159 12345.678 0.0001 1e20
+env printf '%10.2f|%-8.3s|%*d|%.*f\n' 2.5 abcdef 4 7 2 1.23456
+env printf '%c%c\n' hello world
+env printf '%b\n' 'a\tb\nc' 'x\0101y'
+env printf '%b' 'stop\chere'; echo
+env printf 'oct \101 hex \x41 u é\n'
+env printf '%d\n' "'A" '"a' 0x1f 010
+env printf '%d\n' abc
+env printf '%d\n' 12abc
+env printf '%s\n'
+env printf '%q\n' 'a b' "it's" plain ''
+env printf '%%|%5s%%\n' x
+env printf 'no newline'
+env printf '%x\n' -1
+env printf '\e[1m\n' | od -c | head -1
+env printf

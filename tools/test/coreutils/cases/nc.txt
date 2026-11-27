@@ -1,0 +1,6 @@
+nc -z -w 1 127.0.0.1 1; echo $?
+nc -l 9123 > got & sleep 0.5; echo hello | nc -N 127.0.0.1 9123; wait; cat got
+nc -l 9124 > got2 & sleep 0.5; printf 'a\nb\n' | nc -q 0 127.0.0.1 9124; wait; cat got2
+(sleep 0.5; echo reply) | nc -l 9125 & sleep 0.3; nc -N 127.0.0.1 9125 < /dev/null; wait
+nc -l 9126 & sleep 0.5; nc -z 127.0.0.1 9126; echo $?; kill %1 2>/dev/null; wait
+nc 127.0.0.1; echo $?

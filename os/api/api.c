@@ -5,6 +5,7 @@
 
 #include <assert.h>
 #include <ctype.h>
+#include <inttypes.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -36,6 +37,10 @@ size_t __locale_mb_cur_max(void);
 // アプリの setlocale（os/libc/posix.c。posix.h は sys/types.h を読み、lwIP の BYTE_ORDER とぶつかるので、宣言だけ）
 char *app_setlocale(int category, const char *name);
 int app_fflush(FILE *f);    // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
+// getopt の「-」だけの語を glibc と同じに（os/libc/posix.c。表には番地だけ要るので、形は問わない）
+int app_getopt(void);
+int app_getopt_long(void);
+int app_getopt_long_only(void);
 // tm_gmtoff・tm_zone も埋める localtime などの版（os/libc/posix.c。表には番地だけ要るので、形は問わない）
 extern char app_localtime[], app_localtime_r[], app_gmtime[], app_gmtime_r[], app_mktime[], app_timegm[];
 extern char gnu_strerror_r[] __asm__("strerror_r");
@@ -46,6 +51,7 @@ extern char gnu_qsort_r[] __asm__("qsort_r");
 #include "../kernel/clock.h"
 #include "../net/udp_api.h"
 #include "../net/dns_api.h"
+#include "../net/net.h"
 #include "../kernel/sha256.h"
 #include "../drivers/wifi_auto.h"
 #include "api.h"

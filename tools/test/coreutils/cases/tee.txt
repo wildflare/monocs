@@ -1,0 +1,4 @@
+echo hi | tee out1 out2 > /dev/null; cat out1 out2
+echo one > f; echo two | tee -a f; cat f
+printf 'x\ny\n' | tee; echo $?
+echo z | tee nodir/f; echo $?

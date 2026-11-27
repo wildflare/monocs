@@ -4,12 +4,23 @@
 
 | 口 | Monocs | 相手 | 使い道 |
 |---|---|---|---|
-| USB イーサネット（CDC-ECM） | 192.168.7.2（固定） | Pi 5 の 192.168.7.1 | 開発（パスワードなし） |
-| 内蔵 Wi-Fi（w0） | DHCP（今は 192.168.3.96） | 家の LAN とインターネット | 線なしで使う、外へ出る |
+| USB イーサネット（CDC-ECM、usb0） | 192.168.7.2（固定） | Pi 5 の 192.168.7.1 | 開発（パスワードなし） |
+| 内蔵 Wi-Fi（wlan0） | DHCP（今は 192.168.3.96） | 家の LAN とインターネット | 線なしで使う、外へ出る |
 
 - IPv4 だけです（IPv6 はありません）。ループバック（127.0.0.1）もありません。
 - 両方つながっているときは、外（インターネット）へは Wi-Fi を使います。
 - 中身は lwIP（TCP/IP の部品）です。状態は `usb`（USB 側と、TCP の接続の一覧）と `wifi status` で見られます。
+- 口・アドレス・経路は `ip addr`・`ip link`・`ip route`（Linux の iproute2 と同じ形。`-br` で短く、`-s` で数も）、
+  相手に届くかは `ping HOST`（Linux の iputils と同じ。`-c`・`-i`・`-W`・`-w`・`-s`・`-t`・`-q`。Ctrl-C で止めると数を出す）。
+
+```sh
+ip -br a                 # usb0  UP  192.168.7.2/24 / wlan0  UP  192.168.3.96/24
+ip route                 # default via 192.168.3.1 dev wlan0 proto dhcp src 192.168.3.96
+ping -c 3 example.com
+```
+
+  `ip` で見られるだけで、アドレス・経路は変えられません（add・del は「Operation not supported」）。名前の逆引き
+  はしないので、`ping` の応答の行はいつもアドレスです。
 
 ## 8.2 名前（DNS）と時刻（NTP）
 
@@ -45,7 +56,9 @@ HTTP/2・TLS 1.3 はありません。
 ## 8.5 プログラムからネットワークを使う
 
 **Linux と同じソケット**が使えます: `socket`・`bind`・`listen`・`accept`・`connect`・`send`・`recv`・`sendto`・`recvfrom`・
-`select`・`poll`・`getaddrinfo`・`setsockopt`（`SO_RCVTIMEO` など）・`fcntl(O_NONBLOCK)`。TCP と UDP（AF_INET）。
+`sendmsg`・`recvmsg`・`select`・`poll`・`getaddrinfo`・`setsockopt`（`SO_RCVTIMEO` など）・`fcntl(O_NONBLOCK)`。TCP と UDP
+（AF_INET）と、ping のソケット（`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく ICMP の echo を送って応答を
+受ける。`IP_RECVTTL` で TTL も）。
 `bind(INADDR_ANY)` は USB と Wi-Fi の両方から受けます。
 
 Monocs 独自の、待つ時間を引数で渡す簡単な API もあります（`#include <monocs.h>`）。

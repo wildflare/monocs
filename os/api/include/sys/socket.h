@@ -1,5 +1,6 @@
 // ソケット（Monocs の実装は os/libc/socket.c）。picolibc にないので、Linux（glibc 2.41、aarch64）と同じ形
-// （構造体の並び・定数の値）で書いた。IPv4 の TCP・UDP だけ（AF_INET6・AF_UNIX は EAFNOSUPPORT）。
+// （構造体の並び・定数の値）で書いた。IPv4 の TCP・UDP と ping のソケット（SOCK_DGRAM の IPPROTO_ICMP）だけ
+// （AF_INET6・AF_UNIX は EAFNOSUPPORT）。
 // ソケットは fd（16 から）で、read・write・close・fcntl・select・poll でも使える
 #ifndef _SYS_SOCKET_H
 #define _SYS_SOCKET_H 1
@@ -7,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include "uio.h"        // struct iovec（sendmsg・recvmsg）
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,11 +72,51 @@ struct linger {
 #define MSG_OOB         0x01
 #define MSG_PEEK        0x02
 #define MSG_DONTROUTE   0x04
+#define MSG_CTRUNC      0x08
 #define MSG_TRUNC       0x20
 #define MSG_DONTWAIT    0x40
 #define MSG_EOR         0x80
 #define MSG_WAITALL     0x100
 #define MSG_NOSIGNAL    0x4000
+
+// sendmsg・recvmsg（2026-11-27。制御の情報は IP_RECVTTL の IP_TTL だけ）
+struct msghdr {
+    void *msg_name;
+    socklen_t msg_namelen;
+    struct iovec *msg_iov;
+    size_t msg_iovlen;
+    void *msg_control;
+    size_t msg_controllen;
+    int msg_flags;
+};
+
+struct cmsghdr {
+    size_t cmsg_len;
+    int cmsg_level;
+    int cmsg_type;
+};
+
+#define CMSG_ALIGN(len)     (((len) + sizeof(size_t) - 1) & (size_t)~(sizeof(size_t) - 1))
+#define CMSG_DATA(cmsg)     ((unsigned char *)((struct cmsghdr *)(cmsg) + 1))
+#define CMSG_SPACE(len)     (CMSG_ALIGN(len) + CMSG_ALIGN(sizeof(struct cmsghdr)))
+#define CMSG_LEN(len)       (CMSG_ALIGN(sizeof(struct cmsghdr)) + (len))
+#define CMSG_FIRSTHDR(mhdr) \
+    ((size_t)(mhdr)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(mhdr)->msg_control \
+                                                              : (struct cmsghdr *)0)
+static inline struct cmsghdr *__monocs_cmsg_nxthdr(struct msghdr *mhdr, struct cmsghdr *cmsg)
+{
+    if ((size_t)cmsg->cmsg_len < sizeof(struct cmsghdr))
+        return (struct cmsghdr *)0;
+    cmsg = (struct cmsghdr *)((unsigned char *)cmsg + CMSG_ALIGN(cmsg->cmsg_len));
+    unsigned char *end = (unsigned char *)mhdr->msg_control + mhdr->msg_controllen;
+    if ((unsigned char *)(cmsg + 1) > end || (unsigned char *)cmsg + CMSG_ALIGN(cmsg->cmsg_len) > end)
+        return (struct cmsghdr *)0;
+    return cmsg;
+}
+#define CMSG_NXTHDR(mhdr, cmsg) __monocs_cmsg_nxthdr(mhdr, cmsg)
+
+#define SCM_RIGHTS  1
+#define SOL_IP      0
 
 #define SHUT_RD     0
 #define SHUT_WR     1
@@ -101,6 +143,8 @@ ssize_t recv(int fd, void *buf, size_t len, int flags);
 ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen);
 ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct sockaddr *restrict from,
                  socklen_t *restrict fromlen);
+ssize_t sendmsg(int fd, const struct msghdr *msg, int flags);
+ssize_t recvmsg(int fd, struct msghdr *msg, int flags);
 int shutdown(int fd, int how);
 int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);
 int getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);

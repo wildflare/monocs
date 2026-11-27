@@ -1,0 +1,20 @@
+printf 'a b\nc\n' | xargs
+printf 'a b\nc\n' | xargs echo X
+printf '1 2 3 4 5\n' | xargs -n 2
+printf '1 2\n3\n4 5 6\n' | xargs -L 1
+printf '1 2\n3\n4 5 6\n' | xargs -L 2 echo L
+printf 'x\ny\n' | xargs -I{} echo [{}]
+printf '  x y\nz\n' | xargs -I % echo %-%
+printf "'a b' \"c d\" e\\\\ f\n" | xargs -n 1
+printf 'a\0b c\0' | xargs -0 -n 1
+printf 'a:b:c' | xargs -d : -n 1
+printf '' | xargs echo empty
+printf '' | xargs -r echo empty
+printf 'a\nSTOP\nb\n' | xargs -E STOP
+printf 'a b\n' | xargs -t echo 2>&1
+printf 'a\n' > list; xargs -a list echo got
+printf '1\n2\n' | xargs -n 1 sh -c 'exit $0'; echo $?
+printf '1\n' | xargs sh -c 'exit 255'; echo $?
+printf 'x\n' | xargs nosuchcommand_zz; echo $?
+printf "'unterminated\n" | xargs; echo $?
+find d -name '*.c' | sort | xargs wc -l

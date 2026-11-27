@@ -254,6 +254,12 @@ static const char *const gcc_builtin_macros[] = {
   "__builtin_roundf(x)=({ extern float roundf(float); roundf(x); })",
   "__builtin_fabsf(x)=({ extern float fabsf(float); fabsf(x); })",
   "__builtin_sqrtf(x)=({ extern float sqrtf(float); sqrtf(x); })",
+  // 文字列の組み込み（GCC は同じ名前の関数を呼ぶ。bison の作る構文解析器は __GNUC__ なら __builtin_memcpy でスタックを
+  // 写す。awk。2026-11-27）
+  "__builtin_memcpy(d, s, n)=({ extern void *memcpy(void *, const void *, unsigned long); memcpy((d), (s), (n)); })",
+  "__builtin_memmove(d, s, n)=({ extern void *memmove(void *, const void *, unsigned long); memmove((d), (s), (n)); })",
+  "__builtin_memset(d, c, n)=({ extern void *memset(void *, int, unsigned long); memset((d), (c), (n)); })",
+  "__builtin_strlen(s)=({ extern unsigned long strlen(const char *); strlen(s); })",
   // GCC の __atomic_*・__sync_*（2026-11-20。SQLite は __has_extension(c_atomic) を見て __atomic_load_n などを使う）。
   // slimcc の C11 のアトミック（stdatomic.h と同じ組み込み）で作る。メモリの順序の引数は見ず、いつも seq_cst
   // （どの順序を頼まれても、より強い順序で正しい）。nand はない。__GCC_HAVE_SYNC_COMPARE_AND_SWAP_* は

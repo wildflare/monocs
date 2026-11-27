@@ -906,7 +906,10 @@ static void fill_stat(struct stat *st, FSIZE_t size, bool is_dir, time_t mtime, 
     st->st_nlink = 1;
     st->st_size = size;
     st->st_blksize = VFS_BLKSIZE; // picolibc の FILE のバッファの大きさ（fstat-bufsiz）
-    st->st_blocks = (size + 511) / 512;
+    // 512 バイトの数。FAT はクラスタ（今のカードは 4KB）ごとに使うので、クラスタに切り上げる（Linux の vfat と同じ。
+    // du が SD カードで実際に使っている量を出す。2026-11-27）。csize はマウントの後は変わらない
+    uint32_t cluster = mounted && fatfs.csize ? (uint32_t)fatfs.csize * FF_MAX_SS : 512;
+    st->st_blocks = (blkcnt_t)((size + cluster - 1) / cluster * (cluster / 512));
 }
 
 static int fstat_unlocked(int fd, struct stat *st)

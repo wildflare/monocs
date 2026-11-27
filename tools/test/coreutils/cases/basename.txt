@@ -1,0 +1,12 @@
+basename /usr/bin/sort
+basename include/stdio.h .h
+basename /usr/
+basename /
+basename //
+basename ''
+basename a/b.c .c
+basename .c .c
+basename -a a/x b/y
+basename -s .c a.c b.c d.h
+basename -z x/y | od -c
+basename a b c

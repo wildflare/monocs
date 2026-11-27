@@ -9,7 +9,10 @@
 //   - つながっていない TCP に送ると EPIPE と SIGPIPE（MSG_NOSIGNAL がなければ。Linux と同じ）
 //   - UDP は、bind か最初の送り・受けで口を開く（bind しなければ空いている番号）。connect すると送り先を覚える
 //   - アプリが閉じ忘れたソケットは、アプリの終わりに閉じる（socket_close_owner。サービスのものはサービスを止めたとき）
-// ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト、sendmsg・recvmsg、dup。127.0.0.1（ループバック）もない
+//   - ping のソケット（SOCK_DGRAM の IPPROTO_ICMP。Linux と同じ。2026-11-27）: 中身は os/net/icmp_api.c。bind の
+//     sin_port が ICMP の識別子。送るのは ICMP の頭と中身（識別子とチェックサムはこちらで入れる）
+//   - sendmsg・recvmsg（2026-11-27）: iov を集める・配る。制御の情報は IP_RECVTTL のときの IP_TTL だけ
+// ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト、dup。127.0.0.1（ループバック）もない
 
 #define _DEFAULT_SOURCE
 #include <errno.h>
@@ -30,6 +33,9 @@
 #include "../kernel/svc.h"
 #include "../net/tcp_api.h"
 #include "../net/udp_api.h"
+#include "../net/icmp_api.h"
+#include "../api/include/sys/uio.h"
+#include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
 
@@ -37,6 +43,9 @@ typedef struct {
     bool used;
     int owner;              // 開いたもの（svc_owner。0 = アプリ、負 = 入れ子のアプリ、1〜 = サービス）
     int type;               // SOCK_STREAM・SOCK_DGRAM
+    bool icmp;              // ping のソケット（SOCK_DGRAM の IPPROTO_ICMP）
+    bool recvttl;           // IP_RECVTTL（recvmsg で TTL を知らせる）
+    int ttl;                // IP_TTL（ping のソケットで送るとき。0 = 既定）
     int h;                  // TCP・UDP の API のハンドル（まだなければ -1）
     int state;              // TCP（S_*）
     bool nonblock;
@@ -182,12 +191,14 @@ int socket(int domain, int type, int protocol)
     int base = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (base != SOCK_STREAM && base != SOCK_DGRAM)
         return fail(base == SOCK_RAW ? EPERM : EPROTONOSUPPORT);
-    if (protocol && protocol != (base == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP))
+    bool icmp = base == SOCK_DGRAM && protocol == IPPROTO_ICMP;
+    if (protocol && !icmp && protocol != (base == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP))
         return fail(EPROTONOSUPPORT);
     int fd = alloc_sock(base);
     if (fd < 0)
         return fail(EMFILE);
     sock_of(fd)->nonblock = type & SOCK_NONBLOCK;
+    sock_of(fd)->icmp = icmp;
     return fd;
 }
 
@@ -199,6 +210,8 @@ int socket_close(int fd)
     if (s->h >= 0) {
         if (s->type == SOCK_STREAM)
             tcp_api_close(s->h);
+        else if (s->icmp)
+            icmp_api_close(s->h);
         else
             udp_api_close(s->h);
     }
@@ -222,6 +235,14 @@ static bool udp_open(Sock *s)
 {
     if (s->h >= 0)
         return true;
+    if (s->icmp) {      // ping のソケット: bind の番号が ICMP の識別子（なければ空いている番号）
+        s->h = icmp_api_open();
+        if (s->h >= 0 && icmp_api_bind(s->h, s->bound ? s->bind_port : 0) != 0) {
+            icmp_api_close(s->h);
+            s->h = -1;
+        }
+        return s->h >= 0;
+    }
     s->h = udp_api_open_addr(s->bound && s->bind_ip[0] ? s->bind_ip : nullptr, s->bound ? s->bind_port : 0);
     return s->h >= 0;
 }
@@ -469,7 +490,11 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sock
     if (len > 1472)
         return fail(EMSGSIZE);  // 1 つのデータグラム（os/net/udp_api.c の UDP_MAX）
     if (!udp_open(s))
-        return fail(ENOBUFS);
+        return fail(s->icmp ? ENETUNREACH : ENOBUFS);  // ping のソケットはネットワークがないとき（QEMU）
+    if (s->icmp) {
+        int n = icmp_api_sendto(s->h, ip, buf, (int)len, s->ttl);
+        return n == -2 ? fail(EINVAL) : n < 0 ? fail(ENETUNREACH) : n;
+    }
     int n = udp_api_sendto(s->h, ip, port, buf, (int)len);
     return n < 0 ? fail(ENETUNREACH) : n;
 }
@@ -478,6 +503,9 @@ ssize_t send(int fd, const void *buf, size_t len, int flags)
 {
     return sendto(fd, buf, len, flags, nullptr, 0);
 }
+
+static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen,
+                          int *ttl);
 
 ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct sockaddr *restrict from,
                  socklen_t *restrict fromlen)
@@ -495,6 +523,14 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
         }
         return n;
     }
+    int ttl;
+    return dgram_recv(s, buf, len, flags, from, fromlen, &ttl);
+}
+
+// UDP・ping のソケットから 1 つ受け取る（ttl は ping のソケットのときだけ。UDP は 64）
+static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen,
+                          int *ttl)
+{
     if (!udp_open(s))
         return fail(ENOBUFS);
     if (flags & MSG_PEEK)
@@ -502,8 +538,10 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
     Wait w = wait_begin(wait_ms(s, flags, false));
     for (;;) {
         char ip[16];
-        int port;
-        int n = udp_api_recvfrom(s->h, buf, len > 0x7fffffff ? 0x7fffffff : (int)len, ip, &port, 0);
+        int port = 0;
+        int ilen = len > 0x7fffffff ? 0x7fffffff : (int)len;
+        *ttl = 64;
+        int n = s->icmp ? icmp_api_recv(s->h, buf, ilen, ip, ttl) : udp_api_recvfrom(s->h, buf, ilen, ip, &port, 0);
         if (n >= 0) {
             put_in(from, fromlen, ip, port);
             return n;
@@ -519,6 +557,91 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
 ssize_t recv(int fd, void *buf, size_t len, int flags)
 {
     return recvfrom(fd, buf, len, flags, nullptr, nullptr);
+}
+
+// sendmsg・recvmsg: iov を 1 つの入れ物に集めて送る・受けて配る。制御の情報は IP_RECVTTL の IP_TTL だけ
+static size_t iov_total(const struct msghdr *m)
+{
+    size_t t = 0;
+    for (size_t i = 0; i < m->msg_iovlen; i++)
+        t += m->msg_iov[i].iov_len;
+    return t;
+}
+
+ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
+{
+    Sock *s = get(fd);
+    if (!s)
+        return -1;
+    if (!msg || (msg->msg_iovlen && !msg->msg_iov))
+        return fail(EFAULT);
+    size_t total = iov_total(msg);
+    char *buf = malloc(total ? total : 1);
+    if (!buf)
+        return fail(ENOBUFS);
+    size_t k = 0;
+    for (size_t i = 0; i < msg->msg_iovlen; i++) {
+        memcpy(buf + k, msg->msg_iov[i].iov_base, msg->msg_iov[i].iov_len);
+        k += msg->msg_iov[i].iov_len;
+    }
+    ssize_t n = sendto(fd, buf, total, flags, msg->msg_name, msg->msg_namelen);
+    free(buf);
+    return n;
+}
+
+ssize_t recvmsg(int fd, struct msghdr *msg, int flags)
+{
+    Sock *s = get(fd);
+    if (!s)
+        return -1;
+    if (!msg || (msg->msg_iovlen && !msg->msg_iov))
+        return fail(EFAULT);
+    size_t total = iov_total(msg);
+    // データグラムは切り詰めたかを知るため、1 つ分（1472 バイト）を受けられる入れ物で受ける
+    size_t cap = s->type == SOCK_DGRAM && total < 1472 ? 1472 : total;
+    char *buf = malloc(cap ? cap : 1);
+    if (!buf)
+        return fail(ENOBUFS);
+    int ttl = 64;
+    socklen_t namelen = msg->msg_namelen;
+    ssize_t n = s->type == SOCK_DGRAM
+                    ? dgram_recv(s, buf, cap, flags, msg->msg_name, msg->msg_name ? &namelen : nullptr, &ttl)
+                    : recvfrom(fd, buf, total, flags, msg->msg_name, msg->msg_name ? &namelen : nullptr);
+    if (n < 0) {
+        int e = errno;
+        free(buf);
+        errno = e;
+        return -1;
+    }
+    msg->msg_flags = 0;
+    msg->msg_namelen = msg->msg_name ? namelen : 0;
+    size_t give = (size_t)n < total ? (size_t)n : total, k = 0;
+    for (size_t i = 0; i < msg->msg_iovlen && k < give; i++) {
+        size_t c = msg->msg_iov[i].iov_len < give - k ? msg->msg_iov[i].iov_len : give - k;
+        memcpy(msg->msg_iov[i].iov_base, buf + k, c);
+        k += c;
+    }
+    free(buf);
+    if ((size_t)n > total) {
+        msg->msg_flags |= MSG_TRUNC;
+        if (!(flags & MSG_TRUNC))
+            n = (ssize_t)total;
+    }
+    size_t used = 0;
+    if (s->recvttl && s->type == SOCK_DGRAM) {
+        if (msg->msg_control && msg->msg_controllen >= CMSG_SPACE(sizeof(int))) {
+            struct cmsghdr *c = msg->msg_control;
+            c->cmsg_len = CMSG_LEN(sizeof(int));
+            c->cmsg_level = SOL_IP;
+            c->cmsg_type = IP_TTL;
+            memcpy(CMSG_DATA(c), &ttl, sizeof(int));
+            used = CMSG_SPACE(sizeof(int));
+        } else {
+            msg->msg_flags |= MSG_CTRUNC;
+        }
+    }
+    msg->msg_controllen = used;
+    return n;
 }
 
 ssize_t socket_read(int fd, void *buf, size_t len)
@@ -556,7 +679,13 @@ int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
         return -1;
     char ip[16] = "";
     int port = 0;
-    bool ok = s->h >= 0 && (s->type == SOCK_STREAM ? tcp_api_local(s->h, ip, &port) : udp_api_local(s->h, ip, &port)) == 0;
+    bool ok = s->h >= 0 && !s->icmp &&
+              (s->type == SOCK_STREAM ? tcp_api_local(s->h, ip, &port) : udp_api_local(s->h, ip, &port)) == 0;
+    if (s->icmp && s->h >= 0) {     // ping のソケット: ポートの代わりに ICMP の識別子（Linux と同じ）
+        ok = true;
+        snprintf(ip, sizeof ip, "%s", s->bound ? s->bind_ip : "");
+        port = icmp_api_id(s->h);
+    }
     if (!ok && s->bound) {
         snprintf(ip, sizeof ip, "%s", s->bind_ip);
         port = s->bind_port;
@@ -638,7 +767,18 @@ int setsockopt(int fd, int level, int name, const void *val, socklen_t len)
             return fail(ENOPROTOOPT);
         }
     }
-    if (level == IPPROTO_IP && (name == IP_TOS || name == IP_TTL))
+    if (level == IPPROTO_IP && name == IP_TTL) {
+        int v = int_opt(val, len);
+        if (v < -1 || v == 0 || v > 255)
+            return fail(EINVAL);
+        s->ttl = v < 0 ? 0 : v;
+        return 0;
+    }
+    if (level == IPPROTO_IP && name == IP_RECVTTL) {
+        s->recvttl = int_opt(val, len) != 0;
+        return 0;
+    }
+    if (level == IPPROTO_IP && name == IP_TOS)
         return 0;
     return fail(ENOPROTOOPT);   // マルチキャストなど
 }
@@ -677,6 +817,10 @@ int getsockopt(int fd, int level, int name, void *restrict val, socklen_t *restr
         }
     } else if (level == IPPROTO_TCP && name == TCP_NODELAY) {
         v = 1;
+    } else if (level == IPPROTO_IP && name == IP_TTL) {
+        v = s->ttl ? s->ttl : 64;
+    } else if (level == IPPROTO_IP && name == IP_RECVTTL) {
+        v = s->recvttl;
     } else {
         return fail(ENOPROTOOPT);
     }
@@ -695,7 +839,9 @@ bool socket_ready(int fd, bool *readable, bool *writable, bool *error, bool *han
     *readable = *writable = *error = *hangup = false;
     if (s->type == SOCK_DGRAM) {
         bool rd = false;
-        if (s->h >= 0)
+        if (s->h >= 0 && s->icmp)
+            icmp_api_ready(s->h, &rd);
+        else if (s->h >= 0)
             udp_api_ready(s->h, &rd);
         *readable = rd;
         *writable = true;

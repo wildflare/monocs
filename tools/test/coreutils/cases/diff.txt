@@ -1,0 +1,21 @@
+diff a.txt b.txt; echo $?
+diff a.txt a.txt; echo $?
+diff -u a.txt b.txt | sed 1,2d; echo ${PIPESTATUS[0]}
+diff -U 0 a.txt b.txt | sed 1,2d
+diff -U 1 words.txt b.txt | sed 1,2d
+diff -q a.txt b.txt; echo $?
+diff -s a.txt a.txt; echo $?
+diff -i a.txt b.txt; echo $?
+printf 'a b\n' > s1; printf 'a  b\n' > s2; diff s1 s2; echo $?; diff -b s1 s2; echo $?; diff -w s1 s2; echo $?
+printf 'x\ny\n' > n1; printf 'x\ny' > n2; diff n1 n2; diff -u n1 n2 | sed 1,2d
+printf '' > e; diff e a.txt; diff a.txt e
+seq 1 20 > l1; seq 1 20 | sed 's/^5$/five/; s/^15$/fifteen/' > l2; diff l1 l2; diff -u l1 l2 | sed 1,2d
+seq 1 10 > m1; printf '1\n2\nx\n3\n4\n6\n7\n8\n9\n10\nnew\n' > m2; diff m1 m2; diff -u m1 m2 | sed 1,2d
+printf 'a\nb\na\nb\na\n' > r1; printf 'a\nb\na\n' > r2; diff r1 r2; diff r2 r1
+printf 'x\na\nb\nc\ny\n' > t1; printf 'x\na\nb\nc\na\nb\nc\ny\n' > t2; diff t1 t2; diff -u t1 t2 | sed 1,2d
+cat a.txt | diff - b.txt
+diff a.txt nothere; echo $?
+printf 'a\0b' > bin1; printf 'a\0c' > bin2; diff bin1 bin2; echo $?
+mkdir -p x/s y/s; echo 1 > x/f; echo 2 > y/f; echo z > x/only; echo q > x/s/g; echo q > y/s/g; echo w > y/s/h; diff -r x y; echo $?
+mkdir -p x2 y2; echo 1 > x2/f; echo 1 > y2/f; diff -r x2 y2; echo $?
+seq 1 300 | sed 's/7/X/' > big1; seq 1 300 > big2; diff big1 big2 | head -40; diff -u big2 big1 | sed 1,2d | md5sum

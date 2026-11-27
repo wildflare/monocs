@@ -1,0 +1,34 @@
+sort words.txt
+sort -r words.txt
+sort -n words.txt
+sort -rn words.txt
+sort -f words.txt
+sort -u words.txt
+sort -fu words.txt
+sort -k2 keys.txt
+sort -k3n keys.txt
+sort -k3,3n -k1,1 keys.txt
+sort -k1,1 -k3,3nr keys.txt
+sort -s -k1,1 keys.txt
+sort -t: -k2 colon.txt
+sort -t: -k3,3 -r colon.txt
+sort -h human.txt
+sort -g words.txt
+sort -V ver.txt
+printf 'b 2\na 10\nc 1\n' | sort -k2,2n
+printf ' b\na\n  c\n' | sort
+printf ' b\na\n  c\n' | sort -b
+printf 'x.b\nx.a\n' | sort -k1.3
+printf 'Feb\nJan\nDec\nfoo\n' | sort -M
+printf '3\n1\n2\n' | sort -o out; cat out
+printf '1\n2\n3\n' | sort -c; echo $?
+printf '1\n3\n2\n' | sort -c; echo $?
+printf '1\n3\n2\n' | sort -C; echo $?
+printf 'b\0a\0' | sort -z | od -c
+printf '1e3\n2\n-inf\nnan\nabc\n' | sort -g
+printf '0.5\n.25\n-0\n0\n-1.5\n' | sort -n
+printf 'a\na\nb\n' | sort -u -s
+sort nothere; echo $?
+sort -k 0 a.txt; echo $?
+sort -t ab a.txt; echo $?
+cat words.txt a.txt | sort - b.txt

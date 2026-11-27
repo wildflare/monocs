@@ -1,0 +1,95 @@
+sed 's/line/LINE/' a.txt
+sed 's/l/L/g' a.txt
+sed 's/l/L/2' b.txt
+sed -n 's/2/two/p' a.txt
+sed 's/\(line\)\([0-9]\)/\2-\1/' a.txt
+sed -E 's/(line)([0-9])/\2-\1/' a.txt
+sed 's/[aeiou]/&&/g' a.txt
+sed 's/line/\U&/' a.txt
+sed 's/\(.\)\(.*\)/\u\1\L\2/' words.txt
+sed 's/ne/\n/' a.txt
+sed 's|/|_|g' <<< 'a/b/c'
+sed 's/x*/-/g' <<< 'abc'
+sed 's/b*/X/2' <<< 'abc'
+sed 's/a\+/A/' <<< 'caaat'
+sed 's/a\?t/T/' <<< 'cat'
+sed 's/cat\|dog/pet/g' <<< 'cat dog cow'
+sed -E 's/a+|o/_/g' <<< 'baaa foo'
+sed 's/\w\+/W/g' <<< 'hi there, you'
+sed 's/\s/_/g' <<< 'a b	c'
+sed 's/a/b/I' <<< 'AAA'
+sed 's/^/> /' a.txt
+sed 's/$/;/' a.txt
+sed 's/a.c/X/' <<< 'abc a.c'
+sed 's/a\.c/X/' <<< 'abc a.c'
+sed 's/a{2}/X/' <<< 'aa a{2}'
+sed 's/a\{2\}/X/' <<< 'aa a{2}'
+sed -E 's/a{2}/X/' <<< 'aa a{2}'
+sed 's/*/S/' <<< 'a*b'
+sed 's/^*/S/' <<< '*ab'
+sed 's/[/]/S/' <<< 'a/b'
+sed '2d' a.txt
+sed '2,3d' words.txt
+sed '/apple/d' words.txt
+sed '/apple/,/100/d' words.txt
+sed -n '3,$p' words.txt
+sed -n '$p' words.txt
+sed -n '1~3p' words.txt
+sed -n '0~4p' words.txt
+sed -n '2,+2p' words.txt
+sed -n '/cherry/,+1p' words.txt
+sed -n '3,~4p' words.txt
+sed -n '0,/apple/p' words.txt
+sed -n '1,/apple/p' words.txt
+sed '2!d' a.txt
+sed '/line2/!s/line/X/' a.txt
+sed -n '/[0-9]/{s/^/N:/;p}' words.txt
+sed '1{h;d};2{G}' a.txt
+sed -n 'h;n;G;p' words.txt
+sed '$!N;s/\n/+/' words.txt
+sed -n '$!N;P;D' a.txt
+sed 'N;N;s/\n/,/g' words.txt
+sed '1!G;h;$!d' a.txt
+sed = a.txt
+sed -n '$=' words.txt
+sed '2i\inserted' a.txt
+sed '2a appended' a.txt
+sed '2c changed' a.txt
+sed '2,3c changed' words.txt
+printf '1a\\\nfirst\\\nsecond\n' > ml.sed; sed -f ml.sed a.txt
+sed '$a end' a.txt
+sed 'y/abc/xyz/' <<< 'aabbcc'
+sed 'y/\n/ /' <<< 'x'
+sed -n l <<< $'tab\there\x01'
+sed 2q a.txt; echo $?
+sed '2q5' a.txt; echo $?
+sed 2Q a.txt
+sed ':a;s/^\(.\{1,6\}\)$/ \1/;ta' a.txt
+sed -n '/2/{=;p}' a.txt
+sed 's/x/y/;t;s/l/L/' <<< 'xl'
+sed 's/x/y/;T;s/l/L/' <<< 'xl'
+sed -e 's/1/one/' -e 's/2/two/' a.txt
+printf 's/1/ONE/\ns/3/THREE/\n' > script.sed; sed -f script.sed a.txt
+sed -n '/1/p;/3/p' a.txt
+printf '/1/{\ns/l/L/\n}\n' > br.sed; sed -f br.sed a.txt
+sed 's/1/X/w out.txt' a.txt; cat out.txt
+sed 'r a.txt' <<< 'x'
+sed '1r nothere' a.txt
+cp a.txt e.txt; sed -i 's/line/L/' e.txt; cat e.txt
+cp a.txt e.txt; sed -i.bak 's/line/L/' e.txt; cat e.txt e.txt.bak
+cp a.txt e1; cp b.txt e2; sed -i '1d' e1 e2; cat e1 e2
+sed -s -n '$p' a.txt b.txt
+sed -n '$p' a.txt b.txt
+sed 'F' a.txt | head -2
+printf 'a\nb' | sed 's/b/B/'
+printf 'a\nb' | sed -n p
+printf 'x\0y\0' | sed -z 's/^/>/' | tr '\0' '\n'
+sed 'z;s/^$/empty/' a.txt
+sed --posix 's/a/b/' <<< a
+sed -n '/LINE/Ip' b.txt
+sed 's/a/b/;s//c/' <<< 'aaa'
+sed 'p' nothere a.txt; echo $?
+sed 'k' a.txt; echo $?
+sed 's/a/b' a.txt; echo $?
+sed 'b nolabel' a.txt; echo $?
+sed; echo $?

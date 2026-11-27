@@ -55,6 +55,7 @@ struct ip_mreq {
 
 #define IP_TOS              1
 #define IP_TTL              2
+#define IP_RECVTTL          12      // recvmsg で受け取った TTL を知らせる（cmsg の IP_TTL。ping）
 #define IP_MULTICAST_TTL    33
 #define IP_ADD_MEMBERSHIP   35
 

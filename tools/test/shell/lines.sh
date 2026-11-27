@@ -144,3 +144,9 @@ env -- EV=2 sh -c 'echo $EV' >> o.txt; env true; echo $? >> o.txt
 { sh -c 'ls /nonexist_monocs' 2> ie.txt; } > /dev/null 2>&1; wc -l < ie.txt >> o.txt
 { sh -c 'echo inner' > io.txt; } > /dev/null; cat io.txt >> o.txt
 i=0; : > long.sh; while [ $i -lt 300 ]; do echo "x=$i; y=\$((x * 2)); [ \$y -ge 0 ] && : ; echo \"\$x\" > /dev/null" >> long.sh; i=$((i+1)); done; echo 'echo last $x $y' >> long.sh; sh long.sh >> o.txt; echo long $? >> o.txt
+{ echo ga; echo gb | cat; echo gc; } > grp.txt; cat grp.txt >> o.txt
+sh -c 'echo before; exit 3; echo after' >> o.txt; echo sh $? >> o.txt
+( echo in; exit 4; echo no ) >> o.txt; echo sub $? >> o.txt
+x=$(echo a; exit 5; echo b); echo cs $? $x >> o.txt
+printf 'f() { echo f; exit 6; }\nf\necho no\n' > ex.sh; sh ex.sh >> o.txt; echo script $? >> o.txt
+for i in 1 2; do sh -c "exit $i"; echo loop $? >> o.txt; done

@@ -41,6 +41,8 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/softuart.sh` | `softuart/sutest.c`（/usr/lib/softuart）と `softuart` コマンドの使い方（引数の誤り、ブレーク、時間切れ、空いたコアがないとき）。QEMU は 2 つのコアの時間が合わないので、受けたものの正しさは見ない。実機は `run -lsoftuart -lgpio /tmp/sutest.c hw`（線なし。TX と RX を同じ GPIO5 にして、9600・38400・115200bps で 256 種類の値を送って受け、送る時間も確かめる） | QEMU（先に `make sdimage`） |
 | `sh tools/test/pwm.sh` | `pwm/pwmtest.c`（/usr/lib/pwm）と `pwm` コマンドの引数・ピン・クロックマネージャーの設定（QEMU は PWM そのものを真似ていない。CPRMAN は真似ている）。実機は `run -lpwm -lgpio /tmp/pwmtest.c hw`（何もつながない。割り込みを止めてピンの値を読み続け、周波数・High の割合・サーボのパルス・極性・同じチャンネルの 2 本・duty 0 と 1 を測る） | QEMU（先に `make sdimage`） |
 | `sh tools/test/pthread.sh` | `pthread/pthtest.c`（戻り値・mutex・条件変数・once・key・バリア・rwlock・時間切れ・detach など）を Linux（gcc -pthread）と比べる。スレッドの exit(5)・例外 139・空いたコアより多く作ると EAGAIN | QEMU（先に `make sdimage`） |
+| `sh tools/test/coreutils/run.sh [NAME…]` | /usr/bin のコマンド（bin/*.c）を Pi 5 の gcc でコンパイルし、GNU の本物（・iputils・procps・netcat-openbsd）と標準出力と終了の値を比べる（`cases/NAME.txt` の 1 行が 1 つ。`NAME.expect` があればそれと比べる: xxd） | Linux |
+| `sh tools/test/coreutils/monocs.sh` | 同じ試験を QEMU の Monocs のシェルで動かして GNU と比べる（bash にしかない書き方・FAT と違う結果の行は飛ばす） | QEMU（先に `make sdimage`） |
 | `sh tools/test/netapi.sh` | `netapi.c`: ソケット・getaddrinfo・inet_*・select・poll・alarm のうち、相手のいらないもの | 実機（QEMU は USB の機器がなくネットワークが動かない） |
 | `python3 tools/test/sockets/run.py [WEB_HOST]` | Pi 5 を相手に: TCP の 1MB のエコー、待たない connect、断られる、UDP と時間切れ、DNS と HTTP、select のサーバーに 3 つ同時 | 実機と Pi 5 |
 

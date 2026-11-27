@@ -14,6 +14,8 @@
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
+#include "lwip/udp.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/timeouts.h"
 #include "netif/ethernet.h"
 #include "../drivers/timer.h"
@@ -26,6 +28,7 @@ static struct netif wifi_netif;
 static bool ready, wifi_attached;
 static uint64_t rx_frames, tx_frames, rx_nomem, tx_fail;
 static uint64_t wifi_rx_frames, wifi_tx_frames, wifi_tx_fail;
+static uint64_t rx_bytes, tx_bytes, wifi_rx_bytes, wifi_tx_bytes;   // ip -s link
 
 // ---- ロック ----
 
@@ -78,6 +81,7 @@ static err_t usb_linkoutput(struct netif *netif, struct pbuf *p)
         return ERR_IF;
     }
     tx_frames++;
+    tx_bytes += p->tot_len;
     return ERR_OK;
 }
 
@@ -106,6 +110,7 @@ void net_input(const uint8_t *frame, uint32_t len)
     } else {
         pbuf_take(p, frame, (u16_t)len);
         rx_frames++;
+        rx_bytes += len;
         if (usb_netif.input(p, &usb_netif) != ERR_OK)
             pbuf_free(p);
     }
@@ -141,6 +146,7 @@ static err_t wifi_linkoutput(struct netif *netif, struct pbuf *p)
         return ERR_IF;
     }
     wifi_tx_frames++;
+    wifi_tx_bytes += p->tot_len;
     return ERR_OK;
 }
 
@@ -170,6 +176,7 @@ static void wifi_rx(const uint8_t *frame, uint32_t len)
     } else {
         pbuf_take(p, frame, (u16_t)len);
         wifi_rx_frames++;
+        wifi_rx_bytes += len;
         if (wifi_netif.input(p, &wifi_netif) != ERR_OK)
             pbuf_free(p);
     }
@@ -315,4 +322,100 @@ void net_status(void)
         printf("net: wifi %s, rx %llu frames, tx %llu frames (failed %llu)\n", ipaddr_ntoa(&wifi_netif.ip_addr),
                (unsigned long long)wifi_rx_frames, (unsigned long long)wifi_tx_frames,
                (unsigned long long)wifi_tx_fail);
+}
+
+// ---- 口の様子（monocs_netif_list。/usr/bin/ip。2026-11-27）----
+
+static void netif_info(monocs_netif *o, struct netif *n, const char *name, int kind, bool link, uint64_t rx,
+                       uint64_t tx, uint64_t txerr, uint64_t drop, uint64_t rxb, uint64_t txb)
+{
+    memset(o, 0, sizeof(*o));
+    snprintf(o->name, sizeof o->name, "%s", name);
+    o->kind = kind;
+    memcpy(o->mac, n->hwaddr, 6);
+    o->mtu = n->mtu;
+    o->up = netif_is_up(n);
+    o->link = link && netif_is_link_up(n);
+    o->dhcp = kind == NET_IF_WIFI && dhcp_supplied_address(n);
+    o->is_default = netif_default == n;
+    o->addr = ip4_addr_get_u32(netif_ip4_addr(n));
+    o->netmask = ip4_addr_get_u32(netif_ip4_netmask(n));
+    o->gw = ip4_addr_get_u32(netif_ip4_gw(n));
+    o->rx_packets = rx;
+    o->tx_packets = tx;
+    o->tx_errors = txerr;
+    o->rx_dropped = drop;
+    o->rx_bytes = rxb;
+    o->tx_bytes = txb;
+}
+
+bool net_ready(void)
+{
+    return ready;
+}
+
+int net_netif_list(monocs_netif *out, int max)
+{
+    if (!ready || !out || max <= 0)
+        return 0;
+    uint64_t daif = net_lock();
+    int n = 0;
+    // USB の線がつながっている = ホストがデータのインターフェースを使っている（ECM の代替設定 1）
+    netif_info(&out[n++], &usb_netif, "usb0", NET_IF_USB, usb_eth_active(), rx_frames, tx_frames, tx_fail,
+               rx_nomem, rx_bytes, tx_bytes);
+    if (wifi_attached && n < max)
+        netif_info(&out[n++], &wifi_netif, "wlan0", NET_IF_WIFI, true, wifi_rx_frames, wifi_tx_frames,
+                   wifi_tx_fail, 0, wifi_rx_bytes, wifi_tx_bytes);
+    net_unlock(daif);
+    return n;
+}
+
+// ---- 接続の一覧（monocs_netconn_list。/usr/bin/ss。2026-11-27）----
+
+static void conn_tcp(monocs_netconn *o, const struct tcp_pcb *p)
+{
+    memset(o, 0, sizeof(*o));
+    o->proto = 6;
+    o->state = (int)p->state;
+    o->laddr = ip4_addr_get_u32(ip_2_ip4(&p->local_ip));
+    o->raddr = ip4_addr_get_u32(ip_2_ip4(&p->remote_ip));
+    o->lport = p->local_port;
+    o->rport = p->remote_port;
+    o->sendq = p->snd_lbb - p->lastack;
+}
+
+int net_netconn_list(monocs_netconn *out, int max)
+{
+    if (!ready || !out || max <= 0)
+        return 0;
+    uint64_t daif = net_lock();
+    int n = 0;
+    for (struct tcp_pcb_listen *l = tcp_listen_pcbs.listen_pcbs; l && n < max; l = l->next) {
+        monocs_netconn *o = &out[n++];
+        memset(o, 0, sizeof(*o));
+        o->proto = 6;
+        o->state = (int)LISTEN;
+        o->laddr = ip4_addr_get_u32(ip_2_ip4(&l->local_ip));
+        o->lport = l->local_port;
+#if TCP_LISTEN_BACKLOG
+        o->sendq = l->backlog;
+        o->recvq = l->accepts_pending;
+#endif
+    }
+    for (struct tcp_pcb *p = tcp_active_pcbs; p && n < max; p = p->next)
+        conn_tcp(&out[n++], p);
+    for (struct tcp_pcb *p = tcp_tw_pcbs; p && n < max; p = p->next)
+        conn_tcp(&out[n++], p);
+    for (struct udp_pcb *u = udp_pcbs; u && n < max; u = u->next) {
+        monocs_netconn *o = &out[n++];
+        memset(o, 0, sizeof(*o));
+        o->proto = 17;
+        o->state = MONOCS_TCP_CLOSED;
+        o->laddr = ip4_addr_get_u32(ip_2_ip4(&u->local_ip));
+        o->raddr = ip4_addr_get_u32(ip_2_ip4(&u->remote_ip));
+        o->lport = u->local_port;
+        o->rport = u->remote_port;
+    }
+    net_unlock(daif);
+    return n;
 }

@@ -93,6 +93,7 @@ void monocs_sha256(const void *data, size_t len, uint8_t out[32]);   // SHA-256�
 size_t monocs_klog_read(char *buf, size_t size);  // カーネルの記録（dmesg と同じもの。古いものから。写したバイト数）
 bool monocs_console_hangup(void);         // シェルで exit・logout が打たれたら true（1 回だけ）。出力を送り切ってから接続を閉じる
 #include "monocs_sysstat.h"     // monocs_sysstat（システムの様子。/bin/top）
+#include "monocs_netinfo.h"     // monocs_netif_list（ネットワークの口。/usr/bin/ip）
 // シェルの 1 行を動かしてもらう（サービスから。sshd の exec。os/kernel/rexec.c）。シェルがプロンプトで入力を待つ間に
 // 動かす（コマンドの実行中なら、終わるまで待つ）。同時に 1 つ。cd・変数は終わったら戻る
 int monocs_rexec_start(const char *cmd);  // 頼む（0 = 受け付けた、-1 = ほかの行を動かしている・長すぎる（8KB まで））

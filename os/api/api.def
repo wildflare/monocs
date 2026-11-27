@@ -19,7 +19,7 @@ API(remove) API(rename) API(perror) API(setvbuf) API(setbuf)
 // stdlib.h
 API(malloc) API(calloc) API(realloc) API(free)
 API(atoi) API(atol) API(atoll) API(atof)
-API(strtol) API(strtoul) API(strtoll) API(strtoull) API(strtod) API(strtold) API(strtof)
+API(strtol) API(strtoul) API(strtoll) API(strtoull) API(strtoimax) API(strtoumax) API(strtod) API(strtold) API(strtof)
 API(abs) API(labs) API(llabs) API(div) API(ldiv) API(lldiv)
 API(qsort) API(bsearch) API(rand) API(srand)
 API_AS(system, shell_system) API_AS(exit, app_exit_with_handlers) API(_Exit) API(abort) API_AS(atexit, app_atexit) API(getenv)
@@ -81,7 +81,8 @@ API(__locale_mb_cur_max)
 
 // Linux のプログラムがよく使う関数（2026-11-14）。picolibc のもの（宣言がヘッダーの規格の条件で隠れるものは
 // API_EXT）と、Monocs のもの（環境変数: os/libc/env.c、usleep: posix.c、glob: os/libc/glob.c）
-API(getopt) API_EXT(getopt_long) API_EXT(getopt_long_only) API(optarg) API(optind) API(opterr) API(optopt)
+API_AS(getopt, app_getopt) API_AS(getopt_long, app_getopt_long) API_AS(getopt_long_only, app_getopt_long_only)  // 「-」だけの語を glibc と同じに（os/libc/posix.c）
+API(optarg) API(optind) API(opterr) API(optopt)
 API_AS(setenv, app_setenv) API_AS(unsetenv, app_unsetenv) API_AS(putenv, app_putenv)
 API(sleep) API(usleep)
 API(strsep) API(stpcpy) API(stpncpy) API(strlcpy) API(strlcat) API_EXT(memmem) API_EXT(memrchr)
@@ -115,6 +116,7 @@ API_EXT(iswctype) API_EXT(wctype) API_EXT(towlower) API_EXT(towupper) API_EXT(to
 API_EXT(socket) API_EXT(bind) API_EXT(listen) API_EXT(accept) API_EXT(accept4) API_EXT(connect)
 API_EXT(send) API_EXT(recv) API_EXT(sendto) API_EXT(recvfrom) API_EXT(shutdown)
 API_EXT(getsockname) API_EXT(getpeername) API_EXT(setsockopt) API_EXT(getsockopt)
+API_EXT(sendmsg) API_EXT(recvmsg) API_EXT(readv) API_EXT(writev) API_EXT(uname)
 API_EXT(getaddrinfo) API_EXT(freeaddrinfo) API_EXT(gai_strerror) API_EXT(getnameinfo) API_EXT(gethostbyname)
 API_EXT(getservbyname) API_EXT(getservbyport) API_EXT(hstrerror) API_EXT(h_errno)
 API_EXT(inet_pton) API_EXT(inet_ntop) API_EXT(inet_aton) API_EXT(inet_addr) API_EXT(inet_ntoa)
@@ -218,6 +220,8 @@ API_AS(monocs_udp_sendto, udp_api_sendto)
 API_AS(monocs_udp_recvfrom, udp_api_recvfrom)
 API_AS(monocs_udp_close, udp_api_close)
 API_AS(monocs_resolve, dns_api_resolve)      // 名前から IP アドレス（os/net/dns_api.c）
+API_AS(monocs_netif_list, net_netif_list)    // 口の様子（os/net/net.c。/usr/bin/ip）
+API_AS(monocs_netconn_list, net_netconn_list)    // 接続の一覧（/usr/bin/ss）
 API_AS(monocs_wifi_auto_poll, wifi_auto_poll)    // 内蔵 Wi-Fi の自動の接続を少し進める（services/wifid.c。os/drivers/wifi_auto.c）
 API_AS(monocs_set_timezone, clock_set_tz)    // タイムゾーン（UTC からの分。os/kernel/clock.c）
 API_AS(monocs_clock_known, clock_known)      // 日時が設定されたか

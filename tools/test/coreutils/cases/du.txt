@@ -1,0 +1,11 @@
+du d | sort -k2
+du -a d | sort -k2
+du -s d
+du -sb d/sub/f2.h d/f1.c
+du -ab d | sort -k2
+du -c d/f1.c d/zero.txt
+du -h -s d
+du -d 1 d | sort -k2
+du --apparent-size -a d/sub | sort -k2
+du nothere; echo $?
+du -as d; echo $?

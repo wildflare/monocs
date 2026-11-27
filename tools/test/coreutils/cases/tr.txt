@@ -1,0 +1,21 @@
+echo 'Hello World' | tr a-z A-Z
+echo 'Hello World' | tr '[:lower:]' '[:upper:]'
+echo 'Hello World' | tr '[:upper:]' '[:lower:]'
+echo 'hello   world' | tr -s ' '
+echo 'hello world' | tr -d lo
+echo 'hello 123 world' | tr -cd '[:digit:]\n'
+echo 'aabbccdd' | tr -s 'a-c'
+echo 'abcdef' | tr 'a-f' 'xy'
+echo 'abcdef' | tr -t 'a-f' 'xy'
+echo 'a.b.c' | tr . '\n'
+printf 'tab\there\n' | tr '\t' ' '
+echo 'hello' | tr 'a-z' '[x*]'
+echo 'hello' | tr 'a-z' '[x*3]y'
+echo 'aaa bbb' | tr -ds a b
+echo 'abc' | tr -c a X
+echo 'x' | tr '\101' '\102'; echo 'A' | tr '\101' '\102'
+cat words.txt | tr -s '\n' ','
+echo hi | tr; echo $?
+echo hi | tr a; echo $?
+echo hi | tr '[:foo:]' x; echo $?
+echo hi | tr z-a x; echo $?

@@ -591,14 +591,29 @@ static int cmd_recv(int argc, char **argv)
 static int last_status;     // $?（最後に動かしたパイプライン・コマンドの置き換えの終了の値）
 static bool ret_pending;        // return が呼ばれた
 static int ret_status;
+static bool exit_pending;       // 入れ子のシェルの中で exit が呼ばれた（その入れ子を終える）
+static int exit_status;
+static int nest;                // system()・sh・$(...)・ssh の exec の入れ子の深さ（一時ファイルの名前も分ける）
+static int subshell_depth;      // ( … ) の深さ
+
+// 入れ子のシェルの終わり: exit が呼ばれていたら、その値にして印を消す
+static int take_exit(int status)
+{
+    if (!exit_pending)
+        return status;
+    exit_pending = false;
+    return exit_status;
+}
 
 static int cmd_exit(int argc, char **argv)
 {
-    if (rexec_running()) {
-        // ssh の exec の行の中: 行を終わらせ、その終了の値にする（ssh host 'exit 3' は 3。bash と同じ）
-        ret_status = argc > 1 ? atoi(argv[1]) & 0xFF : last_status;
-        ret_pending = true;
-        return ret_status;
+    if (rexec_running() || nest > 0 || subshell_depth > 0) {
+        // 入れ子のシェル（ssh の exec の行、system()、sh FILE・sh -c、$(...)、( … )）の中: そのシェルを終わらせ、
+        // その終了の値にする（ssh host 'exit 3'・system("exit 3")・sh -c 'exit 3' は 3。bash と同じ。2026-11-27 に
+        // system()・sh・$(...)・( … ) も。前は「system console」と出して 0 だった）
+        exit_status = argc > 1 ? atoi(argv[1]) & 0xFF : last_status;
+        exit_pending = true;
+        return exit_status;
     }
     if (contap_request_hangup())
         printf("logout\n");
@@ -1724,7 +1739,6 @@ static int shell_status;    // シェルが最後に動かした行の終了の�
 #define MAX_WORDS   65536
 #define MAX_STAGES  8
 #define MAX_NODES   512
-static int nest;    // system()・$(...) の入れ子の深さ（一時ファイルの名前を分ける）
 
 // ---- シェルの変数（export していないもの。NAME=値 だけの行）----
 
@@ -3318,7 +3332,7 @@ static char *capture(const char *cmd)
     if (console_redirect_push()) {
         if (console_redirect_out(path, false) && console_redirect_push()) {
             nest++;
-            st = run_text(cmd);
+            st = take_exit(run_text(cmd));
             nest--;
             console_redirect_pop();
         }
@@ -4401,7 +4415,8 @@ int run_command(int argc, char **argv)
         return commands[i].fn(argc, argv);
     char path[LINE_MAX_LEN];
     if (find_app(argv[0], path, sizeof(path))) {
-        argv[0] = path;     // プログラムには、パスを argv[0] として渡す
+        // argv[0] は打った名前のまま（Linux のシェルと同じ: awk のエラーの文は「awk: …」。2026-11-27 まではパスを
+        // 渡していて「/usr/bin/awk: …」になった）。プログラムの場所は path で渡す
         return slimcc_run_source(path, nullptr, nullptr, argc, argv);   // ソースならその場でコンパイル（キャッシュあり）
     }
     fprintf(stderr, "%s: コマンドがありません（help で一覧）\n", argv[0]);
@@ -4426,7 +4441,7 @@ static uint32_t intr_mark;      // この行を始めたときの、アプリの
 // 止められるように）、Ctrl-C で止められたアプリ（130・131。bash と同じく、行の残りも動かさない）
 static bool stop_now(void)
 {
-    return brk_count || cont_count || ret_pending || uart_shell_interrupts() != intr_mark || last_status == 130 ||
+    return brk_count || cont_count || ret_pending || exit_pending || uart_shell_interrupts() != intr_mark || last_status == 130 ||
            last_status == 131;
 }
 
@@ -4749,7 +4764,9 @@ static int exec_compound(Parser *P, Node *n)
         shell_save(&saved, true, true);
         int depth = loop_depth;
         loop_depth = 0;
-        status = exec_node(P, n->l);
+        subshell_depth++;
+        status = take_exit(exec_node(P, n->l));
+        subshell_depth--;
         loop_depth = depth;
         brk_count = cont_count = 0;
         shell_restore(&saved);
@@ -4952,7 +4969,7 @@ static int cmd_sh(int argc, char **argv)
     int depth = func_depth;
     func_depth = 0;
     nest++;
-    int status = run_text(text);
+    int status = take_exit(run_text(text));
     nest--;
     func_depth = depth;
     ret_pending = false;
@@ -5354,7 +5371,7 @@ int shell_system_redirect(const char *cmd, const char *in_path, const char *out_
             ShellSaved vars;
             shell_save(&vars, false, false);  // export していない変数は子に見えない（環境変数は env_app_end が戻す）
             nest++;
-            status = run_line(cmd);
+            status = take_exit(run_line(cmd));
             nest--;
             shell_restore(&vars);
             last_status = outer_status;
@@ -5409,12 +5426,9 @@ static void shell_rexec_poll(void)
         console_redirect_rexec();
         if (console_redirect_push()) {
             nest++;
-            st = run_text(cmd);
+            st = take_exit(run_text(cmd));      // exit N
             nest--;
-            if (ret_pending) {      // exit N
-                st = ret_status;
-                ret_pending = false;
-            }
+            ret_pending = false;
             fflush(stdout);
             fflush(stderr);
             console_redirect_pop();

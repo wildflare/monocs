@@ -1,0 +1,15 @@
+printf 'Hello World\n' | xxd
+printf '#include <stdio.h>\nint main(void) { return 0; }\n' | xxd
+printf 'Hello World\n' | xxd -p
+printf 'Hello World\n' | xxd -l 5
+printf 'Hello World\n' | xxd -s 6
+printf 'Hello World\n' | xxd -c 8
+printf 'Hello World\n' | xxd -g 1
+printf 'Hello World\n' | xxd -g 4
+printf '\x00\x7f\xff' | xxd -u
+printf 'ABC' | xxd -i
+printf 'ABC' > abc.bin; xxd -i abc.bin
+printf 'Hello World\n' | xxd -p | xxd -r -p
+printf 'Hello World\n' | xxd | xxd -r
+seq 1 50 > s; xxd s | xxd -r | cmp - s; echo $?
+seq 1 50 > s; xxd -p s | xxd -r -p | cmp - s; echo $?

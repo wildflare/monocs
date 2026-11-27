@@ -12,6 +12,8 @@ void usb_handle_irq(void);
 #define USB_ETH_HOST_MAC_STR "026E65776F01"
 // イーサネットのフレームを送る（ホストが使っていない・待ち行列がいっぱいなら false）。どのコアからも呼べる
 bool usb_eth_send(const void *frame, uint32_t len);
+// ホストが USB イーサネットを使っている（データのインターフェースが代替設定 1。ip の LOWER_UP）
+bool usb_eth_active(void);
 
 // 送信中の分を送り終えてから、ホストから切り離す（再起動の前に。ホストがすぐに切断に気づく）
 void usb_disconnect(void);

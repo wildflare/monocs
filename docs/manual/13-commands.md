@@ -80,6 +80,17 @@
 | `tar x\|t [v] [f FILE] [-C DIR] [--strip-components=N]` | tar の展開・一覧（gzip も。作る c はない） |
 | `gunzip [-c] [-k] [-f] FILE…`・`zcat FILE…` | gzip の展開 |
 | `echo [-n] …`・`clear` | 出す・画面を消す |
+| `find [PATH…] [式]` | 探す（`-name`・`-type`・`-size`・`-newer`・`-mtime`・`-maxdepth`・`!`・`-o`・`( )`、`-print0`・`-printf`・`-exec … {} ;`・`+`・`-delete`・`-prune`） |
+| `du [-a] [-s] [-h] [-c] [-b] [-d N] [PATH…]` | 使っている量（SD カードのクラスタの単位。`-b` は中身の大きさ） |
+| `diff [-u\|-U N] [-q] [-r] [-i] [-w] [-b] A B`・`cmp [-s] [-l] A B` | 違いを出す・バイトで比べる |
+| `sort [-nrufbghVM] [-k POS] [-t SEP] [-o FILE]`・`uniq [-c] [-d] [-u] [-i]` | 並べる・続いた同じ行をまとめる |
+| `cut -b\|-c\|-f LIST [-d D]`・`tr [-cds] SET1 [SET2]` | 切り出す・文字を置き換える |
+| `sed [-n] [-E] [-i[SUF]] [-e SCRIPT] [-f FILE]` | 流れの編集（s・d・p・a・i・c・y・N・D・h・G・b・t など、GNU の `\+`・`\?`・`\\|`・`\U` も） |
+| `awk [-F FS] [-v VAR=VAL] [--csv] [-f FILE \| 'PROG'] [FILE…]` | パターンと処理の言語（The One True Awk。UTF-8・CSV も。`/usr/bin/awk` のフォルダ） |
+| `xargs [-0] [-n N] [-L N] [-I R] [-r] [-t] CMD…` | 入力を引数にして動かす（system() で 1 つずつ） |
+| `tee [-a] FILE…`・`xxd [-p] [-i] [-r] [-g N] [-c N] [-l N] [-s N]` | 写しながら保存・16 進で見る（と戻す） |
+| `printf FORMAT [ARG…]`・`seq [-w] [-s SEP] [-f FMT] [A [B]] C`・`sleep N[smhd]…` | 書式付きで出す・数の並び・待つ |
+| `basename`・`dirname`・`realpath [-e\|-m]` | パスの部品 |
 
 ### ネットワーク・守り
 
@@ -87,6 +98,10 @@
 |---|---|
 | `curl [オプション] URL` | HTTP・HTTPS |
 | `host NAME` | DNS で引く |
+| `ip [-br] [-s] addr\|link\|route [dev NAME]` | 口・アドレス・経路（Linux の iproute2 と同じ形。見るだけ） |
+| `ping [-c N] [-i 秒] [-W 秒] [-w 秒] [-s N] [-t TTL] [-q] HOST` | 届くか・往復の時間（Linux の iputils と同じ形） |
+| `nc [-l] [-u] [-z] [-v] [-N] [-q 秒] [-w 秒] [HOST] PORT` | TCP・UDP でつなぐ・待ち受ける（Debian の netcat-openbsd と同じ書き方） |
+| `ss [-t] [-u] [-l] [-a] [-n]` | TCP・UDP の接続と待ち受け（iproute2 の ss と同じ形） |
 | `passwd [-d] [名前]` | Wi-Fi から入るときのパスワード |
 
 ### 様子を見る
@@ -94,6 +109,8 @@
 | コマンド | 意味 |
 |---|---|
 | `top [-b] [-n 回数] [-d 秒]` | コア・メモリ・サービス |
+| `free [-h] [-m] [-b]` | メモリ（procps の free と同じ形。Swap はいつも 0） |
+| `uname [-asnrmo]`・`hostname` | OS と機械の名前（Monocs、monocs、0.1（仮の版）、aarch64） |
 | `watch [-n 秒] [-d] [-t] CMD…` | 何度も動かして表示し直す（Ctrl-C で終わる） |
 
 ### ハードウェア

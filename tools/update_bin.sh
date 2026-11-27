@@ -12,6 +12,8 @@ KEY=${NOS_SSH_KEY:-$HOME/.ssh/id_ecdsa_monocs}
 SFTP="sftp -q -b - -o BatchMode=yes -o IdentitiesOnly=yes -i $KEY monocs@$NOS_HOST"
 $N cmd 'rm -rf /usr/bin.new /usr/sbin.new' > /dev/null
 $N pushdir bin /usr/bin.new | tail -1
+sh tools/awk/mkawk.sh build/awk
+$N pushdir build/awk /usr/bin.new/awk | tail -1
 $N pushdir services /usr/sbin.new | tail -1
 $N cmd 'rm -f /usr/sbin.new/services.txt' > /dev/null
 $SFTP <<SFTP

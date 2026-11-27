@@ -464,6 +464,113 @@ int mkfifo(const char *path, mode_t mode)
     return -1;
 }
 
+// getopt・getopt_long・getopt_long_only（アプリの表。2026-11-27）: picolibc の getopt は「-」だけの語もオプションと
+// みなし、sort - FILE・cmp - FILE などが「知らないオプション」になった（glibc と POSIX では「-」はオプションでない）。
+// 呼ぶ前に「-」だけの語を、- で始まらない目印に置き換え、戻ったら「-」に戻す（optarg が目印なら、それも）
+#include <getopt.h>
+static char dash_mark[] = "\x7f";
+static char dash_str[] = "-";
+
+static void dash_hide(int argc, char *const argv[])
+{
+    char **v = (char **)argv;
+    for (int i = 0; i < argc && v; i++)
+        if (v[i] && v[i][0] == '-' && !v[i][1])
+            v[i] = dash_mark;
+}
+
+static void dash_show(int argc, char *const argv[])
+{
+    char **v = (char **)argv;
+    for (int i = 0; i < argc && v; i++)
+        if (v[i] == dash_mark)
+            v[i] = dash_str;
+    if (optarg == dash_mark)
+        optarg = dash_str;
+}
+
+int app_getopt(int argc, char *const argv[], const char *opts)
+{
+    dash_hide(argc, argv);
+    int r = getopt(argc, argv, opts);
+    dash_show(argc, argv);
+    return r;
+}
+
+int app_getopt_long(int argc, char *const argv[], const char *opts, const struct option *longs, int *idx)
+{
+    dash_hide(argc, argv);
+    int r = getopt_long(argc, argv, opts, longs, idx);
+    dash_show(argc, argv);
+    return r;
+}
+
+int app_getopt_long_only(int argc, char *const argv[], const char *opts, const struct option *longs, int *idx)
+{
+    dash_hide(argc, argv);
+    int r = getopt_long_only(argc, argv, opts, longs, idx);
+    dash_show(argc, argv);
+    return r;
+}
+
+// uname（2026-11-27。<sys/utsname.h>。Linux のプログラム・Makefile が OS を見分けるのに使う）。release は Monocs の版
+// （まだ決めていないので仮の "0.1"）
+#include "../api/include/sys/utsname.h"
+int uname(struct utsname *u)
+{
+    if (!u) {
+        errno = EFAULT;
+        return -1;
+    }
+    memset(u, 0, sizeof(*u));
+    snprintf(u->sysname, sizeof u->sysname, "Monocs");
+    if (gethostname(u->nodename, sizeof u->nodename) != 0)
+        snprintf(u->nodename, sizeof u->nodename, "monocs");
+    snprintf(u->release, sizeof u->release, "0.1");
+    snprintf(u->version, sizeof u->version, "#1 SMP");
+    snprintf(u->machine, sizeof u->machine, "aarch64");
+    snprintf(u->domainname, sizeof u->domainname, "(none)");
+    return 0;
+}
+
+// readv・writev（2026-11-27。<sys/uio.h>）: 1 つずつ read・write する。途中で短くなったらそこまで
+#include "../api/include/sys/uio.h"
+ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
+{
+    if (iovcnt < 0 || iovcnt > UIO_MAXIOV) {
+        errno = EINVAL;
+        return -1;
+    }
+    ssize_t total = 0;
+    for (int i = 0; i < iovcnt; i++) {
+        ssize_t n = read(fd, iov[i].iov_base, iov[i].iov_len);
+        if (n < 0)
+            return total ? total : -1;
+        total += n;
+        if ((size_t)n < iov[i].iov_len)
+            break;
+    }
+    return total;
+}
+
+ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
+{
+    if (iovcnt < 0 || iovcnt > UIO_MAXIOV) {
+        errno = EINVAL;
+        return -1;
+    }
+    ssize_t total = 0;
+    for (int i = 0; i < iovcnt; i++) {
+        ssize_t n = write(fd, iov[i].iov_base, iov[i].iov_len);
+        if (n < 0)
+            return total ? total : -1;
+        total += n;
+        if ((size_t)n < iov[i].iov_len)
+            break;
+    }
+    return total;
+}
+
 // ---- プロセス（2026-11-20、vim）----
 // Monocs にはプロセスがない（同時に動くアプリは 1 つ。別のプログラムは system()・popen で、アプリの中で入れ子に動く）。
 // fork・exec・dup・wait は、Linux のプログラムがつながるように同じ名前で置き、いつも失敗する（ENOSYS）。pipe は

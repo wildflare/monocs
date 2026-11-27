@@ -1,0 +1,31 @@
+find d | sort
+find d -name '*.c' | sort
+find d -iname 'F*.C' | sort
+find d -type d | sort
+find d -type f -size +0 | sort
+find d -size -1 | sort
+find d -size 1 | sort
+find d -size +2c -size -5c | sort
+find d -empty | sort
+find d -maxdepth 1 | sort
+find d -mindepth 2 | sort
+find d -name sub -prune -o -print | sort
+find d \( -name '*.c' -o -name '*.h' \) | sort
+find d ! -type d | sort
+find d -not -name '*.c' -type f | sort
+find d -path '*sub*' | sort
+find d -regex '.*/f[0-9]\.c' | sort
+find d -type f -print0 | tr '\0' '\n' | sort
+find d -type f -printf '%f %s %d %h\n' | sort
+find d -type f -printf '%P\n' | sort
+find d -name '*.c' -exec echo found {} \; | sort
+find d -name '*.c' -exec echo many {} + | tr ' ' '\n' | sort
+find d -type f -exec test -s {} \; -print | sort
+find d -newer a.txt | sort
+find d -mtime -1 -type f | sort
+find d -name f1.c -quit
+cp -r d e; find e -name '*.c' -delete; find e | sort
+find nothere; echo $?
+find d -badopt; echo $?
+find . -maxdepth 1 -name '*.txt' | sort
+find -name 'a.txt'
