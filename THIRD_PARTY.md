@@ -5,6 +5,9 @@ Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）
 BearSSL は SD カードの `/usr/lib/bearssl`、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
+エディタ mi は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
+イメージを作るときに、Makefile の `MI_SRC` のフォルダから写します。リポジトリには入れていないので、そのフォルダがなければ mi の入らないイメージになります。
+
 | もの | 場所 | ライセンス | ライセンスの文 |
 |---|---|---|---|
 | slimcc（コンパイラ slimcc-a64 の元） | `cc/`（書き換えたもの）、`third_party/slimcc`（元のまま） | MIT（Copyright (c) 2019 Rui Ueyama、2023-2026 Hsiang-Ying Fu） | `cc/LICENSE` |

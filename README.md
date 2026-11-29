@@ -48,6 +48,22 @@ make sdimage     # SD カードのイメージ build/sdcard.img を作る
 
 `build/sdcard.img` か配っているイメージを SD カードに書き込み、Zero 2 W の「USB」と書かれた内側の端子を PC につなぎます。電源もこの端子から入ります。
 PC からは USB シリアルと USB イーサネットに見えます。Monocs のアドレスは 192.168.7.2 なので、PC の側には 192.168.7.1 を付けます。
+
+イメージには、ソースを書くためのエディタ mi も入っています（`mi FILE.c`。保存は Ctrl-S、終了は Ctrl-Q、Esc でメニュー）。
+
+いちばん簡単な入り方は telnet です。USB からつないだときは、パスワードも鍵も要らず、そのままシェルになります。
+
+```sh
+telnet 192.168.7.2
+```
+
+ssh でも、USB からならパスワードなしで入れます。ホスト鍵は最初の起動で作られるので、カードを書き直すたびに変わります。
+
+```sh
+ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2
+```
+
+USB シリアルなら `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` です。終えるときは Ctrl-A、Ctrl-X を押します。
 詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
 
 ## 文書

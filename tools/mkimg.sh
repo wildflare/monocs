@@ -64,6 +64,17 @@ done
 # awk（The One True Awk。third_party/awk の文法から作ったものと一緒に、フォルダ /usr/bin/awk。tools/awk/mkawk.sh）
 sh tools/awk/mkawk.sh build/awk
 mcopy -s -i "$PART" build/awk ::/usr/bin/
+# エディタ mi（作者の別のプロジェクト、MIT）。ソースのフォルダ MI_SRC の .c・.h・Makefile・LICENSE を /usr/bin/mi に入れる。
+# なければ入れない（イメージはできる）
+MI_SRC=${MI_SRC:-$HOME/dev/tools/mini-editor}
+if [ -f "$MI_SRC/Makefile" ] && [ -f "$MI_SRC/LICENSE" ]; then
+    rm -rf build/mi && mkdir -p build/mi
+    cp "$MI_SRC"/Makefile "$MI_SRC"/LICENSE "$MI_SRC"/*.c "$MI_SRC"/*.h build/mi/
+    rm -f build/mi/test_*.c
+    mcopy -s -i "$PART" build/mi ::/usr/bin/
+else
+    echo "mkimg: mi のソース（$MI_SRC）がないので、mi は入れません" >&2
+fi
 mcopy -i "$PART" services/*.c ::/usr/sbin/
 for d in services/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/sbin/
