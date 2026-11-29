@@ -21,7 +21,7 @@ The manual and the other documents are in Japanese. This README is the English s
 - **Speed first**: The shell is ready about 1.5 seconds after the kernel starts, and ssh over Wi-Fi works after about 6 seconds. Small programs compile in around 0.1 seconds.
 - **A simple design**: Only one application runs at a time. Ordinary applications run in the same address space and at the same privilege level as the OS, and call OS functions directly instead of going through system calls. One of the four cores is reserved for background services, so an application gets the other cores to itself.
 - **Feels like Linux**: A bash-like shell, plus a C library, terminal, sockets, pthreads and OpenMP that you use the same way as on Linux. Lua, SQLite, vim and QuickJS run on it from unmodified source.
-- **Use it over a connection**: USB serial and USB Ethernet, UART, the built-in Wi-Fi, SSH (with sftp, scp and sshfs), telnet, and HTTP/HTTPS (curl).
+- **Built for remote use**: Connect over USB serial and USB Ethernet, UART, the built-in Wi-Fi, SSH (with sftp, scp and sshfs), telnet, and HTTP/HTTPS (curl).
 - **Electronics**: Commands and libraries for GPIO, I2C, SPI, a software UART and PWM.
 - **Experiment: a sandbox and a C Web**: An experimental way to try C programs written by other people safely. A program started with `sandbox FILE.c` can only do a few things, such as writing to the screen and reading keys; it cannot touch files, the network or the hardware.
   On top of this, there is a small experimental web where each page is a C program instead of HTML. Open one with `cweb URL` and follow links to other pages. A page is checked for changes before it runs. See [docs/cweb.md](docs/cweb.md) (in Japanese).
@@ -86,4 +86,4 @@ The compiler slimcc-a64 is a rework for AArch64 of [slimcc](https://github.com/f
 
 ## Author
 
-asamizu ([wildflare](https://github.com/wildflare) on GitHub). Built together with Claude by Anthropic.
+asamizu ([wildflare](https://github.com/wildflare) on GitHub), developed together with Claude by Anthropic.
