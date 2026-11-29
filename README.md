@@ -7,7 +7,7 @@ The documentation is in Japanese.
 
 ```
 $ ssh monocs
-/root> mi hello.c          # エディタで書く
+/root> mi hello.c          # ミニエディタ mi で書く
 /root> run hello.c         # その場でコンパイルして動かす。2 回目からはキャッシュを使う
 Hello, Monocs!
 /root> gpio readall        # 40 ピンの GPIO の様子
@@ -49,7 +49,8 @@ make sdimage     # SD カードのイメージ build/sdcard.img を作る
 `build/sdcard.img` か配っているイメージを SD カードに書き込み、Zero 2 W の「USB」と書かれた内側の端子を PC につなぎます。電源もこの端子から入ります。
 PC からは USB シリアルと USB イーサネットに見えます。Monocs のアドレスは 192.168.7.2 なので、PC の側には 192.168.7.1 を付けます。
 
-イメージには、ソースを書くためのエディタ mi も入っています（`mi FILE.c`。保存は Ctrl-S、終了は Ctrl-Q、Esc でメニュー）。
+イメージには、作者が作ったミニエディタ mi（mini editor）も入っています。端末で動く小さなテキストエディタで、Monocs の上でソースを書くのに使えます。
+`mi FILE.c` で開き、保存は Ctrl-S、終了は Ctrl-Q です。Esc でメニューが出ます。
 
 いちばん簡単な入り方は telnet です。USB からつないだときは、パスワードも鍵も要らず、そのままシェルになります。
 
