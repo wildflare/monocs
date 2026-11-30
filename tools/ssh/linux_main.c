@@ -125,6 +125,21 @@ void monocs_console_input(const void *p, int n)
         perror("pty write");
 }
 
+// 入るだけ渡す（擬似端末が受け取った分）
+int monocs_console_input_some(const void *p, int n)
+{
+    if (pty_fd < 0)
+        return n;
+    ssize_t r = write(pty_fd, p, (size_t)n);
+    return r > 0 ? (int)r : 0;
+}
+
+// 止めるキーで入力を捨てた回数（Linux の擬似端末が自分で捨てるので、ここでは数えない）
+unsigned monocs_console_input_flushes(void)
+{
+    return 0;
+}
+
 // シェルで exit が打たれた: ここでは、擬似端末の上のシェルが終わったら
 bool monocs_console_hangup(void)
 {

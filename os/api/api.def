@@ -234,6 +234,8 @@ API_AS(monocs_console_open, contap_open)     // コンソールの写し（os/ke
 API_AS(monocs_console_close, contap_close)
 API_AS(monocs_console_read, contap_read)
 API_AS(monocs_console_input, contap_input)
+API_AS(monocs_console_input_some, contap_input_some)  // 入りきらない分は残す（送り手を待たせる）
+API_AS(monocs_console_input_flushes, contap_input_flushes)
 API_AS(monocs_console_set_size, contap_set_size)
 API_AS(monocs_console_hangup, contap_hangup)  // シェルで exit が打たれた（接続を閉じる）
 API_AS(monocs_console_remote, contap_active)  // telnet・ssh でつないでいるか（httpd の /.status）

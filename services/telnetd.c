@@ -153,13 +153,53 @@ static void login_input(const char *p, int n)
     }
 }
 
+// シェルの受信バッファに入りきらない入力をためる。たまっている間は TCP を読まないので、送り手（大きな貼り付け）は待つ。
+// 止めるキー（Ctrl-C・Ctrl-\\）がアプリに効いてカーネルが読まれていない入力を捨てたら、たまりも捨てる
+static char pend[64 * 1024];
+static int pend_len;
+static unsigned pend_flushes;
+
+static bool pend_flush_seen(void)
+{
+    unsigned f = monocs_console_input_flushes();
+    if (f == pend_flushes)
+        return false;
+    pend_flushes = f;
+    pend_len = 0;
+    return true;
+}
+
+// ためた入力を、入るだけシェルに渡す。何か渡したら true
+static bool pump_input(void)
+{
+    if (login_state != L_SHELL || pend_len == 0)
+        return false;
+    int k = monocs_console_input_some(pend, pend_len);
+    if (pend_flush_seen() || k <= 0)
+        return k > 0;
+    memmove(pend, pend + k, (size_t)(pend_len - k));
+    pend_len -= k;
+    return true;
+}
+
 // 受け取った文字を、シェル（コンソール）かログインに渡す
 static void deliver(const char *p, int n)
 {
-    if (login_state == L_SHELL)
-        monocs_console_input(p, n);
-    else
+    if (login_state != L_SHELL) {
         login_input(p, n);
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        char c = p[i];
+        if ((c == 0x03 || c == 0x1c) && pend_len > 0) {    // たまりより先に渡す（アプリを止められるように）
+            int k = monocs_console_input_some(&c, 1);
+            if (pend_flush_seen() || k == 1)
+                continue;
+        }
+        if (pend_len < (int)sizeof pend)
+            pend[pend_len++] = c;
+    }
+    pump_input();
 }
 
 static void receive(const unsigned char *p, int n)
@@ -233,6 +273,7 @@ static void end_session(void)
 {
     if (login_state == L_SHELL)
         monocs_console_close();
+    pend_len = 0;
     monocs_tcp_close(session);
     session = -1;
     memset(login_pass, 0, sizeof login_pass);
@@ -248,6 +289,8 @@ static bool open_shell(void)
         return false;
     }
     login_state = L_SHELL;
+    pend_len = 0;
+    pend_flushes = monocs_console_input_flushes();
     closing = false;
     if (naws_rows > 0 && naws_cols > 0)
         monocs_console_set_size(naws_rows, naws_cols);
@@ -325,9 +368,11 @@ int service_poll(void)
     if (session < 0)
         return work;
 
-    // 受信
+    // 受信（ためた入力が多ければ、シェルが読むまで TCP を読まない）
+    if (pump_input())
+        work = 1;
     unsigned char in[1024];
-    int n = monocs_tcp_recv(session, in, sizeof(in), 0);
+    int n = pend_len > (int)sizeof pend - (int)sizeof in ? -1 : monocs_tcp_recv(session, in, sizeof(in), 0);
     if (n == 0 || n == -2) {    // 相手が閉じた
         end_session();
         return 1;

@@ -42,6 +42,8 @@ bool uart_interrupt_is_quit(void);  // 最後にアプリを止めるキーと�
 const char *uart_interrupt_key_name(void);
 // ほかの入力元（USB のコンソール）から受け取った文字を受信バッファに入れる（Ctrl-C も扱う）
 void uart_rx_push(const char *p, size_t n);
+size_t uart_rx_push_some(const char *p, size_t n);   // 入りきらない分は残す。受け取ったバイト数
+uint32_t uart_rx_flushes(void);                     // 止めるキーで、読まれていない入力を捨てた回数
 // UART に出す文字を、ほかの出力先にも送る（送信バッファを使い始めた後の文字だけ）。
 // fn がその出力先が使われていると返したら、UART の送信バッファがいっぱいのとき UART の分は捨てる
 // flush は uart_flush から呼ぶ（止まる前に、その出力先にも送り切る）

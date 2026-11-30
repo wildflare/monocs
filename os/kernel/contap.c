@@ -130,6 +130,21 @@ void contap_input(const void *p, int n)
     }
 }
 
+// contap_input と同じだが、シェルの受信バッファに入りきらない分は捨てない。受け取ったバイト数を返す
+int contap_input_some(const void *p, int n)
+{
+    if (n <= 0)
+        return 0;
+    atomic_store(&last_input_us, timer_now_us());
+    return (int)uart_rx_push_some(p, (size_t)n);
+}
+
+// 止めるキー（Ctrl-C・Ctrl-\\）で、読まれていない入力を捨てた回数。サービスは、増えたら預かっている入力も捨てる
+unsigned contap_input_flushes(void)
+{
+    return uart_rx_flushes();
+}
+
 bool contap_request_hangup(void)
 {
     uint64_t last = atomic_load(&last_input_us);

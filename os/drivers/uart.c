@@ -361,6 +361,11 @@ static bool is_interrupt_key(char c)
 // アプリが動いていないときに押された Ctrl-C・Ctrl-\\ の数（シェルの for・while を止める。os/shell/shell.c）
 static volatile uint32_t shell_interrupts;
 
+// 止めるキーがアプリに効いたら、まだ読まれていない入力を捨てる（Linux の端末の ISIG と同じ。NOFLSH はない）。
+// 大きな貼り付けの途中でアプリを止めたとき、残りがシェルのコマンドとして流れ込まないように。rx_lock の中で
+static volatile uint32_t rx_flushes;
+static void rx_flush_locked(void);
+
 uint32_t uart_shell_interrupts(void)
 {
     return shell_interrupts;
@@ -401,8 +406,10 @@ static void rx_drain(void)
             continue;
         if (is_interrupt_key(c)) {
             out_paused = false;
-            if (ctrl_c_handler && ctrl_c_handler())
+            if (ctrl_c_handler && ctrl_c_handler()) {
+                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
                 continue;
+            }
             shell_interrupts++;
         }
         uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
@@ -424,8 +431,10 @@ void uart_rx_push(const char *p, size_t n)
             continue;
         if (is_interrupt_key(c)) {
             out_paused = false;
-            if (ctrl_c_handler && ctrl_c_handler())
+            if (ctrl_c_handler && ctrl_c_handler()) {
+                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
                 continue;
+            }
             shell_interrupts++;
         }
         uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
@@ -437,6 +446,46 @@ void uart_rx_push(const char *p, size_t n)
         rx_head = next;
     }
     rx_lock_give(daif);
+}
+
+// uart_rx_push と同じだが、受信バッファに入りきらない分は捨てずに残す。受け取ったバイト数を返す
+// （残りは呼んだ側が持ち、空いてから渡し直す。telnet・ssh のサービスが、送り手を待たせるのに使う）
+size_t uart_rx_push_some(const char *p, size_t n)
+{
+    uint64_t daif = rx_lock_take();
+    size_t i = 0;
+    for (; i < n; i++) {
+        char c = p[i];
+        if (flow_key(c))
+            continue;
+        if (is_interrupt_key(c)) {     // アプリに効くなら、いっぱいでも受け取る（捨てるので空く）
+            out_paused = false;
+            if (ctrl_c_handler && ctrl_c_handler()) {
+                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
+                continue;
+            }
+            shell_interrupts++;
+        }
+        uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
+        if (next == rx_tail)
+            break;          // いっぱい: この文字から後は受け取らない
+        rx_buf[rx_head] = c;
+        rx_head = next;
+    }
+    rx_lock_give(daif);
+    return i;
+}
+
+static void rx_flush_locked(void)
+{
+    rx_tail = rx_head;
+    rx_flushes++;
+}
+
+// 止めるキーで入力を捨てた回数（増えたら、サービスが預かっている入力も捨てる）
+uint32_t uart_rx_flushes(void)
+{
+    return rx_flushes;
 }
 
 void uart_rx_unread(const char *p, size_t n)

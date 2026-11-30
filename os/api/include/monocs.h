@@ -75,7 +75,9 @@ int monocs_wifi_auto_poll(void);
 int monocs_console_open(void);               // 写しを受け取り始める（ほかが開いていれば -1）
 void monocs_console_close(void);
 int monocs_console_read(void *buf, int n);   // コンソールに出た文字を読む（待たない。読んだバイト数）
-void monocs_console_input(const void *p, int n);  // シェルへの入力を差し込む（Ctrl-C も扱う）
+void monocs_console_input(const void *p, int n);  // シェルへの入力を差し込む（Ctrl-C も扱う。入りきらない分は捨てる）
+int monocs_console_input_some(const void *p, int n); // 同じだが、入りきらない分は受け取らない。受け取ったバイト数
+unsigned monocs_console_input_flushes(void);       // 止めるキーで読まれていない入力を捨てた回数（増えたら、預かった入力も捨てる）
 void monocs_console_set_size(int rows, int cols); // 端末の画面の大きさ（monocs_term_size が返す。0 なら知らない）
 // readdir が最後に返したものに FAT の隠し属性が付いているか（ls は -a がなければ出さない）
 bool monocs_dirent_hidden(void *dir);   // 引数は DIR *

@@ -346,6 +346,7 @@ typedef struct {
     char *exec_cmd;
     uint8_t *exec_in;
     uint32_t exec_in_len;
+    unsigned shell_flushes;     // 対話のシェル: 前に見た monocs_console_input_flushes（増えたら exec_in のたまりを捨てる）
 } Conn;
 
 static Conn conns[SSHD_CONNS];
@@ -357,6 +358,36 @@ static void sftp_end(void)
 {
     sftp_free(C->sftp);
     C->sftp = nullptr;
+}
+
+// 対話のシェル: ためた入力を、シェルの受信バッファに入るだけ渡す。止めるキー（Ctrl-C・Ctrl-\\）がアプリに効いて
+// カーネルが読まれていない入力を捨てたら、ためた分も捨てる（貼り付けの残りがシェルのコマンドにならないように）
+static bool shell_flush_seen(void)
+{
+    unsigned f = monocs_console_input_flushes();
+    if (f == C->shell_flushes)
+        return false;
+    C->shell_flushes = f;
+    C->exec_in_len = 0;
+    return true;
+}
+
+static bool pump_shell_input(void);
+
+// 対話のシェルに届いた入力をためる。たまりがあるときの Ctrl-C・Ctrl-\\ は、たまりより先に渡す（アプリを止められるように）
+static void shell_input(const uint8_t *data, int n)
+{
+    for (int i = 0; i < n; i++) {
+        uint8_t c = data[i];
+        if ((c == 0x03 || c == 0x1c) && C->exec_in_len > 0) {
+            int k = monocs_console_input_some(&c, 1);
+            if (shell_flush_seen() || k == 1)
+                continue;
+        }
+        if (C->exec_in_len < CHAN_WINDOW)
+            C->exec_in[C->exec_in_len++] = c;
+    }
+    pump_shell_input();
 }
 
 static void exec_end(void)
@@ -987,6 +1018,12 @@ static void handle_channel_request(const uint8_t *payload, int len)
         } else {
             C->chan_shell = true;
             C->hangup_pending = false;
+            // 相手から届いた入力のうち、シェルの受信バッファに入りきらない分をためる（exec の標準入力と同じ入れ物。
+            // 入った分だけ窓を足し直すので、送り手（大きな貼り付け）は待つ。取れなければ前と同じく入りきらない分は捨てる）
+            free(C->exec_in);
+            C->exec_in = malloc(CHAN_WINDOW);
+            C->exec_in_len = 0;
+            C->shell_flushes = monocs_console_input_flushes();
             if (C->pty_rows > 0)
                 monocs_console_set_size(C->pty_rows, C->pty_cols);
             monocs_console_input("\r", 1);    // シェルにプロンプトを出させる
@@ -1006,6 +1043,7 @@ static void handle_channel_request(const uint8_t *payload, int len)
         // 行は pump_exec が、ほかの接続の exec が終わってから始める（monocs_rexec_start は同時に 1 つ）
         if (!r.err && !C->chan_shell && !C->chan_exec && n < 8192) {
             C->exec_cmd = malloc((size_t)n + 1);
+            free(C->exec_in);       // 前のチャンネルの対話のシェルが残したもの
             C->exec_in = malloc(CHAN_WINDOW);
             if (C->exec_cmd && C->exec_in) {
                 memcpy(C->exec_cmd, cmd, (size_t)n);
@@ -1072,8 +1110,13 @@ static void handle_channel_data(const uint8_t *payload, int len)
         }
         return;
     }
-    if (C->chan_shell && n > 0)
+    if (C->chan_shell && n > 0) {
+        if (C->exec_in) {
+            shell_input(data, n);
+            return;             // 窓は pump_shell_input が、シェルが受け取った分だけ足し直す
+        }
         monocs_console_input(data, n);
+    }
     if (C->my_window < CHAN_WINDOW / 2) {      // 使った分を足し直す
         uint8_t tmp[16];
         Buf b = {tmp, 0, sizeof tmp, false};
@@ -1397,6 +1440,33 @@ static void exec_tell_waiting(const char *msg)
     C->exec_told = true;
 }
 
+// 対話のシェル: ためた入力を渡し、シェルが受け取った分だけ窓を足し直す
+static bool pump_shell_input(void)
+{
+    if (!C->chan_shell || !C->exec_in || C->phase != P_OPEN)
+        return false;
+    bool work = false;
+    shell_flush_seen();
+    if (C->exec_in_len > 0) {
+        int k = monocs_console_input_some(C->exec_in, (int)C->exec_in_len);
+        if (!shell_flush_seen() && k > 0) {
+            memmove(C->exec_in, C->exec_in + k, C->exec_in_len - (uint32_t)k);
+            C->exec_in_len -= (uint32_t)k;
+        }
+        work = k > 0;
+    }
+    if (!C->rekeying && C->my_window + C->exec_in_len < CHAN_WINDOW / 2) {
+        uint8_t tmp[16];
+        Buf b = {tmp, 0, sizeof tmp, false};
+        put_u8(&b, MSG_CHANNEL_WINDOW_ADJUST);
+        put_u32(&b, C->peer_chan);
+        put_u32(&b, CHAN_WINDOW - C->my_window - C->exec_in_len);
+        send_buf(&b);
+        C->my_window = CHAN_WINDOW - C->exec_in_len;
+    }
+    return work;
+}
+
 // sftp: ためたパケットを処理し、答えを相手の窓の分だけ送る。処理した分だけ窓を足し直す
 static bool pump_sftp(void)
 {
@@ -1480,7 +1550,7 @@ static bool pump_exec(void)
         // シェルがプロンプトに戻るのを待っている（コンソールでアプリ・コマンドが動いている）
         MonocsSysStat st;
         monocs_sysstat(&st);
-        char msg[128];
+        char msg[224];
         if (C->stop_app && !C->app_stopped && timer_now_us() - C->exec_since >= 1000000) {
             // 頼まれていれば、1 秒待っても空かないとき、コンソールのアプリ（なければシェルの繰り返し）を止める
             monocs_console_interrupt();
@@ -1492,10 +1562,15 @@ static bool pump_exec(void)
             exec_tell_waiting(msg);
             return false;
         }
+        // コア 0 のいる番地も知らせる（アプリが固まって見えるときの調べ。Pi 5 で kernel8.sym と比べる）
+        uint64_t pc, lr;
+        monocs_core0_where(&pc, &lr);
         if (st.app[0])
-            snprintf(msg, sizeof msg, "Monocs: waiting for '%s' on the console to finish (quit it to continue)...\r\n", st.app);
+            snprintf(msg, sizeof msg, "Monocs: waiting for '%s' on the console to finish (quit it to continue)... "
+                     "(core 0 at %#llx, x30 %#llx)\r\n", st.app, (unsigned long long)pc, (unsigned long long)lr);
         else
-            snprintf(msg, sizeof msg, "Monocs: waiting for the shell on the console to finish a command...\r\n");
+            snprintf(msg, sizeof msg, "Monocs: waiting for the shell on the console to finish a command... "
+                     "(core 0 at %#llx, x30 %#llx)\r\n", (unsigned long long)pc, (unsigned long long)lr);
         exec_tell_waiting(msg);
     }
     bool work = false;
@@ -1659,6 +1734,8 @@ static int poll_conn(void)
     for (int i = 0; i < 4 && pump_console(); i++)
         work = 1;
     if (pump_exec())
+        work = 1;
+    if (pump_shell_input())
         work = 1;
     if (pump_sftp())
         work = 1;
