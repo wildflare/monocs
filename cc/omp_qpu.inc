@@ -733,6 +733,9 @@ static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
 
 // ばらばらの番地への書き込み P[添字] = v。QPU の DMA は番地を要素 0 からしか取らないので、16 の要素ごとに番地の
 // ベクトルを回して（rot）その要素を要素 0 にし、VPM の行のその要素 1 語を DMA で書く。動いていない要素は捨てる場所へ
+static void qg_newlabel(QGen *g, char *buf, size_t n, const char *what);
+static void qg_branch(QGen *g, const char *cond, const char *label);
+
 static int qg_scatter(QGen *g, Node *addr, Type *elem, int v, int cur) {
   Node *ofs;
   int k = qg_scat_entry(g, addr, elem, true, &ofs);
@@ -766,6 +769,23 @@ static int qg_scatter(QGen *g, Node *addr, Type *elem, int v, int cur) {
   qg_line(g, line, -1, &v, 1);
   snprintf(line, sizeof line, "mov r0, %s", qg_name(ad));
   qg_line(g, line, QG_ACC, &ad, 1);
+  // 16 の番地が 4 バイトずつ続いて上がっていれば（P[k[i]] の k が並んでいるときなど）、16 語を 1 回の DMA で書く
+  char fast[24], done[24];
+  qg_newlabel(g, fast, sizeof fast, "sct_run");
+  qg_newlabel(g, done, sizeof done, "sct_done");
+  int t = qg_temp(g);
+  if (t < 0)
+    return -1;
+  qg_raw(g, "mov r5rep, r0");
+  snprintf(line, sizeof line, "shl %s, elem_num, 2", qg_name(t));
+  qg_line(g, line, t, NULL, 0);
+  snprintf(line, sizeof line, "add %s, %s, r5", qg_name(t), qg_name(t));
+  qg_line(g, line, t, &t, 1);
+  snprintf(line, sizeof line, "sub.setf -, %s, r0", qg_name(t));
+  qg_line(g, line, -1, &t, 1);
+  g->flags_mask = -1;
+  qg_consume(g, t);
+  qg_branch(g, ".allz", fast);
   snprintf(line, sizeof line, "mov %s, %s", qg_name(su), qg_name(g->sct_setup_reg));
   qg_line(g, line, su, &g->sct_setup_reg, 1);
   for (int e = 0; e < 16; e++) {
@@ -784,6 +804,13 @@ static int qg_scatter(QGen *g, Node *addr, Type *elem, int v, int cur) {
       qg_line(g, line, su, &su, 1);
     }
   }
+  qg_branch(g, "", done);
+  qg_label(g, fast);
+  qg_raw(g, "mov -, vw_wait");
+  snprintf(line, sizeof line, "mov vw_setup, %s", qg_name(s = g->setup_dmast));
+  qg_line(g, line, -1, &s, 1);
+  qg_raw(g, "mov vw_addr, r0");
+  qg_label(g, done);
   qg_consume(g, ad);
   g->nmem += 16;
   g->stored = true;

@@ -503,6 +503,17 @@ int main(int argc, char **argv)
                 eq[(N - 1 - i + 17) % N] = a[i] * 0.5f;
         }
         check_i("scatter", c, ec, 0, N);
+        // 16 個ずつ続いた番地（1 回の DMA で書く）と、逆の順の塊が混ざったもの
+        int *idx = malloc(N * sizeof(int));
+        for (int i = 0; i < N; i++)
+            idx[i] = i / 16 % 3 == 0 && i < N - 32 ? i ^ 15 : i;
+#pragma omp target teams distribute parallel for map(to : idx[0 : N])
+        for (int i = 0; i < N; i++)
+            c[idx[i]] = k[i] * 3 + 1;
+        for (int i = 0; i < N; i++)
+            ec[idx[i]] = k[i] * 3 + 1;
+        check_i("scatter-run", c, ec, 0, N);
+        free(idx);
         check_f("scatter-if", q, eq, NULL, 0, N);
         free(q);
         free(eq);
