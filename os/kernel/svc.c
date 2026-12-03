@@ -28,6 +28,7 @@
 #include "contap.h"
 #include "sysreg.h"
 #include "../drivers/timer.h"
+#include "../drivers/wifi.h"
 #include "../fs/vfs.h"
 #include "../net/tcp_api.h"
 #include "../slimcc/run.h"
@@ -79,6 +80,7 @@ static void runner(void *arg)
     (void)arg;
     malloc_kernel_begin();  // サービスの確保は、アプリの実行中でもカーネル用のヒープから（os/libc/malloc.c）
     cpu_event_stream(true);
+    wifi_set_offload(true); // Wi-Fi の受信の仕事もこのコアで（os/drivers/wifi.c。2026-12-03）
     for (;;) {
         if (cmd != CMD_NONE) {
             dmb();
@@ -100,7 +102,7 @@ static void runner(void *arg)
             cmd_done = true;
             sev();
         }
-        bool busy = false;
+        bool busy = wifi_core_poll();
         int n = 0;
         for (int i = 0; i < SVC_MAX; i++)
             if (svcs[i].active) {
@@ -116,6 +118,7 @@ static void runner(void *arg)
                 current = 0;
             }
         if (n == 0 && cmd == CMD_NONE) {
+            wifi_set_offload(false);
             cpu_event_stream(false);
             return;     // サービスがなくなった: コアを返す
         }
@@ -172,8 +175,10 @@ static bool reap(void)
 
 void svc_check(void)
 {
-    if (runner_on && !smp_busy(SVC_CORE))
+    if (runner_on && !smp_busy(SVC_CORE)) {
+        wifi_set_offload(false);    // 例外で止まった: Wi-Fi の受信の仕事をコア 0 に戻す
         reap();
+    }
 }
 
 static bool start_runner(void)

@@ -20,12 +20,28 @@ void irq_init(void)
 {
     // 非セキュア物理タイマーの割り込みをコア 0 の IRQ に配送する
     mmio_write32(CORE0_TIMER_IRQCNTL, TIMER_CNTPNSIRQ);
+    // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。irq_wake_core0）
+    mmio_write32(CORE0_MBOX_IRQCNTL, 1);
     pmu_init();     // 性能カウンタのあふれを、各コアの IRQ に
+}
+
+// ほかのコアから、コア 0 を起こす（2026-12-03）。コア 0 は待つ間 wfi で眠り、割り込みでしか起きない（sev では
+// 起きない）。Wi-Fi の受信をサービスのコアでするとき（os/drivers/wifi.c）、アプリが待っているデータが届いたことを
+// 知らせる（知らせないと、次の 10ms のタイマーまで寝たままで、ping の往復が 1 → 10ms になった）
+void irq_wake_core0(void)
+{
+    mmio_write32(CORE0_MBOX0_SET, 1);
 }
 
 void irq_dispatch(void)
 {
     uint32_t source = mmio_read32(CORE0_IRQ_SOURCE);
+
+    if (source & IRQ_SOURCE_MBOX0) {
+        mmio_write32(CORE0_MBOX0_CLR, 0xFFFFFFFF);  // 起こされただけ（戻ったところで待っていたものを見直す）
+        if (!(source & (TIMER_CNTPNSIRQ | IRQ_SOURCE_GPU | IRQ_SOURCE_PMU)))
+            return;
+    }
 
     if (source & IRQ_SOURCE_PMU) {
         pmu_handle_irq();   // 性能カウンタのあふれ（シェルの perf の間。os/kernel/pmu.c）

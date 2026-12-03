@@ -15,8 +15,11 @@
 #include "wifi.h"
 #include "sdio.h"
 #include "timer.h"
+#include "irq.h"
 #include "../kernel/sysreg.h"
 #include "../kernel/klog.h"
+#include "../kernel/smp.h"
+#include "../kernel/svc.h"
 
 // 機能 1 のレジスタ（brcmfmac の sdio.h）
 #define SBSDIO_FUNC1_SBADDRLOW      0x1000A
@@ -668,6 +671,22 @@ static atomic_int bus_owner = -1;
 static int bus_depth;
 static void poll_rx(void);
 static void flush_tx(void);
+
+// 受信の仕事をサービスのコア（コア 3）でする（2026-12-03。ユーザーと合意）。コア 0 はアプリの main と割り込みを
+// 受け持つので、チップからの読み出し（SDIO）と lwIP の処理を割り込みの中でしていると、通信が多いときに main が
+// 数 ms 止まった（tools/timing/latency.c で、Pi 5 から scp で送り続けると最大 7.6ms）。offload の間は:
+//   - コア 0 の Wi-Fi の割り込みは、割り込みコントローラで EMMC を止めて rx_kick を立てるだけ（irq.c が sev する）
+//   - コア 0 の 10ms ごとのタイマー（wifi_net_poll）は何もしない
+//   - lwIP からの送信（wifi_send_eth）は待ち行列に入れて sev するだけ（コア 0 の割り込みの中の TCP の再送などで
+//     SDIO を使わないように）。ほかのコアのシェルのコマンド（wifi_ioctl など）は今までどおり自分で使う
+//   - サービスのコアが、rx_kick・10ms ごと・送る待ちがあるときに読み・送り、EMMC の割り込みを入れ直す
+// サービスがない（コア 3 がアプリに渡されている）ときは、今までどおりコア 0 でする
+static atomic_bool offload;
+static atomic_bool offload_allowed = true;  // wifi offload on・off（シェル。比べる用）
+static atomic_bool service_core_on;         // サービスのコアが回っている
+static atomic_bool app_on;                  // コア 0 でアプリが動いている（いちばん外側。os/slimcc/run.c）
+static atomic_bool rx_kick;
+static uint64_t core_next_poll;     // 次に、知らせがなくても読みに行く時刻（timer_count）
 
 static void bus_taken(void)
 {
@@ -1545,6 +1564,10 @@ bool wifi_send_eth(const uint8_t *frame, uint32_t len)
         info.tx_dropped++;
     }
     atomic_flag_clear_explicit(&qlock, memory_order_release);
+    if (ok && atomic_load_explicit(&offload, memory_order_relaxed) && cpu_id() != SVC_CORE) {
+        __asm__ volatile("dsb sy\n\tsev" ::: "memory");    // サービスのコアが送る
+        return ok;
+    }
     if (ok && bus_trylock()) {
         flush_tx();
         bus_release(false);
@@ -1560,12 +1583,20 @@ void wifi_set_rx_hook(void (*hook)(const uint8_t *frame, uint32_t len))
 #define IRQ_STORM 16
 static unsigned irq_burst;      // 続けて、読むものがなかった割り込みの数
 
+
 // タイマー割り込みから（10ms ごと。os/net/net.c の net_timer）。バスが空いていれば、届いたものを読み、待たせて
 // いる送信を送る
 void wifi_net_poll(void)
 {
     if (!info.running)
         return;
+    if (atomic_load_explicit(&offload, memory_order_relaxed)) {
+        // サービスのコアが例外で止まった（待機に戻った）ら、受信の仕事を取り戻す（コア 0 のこの後の読み出しで）
+        if (!smp_busy(SVC_CORE))
+            wifi_set_offload(false);
+        else
+            return;
+    }
     diag_timer++;
     if (!bus_trylock()) {
         diag_busy++;
@@ -1607,6 +1638,11 @@ void wifi_handle_irq(void)
         sdio_card_irq_off();
         return;
     }
+    if (atomic_load_explicit(&offload, memory_order_relaxed)) {
+        sdio_card_irq_gate(false);      // サービスのコアが読んで入れ直す（wifi_core_poll）
+        atomic_store_explicit(&rx_kick, true, memory_order_release);
+        return;                         // 起こすのは irq.c の sev
+    }
     if (!bus_trylock()) {
         diag_busy++;
         sdio_card_irq_signal(false);    // 使っているところが、外すときに読む
@@ -1626,4 +1662,96 @@ void wifi_handle_irq(void)
         info.storm_cccr_ien = v;
     }
     bus_unlock();
+}
+
+static void offload_update(void)
+{
+    bool on = atomic_load(&service_core_on) && atomic_load(&offload_allowed) && atomic_load(&app_on);
+    atomic_store(&offload, on);
+    // サービスのコアがバスを持ったまま止まった（例外）: 外す（そのコアはもう動いていない）
+    if (!on && cpu_id() != SVC_CORE && atomic_load(&bus_owner) == SVC_CORE && !smp_busy(SVC_CORE)) {
+        bus_depth = 0;
+        atomic_store_explicit(&bus_owner, -1, memory_order_release);
+        klog_printf("wifi: the service core stopped while using the bus; released it");
+    }
+    if (!on && info.running && info.irq_mode)
+        sdio_card_irq_gate(true);   // 止めたまま返さない（この後はコア 0 の割り込みが読む）
+}
+
+void wifi_set_offload(bool on)
+{
+    atomic_store(&service_core_on, on);
+    offload_update();
+}
+
+// アプリが動いている間だけ、受信の仕事をサービスのコアでする（2026-12-03、ユーザーと合意（案 A））。サービスの
+// コアは sshd の暗号なども受け持つので、いつもそこですると、Monocs へ送る速さが 3 分の 1 になった（scp 2.0 →
+// 0.6MB/s）。シェルが待っているだけのときは、今までどおりコア 0 の割り込みで（ファイルの送信などは前の速さ）。
+// コア 3 が速い・SD カードと SDIO を DMA にしたなどで足りるようになったら、ここを外していつもサービスのコアで
+void wifi_offload_for_app(bool running)
+{
+    atomic_store(&app_on, running);
+    offload_update();
+}
+
+// wifi offload on・off: 受信の仕事をサービスのコアでするか（既定 on。on でも、するのはアプリが動いている間だけ）
+void wifi_allow_offload(bool on)
+{
+    atomic_store(&offload_allowed, on);
+    offload_update();
+}
+
+bool wifi_offload_allowed(void)
+{
+    return atomic_load(&offload_allowed);
+}
+
+bool wifi_offloaded(void)
+{
+    return atomic_load(&offload);
+}
+
+// サービスのコアから、回るたびに（os/kernel/svc.c の runner）。仕事をしたら true
+bool wifi_core_poll(void)
+{
+    if (!info.running || !atomic_load_explicit(&offload, memory_order_relaxed))
+        return false;
+    uint64_t now = timer_count();
+    bool kick = atomic_load_explicit(&rx_kick, memory_order_acquire);
+    bool due = now >= core_next_poll;
+    bool tx = atomic_load(&txq_tail) != atomic_load(&txq_head);
+    if (!kick && !due && !tx)
+        return false;
+    if (!bus_trylock()) {
+        diag_busy++;
+        return false;       // シェルなどが使っている。次に回ってきたときに（kick は残す）
+    }
+    if (kick)
+        atomic_store_explicit(&rx_kick, false, memory_order_relaxed);
+    if (due) {
+        diag_timer++;
+        core_next_poll = now + timer_freq() / TIMER_HZ;
+    }
+    uint64_t before = info.rx_frames, sent = info.tx_data;
+    poll_rx();
+    flush_tx();
+    bool work = info.rx_frames != before || info.tx_data != sent;
+    if (kick && info.irq_mode) {
+        irq_burst = info.rx_frames != before ? 0 : irq_burst + 1;
+        if (irq_burst > IRQ_STORM) {    // 読むものがないのに上がり続けた: 割り込みをやめてタイマーだけに
+            info.irq_mode = false;
+            info.irq_storms++;
+            info.storm_intstatus = rd(sdio_core + SD_INTSTATUS);
+            info.storm_hostintmask = rd(sdio_core + SD_HOSTINTMASK);
+            sdio_card_irq_off();
+        }
+    }
+    bus_unlock();   // 届いていれば読み、コントローラに割り込みを上げさせる（bus_release）
+    if (info.irq_mode)
+        sdio_card_irq_gate(true);
+    if (info.rx_frames != before) {
+        irq_wake_core0();   // 届いたものを待っているアプリ（コア 0 は wfi で眠っている）を起こす
+        work = true;
+    }
+    return work;
 }

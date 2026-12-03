@@ -441,6 +441,14 @@ void sdio_card_irq_signal(bool on)
     emmc_write(EMMC_IRPT_EN, on ? INT_CARD : 0);    // ほかの割り込みは使わない（ポーリング）
 }
 
+// 割り込みコントローラの EMMC（62 番）だけを止める・入れる（2026-12-03。受信の仕事をサービスのコアでするとき、
+// コア 0 の割り込みは EMMC のレジスタに触らずにここで止め、読み終えたサービスのコアが入れ直す。どちらも書くだけの
+// レジスタなので、コアどうしで書き合いにならない）
+void sdio_card_irq_gate(bool on)
+{
+    mmio_write32(on ? IRQ_ENABLE_2 : IRQ_DISABLE_2, IRQ_EMMC);
+}
+
 // 割り込みコントローラでも止める（上がり続けて止まらないときの最後の手）
 void sdio_card_irq_off(void)
 {

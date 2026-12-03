@@ -93,6 +93,14 @@ bool wifi_set_irq_mode(bool on);
 // 受信が途切れた・送ってよい番号を待ったことを dmesg に書く（調べる用。割り込みの中では書かず、wifid のコア 3 から呼ぶ）
 void wifi_diag_report(void);    // 受信を割り込みで読むか（false なら 10ms ごとのタイマーだけ）
 void wifi_handle_irq(void); // EMMC の割り込みから（チップが、読むものがあると知らせた）
+// 受信の仕事をサービスのコアでする（2026-12-03）。サービスのコアが動き始めたら true、コアを返すときに false
+// （os/kernel/svc.c の runner）。true の間は、サービスのコアが回るたびに wifi_core_poll を呼ぶ（仕事をしたら true）
+void wifi_set_offload(bool on);
+bool wifi_offloaded(void);         // 今、サービスのコアでしているか
+bool wifi_offload_allowed(void);
+void wifi_allow_offload(bool on);  // シェルの wifi offload on・off
+void wifi_offload_for_app(bool running);    // アプリの始め・終わり（いちばん外側。os/slimcc/run.c）
+bool wifi_core_poll(void);
 
 // 時間の内訳（2026-11-22。シェルの wifi perf）。時間は timer_count（CNTPCT）のカウント
 struct wifi_perf {

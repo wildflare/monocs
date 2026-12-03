@@ -9,6 +9,7 @@
 //   wifi log                        ファームウェアのログ
 //   wifi events                     受信の数、割り込みの様子、最後の接続のイベント
 //   wifi irq on|off                 受信を割り込みで読むか、10ms ごとのタイマーだけにするか
+//   wifi offload [on|off]           アプリが動いている間、受信と送信をサービスのコア（3）でするか（既定 on）
 //   wifi iovar NAME [VALUE]         ファームウェアの設定（32 ビットの値）を読む・書く
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,7 @@
 #include "../drivers/timer.h"
 #include "../drivers/sdio.h"
 #include "../drivers/wifi.h"
+#include "../kernel/svc.h"
 #include "../drivers/wifi_auto.h"
 #include "../drivers/wifi_conf.h"
 #include "../net/net.h"
@@ -229,8 +231,9 @@ static int cmd_events(int, char **)
     printf("wifi: rx %llu frames (%llu events, %llu data, %llu glom, %llu errors), txglom %d\n",
            (unsigned long long)w->rx_frames, (unsigned long long)w->rx_events, (unsigned long long)w->rx_data,
            (unsigned long long)w->rx_glom, (unsigned long long)w->rx_errors, w->glom_status);
-    printf("wifi: rx by %s, %llu interrupts%s\n", w->irq_mode ? "interrupt" : "timer (10 ms)",
-           (unsigned long long)w->irqs, w->irq_storms ? " (turned off: too many interrupts)" : "");
+    printf("wifi: rx by %s, %llu interrupts%s; reading and sending on core %d now\n",
+           w->irq_mode ? "interrupt" : "timer (10 ms)", (unsigned long long)w->irqs,
+           w->irq_storms ? " (turned off: too many interrupts)" : "", wifi_offloaded() ? SVC_CORE : 0);
     if (w->irq_storms)
         printf("wifi: at turn-off: intstatus %08x, hostintmask %08x, CCCR int pending %02x, int enable %02x\n",
                w->storm_intstatus, w->storm_hostintmask, w->storm_cccr_pending, w->storm_cccr_ien);
@@ -280,6 +283,17 @@ static int cmd_irq(int argc, char **argv)
         return -1;
     bool on = !strcmp(argv[0], "on");
     printf("wifi: rx by %s\n", wifi_set_irq_mode(on) == on && on ? "interrupt" : "timer (10 ms)");
+    return 0;
+}
+
+// wifi offload on|off: 受信の読み出し・lwIP の処理・送信を、サービスのコア（3）でするか、コア 0 の割り込みでするか
+// （2026-12-03。比べる用。再起動すると on）
+static int cmd_offload(int argc, char **argv)
+{
+    if (argc >= 1)
+        wifi_allow_offload(!strcmp(argv[0], "on"));
+    printf("wifi: offload %s (reading and sending on core %d while an app runs, core 0 otherwise)\n",
+           wifi_offload_allowed() ? "on" : "off", wifi_offload_allowed() ? SVC_CORE : 0);
     return 0;
 }
 
@@ -334,7 +348,7 @@ static const struct {
 } subcommands[] = {
     {"start", cmd_start, true},   {"scan", cmd_scan, true},     {"connect", cmd_connect, true},
     {"disconnect", cmd_disconnect, true}, {"status", cmd_status, false}, {"log", cmd_log, false},
-    {"events", cmd_events, false}, {"irq", cmd_irq, false}, {"perf", cmd_perf, false}, {"pm", cmd_pm, false},     {"iovar", cmd_iovar, false},
+    {"events", cmd_events, false}, {"irq", cmd_irq, false}, {"offload", cmd_offload, false}, {"perf", cmd_perf, false}, {"pm", cmd_pm, false},     {"iovar", cmd_iovar, false},
 };
 
 int cmd_wifi(int argc, char **argv)
@@ -354,6 +368,6 @@ int cmd_wifi(int argc, char **argv)
             return r;
         break;
     }
-    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|irq on|off|perf [reset]|pm [0|1|2]|iovar NAME [VALUE]]\n");
+    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|irq on|off|offload [on|off]|perf [reset]|pm [0|1|2]|iovar NAME [VALUE]]\n");
     return 1;
 }

@@ -25,6 +25,7 @@
 #include "cache.h"
 #include <ctype.h>
 void __clear_cache(void *begin, void *end);     // 命令キャッシュとデータキャッシュの整合（cc/rt/clear_cache.c）
+#include "../drivers/wifi.h"
 #include "../drivers/led.h"
 #include "../fs/vfs.h"
 #include "../kernel/app.h"
@@ -1533,14 +1534,18 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         img_release(img);
         return -1;
     }
-    if (!nested)
+    if (!nested) {
         pmu_app_begin();    // perf の間なら、アプリの実行中だけを数える（os/kernel/pmu.c。外側のアプリだけ）
+        wifi_offload_for_app(true); // アプリの間は Wi-Fi の受信をサービスのコアで（os/drivers/wifi.c）
+    }
     int my_depth = app_depth() + 1;
     fault_clear();
     enum app_result result = app_call(entry, argc, argv, &status);
     pthread_app_end(my_depth);  // このアプリのスレッドの記録を消す（コアは app_call が止めた）
-    if (!nested)
+    if (!nested) {
         pmu_app_end();
+        wifi_offload_for_app(false);
+    }
     malloc_app_stop();
     if (pmu_recording() && !nested)
         name_samples(img);
