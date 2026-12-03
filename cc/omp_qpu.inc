@@ -27,6 +27,7 @@ int qpu_asm(const char *src, uint32_t **out, char *err, size_t errlen);   // cc/
 #define QG_MAX_RED 4
 #define QG_MAX_TEMP 256
 #define QG_MAX_LOOP 16
+#define QG_MAX_GAT 4
 
 // レジスタの番号: 0〜31 = ra0〜ra31、32〜63 = rb0〜rb31、64〜67 = r0〜r3（アキュムレーター）
 enum { QG_ACC = 64, QG_ALL = -2, QG_IMM = 128 };   // QG_IMM + 0〜47: 小さな即値（B の読み出しの枠を使う）
@@ -77,6 +78,12 @@ typedef struct {
   int red_op[QG_MAX_RED];      // 0 + 1 * 2 min 3 max 4 & 5 | 6 ^
   int red_home[QG_MAX_RED], red_addr[QG_MAX_RED];
   bool red_float[QG_MAX_RED];
+  // ばらばらの番地からの読み出し（P[k[i]] など。TMU）: 配列ごとに先頭のバスアドレスのユニフォーム
+  int ngat;
+  Obj *gat_obj[QG_MAX_GAT];
+  int gat_reg[QG_MAX_GAT];
+  char *gat_args[QG_MAX_GAT];  // 引数の C の文字列（先頭、ARM のキャッシュを書き出す範囲の始めと大きさ）
+  OmpClauses *cl;
   QLoop loops[QG_MAX_LOOP];
   int nloops;
   bool has_loop;
@@ -578,6 +585,89 @@ static int qg_load(QGen *g, int j) {
   return dst;
 }
 
+static int qg_expr(QGen *g, Node *n, int cur);
+static void qg_flags_of(QGen *g, int mask);
+
+// ばらばらの番地からの読み出し P[添字]（添字は要素ごとに違ってよい int）。TMU で 16 の要素の番地を一度に読む。
+// P は外の配列か、map(to: P[lo:len]) を付けたポインタ（GPU に渡す前に、ARM のキャッシュをその範囲で書き出す）
+static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
+  if (!(qg_is_f32(elem) || qg_is_i32(elem)) || addr->kind != ND_ADD)
+    return qg_fail(g, QG_INDEX_MSG), -1;
+  Node *base = addr->m.lhs, *ofs = addr->m.rhs;
+  add_type(base);
+  add_type(ofs);
+  if (base->ty->kind != TY_PTR && base->ty->kind != TY_ARRAY) {
+    Node *t = base;
+    base = ofs;
+    ofs = t;
+  }
+  while (base->kind == ND_CAST && base->ty->kind == TY_PTR && base->m.lhs->ty->kind == TY_ARRAY)
+    base = base->m.lhs;
+  int64_t scale = 0;
+  if (ofs->kind == ND_MUL && is_const_expr(ofs->m.rhs, &scale))
+    ofs = ofs->m.lhs;
+  else if (ofs->kind == ND_MUL && is_const_expr(ofs->m.lhs, &scale))
+    ofs = ofs->m.rhs;
+  ofs = qg_strip_int_casts(ofs);
+  if (base->kind != ND_VAR || qg_is_body_local(g, base->m.var) || qg_lane(g, base->m.var) >= 0 || scale != 4 ||
+      !qg_is_i32(ofs->ty))
+    return qg_fail(g, QG_INDEX_MSG), -1;
+  Obj *v = base->m.var;
+  int k = 0;
+  while (k < g->ngat && g->gat_obj[k] != v)
+    k++;
+  if (k == g->ngat) {
+    if (k == QG_MAX_GAT)
+      return qg_fail(g, "too many arrays read at scattered indexes"), -1;
+    Token *nt = base->tok;
+    OmpStr a = {0};
+    if (v->ty->kind == TY_ARRAY) {
+      omp_addf(&a, "(void *)(%.*s), (void *)(%.*s), (void *)(unsigned long)sizeof(%.*s)", nt->len, nt->loc, nt->len,
+               nt->loc, nt->len, nt->loc);
+    } else {
+      int m = -1;
+      for (int t = 0; g->cl && t < g->cl->nmap; t++)
+        if (g->cl->map_len[t] && g->cl->map_name[t]->len == nt->len && !memcmp(g->cl->map_name[t]->loc, nt->loc, nt->len))
+          m = t;
+      if (m < 0)
+        return qg_fail(g, "reading a pointer at scattered indexes needs map(to: P[0:n]) (the GPU must know the range)"),
+               -1;
+      omp_addf(&a, "(void *)(%.*s), (void *)((%.*s) + (%s)), (void *)(unsigned long)((%s) * sizeof(*(%.*s)))", nt->len,
+               nt->loc, nt->len, nt->loc, g->cl->map_lo[m], g->cl->map_len[m], nt->len, nt->loc);
+    }
+    g->gat_obj[k] = v;
+    g->gat_args[k] = a.p;
+    g->gat_reg[k] = qg_alloc(g, 1);
+    g->ngat++;
+    if (g->gat_reg[k] < 0)
+      return -1;
+  }
+  int ii = qg_expr(g, ofs, cur);
+  int idx = qg_temp(g);
+  if (ii < 0 || idx < 0)
+    return -1;
+  qg_op(g, "mov", idx, ii, -1);
+  qg_consume(g, ii);
+  if (cur != QG_ALL) {           // 動いていない要素は 0 番目を読む（でたらめな番地を読まない）
+    qg_flags_of(g, cur);
+    qg_op2(g, "mov", ".ifz", false, idx, QG_IMM + 0, -1);
+  }
+  qg_op(g, "shl", idx, idx, QG_IMM + 2);
+  qg_op(g, "add", idx, idx, g->gat_reg[k]);
+  char line[64];
+  snprintf(line, sizeof line, "mov tmu0_s, %s", qg_name(idx));
+  qg_line(g, line, -1, &idx, 1);
+  qg_consume(g, idx);
+  qg_raw(g, "nop ; ldtmu0");
+  int dst = qg_temp(g);
+  if (dst < 0)
+    return -1;
+  snprintf(line, sizeof line, "mov %s, r4", qg_name(dst));
+  qg_line(g, line, dst, NULL, 0);
+  g->nmem++;
+  return dst;
+}
+
 // cur のマスクの要素だけ書く（cur が QG_ALL なら全部）。v は書く値
 static void qg_store(QGen *g, int j, int v, int cur) {
   if (cur != QG_ALL) {
@@ -752,12 +842,121 @@ static int qg_log2(int64_t v) {
   return k;
 }
 
+// SFU（特別な関数の装置）: reg に書くと、2 命令後に r4 に結果（1/x・1/√x。近い値）。x は返さない
+static int qg_sfu(QGen *g, const char *reg, int x) {
+  if (x < 0)
+    return -1;
+  char line[64];
+  snprintf(line, sizeof line, "mov %s, %s", reg, qg_name(x));
+  qg_line(g, line, -1, &x, 1);
+  qg_raw(g, "nop");
+  qg_raw(g, "nop");
+  int t = qg_temp(g);
+  if (t < 0)
+    return -1;
+  snprintf(line, sizeof line, "mov %s, r4", qg_name(t));
+  qg_line(g, line, t, NULL, 0);
+  g->nops += 4;
+  return t;
+}
+
+// 1/b: SFU の近い値を Newton 法で 1 回直す（r = r * (2 - b * r)）。0 で割ると NaN（C は inf）
+static int qg_recip(QGen *g, int b) {
+  if (b < 0)
+    return -1;
+  int r = qg_sfu(g, "sfu_recip", b);
+  if (r < 0)
+    return -1;
+  int e = qg_temp(g);
+  if (e < 0)
+    return -1;
+  qg_op(g, "fmul", e, b, r);
+  qg_op(g, "fsub", e, qg_const(g, 0x40000000u), e);    // 2.0
+  qg_op(g, "fmul", r, r, e);
+  qg_consume(g, e);
+  return r;
+}
+
+// √x = x * (1/√x)。1/√x は SFU の近い値を Newton 法で 1 回直す（y = y * (1.5 - x/2 * y * y)）。x が 0 なら 0
+static int qg_sqrt(QGen *g, int x) {
+  if (x < 0)
+    return -1;
+  int keep = qg_temp(g);
+  if (keep < 0)
+    return -1;
+  qg_op(g, "mov", keep, x, -1);
+  qg_consume(g, x);
+  int y = qg_sfu(g, "sfu_recipsqrt", keep);
+  int t = qg_temp(g);
+  if (y < 0 || t < 0)
+    return -1;
+  qg_op(g, "fmul", t, y, y);
+  qg_op(g, "fmul", t, t, keep);
+  qg_op(g, "fmul", t, t, qg_const(g, 0x3f000000u));     // 0.5
+  qg_op(g, "fsub", t, qg_const(g, 0x3fc00000u), t);     // 1.5
+  qg_op(g, "fmul", y, y, t);
+  // s = x * y を、残りで 1 回直す: s += (y / 2) * (x - s * s)
+  int sres = qg_temp(g);
+  if (sres < 0)
+    return -1;
+  qg_op(g, "fmul", sres, y, keep);
+  qg_op(g, "fmul", t, sres, sres);
+  qg_op(g, "fsub", t, keep, t);
+  qg_op(g, "fmul", y, y, qg_const(g, 0x3f000000u));     // 0.5
+  qg_op(g, "fmul", t, t, y);
+  qg_op(g, "fadd", sres, sres, t);
+  // 負の数は NaN、±0 はそのまま（C と同じ）
+  qg_op2(g, "mov", "", true, -1, keep, -1);              // N: 符号のビット
+  qg_op2(g, "mov", ".ifn", false, sres, qg_const(g, 0x7fc00000u), -1);
+  qg_op2(g, "and", "", true, -1, keep, qg_const(g, 0x7fffffffu));   // Z: ±0
+  qg_op2(g, "mov", ".ifz", false, sres, keep, -1);
+  qg_consume(g, t);
+  qg_consume(g, y);
+  qg_consume(g, keep);
+  return sres;
+}
+
+// float の定数が 2 のべき乗なら、その逆数のビット（掛け算で同じ答え）。でなければ 0
+static uint32_t qg_pow2_recip(Node *n) {
+  FPVal fv;
+  if (!qg_is_f32(n->ty) || !is_const_fp(n, &fv))
+    return 0;
+  uint32_t b = fv.chunk32[0], e = b >> 23 & 0xff;
+  if ((b & 0x7fffff) || e < 2 || e > 252)
+    return 0;
+  return (b & 0x80000000u) | (254 - e) << 23;
+}
+
 static int qg_arith(QGen *g, NodeKind kind, Type *ty, Node *lhs, Node *rhs, int cur) {
   if (qg_is_f32(ty)) {
+    if (kind == ND_DIV) {
+      int a = qg_expr(g, lhs, cur);
+      uint32_t rc = qg_pow2_recip(rhs);
+      if (rc)
+        return qg_binop(g, "fmul", a, qg_const(g, rc));
+      // q = a * (1/b) を、残りで 1 回直す: q += (1/b) * (a - b * q)
+      int b = qg_expr(g, rhs, cur), bk = qg_temp(g);
+      if (a < 0 || b < 0 || bk < 0)
+        return -1;
+      qg_op(g, "mov", bk, b, -1);
+      qg_consume(g, b);
+      int r = qg_recip(g, bk);
+      int q = qg_temp(g), e = qg_temp(g);
+      if (r < 0 || q < 0 || e < 0)
+        return -1;
+      qg_op(g, "fmul", q, a, r);
+      qg_op(g, "fmul", e, bk, q);
+      qg_op(g, "fsub", e, a, e);
+      qg_op(g, "fmul", e, e, r);
+      qg_op(g, "fadd", q, q, e);
+      qg_consume(g, a);
+      qg_consume(g, r);
+      qg_consume(g, e);
+      return q;
+    }
     const char *op = kind == ND_ADD ? "fadd" : kind == ND_SUB ? "fsub" : kind == ND_MUL ? "fmul" : NULL;
     if (!op)
-      return qg_fail(g, kind == ND_DIV ? "division (not yet on the GPU)" : "this float operator (not yet on the GPU)"),
-             -1;
+      return qg_fail(g, "this float operator (not yet on the GPU)"), -1;
     int a = qg_expr(g, lhs, cur);
     return qg_binop(g, op, a, qg_expr(g, rhs, cur));
   }
@@ -980,6 +1179,31 @@ static bool qg_clear_false(QGen *g, int mask, Node *cond, int cur) {
   return !g->why;
 }
 
+// sqrtf・fabsf・fminf・fmaxf（この翻訳単位で定義していないもの）
+static int qg_call(QGen *g, Node *n, int cur) {
+  Node *f = n->call.expr;
+  if (f->kind != ND_VAR || f->m.var->ty->kind != TY_FUNC || f->m.var->is_definition || !f->m.var->name)
+    return qg_fail(g, "a function call (not on the GPU; sqrtf, fabsf, fminf and fmaxf are)"), -1;
+  const char *name = f->m.var->name;
+  Obj *a1 = n->call.args, *a2 = a1 ? a1->param_next : NULL;
+  int nargs = !a1 ? 0 : !a2 ? 1 : a2->param_next ? 3 : 2;
+  bool one = !strcmp(name, "sqrtf") || !strcmp(name, "fabsf");
+  bool two = !strcmp(name, "fminf") || !strcmp(name, "fmaxf");
+  if (!qg_is_f32(n->ty) || !((one && nargs == 1) || (two && nargs == 2)))
+    return qg_fail(g, "a function call (not on the GPU; sqrtf, fabsf, fminf and fmaxf are)"), -1;
+  add_type(a1->arg_expr);
+  if (two)
+    add_type(a2->arg_expr);
+  if (!qg_is_f32(a1->arg_expr->ty) || (two && !qg_is_f32(a2->arg_expr->ty)))
+    return qg_fail(g, "a function call with these argument types (not on the GPU)"), -1;
+  int x = qg_expr(g, a1->arg_expr, cur);
+  if (!strcmp(name, "sqrtf"))
+    return qg_sqrt(g, x);
+  if (!strcmp(name, "fabsf"))
+    return qg_binop(g, "and", x, qg_const(g, 0x7fffffffu));
+  return qg_binop(g, name[1] == 'm' && name[2] == 'i' ? "fmin" : "fmax", x, qg_expr(g, a2->arg_expr, cur));
+}
+
 static int qg_expr(QGen *g, Node *n, int cur) {
   if (g->why)
     return -1;
@@ -994,7 +1218,12 @@ static int qg_expr(QGen *g, Node *n, int cur) {
   case ND_VAR:
     return qg_var(g, n);
   case ND_DEREF: {
+    const char *why = g->why;
     int j = qg_index(g, n->m.lhs, n->ty);
+    if (j < 0 && !why && g->why && !strcmp(g->why, QG_INDEX_MSG)) {
+      g->why = NULL;    // 続いた番地でなければ、TMU で読む
+      return qg_gather(g, n->m.lhs, n->ty, cur);
+    }
     return j < 0 ? -1 : qg_load(g, j);
   }
   case ND_CAST: {
@@ -1117,7 +1346,7 @@ static int qg_expr(QGen *g, Node *n, int cur) {
   case ND_LOGOR:
     return qg_bool(g, n, cur);
   case ND_FUNCALL:
-    return qg_fail(g, "a function call (not yet on the GPU)"), -1;
+    return qg_call(g, n, cur);
   default:
     return qg_fail(g, "this expression (not yet on the GPU)"), -1;
   }
@@ -1408,6 +1637,8 @@ static int qg_second_pass(QGen *g, bool two) {
     g->sc_reg[k] = qg_alloc(g, 1);
   for (int k = 0; k < g->ncst; k++)
     g->cst_reg[k] = qg_alloc(g, 1);
+  for (int k = 0; k < g->ngat; k++)
+    g->gat_reg[k] = qg_alloc(g, 1);
   for (int r = 0; r < g->nred; r++) {
     g->red_home[r] = qg_alloc(g, -1);
     g->red_addr[r] = qg_alloc(g, 0);
@@ -1458,6 +1689,7 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   g->flags_mask = -1;
   g->red = &c->red;
   g->priv = &c->priv;
+  g->cl = c;
   leave_scope();
   scope = saved;
 
@@ -1471,11 +1703,11 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   if (!g->why)
     qg_stmts(g, node, QG_ALL);
   if (!g->why) {
-    int narr = g->narr, nsc = g->nsc, ncst = g->ncst, nred = g->nred;
+    int narr = g->narr, nsc = g->nsc, ncst = g->ncst, nred = g->nred, ngat = g->ngat;
     cnt = qg_second_pass(g, xtok != NULL);
     one = xtok ? qg_const(g, 1) : -1;
     qg_stmts(g, node, QG_ALL);
-    if (!g->why && (narr != g->narr || nsc != g->nsc || ncst != g->ncst || nred != g->nred))
+    if (!g->why && (narr != g->narr || nsc != g->nsc || ncst != g->ncst || nred != g->nred || ngat != g->ngat))
       qg_fail(g, "internal error in the GPU code: the second pass differs");
     body_ops = g->nops;
     body_last_w = g->last_w;
@@ -1516,6 +1748,8 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
     qg_unif(g, g->sc_reg[k]);
   for (int r = 0; r < g->nred; r++)
     qg_unif(g, g->red_addr[r]);
+  for (int k = 0; k < g->ngat; k++)
+    qg_unif(g, g->gat_reg[k]);
   for (int k = 0; k < g->ncst; k++) {
     snprintf(line, sizeof line, "ldi %s, 0x%x", qg_name(g->cst_reg[k]), g->cst[k]);
     qg_line(g, line, g->cst_reg[k], NULL, 0);
@@ -1611,15 +1845,19 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
       res.red |= (unsigned)(g->red_op[r] | g->red_float[r] << 3) << (4 * r);
       omp_addf(&a, "%s(void *)&(%.*s)", na++ ? ", " : "", g->red_tok[r]->len, g->red_tok[r]->loc);
     }
+    for (int k = 0; k < g->ngat; k++)
+      omp_addf(&a, "%s%s", na++ ? ", " : "", g->gat_args[k]);
     res.args = a.p ? a.p : calloc(1, 8);
     if (!a.p)
       strcpy(res.args, "0");
     int ops = g->has_loop ? 1023 : (body_ops < 1023 ? body_ops : 1023);
-    res.shape |= (unsigned)ops << 8 | (unsigned)(g->nmem < 255 ? g->nmem : 255) << 18;
+    res.shape |= (unsigned)ops << 8 | (unsigned)(g->nmem < 255 ? g->nmem : 255) << 18 | (unsigned)g->ngat << 26;
   }
   free(s.p);
   for (int j = 0; j < g->narr; j++)
     free(g->arr_key[j]);
+  for (int k = 0; k < g->ngat; k++)
+    free(g->gat_args[k]);
   free(g);
   return res;
 }

@@ -432,9 +432,11 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 // 呼んだ側が parallel for と同じに CPU で動かす。
 //   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | reduction の数 << 20
 //     | 外の変数の数 << 24。shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18
+//     | ばらばらの番地から読む配列の数 << 26
 //   red: reduction ごとに 4 ビット（演算 0 + 1 * 2 min 3 max 4 & 5 | 6 ^、ビット 3 は float）
 //   inner: collapse(2) の内側の数 W（0 なら 1 重のループ）。繰り返しは (ub - lb) * W 回で、GPU は W の倍数の行を受け持つ
-//   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…。cond: if の節
+//   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…、ばらばらの番地から読む配列ごとに
+//     先頭・ARM のキャッシュを書き出す範囲の始め・大きさ（バイト）。cond: if の節
 //   環境変数: OMP_TARGET_OFFLOAD=DISABLED（いつも CPU）・MANDATORY（GPU で動かせなければ止まる。大きさを問わず GPU）、
 //   MONOCS_OMP_REPORT=1（どちらで動いたかを標準エラーに）
 #include <stdio.h>
@@ -513,7 +515,7 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
                               long long ub, long long inner, void **args, long long *done, int *nqpu_out)
 {
     int ncode = (int)(info & 0xffff), narr = (int)(info >> 16 & 0xf), nred = (int)(info >> 20 & 0xf);
-    int nsc = (int)(info >> 24 & 0xff);
+    int nsc = (int)(info >> 24 & 0xff), ngat = (int)(shape >> 26 & 0xf);
     long long w = inner ? inner : 1;
     if (lb < -2147483648LL || ub > 2147483647LL || w > 2147483647LL)
         return "the loop range does not fit in int";
@@ -526,11 +528,14 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
         return "fewer than 16 iterations";
     if (blocks * 16 > 2147483647LL)
         return "too many iterations";
-    int nunif = 6 + narr + nsc + nred;
+    int nunif = 6 + narr + nsc + nred + ngat;
     if (nunif > TARGET_MAX_UNIF)
         return "too many arrays and variables";
     for (int j = 0; j < narr; j++)
         if ((uintptr_t)args[j] & 3)
+            return "an array is not aligned to 4 bytes";
+    for (int k = 0; k < ngat; k++)
+        if ((uintptr_t)args[narr + nsc + nred + 3 * k] & 3)
             return "an array is not aligned to 4 bytes";
     if (atomic_flag_test_and_set(&target_busy))
         return "the GPU is busy (another target)";
@@ -560,11 +565,15 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
             memcpy(&u[6 + narr + k], args[narr + k], 4);
         for (int r = 0; r < nred; r++)
             u[6 + narr + nsc + r] = bus_addr(part[r][q]);
+        for (int k = 0; k < ngat; k++)
+            u[6 + narr + nsc + nred + k] = bus_addr(args[narr + nsc + nred + 3 * k]);
         ua[q] = bus_addr(u);
     }
     size_t bytes = (size_t)blocks * 64;
     for (int j = 0; j < narr; j++)
         cache_flush((char *)args[j] + base * 4, bytes);
+    for (int k = 0; k < ngat; k++)
+        cache_flush(args[narr + nsc + nred + 3 * k + 1], (size_t)(uintptr_t)args[narr + nsc + nred + 3 * k + 2]);
     cache_flush(code, (size_t)ncode * 8);
     cache_flush(unif, sizeof unif);
     cache_flush(part, sizeof part);

@@ -1345,6 +1345,29 @@ static Token *pass_line(Token **cur, Token *tok) {
   return tok;
 }
 
+// #pragma omp の行のマクロを展開する（OpenMP の決まり。num_threads(N)・map(to: p[0:N]) など）。omp の後ろを置き換える
+static void omp_expand_line(Token *omp) {
+  Token *rest;
+  Token *line = copy_line(&rest, omp->next);
+  Token head = {0}, *cur = &head;
+  Macro *start_m = locked_macros;
+  for (Token *t = line; t->kind != TK_EOF; pop_macro_lock(t)) {
+    if (t->kind == TK_IDENT && !t->dont_expand) {
+      Macro *m = hashmap_get2h(&macros, t->loc, t->len, tok_hash(t));
+      if (m && expand_macro(&t, t, m, false))
+        continue;
+    }
+    cur = cur->next = t;
+    t = t->next;
+  }
+  if (start_m != locked_macros)
+    internal_error();
+  for (Token *t = head.next; t; t = t->next)
+    t->at_bol = false;
+  cur->next = rest;
+  omp->next = head.next ? head.next : rest;
+}
+
 static Token *directives(Token **cur, Token *start, bool is_root) {
   Token *tok = start->next;
 
@@ -1525,6 +1548,8 @@ static Token *directives(Token **cur, Token *start, bool is_root) {
         hashmap_put(&pragma_once, arena_strdup(&cc1_arena, realpathbuf), (void *)1);
         return skip_line(tok->next->next);
       }
+      if (equal(tok->next, "omp") && opt_openmp)
+        omp_expand_line(tok->next);
       return pass_line(cur, start);
     }
 

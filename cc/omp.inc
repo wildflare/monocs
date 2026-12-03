@@ -191,6 +191,10 @@ typedef struct {
   char *chunk;
   bool nowait;
   int collapse;                 // collapse(n) の n（CPU では外側だけを分ける。target の GPU は 2 まで）
+  // map の項目（target の GPU が、ばらばらの番地から読むポインタの範囲を知るため）。P[lo:len] の lo・len の式の文字
+  int nmap;
+  Token *map_name[OMP_MAX_VARS];
+  char *map_lo[OMP_MAX_VARS], *map_len[OMP_MAX_VARS];
 } OmpClauses;
 
 static void omp_var_list(Token **rest, Token *tok, OmpVars *v, const char *op) {
@@ -300,6 +304,49 @@ static void omp_clauses(Token *tok, OmpClauses *c) {
         tok = end;
       }
       tok = skip_tk(tok, TK_RPAREN);
+    } else if (equal(tok, "map") && tok->next->kind == TK_LPAREN) {
+      Token *b = tok->next->next, *e = b, *colon = NULL;
+      for (int depth = 0; e->kind != TK_EOF && !(e->kind == TK_RPAREN && depth == 0); e = e->next) {
+        if (e->kind == TK_LPAREN || e->kind == TK_LBRACK)
+          depth++;
+        else if (e->kind == TK_RPAREN || e->kind == TK_RBRACK)
+          depth--;
+        else if (e->kind == TK_COLON && depth == 0 && !colon)
+          colon = e;
+      }
+      for (Token *t = colon ? colon->next : b; t != e;) {
+        if (t->kind == TK_COMMA) {
+          t = t->next;
+          continue;
+        }
+        if (t->kind != TK_IDENT)
+          break;
+        Token *name = t;
+        char *lo = NULL, *len = NULL;
+        t = t->next;
+        if (t->kind == TK_LBRACK) {
+          Token *lb0 = t->next, *x = lb0, *c2 = NULL;
+          for (int depth = 0; x != e && !(x->kind == TK_RBRACK && depth == 0); x = x->next) {
+            if (x->kind == TK_LPAREN || x->kind == TK_LBRACK)
+              depth++;
+            else if (x->kind == TK_RPAREN || x->kind == TK_RBRACK)
+              depth--;
+            else if (x->kind == TK_COLON && depth == 0 && !c2)
+              c2 = x;
+          }
+          if (c2) {
+            lo = lb0 == c2 ? "0" : omp_tok_text(lb0, c2);
+            len = c2->next == x ? NULL : omp_tok_text(c2->next, x);
+          }
+          t = x == e ? x : x->next;
+        }
+        if (c->nmap < OMP_MAX_VARS) {
+          c->map_name[c->nmap] = name;
+          c->map_lo[c->nmap] = lo;
+          c->map_len[c->nmap++] = len;
+        }
+      }
+      tok = e->kind == TK_RPAREN ? e->next : e;
     } else if (equal(tok, "map") || equal(tok, "device") || equal(tok, "is_device_ptr") ||
                equal(tok, "has_device_addr") || equal(tok, "use_device_ptr") || equal(tok, "use_device_addr") ||
                equal(tok, "defaultmap") || equal(tok, "depend") || equal(tok, "thread_limit") ||

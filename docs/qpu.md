@@ -32,9 +32,10 @@ for (int i = 0; i < n; i++) {
 - GPU に出せる形: `for (int i = LB; i < UB; i++)`。`collapse(2)` なら `for (int y = …) for (int x = 0; x < W; x++)` の 2 重のループ（画像の 1 画素ごとの計算。16 の要素は行をまたいで x を並べます）。
   - 本体: 宣言・代入・複合代入・`++`・`--`・`if`・`else`・`for`・`while`・`do`・`break`・`continue`。要素ごとに回数の違うループも書けます（回っている要素がなくなるまで回ります）。
   - 読み書き: 外の配列・ポインタの `P[i]`・`P[i + c]`（`collapse(2)` なら `P[y * W + x]`）。要素は 4 バイトの float・int・unsigned。c は定数か外の int の変数です。外の変数は読むだけ（`reduction`・`private` の変数は書けます）。
-  - 計算: float の + - * と単項の -、int・unsigned の + - & | ^ ~ << >> と 2 のべき乗の掛け算、int ↔ float、比較、`!`・`&&`・`||`、`?:`。
+  - ばらばらの番地からの読み出し（`P[k[i]]`、`P[n - 1 - i]`、`P[(i * 8) & 255]` など）もできます（GPU の TMU で 16 個をまとめて読む）。P がポインタなら、範囲を `map(to: P[0:n])` で書きます（GPU に渡す前に、その範囲の ARM のキャッシュを書き出すため。OpenMP でも GPU に渡す範囲は map で書く決まり）。ばらばらの番地への書き込みはできません。
+  - 計算: float の + - * / と単項の -、`sqrtf`・`fabsf`・`fminf`・`fmaxf`、int・unsigned の + - & | ^ ~ << >> と 2 のべき乗の掛け算、int ↔ float、比較、`!`・`&&`・`||`、`?:`。float の / と `sqrtf` は SFU（1/x・1/√x の近い値）を Newton 法と残りで直したもので、実機で / は 2 ulp まで、`sqrtf` は 1 ulp まで（0 で割ると NaN。C は inf）。
   - `reduction`（+ * min max & | ^。* は float だけ、& | ^ は int だけ）と `private`。
-  - まだ CPU で動くもの: 割り算・平方根・関数の呼び出し、`P[i * 2]` や `P[k[i]]` のように続いていない番地、`switch`、`firstprivate`、3 重以上の `collapse`。
+  - まだ CPU で動くもの: int の割り算・ほかの関数の呼び出し、続いていない番地への書き込み（`P[k[i]] = …`）、`switch`、`firstprivate`、3 重以上の `collapse`。
 - 16 で割り切れない残りは CPU が受け持ちます。
 - 選び方: 繰り返しが 4096 より少ないか、配列の読み書き 1 回あたりの演算が 5 個より少なければ CPU（下の表のとおり、GPU は 16 個ずつの DMA の待ちで時間が決まるため）。本体にループがあれば、計算が多いとみなします。
 - 環境変数: `OMP_TARGET_OFFLOAD=DISABLED`（いつも CPU）、`MANDATORY`（形が合えばいつも GPU。合わなければ止まる）、`MONOCS_OMP_REPORT=1`（どちらで動いたか・CPU にした理由を標準エラーに）。

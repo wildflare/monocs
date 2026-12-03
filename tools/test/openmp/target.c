@@ -373,14 +373,61 @@ int main(int argc, char **argv)
             fprintf(stderr, "  collapse: %d of %d pixels differ from the CPU\n", differ, W * H);
     }
 
-    // 7. GPU に出せないループ（割り算）は CPU で動く（MANDATORY でなければ）
+    // 12. float の割り算・sqrtf・fabsf・fminf・fmaxf（段階 5。GPU は SFU の近い値を 1 回直す）
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        float d = b[i] + 0.75f;
+        y[i] = a[i] / d + sqrtf(fabsf(a[i])) - a[i] / 8.0f;
+        z[i] = fminf(a[i], b[i]) * fmaxf(b[i], 3.0f) + sqrtf((float)(i & 7));
+    }
+    for (int i = 0; i < N; i++) {
+        float d = b[i] + 0.75f;
+        ey[i] = a[i] / d + sqrtf(fabsf(a[i])) - a[i] / 8.0f;
+        ez[i] = fminf(a[i], b[i]) * fmaxf(b[i], 3.0f) + sqrtf((float)(i & 7));
+        ref[i] = fabsf(a[i] / d) + sqrtf(fabsf(a[i])) + fabsf(a[i] / 8.0f);
+    }
+    check_f("div-sqrt", y, ey, ref, 0, N);
+    for (int i = 0; i < N; i++)
+        ref[i] = fabsf(fminf(a[i], b[i]) * fmaxf(b[i], 3.0f)) + 3.0f;
+    check_f("min-max", z, ez, ref, 0, N);
+
+    // 13. ばらばらの番地からの読み出し（段階 3。TMU）: 外の配列、map を付けたポインタ、if の中、逆の順
+    {
+        float *p = malloc(N * sizeof(float));
+        for (int i = 0; i < N; i++)
+            p[i] = (float)(i % 1000) * 0.5f;
+#pragma omp target teams distribute parallel for map(to : p[0 : N])
+        for (int i = 0; i < N; i++) {
+            int j = (k[i] >> 4) & 65535;
+            float v = a[j] * 2.0f + b[(i * 8) & 32767];
+            if (k[i] & 1)
+                v += p[N - 1 - i];
+            y[i] = v;
+            c[i] = k[j & 1023] ^ i;
+        }
+        for (int i = 0; i < N; i++) {
+            int j = (k[i] >> 4) & 65535;
+            float v = a[j] * 2.0f + b[(i * 8) & 32767];
+            ref[i] = fabsf(v);
+            if (k[i] & 1)
+                v += p[N - 1 - i];
+            ey[i] = v;
+            ref[i] += fabsf(p[N - 1 - i]);
+            ec[i] = k[j & 1023] ^ i;
+        }
+        check_f("gather", y, ey, ref, 0, N);
+        check_i("gather-int", c, ec, 0, N);
+        free(p);
+    }
+
+    // 7. GPU に出せないループ（int の割り算）は CPU で動く（MANDATORY でなければ）
     if (!(argc > 1 && !strcmp(argv[1], "gpu"))) {
 #pragma omp target teams distribute parallel for
         for (int i = 0; i < N; i++)
-            y[i] = a[i] / 4.0f;
+            c[i] = k[i] / 3;
         for (int i = 0; i < N; i++)
-            ey[i] = a[i] / 4.0f;
-        check_f("cpu-only", y, ey, NULL, 0, N);
+            ec[i] = k[i] / 3;
+        check_i("cpu-only", c, ec, 0, N);
     }
     printf("done\n");
     return 0;
