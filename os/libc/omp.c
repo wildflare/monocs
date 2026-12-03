@@ -432,10 +432,11 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 // 呼んだ側が parallel for と同じに CPU で動かす。
 //   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | reduction の数 << 20
 //     | 外の変数の数 << 24。shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18
-//     | ばらばらの番地から読む配列の数 << 26
-//   red: reduction ごとに 4 ビット（演算 0 + 1 * 2 min 3 max 4 & 5 | 6 ^、ビット 3 は float）
+//     | ばらばらの番地から読む配列の数 << 26 | ばらばらの番地へ書く配列の数 << 30
+//   red: reduction ごとに 4 ビット（演算 0 + 1 * 2 min 3 max 4 & 5 | 6 ^、ビット 3 は float）| TMU で読む配列（読むだけ
+//     のもの。ビット 16〜23）
 //   inner: collapse(2) の内側の数 W（0 なら 1 重のループ）。繰り返しは (ub - lb) * W 回で、GPU は W の倍数の行を受け持つ
-//   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…、ばらばらの番地から読む配列ごとに
+//   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…、ばらばらの番地から読む配列・書く配列ごとに
 //     先頭・ARM のキャッシュを書き出す範囲の始め・大きさ（バイト）。cond: if の節
 //   環境変数: OMP_TARGET_OFFLOAD=DISABLED（いつも CPU）・MANDATORY（GPU で動かせなければ止まる。大きさを問わず GPU）、
 //   MONOCS_OMP_REPORT=1（どちらで動いたかを標準エラーに）
@@ -446,11 +447,11 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 #include "../kernel/qpu.h"
 #endif
 
-#define TARGET_MIN_ITERS 4096    // これより少ない繰り返しは CPU（GPU を動かす手間のほうが大きい）
-// GPU は 16 個ずつの DMA の読み書きの待ちで時間が決まり、CPU（3 コア）は演算の数で決まる。実機（2026-12-04、2^20 個、
-// 読み 1・書き 1）: 演算 2 個 GPU 18.6・CPU 5.7 ms、6 個 17.3・11.6 ms、28 個 17.3・42.3 ms（同じになるのは約 9 個）。
-// 読み書き 1 回あたりの演算がこれより少なければ CPU
-#define TARGET_OPS_PER_MEM 5
+#define TARGET_MIN_ITERS 8192    // これより少ない繰り返しは CPU（GPU を動かす手間のほうが大きい。実機で 4096 回は CPU、16384 回は GPU が速い）
+// GPU は読み書きの速さ（TMU の読み出し 約 1.8 GB/s、4 塊ずつの DMA の書き出し 約 0.66 GB/s）で決まり、CPU（3 コア）は
+// 演算の数で決まる。実機（2026-12-04、2^20 個、読み 1・書き 1）: 演算 2 個 GPU 約 6・CPU 5.7 ms、7 個 6.1・11.6 ms、
+// 28 個 6.2・42.3 ms。読み書き 1 回あたりの演算がこれより少なければ CPU（ばらばらの番地への書き込みは 1 回を 16 回と数える）
+#define TARGET_OPS_PER_MEM 2
 #define TARGET_MAX_QPUS 12
 #define TARGET_MAX_UNIF 32
 
@@ -515,7 +516,8 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
                               long long ub, long long inner, void **args, long long *done, int *nqpu_out)
 {
     int ncode = (int)(info & 0xffff), narr = (int)(info >> 16 & 0xf), nred = (int)(info >> 20 & 0xf);
-    int nsc = (int)(info >> 24 & 0xff), ngat = (int)(shape >> 26 & 0xf);
+    int nsc = (int)(info >> 24 & 0xff), ngat = (int)(shape >> 26 & 0xf), nsct = (int)(shape >> 30 & 3);
+    int gb = narr + nsc + nred, sb = gb + 3 * ngat;    // args の中の gather・scatter の始め
     long long w = inner ? inner : 1;
     if (lb < -2147483648LL || ub > 2147483647LL || w > 2147483647LL)
         return "the loop range does not fit in int";
@@ -528,15 +530,50 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
         return "fewer than 16 iterations";
     if (blocks * 16 > 2147483647LL)
         return "too many iterations";
-    int nunif = 6 + narr + nsc + nred + ngat;
+    int nunif = 6 + narr + nsc + nred + ngat + nsct + (nsct > 0);
     if (nunif > TARGET_MAX_UNIF)
         return "too many arrays and variables";
     for (int j = 0; j < narr; j++)
         if ((uintptr_t)args[j] & 3)
             return "an array is not aligned to 4 bytes";
-    for (int k = 0; k < ngat; k++)
-        if ((uintptr_t)args[narr + nsc + nred + 3 * k] & 3)
+    for (int k = 0; k < ngat + nsct; k++)
+        if ((uintptr_t)args[gb + 3 * k] & 3)
             return "an array is not aligned to 4 bytes";
+    // TMU で読む配列（読むだけのもの・ばらばらの番地から読むもの）が、書く配列と重なれば CPU で（TMU の
+    // キャッシュは、同じ実行の中の書き出しを見ない）
+    {
+        long long base0 = inner ? lb * w : lb;
+        size_t len = (size_t)blocks * 64;
+        for (int wj = 0; wj < narr; wj++) {
+            if (!(shape >> wj & 1))
+                continue;
+            uintptr_t ws = (uintptr_t)args[wj] + (uintptr_t)(base0 * 4), we = ws + len;
+            for (int j = 0; j < narr; j++) {
+                uintptr_t s = (uintptr_t)args[j] + (uintptr_t)(base0 * 4);
+                if ((red >> (16 + j) & 1) && s < we && ws < s + len)
+                    return "an array the loop reads overlaps an array it writes";
+            }
+            for (int k = 0; k < ngat; k++) {
+                uintptr_t s = (uintptr_t)args[gb + 3 * k + 1];
+                if (s < we && ws < s + (size_t)(uintptr_t)args[gb + 3 * k + 2])
+                    return "an array the loop reads at scattered indexes overlaps an array it writes";
+            }
+        }
+        // ばらばらの番地へ書く配列も
+        for (int t = 0; t < nsct; t++) {
+            uintptr_t ws = (uintptr_t)args[sb + 3 * t + 1], we = ws + (size_t)(uintptr_t)args[sb + 3 * t + 2];
+            for (int j = 0; j < narr; j++) {
+                uintptr_t s = (uintptr_t)args[j] + (uintptr_t)(base0 * 4);
+                if ((red >> (16 + j) & 1) && s < we && ws < s + len)
+                    return "an array the loop reads overlaps an array it writes";
+            }
+            for (int k = 0; k < ngat; k++) {
+                uintptr_t s = (uintptr_t)args[gb + 3 * k + 1];
+                if (s < we && ws < s + (size_t)(uintptr_t)args[gb + 3 * k + 2])
+                    return "an array the loop reads at scattered indexes overlaps an array it writes";
+            }
+        }
+    }
     if (atomic_flag_test_and_set(&target_busy))
         return "the GPU is busy (another target)";
     const char *why = NULL;
@@ -548,6 +585,7 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
     int nqpu = blocks < TARGET_MAX_QPUS ? (int)blocks : TARGET_MAX_QPUS;
     _Alignas(64) uint32_t unif[TARGET_MAX_QPUS][TARGET_MAX_UNIF];
     _Alignas(64) uint32_t part[4][TARGET_MAX_QPUS][16];     // reduction の途中の値（QPU ごとに 16 個）
+    _Alignas(64) uint32_t dummy[16];       // ばらばらの番地への書き込みの、動いていない要素の書き先（捨てる）
     uint32_t ua[TARGET_MAX_QPUS];
     long long base = inner ? lb * w : lb;       // 配列の添字の始め（collapse(2) は y * W + x）
     for (int q = 0; q < nqpu; q++) {
@@ -565,15 +603,18 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
             memcpy(&u[6 + narr + k], args[narr + k], 4);
         for (int r = 0; r < nred; r++)
             u[6 + narr + nsc + r] = bus_addr(part[r][q]);
-        for (int k = 0; k < ngat; k++)
-            u[6 + narr + nsc + nred + k] = bus_addr(args[narr + nsc + nred + 3 * k]);
+        for (int k = 0; k < ngat + nsct; k++)
+            u[6 + narr + nsc + nred + k] = bus_addr(args[gb + 3 * k]);
+        if (nsct)
+            u[6 + narr + nsc + nred + ngat + nsct] = bus_addr(dummy);
         ua[q] = bus_addr(u);
     }
     size_t bytes = (size_t)blocks * 64;
     for (int j = 0; j < narr; j++)
         cache_flush((char *)args[j] + base * 4, bytes);
-    for (int k = 0; k < ngat; k++)
-        cache_flush(args[narr + nsc + nred + 3 * k + 1], (size_t)(uintptr_t)args[narr + nsc + nred + 3 * k + 2]);
+    for (int k = 0; k < ngat + nsct; k++)
+        cache_flush(args[gb + 3 * k + 1], (size_t)(uintptr_t)args[gb + 3 * k + 2]);
+    cache_flush(dummy, sizeof dummy);
     cache_flush(code, (size_t)ncode * 8);
     cache_flush(unif, sizeof unif);
     cache_flush(part, sizeof part);
@@ -581,6 +622,8 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
     for (int j = 0; j < narr; j++)
         if (shape >> j & 1)
             cache_flush((char *)args[j] + base * 4, bytes);
+    for (int t = 0; t < nsct; t++)
+        cache_flush(args[sb + 3 * t + 1], (size_t)(uintptr_t)args[sb + 3 * t + 2]);
     cache_flush(part, sizeof part);
     atomic_flag_clear(&target_busy);
     if (r < 0) {

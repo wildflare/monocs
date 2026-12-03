@@ -17,6 +17,8 @@
 static float a[N], b[N], y[N], z[N], ey[N], ez[N], ref[N];
 static int k[N], c[N], ec[N];
 static unsigned u[N], eu[N];
+static int sd[N], qs[N], rs[N], eqs[N], ers[N];
+static unsigned ud[N], qu[N], ru[N], equ[N], eru[N];
 
 static int ulps(float x, float e)
 {
@@ -132,7 +134,24 @@ int main(int argc, char **argv)
         b[i] = (float)(i % 101) * 1.5f;
         k[i] = i * 7919 - 40000000;
         u[i] = (unsigned)i * 2654435761u;
+        // 割る数: 大きさがいろいろ（1 ビット〜32 ビット）、符号もいろいろ。0 と INT_MIN / -1 は避ける
+        unsigned h = (unsigned)i * 2246822519u + 3266489917u, sh = (unsigned)i * 7u % 32u;
+        ud[i] = (h >> sh) | 1u;
+        int d = (int)(h >> sh) | 1;
+        if (i % 3 == 0)
+            d = -d;
+        if (d == -1)
+            d = 3;
+        sd[i] = d;
     }
+    k[5] = INT32_MIN;
+    k[6] = INT32_MAX;
+    u[7] = 0xffffffffu;
+    ud[8] = 0x80000000u;
+    ud[9] = 0xffffffffu;
+    sd[10] = INT32_MIN;
+    sd[11] = INT32_MIN;
+    k[11] = INT32_MIN;
     float s = 1.25f;
     int off = 12345;
 
@@ -156,6 +175,8 @@ int main(int argc, char **argv)
     check_f("offset", y, ey, NULL, 0, N);
 
     // 3. int の演算（シフト、xor、i そのもの、2 のべき乗の掛け算）と unsigned
+    for (int i = 0; i < N; i++)
+        eu[i] = u[i];
 #pragma omp target teams distribute parallel for
     for (int i = 0; i < N; i++) {
         c[i] = ((k[i] << 3) ^ (k[i] >> 2)) + i * 4 - off;
@@ -163,7 +184,7 @@ int main(int argc, char **argv)
     }
     for (int i = 0; i < N; i++) {
         ec[i] = ((k[i] << 3) ^ (k[i] >> 2)) + i * 4 - off;
-        eu[i] = (((unsigned)i * 2654435761u) >> 5) | (((unsigned)i * 2654435761u) << 27);
+        eu[i] = (eu[i] >> 5) | (eu[i] << 27);
     }
     check_i("int", c, ec, 0, N);
     check_i("unsigned", (int *)u, (int *)eu, 0, N);
@@ -420,13 +441,61 @@ int main(int argc, char **argv)
         free(p);
     }
 
-    // 7. GPU に出せないループ（int の割り算）は CPU で動く（MANDATORY でなければ）
+    // 14. int・unsigned の掛け算・割り算・余り（割る数が変数と定数）
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        qs[i] = k[i] / sd[i];
+        rs[i] = k[i] % sd[i] + k[i] * sd[i];
+        c[i] = k[i] / 7 + k[i] % -5 + k[i] / 8 + k[i] % 8 + k[i] / -8 + k[i] * 1000003 + k[i] / INT32_MIN;
+    }
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        qu[i] = u[i] / ud[i] + u[i] / 0x90000000u;
+        ru[i] = u[i] % ud[i] ^ u[i] * ud[i];
+    }
+    for (int i = 0; i < N; i++) {
+        eqs[i] = k[i] / sd[i];
+        ers[i] = k[i] % sd[i] + k[i] * sd[i];
+        equ[i] = u[i] / ud[i] + u[i] / 0x90000000u;
+        eru[i] = u[i] % ud[i] ^ u[i] * ud[i];
+        ec[i] = k[i] / 7 + k[i] % -5 + k[i] / 8 + k[i] % 8 + k[i] / -8 + k[i] * 1000003 + k[i] / INT32_MIN;
+    }
+    check_i("int-div", qs, eqs, 0, N);
+    check_i("int-rem-mul", rs, ers, 0, N);
+    check_i("unsigned-div", (int *)qu, (int *)equ, 0, N);
+    check_i("unsigned-rem-mul", (int *)ru, (int *)eru, 0, N);
+    check_i("int-div-const", c, ec, 0, N);
+
+    // 15. ばらばらの番地への書き込み（P[添字] = v）: 外の配列（置き換え。N は素数なので i * 7919 % N は並べ替え）、
+    // map を付けたポインタ、if の中（書かない要素は前の値のまま）
+    {
+        float *q = calloc(N, sizeof(float)), *eq = calloc(N, sizeof(float));
+#pragma omp target teams distribute parallel for map(tofrom : q[0 : N])
+        for (int i = 0; i < N; i++) {
+            int j = i * 7919 % N;
+            c[j] = k[i] ^ i;
+            if (k[i] & 2)
+                q[(N - 1 - i + 17) % N] = a[i] * 0.5f;
+        }
+        for (int i = 0; i < N; i++) {
+            int j = i * 7919 % N;
+            ec[j] = k[i] ^ i;
+            if (k[i] & 2)
+                eq[(N - 1 - i + 17) % N] = a[i] * 0.5f;
+        }
+        check_i("scatter", c, ec, 0, N);
+        check_f("scatter-if", q, eq, NULL, 0, N);
+        free(q);
+        free(eq);
+    }
+
+    // 7. GPU に出せないループ（関数の呼び出し）は CPU で動く（MANDATORY でなければ）
     if (!(argc > 1 && !strcmp(argv[1], "gpu"))) {
 #pragma omp target teams distribute parallel for
         for (int i = 0; i < N; i++)
-            c[i] = k[i] / 3;
+            c[i] = abs(k[i]);
         for (int i = 0; i < N; i++)
-            ec[i] = k[i] / 3;
+            ec[i] = abs(k[i]);
         check_i("cpu-only", c, ec, 0, N);
     }
     printf("done\n");

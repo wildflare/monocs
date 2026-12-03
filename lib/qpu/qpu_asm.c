@@ -299,6 +299,7 @@ static int split_ops(char *s, char **ops, int max)
 typedef struct {
     Half add, mul;
     int sig;            // -1 = なし
+    int rot;            // mul の結果の回転（"; rot N": 要素 0 が要素 N へ。1〜15、16 は r5 の値）。0 = なし
     int kind;           // 0 ALU、1 ldi、2 分岐、3 セマフォ
     uint32_t imm;       // ldi・分岐
     int sem, sa;
@@ -325,6 +326,19 @@ static bool parse_alu_part(Asm *a, char *text, Insn *in)
     char *ops[4];
     int n = split_ops(rest, ops, 4);
 
+    // mul の結果のベクトルの回転（"; rot 3"・"; rot r5"。資料の Table 5、小さな即値 48〜63。mul の入力は r0〜r3 だけ）
+    if (!strcmp(base, "rot")) {
+        if (n != 1)
+            return fail(a, "rot takes one operand (1..15 or r5)");
+        bool by_r5 = !strcmp(ops[0], "r5");
+        int r = by_r5 ? 16 : atoi(ops[0]);
+        if (!by_r5 && (r < 1 || r > 15 || strspn(ops[0], "0123456789") != strlen(ops[0])))
+            return fail(a, "rot takes 1..15 or r5");
+        if (in->rot)
+            return fail(a, "two rotations in one instruction");
+        in->rot = r;
+        return true;
+    }
     int sg = lookup(sigs, base);
     if (sg >= 0) {      // 信号だけ（"; thrend"）
         if (n)
@@ -505,6 +519,15 @@ static bool encode(Asm *a, Insn *in)
     if (!assign_reads(a, in, &raddr_a, &raddr_b, mux, &small))
         return false;
     int sig = in->sig >= 0 ? in->sig : SIG_NONE;
+    if (in->rot) {
+        if (!in->mul.used || in->mul.s1.kind != OP_ACC || in->mul.s2.kind != OP_ACC || in->mul.s1.acc > 3 ||
+            in->mul.s2.acc > 3)
+            return fail(a, "rot needs a mul operation that reads only r0..r3");
+        if (small || raddr_b != R_NOP)
+            return fail(a, "rot uses the B read slot (no small immediate or rb read in the same instruction)");
+        raddr_b = 48 + (in->rot & 15);
+        small = true;
+    }
     if (small) {
         if (in->sig >= 0)
             return fail(a, "a signal cannot be used with a small immediate");

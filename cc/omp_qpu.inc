@@ -1,4 +1,4 @@
-// ---- #pragma omp target のループを GPU（VideoCore IV の QPU）の機械語にする（2026-12-04。段階 2・4）----
+// ---- #pragma omp target のループを GPU（VideoCore IV の QPU）の機械語にする（2026-12-04。段階 2〜5 と続き）----
 // omp.inc から取り込む。ループの本体を木に読み、次の形だけなら QPU のアセンブリを作り、コンパイルの時点で
 // 機械語にする（cc/qpu_asm.c = lib/qpu/qpu_asm.c）。どこで動かすか（GPU か CPU か）は実行のときに
 // ランタイム（os/libc/omp.c の __monocs_omp_target）が決める。直せないループは CPU で動く（理由は
@@ -7,16 +7,19 @@
 //   for (int X = 0; X < W; X++) BODY だけで（W は定数か外の変数）、16 の要素に X を並べる（行をまたぐ）
 //   本体: 宣言・代入・複合代入・++・--・if・else・for・while・do・break・continue
 //   読み書き: 外の配列・ポインタ P の P[添字]（要素は 4 バイトの float・int・unsigned）。添字は I（collapse(2)
-//     なら Y * W + X）に定数か外の int の変数を足し引きしたもの（16 の要素で続いた番地になる形）。外の変数は
+//     なら Y * W + X）に定数か外の int の変数を足し引きしたもの（16 の要素で続いた番地になる形）。ほかの添字
+//     （P[k[i]] など）は、読むのは TMU（qg_gather）、書くのは要素ごとの 1 語の DMA（qg_scatter）。外の変数は
 //     読むだけ（reduction・private を除く）。本体の中で宣言した変数、I・X・Y そのもの（int）
-//   計算: float の + - * と単項の -、int・unsigned の + - & | ^ ~ << >> と 2 のべき乗の定数の掛け算、
+//   計算: float の + - * / と単項の -、sqrtf・fabsf・fminf・fmaxf、int・unsigned の + - * / % & | ^ ~ << >>、
 //     int → float、float → int、比較、! && ||、?:。double は「float を double にして + - * し、すぐ float に
 //     戻す」形だけ（double で計算して float に丸めたものは float の計算と同じ。Figueroa の二重丸めの結果）
 //   reduction（+ * min max & | ^。* は float だけ、& | ^ は int だけ）と private の変数
 // 1 つの QPU は 16 回分の繰り返しを 16 の要素で計算する。q 番目の QPU は 16 回分の塊 q、q + nqpu、… を受け持つ。
-// 配列ごとに DMA で VPM の 1 行（QPU ごとに別。qpu_num 行目）に読み、計算し、VPM から DMA で書き出す。
+// 読むだけの配列は TMU で読み、次の塊の分を先に頼んでおく。書くだけの配列は VPM の行に 2〜4 塊ためて 1 回の DMA で
+// 書き出す。読みも書きもする配列は、塊ごとに DMA で VPM の行（QPU ごとに別）に読み、VPM から DMA で書き出す。
 // 要素ごとに道が分かれるところ（if・ループ）は「動いている要素」のマスク（-1・0）を持ち、変数・配列への書き込みを
 // マスクで条件付きにする（.ifnz）。ループは、まだ回っている要素がなくなるまで回る。
+// 同じ計算（変数と定数の + - *）は、本体の木に 2 回以上出れば決まったレジスタに置いて使い回す（CSE）。
 
 int qpu_asm(const char *src, uint32_t **out, char *err, size_t errlen);   // cc/qpu_asm.c
 
@@ -28,6 +31,10 @@ int qpu_asm(const char *src, uint32_t **out, char *err, size_t errlen);   // cc/
 #define QG_MAX_TEMP 256
 #define QG_MAX_LOOP 16
 #define QG_MAX_GAT 4
+#define QG_MAX_SCT 3        // ばらばらの番地へ書く配列
+#define QG_MAX_CSEK 64      // 本体の木で数える純粋な計算の種類
+#define QG_MAX_CSE 10       // そのうち決まったレジスタに置くもの
+#define QG_MAX_DEP 6
 
 // レジスタの番号: 0〜31 = ra0〜ra31、32〜63 = rb0〜rb31、64〜67 = r0〜r3（アキュムレーター）
 enum { QG_ACC = 64, QG_ALL = -2, QG_IMM = 128 };   // QG_IMM + 0〜47: 小さな即値（B の読み出しの枠を使う）
@@ -60,6 +67,18 @@ typedef struct {
   int arr_reg[QG_MAX_ARR];
   int arr_val[QG_MAX_ARR];     // この塊で読んだ・書いた値（なければ -1）
   bool arr_written[QG_MAX_ARR];
+  // 読むだけの配列（1 回目で書かなかったもの。2 回目から）: TMU で次の塊の分を先に頼んでおき、塊の始めに受け取る
+  bool pass2;
+  bool arr_ro[QG_MAX_ARR];
+  int arr_pin[QG_MAX_ARR];     // 塊の始めに受け取った値
+  int laneoff_reg, nextoff_reg;  // 要素の番号 × 4、それに歩幅を足したもの（次の塊の番地）
+  bool stored;                 // この塊でもう書き出した（DMA で読む前に、書き出しの終わりを待つ）
+  // 書くだけの配列（読まず、いつも全部の要素に書くもの）: batch 個の塊を VPM の行にためて、1 回の DMA で書き出す
+  bool arr_loaded[QG_MAX_ARR];   // 1 回目で読んだ（条件付きの書き込みの、今の値の読み込みも）
+  bool arr_batch[QG_MAX_ARR];
+  int batch;                     // 1 回の DMA の塊の数（0: ためない）
+  int bvpm_reg[QG_MAX_ARR], bdma_reg[QG_MAX_ARR];  // VPM に書く設定（行の始め）、DMA の設定（行の数は 0）
+  int sub_reg;                   // ためた塊の数
   int nsc;
   Obj *sc[QG_MAX_SC];
   Token *sc_tok[QG_MAX_SC];
@@ -83,12 +102,32 @@ typedef struct {
   Obj *gat_obj[QG_MAX_GAT];
   int gat_reg[QG_MAX_GAT];
   char *gat_args[QG_MAX_GAT];  // 引数の C の文字列（先頭、ARM のキャッシュを書き出す範囲の始めと大きさ）
+  // ばらばらの番地への書き込み（P[k[i]] = v）: 要素ごとに 1 語の DMA（番地を回して要素 0 に）
+  int nsct;
+  Obj *sct_obj[QG_MAX_SCT];
+  int sct_reg[QG_MAX_SCT];
+  char *sct_args[QG_MAX_SCT];
+  int dummy_reg, sct_setup_reg;   // 動いていない要素の書き先（捨てる場所）、1 語の DMA の設定
+  int sct_su_reg, sct_rot_reg;    // 要素ごとの DMA の設定（A）、回した番地
   OmpClauses *cl;
   QLoop loops[QG_MAX_LOOP];
   int nloops;
   bool has_loop;
   Scope *body_scope;        // 本体の中で宣言した変数を見分ける
   int setup_dmald, setup_vpmrd, setup_vpmwr, setup_dmast, stride_reg, astep_reg, w_reg;
+  // 同じ計算を 2 回しない（CSE）: 本体の木に 2 回以上出る、変数と定数だけの + - * を決まったレジスタに置き、
+  // 入力の変数を書き換えるまで使い回す。道が合わさるところでは両方の道で有効なものだけ残し、ループの戻りでは
+  // 頭で有効だったものを計算し直す
+  int ncsek;
+  char *csek[QG_MAX_CSEK];
+  int csek_count[QG_MAX_CSEK];
+  Node *csek_node[QG_MAX_CSEK];
+  int ncse;
+  int cse_k[QG_MAX_CSE];           // csek の番号
+  int cse_reg[QG_MAX_CSE];
+  Obj *cse_dep[QG_MAX_CSE][QG_MAX_DEP];
+  int cse_ndep[QG_MAX_CSE];
+  unsigned cse_valid;
   int nops, nmem;           // 16 回分の塊ごとの演算の命令の数、DMA の読み書きの数（ランタイムが GPU か CPU かを決める）
 } QGen;
 
@@ -169,9 +208,10 @@ static void qg_free(QGen *g, int r) {
     g->owner[r] = OWN_FREE;
 }
 
-// 式の子の値を使い終わった: アキュムレーターの一時の値は、すぐ返す（regfile のものは文の終わりに）
+// 式の子の値を使い終わった: 一時の値（アキュムレーター・regfile）は、すぐ返す（長い式でレジスタが足りなくならない
+// ように）。変数・定数・読んだ配列の値などは返さない
 static void qg_consume(QGen *g, int r) {
-  if (r > QG_ACC && r < QG_ACC + 4 && g->owner[r] == OWN_TEMP)
+  if (r >= 0 && r < QG_ACC + 4 && r != QG_ACC && g->owner[r] == OWN_TEMP)
     g->owner[r] = OWN_FREE;
 }
 
@@ -550,6 +590,8 @@ static int qg_index(QGen *g, Node *addr, Type *elem) {
 // 道が合わさるところ: 読んだ配列の値は使わない（片方の道でしか読んでいないかもしれない）
 static void qg_forget_arrays(QGen *g) {
   for (int k = 0; k < g->narr; k++) {
+    if (g->pass2 && g->arr_ro[k])
+      continue;           // 読むだけの配列の値は、塊の始めに受け取ったもの
     int r = g->arr_val[k];
     if (r >= 0 && g->owner[r] == OWN_CACHE) {
       g->owner[r] = OWN_TEMP;      // 今の文が使い終わったら返す
@@ -561,6 +603,7 @@ static void qg_forget_arrays(QGen *g) {
 }
 
 static int qg_load(QGen *g, int j) {
+  g->arr_loaded[j] = true;
   if (g->arr_val[j] >= 0)
     return g->arr_val[j];
   int dst = qg_alloc_own(g, -1, OWN_CACHE);
@@ -569,6 +612,8 @@ static int qg_load(QGen *g, int j) {
   g->nmem++;
   char line[64];
   int s;
+  if (g->stored)
+    qg_raw(g, "mov -, vw_wait");      // 書き出しが終わってから読む（同じ番地かもしれない）
   snprintf(line, sizeof line, "mov vr_setup, %s", qg_name(s = g->setup_dmald));
   qg_line(g, line, -1, &s, 1);
   snprintf(line, sizeof line, "mov vr_addr, %s", qg_name(s = g->arr_reg[j]));
@@ -588,9 +633,10 @@ static int qg_load(QGen *g, int j) {
 static int qg_expr(QGen *g, Node *n, int cur);
 static void qg_flags_of(QGen *g, int mask);
 
-// ばらばらの番地からの読み出し P[添字]（添字は要素ごとに違ってよい int）。TMU で 16 の要素の番地を一度に読む。
-// P は外の配列か、map(to: P[lo:len]) を付けたポインタ（GPU に渡す前に、ARM のキャッシュをその範囲で書き出す）
-static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
+// ばらばらの番地の P[添字]（添字は要素ごとに違ってよい int）の P を表（読むなら gather、書くなら scatter）に足し、
+// 番号を返す（*ofs に添字）。P は外の配列か、map(P[lo:len]) を付けたポインタ（GPU に渡す前後に、ARM のキャッシュを
+// その範囲で書き出す）
+static int qg_scat_entry(QGen *g, Node *addr, Type *elem, bool write, Node **ofs_out) {
   if (!(qg_is_f32(elem) || qg_is_i32(elem)) || addr->kind != ND_ADD)
     return qg_fail(g, QG_INDEX_MSG), -1;
   Node *base = addr->m.lhs, *ofs = addr->m.rhs;
@@ -613,12 +659,17 @@ static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
       !qg_is_i32(ofs->ty))
     return qg_fail(g, QG_INDEX_MSG), -1;
   Obj *v = base->m.var;
+  int *n = write ? &g->nsct : &g->ngat, max = write ? QG_MAX_SCT : QG_MAX_GAT;
+  Obj **objs = write ? g->sct_obj : g->gat_obj;
+  int *regs = write ? g->sct_reg : g->gat_reg;
+  char **args = write ? g->sct_args : g->gat_args;
   int k = 0;
-  while (k < g->ngat && g->gat_obj[k] != v)
+  while (k < *n && objs[k] != v)
     k++;
-  if (k == g->ngat) {
-    if (k == QG_MAX_GAT)
-      return qg_fail(g, "too many arrays read at scattered indexes"), -1;
+  if (k == *n) {
+    if (k == max)
+      return qg_fail(g, write ? "too many arrays written at scattered indexes" : "too many arrays read at scattered indexes"),
+             -1;
     Token *nt = base->tok;
     OmpStr a = {0};
     if (v->ty->kind == TY_ARRAY) {
@@ -630,18 +681,29 @@ static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
         if (g->cl->map_len[t] && g->cl->map_name[t]->len == nt->len && !memcmp(g->cl->map_name[t]->loc, nt->loc, nt->len))
           m = t;
       if (m < 0)
-        return qg_fail(g, "reading a pointer at scattered indexes needs map(to: P[0:n]) (the GPU must know the range)"),
+        return qg_fail(g, write ? "writing a pointer at scattered indexes needs map(tofrom: P[0:n]) (the GPU must know the range)"
+                                : "reading a pointer at scattered indexes needs map(to: P[0:n]) (the GPU must know the range)"),
                -1;
       omp_addf(&a, "(void *)(%.*s), (void *)((%.*s) + (%s)), (void *)(unsigned long)((%s) * sizeof(*(%.*s)))", nt->len,
                nt->loc, nt->len, nt->loc, g->cl->map_lo[m], g->cl->map_len[m], nt->len, nt->loc);
     }
-    g->gat_obj[k] = v;
-    g->gat_args[k] = a.p;
-    g->gat_reg[k] = qg_alloc(g, 1);
-    g->ngat++;
-    if (g->gat_reg[k] < 0)
+    objs[k] = v;
+    args[k] = a.p;
+    regs[k] = qg_alloc(g, 1);
+    (*n)++;
+    if (regs[k] < 0)
       return -1;
   }
+  *ofs_out = ofs;
+  return k;
+}
+
+// ばらばらの番地からの読み出し P[添字]。TMU で 16 の要素の番地を一度に読む
+static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
+  Node *ofs;
+  int k = qg_scat_entry(g, addr, elem, false, &ofs);
+  if (k < 0)
+    return -1;
   int ii = qg_expr(g, ofs, cur);
   int idx = qg_temp(g);
   if (ii < 0 || idx < 0)
@@ -668,6 +730,66 @@ static int qg_gather(QGen *g, Node *addr, Type *elem, int cur) {
   return dst;
 }
 
+// ばらばらの番地への書き込み P[添字] = v。QPU の DMA は番地を要素 0 からしか取らないので、16 の要素ごとに番地の
+// ベクトルを回して（rot）その要素を要素 0 にし、VPM の行のその要素 1 語を DMA で書く。動いていない要素は捨てる場所へ
+static int qg_scatter(QGen *g, Node *addr, Type *elem, int v, int cur) {
+  Node *ofs;
+  int k = qg_scat_entry(g, addr, elem, true, &ofs);
+  if (k < 0 || v < 0)
+    return -1;
+  if (g->dummy_reg < 0) {
+    g->dummy_reg = qg_alloc(g, 1);
+    g->sct_setup_reg = qg_alloc(g, 1);
+    g->sct_su_reg = qg_alloc(g, 0);
+    g->sct_rot_reg = qg_alloc(g, -1);
+    if (g->sct_rot_reg < 0)
+      return -1;
+  }
+  int ii = qg_expr(g, ofs, cur);
+  int ad = qg_temp(g), rot = g->sct_rot_reg, su = g->sct_su_reg;
+  if (ii < 0 || ad < 0)
+    return -1;
+  qg_op(g, "shl", ad, ii, QG_IMM + 2);
+  qg_consume(g, ii);
+  qg_op(g, "add", ad, ad, g->sct_reg[k]);
+  if (cur != QG_ALL) {
+    qg_flags_of(g, cur);
+    qg_op2(g, "mov", ".ifz", false, ad, g->dummy_reg, -1);
+  }
+  char line[64];
+  int s;
+  qg_raw(g, "mov -, vw_wait");
+  snprintf(line, sizeof line, "mov vw_setup, %s", qg_name(s = g->setup_vpmwr));
+  qg_line(g, line, -1, &s, 1);
+  snprintf(line, sizeof line, "mov vpm, %s", qg_name(v));
+  qg_line(g, line, -1, &v, 1);
+  snprintf(line, sizeof line, "mov r0, %s", qg_name(ad));
+  qg_line(g, line, QG_ACC, &ad, 1);
+  snprintf(line, sizeof line, "mov %s, %s", qg_name(su), qg_name(g->sct_setup_reg));
+  qg_line(g, line, su, &g->sct_setup_reg, 1);
+  for (int e = 0; e < 16; e++) {
+    if (e == 0)
+      qg_raw(g, (snprintf(line, sizeof line, "mov %s, r0", qg_name(rot)), line));
+    else
+      qg_raw(g, (snprintf(line, sizeof line, "v8min %s, r0, r0 ; rot %d", qg_name(rot), 16 - e), line));
+    g->last_w = qg_is_rf(rot) ? rot : -1;
+    qg_raw(g, "mov -, vw_wait");
+    snprintf(line, sizeof line, "mov vw_setup, %s", qg_name(su));
+    qg_line(g, line, -1, &su, 1);
+    snprintf(line, sizeof line, "mov vw_addr, %s", qg_name(rot));
+    qg_line(g, line, -1, &rot, 1);
+    if (e < 15) {
+      snprintf(line, sizeof line, "add %s, %s, 8", qg_name(su), qg_name(su));   // VPM の次の要素（X が 1 つ先）
+      qg_line(g, line, su, &su, 1);
+    }
+  }
+  qg_consume(g, ad);
+  g->nmem += 16;
+  g->stored = true;
+  qg_forget_arrays(g);
+  return v;
+}
+
 // cur のマスクの要素だけ書く（cur が QG_ALL なら全部）。v は書く値
 static void qg_store(QGen *g, int j, int v, int cur) {
   if (cur != QG_ALL) {
@@ -684,6 +806,21 @@ static void qg_store(QGen *g, int j, int v, int cur) {
   g->nmem++;
   char line[64];
   int s;
+  if (g->pass2 && g->arr_batch[j]) {
+    // VPM の（行の始め + ためた数）行目に書く。DMA はたまってから（qg_flush）
+    qg_raw(g, "mov -, vw_wait");
+    int src[2] = {g->bvpm_reg[j], g->sub_reg};
+    snprintf(line, sizeof line, "add r0, %s, %s", qg_name(src[0]), qg_name(src[1]));
+    qg_line(g, line, QG_ACC, src, 2);
+    qg_raw(g, "mov vw_setup, r0");
+    snprintf(line, sizeof line, "mov vpm, %s", qg_name(v));
+    qg_line(g, line, -1, &v, 1);
+    qg_forget_arrays(g);
+    g->arr_written[j] = true;
+    return;
+  }
+  // 前の書き出しの DMA が終わるのを待ってから VPM の行を書き換える（書き出しの DMA は、次の計算と重なって進む）
+  qg_raw(g, "mov -, vw_wait");
   snprintf(line, sizeof line, "mov vw_setup, %s", qg_name(s = g->setup_vpmwr));
   qg_line(g, line, -1, &s, 1);
   snprintf(line, sizeof line, "mov vpm, %s", qg_name(v));
@@ -692,7 +829,7 @@ static void qg_store(QGen *g, int j, int v, int cur) {
   qg_line(g, line, -1, &s, 1);
   snprintf(line, sizeof line, "mov vw_addr, %s", qg_name(s = g->arr_reg[j]));
   qg_line(g, line, -1, &s, 1);
-  qg_raw(g, "mov -, vw_wait");
+  g->stored = true;
   // 別の名前の配列が同じメモリを指すかもしれないので、ほかの配列の読んだ値は読み直す
   qg_forget_arrays(g);
   g->arr_written[j] = true;
@@ -832,6 +969,194 @@ static int qg_var(QGen *g, Node *n) {
   return g->sc_reg[s];
 }
 
+// ---- 同じ計算を 2 回しない（CSE） ----
+// 変数と定数だけの + - * の式の鍵（"(*f v0x.. v0x..)"）と入力の変数。そうでなければ false
+static bool qg_ckey(QGen *g, Node *n, OmpStr *k, Obj **dep, int *ndep) {
+  add_type(n);
+  FPVal fv;
+  int64_t iv;
+  if (qg_is_f32(n->ty) && is_const_fp(n, &fv)) {
+    omp_addf(k, "f%x", fv.chunk32[0]);
+    return true;
+  }
+  if (qg_is_i32(n->ty) && is_const_expr(n, &iv)) {
+    omp_addf(k, "i%x", (uint32_t)iv);
+    return true;
+  }
+  switch (n->kind) {
+  case ND_VAR: {
+    Obj *v = n->m.var;
+    if (!(qg_is_f32(v->ty) || qg_is_i32(v->ty)) || (v->ty->qual & Q_VOLATILE))
+      return false;
+    for (int i = 0; i < *ndep; i++)
+      if (dep[i] == v)
+        goto found;
+    if (*ndep == QG_MAX_DEP)
+      return false;
+    dep[(*ndep)++] = v;
+  found:
+    omp_addf(k, "v%p", (void *)v);
+    return true;
+  }
+  case ND_CAST:
+    add_type(n->m.lhs);
+    if (!((qg_is_i32(n->ty) && qg_is_i32(n->m.lhs->ty)) || (qg_is_f32(n->ty) && qg_is_f32(n->m.lhs->ty))))
+      return false;
+    return qg_ckey(g, n->m.lhs, k, dep, ndep);
+  case ND_ADD:
+  case ND_SUB:
+  case ND_MUL: {
+    if (!qg_is_f32(n->ty) && !qg_is_i32(n->ty))
+      return false;
+    OmpStr a = {0}, b = {0};
+    bool ok = qg_ckey(g, n->m.lhs, &a, dep, ndep) && qg_ckey(g, n->m.rhs, &b, dep, ndep);
+    if (ok) {
+      const char *x = a.p, *y = b.p;
+      if (n->kind != ND_SUB && strcmp(x, y) > 0)    // + と * は入れ替えても同じ
+        x = b.p, y = a.p;
+      omp_addf(k, "(%c%c %s %s)", n->kind == ND_ADD ? '+' : n->kind == ND_SUB ? '-' : '*', qg_is_f32(n->ty) ? 'f' : 'i',
+               x, y);
+    }
+    free(a.p);
+    free(b.p);
+    return ok;
+  }
+  default:
+    return false;
+  }
+}
+
+// 1 回目の前に: 本体の木で、計算の種類ごとに出てくる数を数える
+static void qg_cse_count(QGen *g, Node *n);
+
+static void qg_cse_count_e(QGen *g, Node *e) {
+  if (!e)
+    return;
+  add_type(e);
+  if (e->kind == ND_ADD || e->kind == ND_SUB || e->kind == ND_MUL) {
+    OmpStr k = {0};
+    Obj *dep[QG_MAX_DEP];
+    int nd = 0;
+    if (qg_ckey(g, e, &k, dep, &nd)) {
+      int i = 0;
+      while (i < g->ncsek && strcmp(g->csek[i], k.p))
+        i++;
+      if (i < g->ncsek) {
+        g->csek_count[i]++;
+        free(k.p);
+      } else if (i < QG_MAX_CSEK) {
+        g->csek[i] = k.p;
+        g->csek_count[i] = 1;
+        g->csek_node[i] = e;
+        g->ncsek++;
+      } else {
+        free(k.p);
+      }
+    } else {
+      free(k.p);
+    }
+  }
+  switch (e->kind) {
+  case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_REM: case ND_BITAND: case ND_BITOR: case ND_BITXOR:
+  case ND_SHL: case ND_SHR: case ND_SAR: case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
+  case ND_LOGAND: case ND_LOGOR: case ND_ASSIGN: case ND_ARITH_ASSIGN: case ND_COMMA: case ND_CHAIN:
+  case ND_POST_INCDEC:
+    qg_cse_count_e(g, e->m.lhs);
+    qg_cse_count_e(g, e->m.rhs);
+    break;
+  case ND_CAST: case ND_NEG: case ND_POS: case ND_NOT: case ND_BITNOT: case ND_DEREF:
+    qg_cse_count_e(g, e->m.lhs);
+    break;
+  case ND_COND:
+    qg_cse_count_e(g, e->ctrl.cond);
+    qg_cse_count_e(g, e->ctrl.then);
+    qg_cse_count_e(g, e->ctrl.els);
+    break;
+  case ND_FUNCALL:
+    for (Obj *a = e->call.args; a; a = a->param_next)
+      qg_cse_count_e(g, a->arg_expr);
+    break;
+  default:
+    break;
+  }
+}
+
+static void qg_cse_count(QGen *g, Node *n) {
+  for (; n; n = n->next) {
+    switch (n->kind) {
+    case ND_BLOCK:
+      qg_cse_count(g, n->blk.body);
+      break;
+    case ND_EXPR_STMT:
+      qg_cse_count_e(g, n->m.lhs);
+      break;
+    case ND_IF:
+      qg_cse_count_e(g, n->ctrl.cond);
+      qg_cse_count(g, n->ctrl.then);
+      qg_cse_count(g, n->ctrl.els);
+      break;
+    case ND_FOR:
+    case ND_DO:
+      if (n->kind == ND_FOR)
+        qg_cse_count(g, n->ctrl.for_init);
+      qg_cse_count_e(g, n->ctrl.cond);
+      if (n->kind == ND_FOR)
+        qg_cse_count_e(g, n->ctrl.for_inc);
+      qg_cse_count(g, n->ctrl.then);
+      break;
+    default:
+      break;
+    }
+  }
+}
+
+// 2 回以上出るものを選び、レジスタを取る（1 回目・2 回目の始めに）
+static void qg_cse_select(QGen *g) {
+  g->ncse = 0;
+  g->cse_valid = 0;
+  for (int i = 0; i < g->ncsek && g->ncse < QG_MAX_CSE; i++) {
+    if (g->csek_count[i] < 2)
+      continue;
+    int c = g->ncse;
+    Obj *dep[QG_MAX_DEP];
+    int nd = 0;
+    OmpStr k = {0};
+    qg_ckey(g, g->csek_node[i], &k, dep, &nd);
+    free(k.p);
+    g->cse_k[c] = i;
+    g->cse_ndep[c] = nd;
+    memcpy(g->cse_dep[c], dep, sizeof dep);
+    g->cse_reg[c] = qg_alloc(g, -1);
+    if (g->cse_reg[c] < 0)
+      return;
+    g->ncse++;
+  }
+}
+
+// n が選んだものなら、その番号（でなければ -1）
+static int qg_cse_find(QGen *g, Node *n) {
+  if (!g->ncse || !(n->kind == ND_ADD || n->kind == ND_SUB || n->kind == ND_MUL))
+    return -1;
+  OmpStr k = {0};
+  Obj *dep[QG_MAX_DEP];
+  int nd = 0;
+  int r = -1;
+  if (qg_ckey(g, n, &k, dep, &nd))
+    for (int c = 0; c < g->ncse; c++)
+      if (!strcmp(g->csek[g->cse_k[c]], k.p))
+        r = c;
+  free(k.p);
+  return r;
+}
+
+// 変数 v を書き換えた: v を使う計算は計算し直す
+static void qg_cse_kill(QGen *g, Obj *v) {
+  for (int c = 0; c < g->ncse; c++)
+    for (int i = 0; i < g->cse_ndep[c]; i++)
+      if (g->cse_dep[c][i] == v)
+        g->cse_valid &= ~(1u << c);
+}
+
 // 2 の何乗か（でなければ -1）
 static int qg_log2(int64_t v) {
   if (v <= 0 || (v & (v - 1)))
@@ -927,6 +1252,257 @@ static uint32_t qg_pow2_recip(Node *n) {
   return (b & 0x80000000u) | (254 - e) << 23;
 }
 
+// ---- int の掛け算・割り算 ----
+// シフトの数 k（0〜31）の小さな即値（QPU のシフトは下の 5 ビットだけを見る: -16 は 16。実機で確かめた）
+static int qg_shamt(QGen *g, int k) {
+  return qg_const(g, (uint32_t)(k <= 15 ? k : k - 32));
+}
+
+// 32 ビットの掛け算（積の下 32 ビット。符号のあるなしで同じ）。mul24 は下 24 ビットどうしの積の下 32 ビット
+// （実機で確かめた）なので、16 ビットずつに分ける: a * b = alo * blo + ((ahi * blo + alo * bhi) << 16)。
+// bc は b が定数ならその値（0x10000 より小さければ bhi を省く）、でなければ -1。a は返し、b は返さない
+static int qg_mul32(QGen *g, int a, int b, int64_t bc) {
+  if (a < 0 || b < 0)
+    return -1;
+  int m = qg_const(g, 0xffffu), s16 = qg_shamt(g, 16);
+  int alo = qg_temp(g), ahi = qg_temp(g);
+  if (alo < 0 || ahi < 0 || m < 0)
+    return -1;
+  qg_op(g, "and", alo, a, m);
+  qg_op(g, "shr", ahi, a, s16);
+  qg_consume(g, a);
+  if (bc >= 0 && bc < 0x10000) {
+    qg_op(g, "mul24", ahi, ahi, b);
+    qg_op(g, "shl", ahi, ahi, s16);
+    qg_op(g, "mul24", alo, alo, b);
+  } else {
+    int blo = qg_temp(g), bhi = qg_temp(g);
+    if (blo < 0 || bhi < 0)
+      return -1;
+    qg_op(g, "and", blo, b, m);
+    qg_op(g, "shr", bhi, b, s16);
+    qg_op(g, "mul24", ahi, ahi, blo);
+    qg_op(g, "mul24", bhi, alo, bhi);
+    qg_op(g, "add", ahi, ahi, bhi);
+    qg_op(g, "shl", ahi, ahi, s16);
+    qg_op(g, "mul24", alo, alo, blo);
+    qg_consume(g, blo);
+    qg_consume(g, bhi);
+  }
+  qg_op(g, "add", alo, alo, ahi);
+  qg_consume(g, ahi);
+  return alo;
+}
+
+// 符号なしの 32 ビットを float に（近い値。itof は符号ありなので、半分にして 2 倍し、下の 1 ビットを足す）。x は返さない
+static int qg_u2f(QGen *g, int x) {
+  int f = qg_temp(g), l = qg_temp(g);
+  if (x < 0 || f < 0 || l < 0)
+    return -1;
+  qg_op(g, "shr", f, x, QG_IMM + 1);
+  qg_op(g, "itof", f, f, -1);
+  qg_op(g, "fadd", f, f, f);
+  qg_op(g, "and", l, x, QG_IMM + 1);
+  qg_op(g, "itof", l, l, -1);
+  qg_op(g, "fadd", f, f, l);
+  qg_consume(g, l);
+  return f;
+}
+
+// フラグを「x >= y（符号なし）の要素で Z」にする
+static void qg_uge_flags(QGen *g, int x, int y) {
+  int sx = qg_temp(g), sy = qg_temp(g), hb = qg_const(g, 0x80000000u);
+  if (sx < 0 || sy < 0 || hb < 0)
+    return;
+  qg_op(g, "xor", sx, x, hb);
+  qg_op(g, "xor", sy, y, hb);
+  qg_op(g, "max", sy, sx, sy);
+  qg_op2(g, "sub", "", true, -1, sy, sx);
+  g->flags_mask = -1;
+  qg_consume(g, sx);
+  qg_consume(g, sy);
+}
+
+// 符号なしの割り算 n / d と余り（*q・*rem に）。商を float の近い値（少しだけ小さめにする）で見積もり、残りで 2 回
+// 直し、最後に 1 つ足す。dc は d が定数ならその値（0 は定数でない）。d が 2^31 以上なら商は 0 か 1。d が 0 なら値は決まらない（C でも未定義）
+static bool qg_udiv(QGen *g, int n, int d, uint32_t dc, int *q, int *rem) {
+  if (n < 0 || d < 0)
+    return false;
+  int rb;
+  if (dc) {
+    // 1/d を少し小さめに（1 - 2^-19 を掛け、float に丸めたものが大きければ 1 つ下へ）
+    double r = 1.0 / dc * (1.0 - 1.0 / (1 << 19));
+    float f = (float)r;
+    uint32_t bits;
+    memcpy(&bits, &f, 4);
+    if ((double)f > r)
+      bits--;        // 正の数の 1 つ下の float
+    rb = qg_const(g, bits);
+  } else {
+    int fd = qg_u2f(g, d);
+    rb = qg_recip(g, fd);
+    qg_consume(g, fd);
+    if (rb < 0)
+      return false;
+    qg_op(g, "fmul", rb, rb, qg_const(g, 0x3f7fffe0u));    // 1 - 2^-19（見積もりを大きくしない）
+  }
+  // q = n * rb。2^31 以上は ftoi があふれるので、半分にしてから 2 倍
+  int fn = qg_u2f(g, n);
+  int qq = qg_temp(g), h = qg_temp(g);
+  if (fn < 0 || qq < 0 || h < 0)
+    return false;
+  qg_op(g, "fmul", fn, fn, rb);
+  qg_op(g, "ftoi", qq, fn, -1);
+  qg_op(g, "fmul", h, fn, QG_IMM + 47);       // 0.5
+  qg_op(g, "ftoi", h, h, -1);
+  qg_op(g, "shl", h, h, QG_IMM + 1);
+  qg_op2(g, "fsub", "", true, -1, fn, qg_const(g, 0x4f000000u));    // N: q < 2^31
+  qg_op2(g, "mov", ".ifnn", false, qq, h, -1);
+  g->flags_mask = -1;
+  qg_consume(g, fn);
+  qg_consume(g, h);
+  // 残り r = n - q * d（0 以上、d の 2 倍と少しより小さい）。r からもう 1 回見積もる
+  int r = qg_temp(g), t = qg_temp(g);
+  if (r < 0 || t < 0)
+    return false;
+  qg_op(g, "mov", t, qq, -1);
+  int p = qg_mul32(g, t, d, dc ? dc : -1);
+  qg_op(g, "sub", r, n, p);
+  qg_consume(g, p);
+  int fr = qg_u2f(g, r);
+  int q1 = qg_temp(g);
+  if (fr < 0 || q1 < 0)
+    return false;
+  qg_op(g, "fmul", fr, fr, rb);
+  qg_op(g, "ftoi", q1, fr, -1);
+  qg_consume(g, fr);
+  qg_op(g, "add", qq, qq, q1);
+  p = qg_mul32(g, q1, d, dc ? dc : -1);
+  qg_op(g, "sub", r, r, p);
+  qg_consume(g, p);
+  // 最後: r >= d なら 1 つ足す
+  qg_uge_flags(g, r, d);
+  qg_op2(g, "add", ".ifz", false, qq, qq, QG_IMM + 1);
+  qg_op2(g, "sub", ".ifz", false, r, r, d);
+  if (!dc || dc >= 0x80000000u) {
+    // d >= 2^31: 商は n >= d なら 1
+    int one = qg_temp(g), nr = qg_temp(g);
+    if (one < 0 || nr < 0)
+      return false;
+    qg_uge_flags(g, n, d);
+    qg_op(g, "mov", one, QG_IMM + 0, -1);
+    qg_op2(g, "mov", ".ifz", false, one, QG_IMM + 1, -1);
+    qg_op(g, "mov", nr, n, -1);
+    qg_op2(g, "sub", ".ifz", false, nr, n, d);
+    qg_op2(g, "mov", "", true, -1, d, -1);      // N: d の上のビット
+    qg_op2(g, "mov", ".ifn", false, qq, one, -1);
+    qg_op2(g, "mov", ".ifn", false, r, nr, -1);
+    g->flags_mask = -1;
+    qg_consume(g, one);
+    qg_consume(g, nr);
+  }
+  if (!dc)
+    qg_consume(g, rb);
+  *q = qq;
+  *rem = r;
+  return !g->why;
+}
+
+// int・unsigned の / と %（C と同じく 0 の方向へ切り捨て、余りの符号は割られる数と同じ）
+static int qg_idiv(QGen *g, NodeKind kind, Type *ty, Node *lhs, Node *rhs, int cur) {
+  bool uns = ty->is_unsigned, is_div = kind == ND_DIV;
+  int64_t c = 0;
+  bool cst = is_const_expr(rhs, &c) && (uint32_t)c != 0;
+  int a = qg_expr(g, lhs, cur);
+  if (a < 0)
+    return -1;
+  uint32_t uc = (uint32_t)c;
+  int k = cst ? qg_log2(uc) : -1;
+  if (cst && k >= 0 && (uns || (int32_t)uc > 0)) {
+    if (uns)
+      return is_div ? qg_binop(g, "shr", a, qg_shamt(g, k)) : qg_binop(g, "and", a, qg_const(g, uc - 1));
+    if (k == 0)
+      return is_div ? a : (qg_consume(g, a), qg_const(g, 0));
+    // 負の数は 2^k - 1 を足してからずらす（0 の方向へ）
+    int t = qg_temp(g);
+    if (t < 0)
+      return -1;
+    qg_op(g, "asr", t, a, qg_shamt(g, 31));
+    qg_op(g, "shr", t, t, qg_shamt(g, 32 - k));
+    qg_op(g, "add", t, a, t);
+    if (is_div) {
+      qg_consume(g, a);
+      qg_op(g, "asr", t, t, qg_shamt(g, k));
+      return t;
+    }
+    qg_op(g, "and", t, t, qg_const(g, (uint32_t)-(int32_t)uc));
+    return qg_binop(g, "sub", a, t);
+  }
+  int q, r;
+  if (uns) {
+    int d = cst ? qg_const(g, uc) : qg_expr(g, rhs, cur);
+    if (!qg_udiv(g, a, d, cst ? uc : 0, &q, &r))
+      return -1;
+    qg_consume(g, a);
+    qg_consume(g, d);
+    qg_consume(g, is_div ? r : q);
+    return is_div ? q : r;
+  }
+  // 符号あり: 絶対値で割り、符号を付け直す
+  int sa = qg_temp(g), na = qg_temp(g);
+  if (sa < 0 || na < 0)
+    return -1;
+  qg_op(g, "asr", sa, a, qg_shamt(g, 31));
+  qg_op(g, "xor", na, a, sa);
+  qg_op(g, "sub", na, na, sa);
+  qg_consume(g, a);
+  int sb = -1, nb;
+  uint32_t ub = 0;
+  if (cst) {
+    ub = (int32_t)uc < 0 ? (uint32_t)-(int64_t)(int32_t)uc : uc;
+    nb = qg_const(g, ub);
+  } else {
+    int b = qg_expr(g, rhs, cur);
+    sb = qg_temp(g);
+    nb = qg_temp(g);
+    if (b < 0 || sb < 0 || nb < 0)
+      return -1;
+    qg_op(g, "asr", sb, b, qg_shamt(g, 31));
+    qg_op(g, "xor", nb, b, sb);
+    qg_op(g, "sub", nb, nb, sb);
+    qg_consume(g, b);
+  }
+  if (!qg_udiv(g, na, nb, ub, &q, &r))
+    return -1;
+  qg_consume(g, na);
+  qg_consume(g, nb);
+  if (is_div) {
+    qg_consume(g, r);
+    // 符号: sa ^ sb（b が定数なら、負のときだけ反転）
+    int s = qg_temp(g);
+    if (s < 0)
+      return -1;
+    if (sb >= 0)
+      qg_op(g, "xor", s, sa, sb);
+    else if (cst && (int32_t)uc < 0)
+      qg_op(g, "not", s, sa, -1);
+    else
+      qg_op(g, "mov", s, sa, -1);
+    qg_op(g, "xor", q, q, s);
+    qg_op(g, "sub", q, q, s);
+    qg_consume(g, s);
+    qg_consume(g, sa);
+    qg_consume(g, sb);
+    return q;
+  }
+  qg_consume(g, q);
+  qg_op(g, "xor", r, r, sa);
+  qg_op(g, "sub", r, r, sa);
+  qg_consume(g, sa);
+  qg_consume(g, sb);
+  return r;
+}
+
 static int qg_arith(QGen *g, NodeKind kind, Type *ty, Node *lhs, Node *rhs, int cur) {
   if (qg_is_f32(ty)) {
     if (kind == ND_DIV) {
@@ -975,18 +1551,22 @@ static int qg_arith(QGen *g, NodeKind kind, Type *ty, Node *lhs, Node *rhs, int 
   case ND_SHR: op = "shr"; break;
   case ND_SAR: op = "asr"; break;
   case ND_MUL: {
-    // 掛け算は 2 のべき乗の定数だけ（QPU の整数の掛け算は 24 ビット）
+    // 2 のべき乗の定数はずらす。ほかは 16 ビットずつに分けて mul24 で（qg_mul32）
     int64_t c;
-    Node *x = lhs;
-    if (is_const_expr(rhs, &c) || (is_const_expr(lhs, &c) && (x = rhs)))
-      if (qg_log2(c & 0xffffffff) >= 0)
-        return qg_binop(g, "shl", qg_expr(g, x, cur), qg_const(g, (uint32_t)qg_log2(c & 0xffffffff)));
-    return qg_fail(g, "integer multiplication by a non-power-of-two (the GPU multiplies only 24-bit integers)"), -1;
+    Node *x = lhs, *y = rhs;
+    bool cst = is_const_expr(rhs, &c) || (is_const_expr(lhs, &c) && (x = rhs, y = lhs));
+    if (cst && qg_log2(c & 0xffffffff) >= 0)
+      return qg_binop(g, "shl", qg_expr(g, x, cur), qg_shamt(g, qg_log2(c & 0xffffffff)));
+    int a = qg_expr(g, x, cur), b = qg_expr(g, y, cur);
+    int p = qg_mul32(g, a, b, cst ? (int64_t)(uint32_t)c : -1);
+    qg_consume(g, b);
+    return p;
   }
+  case ND_DIV:
+  case ND_REM:
+    return qg_idiv(g, kind, ty, lhs, rhs, cur);
   default:
-    return qg_fail(g, kind == ND_DIV || kind == ND_REM ? "division (not yet on the GPU)"
-                                                       : "this operator (not yet on the GPU)"),
-           -1;
+    return qg_fail(g, "this operator (not yet on the GPU)"), -1;
   }
   int a = qg_expr(g, lhs, cur);
   return qg_binop(g, op, a, qg_expr(g, rhs, cur));
@@ -1004,6 +1584,7 @@ static int qg_assign_to(QGen *g, Node *lhs, int v, int cur) {
     int home = k >= 0 ? qg_red_var(g, lhs, k) : qg_home(g, lhs->m.var);
     if (home < 0)
       return -1;
+    qg_cse_kill(g, lhs->m.var);
     if (cur == QG_ALL) {
       if (!qg_retarget(g, v, home, ""))
         qg_op(g, "mov", home, v, -1);
@@ -1014,7 +1595,12 @@ static int qg_assign_to(QGen *g, Node *lhs, int v, int cur) {
     return home;
   }
   if (lhs->kind == ND_DEREF) {
+    const char *why = g->why;
     int j = qg_index(g, lhs->m.lhs, lhs->ty);
+    if (j < 0 && !why && g->why && !strcmp(g->why, QG_INDEX_MSG)) {
+      g->why = NULL;    // 続いた番地でなければ、1 つずつ DMA で書く
+      return qg_scatter(g, lhs->m.lhs, lhs->ty, v, cur);
+    }
     if (j < 0)
       return -1;
     qg_store(g, j, v, cur);
@@ -1266,7 +1852,22 @@ static int qg_expr(QGen *g, Node *n, int cur) {
   }
   case ND_ADD:
   case ND_SUB:
-  case ND_MUL:
+  case ND_MUL: {
+    int c = qg_cse_find(g, n);
+    if (c < 0)
+      return qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
+    if (g->cse_valid >> c & 1)
+      return g->cse_reg[c];
+    int v = qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
+    if (v < 0)
+      return -1;
+    if (!qg_retarget(g, v, g->cse_reg[c], "")) {
+      qg_op(g, "mov", g->cse_reg[c], v, -1);
+      qg_consume(g, v);
+    }
+    g->cse_valid |= 1u << c;
+    return g->cse_reg[c];
+  }
   case ND_DIV:
   case ND_REM:
   case ND_BITAND:
@@ -1427,14 +2028,18 @@ static bool qg_if(QGen *g, Node *n, int cur) {
   char skip[24];
   qg_newlabel(g, skip, sizeof skip, "then_end");
   qg_skip_if_none(g, then_m, skip);
+  unsigned before = g->cse_valid;
   qg_stmts(g, n->ctrl.then, then_m);
   qg_label(g, skip);
+  g->cse_valid &= before;      // 飛ばした道と通った道の両方で有効なもの
   qg_forget_arrays(g);
   if (else_m >= 0) {
     qg_newlabel(g, skip, sizeof skip, "else_end");
     qg_skip_if_none(g, else_m, skip);
+    before = g->cse_valid;
     qg_stmts(g, n->ctrl.els, else_m);
     qg_label(g, skip);
+    g->cse_valid &= before;
     qg_forget_arrays(g);
   }
   qg_free(g, then_m);
@@ -1470,6 +2075,7 @@ static bool qg_loop(QGen *g, Node *n, int cur) {
     qg_release(g, mark);
     qg_skip_if_none(g, loopm, exit);
   }
+  unsigned at_head = g->cse_valid;   // 頭で有効な計算（後ろから戻る前に、無効になったものを計算し直す）
   qg_flags_of(g, loopm);
   qg_label(g, head);
   g->flags_mask = loopm;    // 入ってくる道（前の調べ・後ろからの分岐）は、どちらもフラグがこのマスク
@@ -1489,9 +2095,16 @@ static bool qg_loop(QGen *g, Node *n, int cur) {
     qg_clear_false(g, loopm, n->ctrl.cond, loopm);
     qg_release(g, mark);
   }
+  for (int c = 0; c < g->ncse && !g->why; c++)
+    if ((at_head & ~g->cse_valid) >> c & 1) {
+      mark = g->ntemps;
+      qg_expr(g, g->csek_node[g->cse_k[c]], loopm);
+      qg_release(g, mark);
+    }
   qg_flags_of(g, loopm);
   qg_branch(g, ".anynz", head);
   qg_label(g, exit);
+  g->cse_valid &= at_head;           // 前で飛んできた道（頭で有効だったもの）と、後ろから落ちてきた道
   qg_forget_arrays(g);
   if (iterm != loopm)
     qg_free(g, iterm);
@@ -1571,7 +2184,7 @@ typedef struct {
   int ncode;
   int narr, nsc, nred;
   unsigned shape;            // 書く配列（ビット 0〜7）| 塊ごとの演算の数 << 8（10 ビット）| DMA の読み書きの数 << 18
-  unsigned red;              // reduction: 変数ごとに 4 ビット（演算 3 ビット | float << 3）
+  unsigned red;              // reduction: 変数ごとに 4 ビット（演算 3 ビット | float << 3）| TMU で読む配列 << 16
   char *args;                // 引数の C の文字列（配列の番地…、外の変数の番地…、reduction の変数の番地…）
 } QpuLoop;
 
@@ -1609,6 +2222,8 @@ static int qg_fixed_regs(QGen *g, bool two) {
   g->setup_vpmrd = qg_alloc(g, 1);
   g->setup_vpmwr = qg_alloc(g, 1);
   g->setup_dmast = qg_alloc(g, 1);
+  g->laneoff_reg = qg_alloc(g, 1);
+  g->nextoff_reg = qg_alloc(g, 1);
   return cnt;
 }
 
@@ -1628,24 +2243,82 @@ static int qg_second_pass(QGen *g, bool two) {
   g->has_loop = false;
   g->nops = g->nmem = 0;
   int cnt = qg_fixed_regs(g, two);
+  g->pass2 = true;
+  g->stored = false;
   for (int j = 0; j < g->narr; j++) {
     g->arr_reg[j] = qg_alloc(g, 0);
     g->arr_val[j] = -1;
+    g->arr_ro[j] = !g->arr_written[j];
     g->arr_written[j] = false;
+    g->arr_pin[j] = g->arr_ro[j] ? qg_alloc(g, -1) : -1;
   }
+  // VPM の行: 読み込みは qpu_num 行目、書き出しは 12 + qpu_num * 4 から 4 行（ためる配列に batch 行ずつ、
+  // ためない書き出しは最後の行）
+  int nb = 0, nnb = 0;
+  for (int j = 0; j < g->narr; j++) {
+    g->arr_batch[j] = !g->arr_ro[j] && !g->arr_loaded[j];
+    nb += g->arr_batch[j];
+    nnb += !g->arr_ro[j] && !g->arr_batch[j];
+  }
+  g->batch = nb && !getenv("SLIMCC_QPU_NO_BATCH") ? (4 - (nnb > 0 || g->nsct > 0)) / nb : 0;
+  if (g->batch < 2)
+    g->batch = 0;
+  g->sub_reg = -1;
+  for (int j = 0; j < g->narr; j++) {
+    if (!g->batch)
+      g->arr_batch[j] = false;
+    g->bvpm_reg[j] = g->bdma_reg[j] = -1;
+    if (g->arr_batch[j]) {
+      g->bvpm_reg[j] = qg_alloc(g, 1);
+      g->bdma_reg[j] = qg_alloc(g, 1);
+    }
+  }
+  if (g->batch)
+    g->sub_reg = qg_alloc(g, 0);
   for (int k = 0; k < g->nsc; k++)
     g->sc_reg[k] = qg_alloc(g, 1);
   for (int k = 0; k < g->ncst; k++)
     g->cst_reg[k] = qg_alloc(g, 1);
   for (int k = 0; k < g->ngat; k++)
     g->gat_reg[k] = qg_alloc(g, 1);
+  for (int k = 0; k < g->nsct; k++)
+    g->sct_reg[k] = qg_alloc(g, 1);
+  g->dummy_reg = -1;
+  if (g->nsct) {
+    g->dummy_reg = qg_alloc(g, 1);
+    g->sct_setup_reg = qg_alloc(g, 1);
+    g->sct_su_reg = qg_alloc(g, 0);
+    g->sct_rot_reg = qg_alloc(g, -1);
+  }
   for (int r = 0; r < g->nred; r++) {
     g->red_home[r] = qg_alloc(g, -1);
     g->red_addr[r] = qg_alloc(g, 0);
     g->loc[g->nloc] = g->red_obj[r];
     g->loc_reg[g->nloc++] = g->red_home[r];
   }
+  qg_cse_select(g);
   return cnt;
+}
+
+// ためた sub_reg 個の塊を、ためる配列ごとに 1 回の DMA で書き出す（配列の番地はもう次の塊へ進めてある:
+// 始めはそこから 歩幅 × sub_reg 前）
+static void qg_flush(QGen *g) {
+  char line[64];
+  for (int j = 0; j < g->narr; j++)
+    if (g->arr_batch[j]) {
+      qg_raw(g, "mov -, vw_wait");
+      int src[2] = {g->stride_reg, g->sub_reg};
+      snprintf(line, sizeof line, "mul24 r1, %s, %s", qg_name(src[0]), qg_name(src[1]));
+      qg_line(g, line, QG_ACC + 1, src, 2);
+      snprintf(line, sizeof line, "sub r1, %s, r1", qg_name(g->arr_reg[j]));
+      qg_line(g, line, QG_ACC + 1, &g->arr_reg[j], 1);
+      snprintf(line, sizeof line, "shl r2, %s, -9", qg_name(g->sub_reg));    // << 23（-9 の下の 5 ビット）
+      qg_line(g, line, QG_ACC + 2, &g->sub_reg, 1);
+      snprintf(line, sizeof line, "or r2, r2, %s", qg_name(g->bdma_reg[j]));
+      qg_line(g, line, QG_ACC + 2, &g->bdma_reg[j], 1);
+      qg_raw(g, "mov vw_setup, r2");
+      qg_raw(g, "mov vw_addr, r1");
+    }
 }
 
 static void qg_unif(QGen *g, int r) {
@@ -1690,6 +2363,7 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   g->red = &c->red;
   g->priv = &c->priv;
   g->cl = c;
+  g->dummy_reg = -1;
   leave_scope();
   scope = saved;
 
@@ -1700,19 +2374,41 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
       qg_fail(g, "this reduction (not on the GPU)");
 
   int body_ops = 0, body_last_w = -1;
+  if (!g->why && !getenv("SLIMCC_QPU_NO_CSE")) {
+    qg_cse_count(g, node);
+    qg_cse_select(g);
+  }
   if (!g->why)
     qg_stmts(g, node, QG_ALL);
   if (!g->why) {
-    int narr = g->narr, nsc = g->nsc, ncst = g->ncst, nred = g->nred, ngat = g->ngat;
+    int narr = g->narr, nsc = g->nsc, ncst = g->ncst, nred = g->nred, ngat = g->ngat, nsct = g->nsct;
     cnt = qg_second_pass(g, xtok != NULL);
     one = xtok ? qg_const(g, 1) : -1;
+    // 塊の始め: 読むだけの配列の値を受け取り（前の塊か前置きで頼んだもの）、次の塊の分を頼む
+    char line[64];
+    for (int j = 0; j < g->narr; j++)
+      if (g->arr_ro[j]) {
+        qg_raw(g, "nop ; ldtmu1");
+        snprintf(line, sizeof line, "mov %s, r4", qg_name(g->arr_pin[j]));
+        qg_line(g, line, g->arr_pin[j], NULL, 0);
+        g->arr_val[j] = g->arr_pin[j];
+        g->nmem++;
+      }
+    for (int j = 0; j < g->narr; j++)
+      if (g->arr_ro[j]) {
+        int src[2] = {g->arr_reg[j], g->nextoff_reg};
+        snprintf(line, sizeof line, "add r1, %s, %s", qg_name(src[0]), qg_name(src[1]));
+        qg_line(g, line, QG_ACC + 1, src, 2);
+        qg_raw(g, "mov tmu1_s, r1");
+      }
     qg_stmts(g, node, QG_ALL);
-    if (!g->why && (narr != g->narr || nsc != g->nsc || ncst != g->ncst || nred != g->nred || ngat != g->ngat))
+    if (!g->why && (narr != g->narr || nsc != g->nsc || ncst != g->ncst || nred != g->nred || ngat != g->ngat ||
+                    nsct != g->nsct))
       qg_fail(g, "internal error in the GPU code: the second pass differs");
     body_ops = g->nops;
     body_last_w = g->last_w;
   }
-  bool wrote = g->nred > 0;
+  bool wrote = g->nred > 0 || g->nsct > 0;
   for (int j = 0; j < g->narr; j++)
     wrote |= g->arr_written[j];
   if (!g->why && !wrote)
@@ -1722,6 +2418,8 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
     free(g->text.p);
     for (int j = 0; j < g->narr; j++)
       free(g->arr_key[j]);
+    for (int i = 0; i < g->ncsek; i++)
+      free(g->csek[i]);
     free(g);
     return res;
   }
@@ -1750,6 +2448,10 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
     qg_unif(g, g->red_addr[r]);
   for (int k = 0; k < g->ngat; k++)
     qg_unif(g, g->gat_reg[k]);
+  for (int k = 0; k < g->nsct; k++)
+    qg_unif(g, g->sct_reg[k]);
+  if (g->nsct)
+    qg_unif(g, g->dummy_reg);
   for (int k = 0; k < g->ncst; k++) {
     snprintf(line, sizeof line, "ldi %s, 0x%x", qg_name(g->cst_reg[k]), g->cst[k]);
     qg_line(g, line, g->cst_reg[k], NULL, 0);
@@ -1759,7 +2461,7 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
              qg_red_identity(g->red_op[r], g->red_float[r]));
     qg_line(g, line, g->red_home[r], NULL, 0);
   }
-  // VPM と DMA の設定（docs/qpu.md、samples/qpu_vec.c と同じ。行は qpu_num）
+  // VPM と DMA の設定（docs/qpu.md、samples/qpu_vec.c と同じ。読み込みは qpu_num 行目）
   qg_raw(g, "mov r1, qpu_num");
   qg_raw(g, "ldi r2, 0x81011000");
   qg_raw(g, "shl r3, r1, 4");
@@ -1768,13 +2470,63 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   qg_raw(g, "ldi r2, 0x101a00");
   snprintf(line, sizeof line, "or %s, r2, r1", qg_name(g->setup_vpmrd));
   qg_line(g, line, g->setup_vpmrd, NULL, 0);
+  // 書き出しは VPM の 12 + qpu_num * 4 行目から 4 行（読み込みの行と分け、書き出しの DMA の間も読み込める）。
+  // ためない書き出しは最後の行、ためる配列は batch 行ずつ
+  qg_raw(g, "shl r1, r1, 2");
+  qg_raw(g, "add r1, r1, 12");
+  qg_raw(g, "add r3, r1, 3");
   qg_raw(g, "ldi r2, 0x1a00");
-  snprintf(line, sizeof line, "or %s, r2, r1", qg_name(g->setup_vpmwr));
+  snprintf(line, sizeof line, "or %s, r2, r3", qg_name(g->setup_vpmwr));
   qg_line(g, line, g->setup_vpmwr, NULL, 0);
   qg_raw(g, "ldi r2, 0x80904000");
-  qg_raw(g, "shl r3, r1, 7");
+  qg_raw(g, "shl r3, r3, 7");
   snprintf(line, sizeof line, "or %s, r2, r3", qg_name(g->setup_dmast));
   qg_line(g, line, g->setup_dmast, NULL, 0);
+  if (g->nsct) {
+    // 1 語の DMA（UNITS 1、DEPTH 1、横）: ためない書き出しの行の要素 X（X は要素ごとに足す）
+    qg_raw(g, "ldi r2, 0x80814000");
+    snprintf(line, sizeof line, "or %s, r2, r3", qg_name(g->sct_setup_reg));
+    qg_line(g, line, g->sct_setup_reg, NULL, 0);
+  }
+  for (int j = 0, off = 0; j < g->narr; j++)
+    if (g->arr_batch[j]) {
+      snprintf(line, sizeof line, "add r3, r1, %d", off);
+      qg_raw(g, line);
+      off += g->batch;
+      qg_raw(g, "ldi r2, 0x1a00");
+      snprintf(line, sizeof line, "or %s, r2, r3", qg_name(g->bvpm_reg[j]));
+      qg_line(g, line, g->bvpm_reg[j], NULL, 0);
+      qg_raw(g, "ldi r2, 0x80104000");      // 行の数（UNITS）は書き出すときに足す
+      qg_raw(g, "shl r3, r3, 7");
+      snprintf(line, sizeof line, "or %s, r2, r3", qg_name(g->bdma_reg[j]));
+      qg_line(g, line, g->bdma_reg[j], NULL, 0);
+    }
+  if (g->batch) {
+    // DMA の行と行の間（メモリの上）: この QPU の次の塊までの距離 - 64 バイト
+    qg_raw(g, "ldi r2, 64");
+    snprintf(line, sizeof line, "sub r3, %s, r2", qg_name(g->stride_reg));
+    qg_line(g, line, QG_ACC + 3, &g->stride_reg, 1);
+    qg_raw(g, "ldi r2, 0xc0000000");
+    qg_raw(g, "or r3, r3, r2");
+    qg_raw(g, "mov vw_setup, r3");
+    snprintf(line, sizeof line, "mov %s, 0", qg_name(g->sub_reg));
+    qg_line(g, line, g->sub_reg, NULL, 0);
+  }
+  // 読むだけの配列: 最初の塊の分を頼む（TMU1。ばらばらの番地の読み出しは TMU0）
+  qg_raw(g, "mov r1, elem_num");
+  qg_raw(g, "shl r1, r1, 2");
+  snprintf(line, sizeof line, "mov %s, r1", qg_name(g->laneoff_reg));
+  qg_line(g, line, g->laneoff_reg, NULL, 0);
+  snprintf(line, sizeof line, "add %s, r1, %s", qg_name(g->nextoff_reg), qg_name(g->stride_reg));
+  qg_line(g, line, g->nextoff_reg, &g->stride_reg, 1);
+  qg_raw(g, "nop");
+  for (int j = 0; j < g->narr; j++)
+    if (g->arr_ro[j]) {
+      int src[2] = {g->arr_reg[j], g->laneoff_reg};
+      snprintf(line, sizeof line, "add r1, %s, %s", qg_name(src[0]), qg_name(src[1]));
+      qg_line(g, line, QG_ACC + 1, src, 2);
+      qg_raw(g, "mov tmu1_s, r1");
+    }
   if (xtok)
     qg_normalize(g, 0, one);
   qg_raw(g, "nop");
@@ -1786,12 +2538,33 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   // 次の塊へ（配列の番地は A、歩幅は B）
   for (int j = 0; j < g->narr; j++)
     qg_op(g, "add", g->arr_reg[j], g->arr_reg[j], g->stride_reg);
+  if (g->batch) {
+    // batch 個たまったら書き出す
+    qg_op(g, "add", g->sub_reg, g->sub_reg, QG_IMM + 1);
+    qg_op2(g, "sub", "", true, -1, g->sub_reg, QG_IMM + g->batch);
+    qg_branch(g, ".allnz", "batch_kept");
+    qg_flush(g);
+    qg_op(g, "mov", g->sub_reg, QG_IMM + 0, -1);
+    qg_label(g, "batch_kept");
+  }
   qg_op(g, "add", ln, ln, g->astep_reg);
   if (xtok)
     qg_normalize(g, 1, one);
   snprintf(line, sizeof line, "sub.setf %s, %s, 1", qg_name(cnt), qg_name(cnt));
   qg_line(g, line, cnt, &cnt, 1);
   qg_branch(g, ".anynz", "loop");
+  // ためた残りを書き出す
+  if (g->batch) {
+    qg_op2(g, "mov", "", true, -1, g->sub_reg, -1);
+    qg_branch(g, ".allz", "batch_done");
+    qg_flush(g);
+    qg_label(g, "batch_done");
+  }
+  // 最後の塊の後に頼んだ分（使わない）を受け取って捨てる
+  for (int j = 0; j < g->narr; j++)
+    if (g->arr_ro[j])
+      qg_raw(g, "nop ; ldtmu1");
+  qg_raw(g, "mov -, vw_wait");
   // reduction: 16 の要素の途中の値を書き出す（ランタイムがまとめる）
   for (int r = 0; r < g->nred; r++) {
     int s;
@@ -1838,6 +2611,8 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
       omp_addf(&a, "%s%s", na++ ? ", " : "", g->arr_key[j]);
       if (g->arr_written[j])
         res.shape |= 1u << j;
+      if (g->arr_ro[j])
+        res.red |= 1u << (16 + j);     // TMU で読む（書く配列と重なれば CPU で: ランタイムが調べる）
     }
     for (int k = 0; k < g->nsc; k++)
       omp_addf(&a, "%s(void *)&(%.*s)", na++ ? ", " : "", g->sc_tok[k]->len, g->sc_tok[k]->loc);
@@ -1847,17 +2622,23 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
     }
     for (int k = 0; k < g->ngat; k++)
       omp_addf(&a, "%s%s", na++ ? ", " : "", g->gat_args[k]);
+    for (int k = 0; k < g->nsct; k++)
+      omp_addf(&a, "%s%s", na++ ? ", " : "", g->sct_args[k]);
     res.args = a.p ? a.p : calloc(1, 8);
     if (!a.p)
       strcpy(res.args, "0");
     int ops = g->has_loop ? 1023 : (body_ops < 1023 ? body_ops : 1023);
-    res.shape |= (unsigned)ops << 8 | (unsigned)(g->nmem < 255 ? g->nmem : 255) << 18 | (unsigned)g->ngat << 26;
+    res.shape |= (unsigned)ops << 8 | (unsigned)(g->nmem < 255 ? g->nmem : 255) << 18 | (unsigned)g->ngat << 26 | (unsigned)g->nsct << 30;
   }
   free(s.p);
   for (int j = 0; j < g->narr; j++)
     free(g->arr_key[j]);
   for (int k = 0; k < g->ngat; k++)
     free(g->gat_args[k]);
+  for (int k = 0; k < g->nsct; k++)
+    free(g->sct_args[k]);
+  for (int i = 0; i < g->ncsek; i++)
+    free(g->csek[i]);
   free(g);
   return res;
 }

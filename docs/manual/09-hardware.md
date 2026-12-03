@@ -138,8 +138,8 @@ GPU（VideoCore IV）の計算用のプロセッサ QPU 12 個を使えます（
   同じソースはほかの機械でも CPU で動きます。GPU の float は CPU と最後の桁が少し違います。
 - QPU のアセンブリを書いて `-lqpu` で動かす（Zero 2 W のための関数）。
 
-計算が多くメモリの読み書きが少ない仕事に向き、マンデルブロ集合では、アセンブリで ARM の 1 コアの約 21 倍、C の target で CPU 3 コアの約 9.7 倍の速さでした。
-target のループの中には if・ループ・break・continue・reduction も書けます。
+計算が多くメモリの読み書きが少ない仕事に向き、マンデルブロ集合では、アセンブリで ARM の 1 コアの約 21 倍、C の target で CPU 3 コアの約 10 倍の速さでした。
+target のループの中には if・ループ・break・continue・reduction、float の / と sqrtf、int の * / %、ばらばらの番地の読み書きも書けます。
 
 ```sh
 run -fopenmp /usr/share/samples/omp_mandel.c  # マンデルブロ集合（C と target。GPU と CPU の時間を比べる）

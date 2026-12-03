@@ -20,6 +20,8 @@
 //   brr.anynz -, loop    brr ra0, done            分岐（相対）。後ろの 3 命令は必ず実行される。条件 .allz .anyz .allnz
 //                                                 .anynz .alln .anyn .allnn .anynn .allc .anyc .allnc .anync（なしは常に）
 //   sacq 0   srel 0                               セマフォ（0..15）を減らす・増やす
+//   v8min r1, r0, r0 ; rot 3                      mul の側の結果を回す（要素 0 が要素 3 へ。1..15、rot r5 は r5 の要素 0
+//                                                 の下の 4 ビット）。mul の入力は r0〜r3 だけ。小さな即値と一緒には使えない
 //   add 側: fadd fsub fmin fmax fminabs fmaxabs ftoi itof add sub shr asr ror shl min max and or xor not clz v8adds v8subs
 //   mul 側: fmul mul24 v8muld v8min v8max v8adds v8subs
 //   読む: r0〜r5、ra0〜ra31、rb0〜rb31、unif、varying、elem_num（0..15）、qpu_num、vpm、vr_wait、vw_wait、mutex_acq、

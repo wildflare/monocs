@@ -13,3 +13,7 @@ mov rb0, r1 ; mov rb1, r2|cannot be written to these registers together
 ldi r0, 0x100000000|does not fit in 32 bits
 add r0, r1, 1 ; thrend|signal cannot be used with a small immediate
 sacq 16|semaphore number
+v8min r1, r0, r0 ; rot 16|rot takes 1..15 or r5
+v8min r1, ra0, r0 ; rot 3|rot needs a mul operation that reads only r0..r3
+add r1, r0, r0 ; rot 3|rot needs a mul operation that reads only r0..r3
+v8min r1, r0, r0 ; rot 2 ; rot 3|two rotations in one instruction
