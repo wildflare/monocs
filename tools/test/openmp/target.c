@@ -218,6 +218,161 @@ int main(int argc, char **argv)
     free(p);
     free(q);
 
+    // 8. if・else・?:・比較・&&・||・!（段階 4）
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        int v = k[i];
+        if (a[i] < 0.0f && !(v & 1))
+            c[i] = v >> 3;
+        else if (a[i] >= 100.0f || u[i] < 1000000000u)
+            c[i] = -v;
+        else
+            c[i] = i == 77 ? 5 : (a[i] > b[i]) + (k[i] <= off) * 2;
+        y[i] = a[i] != b[i] ? a[i] - b[i] : 1.0f;
+    }
+    for (int i = 0; i < N; i++) {
+        int v = k[i];
+        if (a[i] < 0.0f && !(v & 1))
+            ec[i] = v >> 3;
+        else if (a[i] >= 100.0f || u[i] < 1000000000u)
+            ec[i] = -v;
+        else
+            ec[i] = i == 77 ? 5 : (a[i] > b[i]) + (k[i] <= off) * 2;
+        ey[i] = a[i] != b[i] ? a[i] - b[i] : 1.0f;
+    }
+    check_i("if", c, ec, 0, N);
+    check_f("cond", y, ey, NULL, 0, N);
+
+    // 9. 要素ごとに回数の違うループ、break・continue、while・do
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        int n = 0, s2 = 0;
+        for (int j = 0; j < (i & 63); j++) {
+            if (j == 50)
+                break;
+            if (j & 1)
+                continue;
+            n += j;
+        }
+        int x = i;
+        while (x > 1 && s2 < 100) {
+            x = (x & 1) ? x * 2 + x + 1 : x >> 1;   // 3x + 1（* 2 + x）
+            s2++;
+        }
+        int d = 0;
+        do
+            d++;
+        while (d < (i & 3));
+        c[i] = n * 1024 + s2 * 4 + d;
+    }
+    for (int i = 0; i < N; i++) {
+        int n = 0, s2 = 0;
+        for (int j = 0; j < (i & 63); j++) {
+            if (j == 50)
+                break;
+            if (j & 1)
+                continue;
+            n += j;
+        }
+        int x = i;
+        while (x > 1 && s2 < 100) {
+            x = (x & 1) ? x * 2 + x + 1 : x >> 1;
+            s2++;
+        }
+        int d = 0;
+        do
+            d++;
+        while (d < (i & 3));
+        ec[i] = n * 1024 + s2 * 4 + d;
+    }
+    check_i("loops", c, ec, 0, N);
+
+    // 10. reduction（+ の int、max・min、& ^、float の +）と private
+    {
+        int isum = 7, imax = -5, imin = 1 << 30, iand = -1, ixor = 0, t;
+        float fsum = 0.5f;
+#pragma omp target teams distribute parallel for reduction(+ : isum, fsum) reduction(max : imax) \
+    reduction(min : imin) reduction(& : iand) private(t)
+        for (int i = 0; i < N; i++) {
+            t = k[i] >> 8;
+            isum += t & 1023;
+            imax = t > imax ? t : imax;
+            if (t < imin)
+                imin = t;
+            fsum += (float)(i & 255) * 0.25f;
+        }
+#pragma omp target teams distribute parallel for reduction(^ : ixor) reduction(& : iand)
+        for (int i = 0; i < N; i++) {
+            ixor ^= k[i];
+            iand &= k[i] | 0x10000;
+        }
+        int esum = 7, emax = -5, emin = 1 << 30, eand = -1, exor = 0;
+        double efsum = 0.5;
+        for (int i = 0; i < N; i++) {
+            int tt = k[i] >> 8;
+            esum += tt & 1023;
+            emax = tt > emax ? tt : emax;
+            emin = tt < emin ? tt : emin;
+            efsum += (float)(i & 255) * 0.25f;
+            exor ^= k[i];
+            eand &= k[i] | 0x10000;
+        }
+        int ok = isum == esum && imax == emax && imin == emin && iand == eand && ixor == exor &&
+                 fabs(fsum - efsum) < efsum * 1e-5;
+        if (ok)
+            printf("case reduction ok\n");
+        else
+            printf("case reduction NG: %d %d %d %d %d %.1f, want %d %d %d %d %d %.1f\n", isum, imax, imin, iand, ixor,
+                   (double)fsum, esum, emax, emin, eand, exor, efsum);
+    }
+
+    // 11. collapse(2) の y * W + x（マンデルブロ集合の形）、添字に外の変数を足す
+    {
+        enum { W = 100, H = 1000 };   // W は 16 の倍数でない
+        int base = 3;
+        static int img[W * H + 3], eimg[W * H + 3];
+#pragma omp target teams distribute parallel for collapse(2)
+        for (int yy = 0; yy < H; yy++)
+            for (int xx = 0; xx < W; xx++) {
+                float cx = -2.0f + (float)xx * 0.03f, cy = -1.5f + (float)yy * 0.003f;
+                float zx = 0.0f, zy = 0.0f;
+                int n = 0;
+                while (n < 64 && zx * zx + zy * zy < 4.0f) {
+                    float t = zx * zx - zy * zy + cx;
+                    zy = 2.0f * zx * zy + cy;
+                    zx = t;
+                    n++;
+                }
+                img[yy * W + xx + base] = (n << 20) | (yy << 7) | xx;
+            }
+        int differ = 0, bad = -1;
+        for (int yy = 0; yy < H; yy++)
+            for (int xx = 0; xx < W; xx++) {
+                float cx = -2.0f + (float)xx * 0.03f, cy = -1.5f + (float)yy * 0.003f;
+                float zx = 0.0f, zy = 0.0f;
+                int n = 0;
+                while (n < 64 && zx * zx + zy * zy < 4.0f) {
+                    float t = zx * zx - zy * zy + cx;
+                    zy = 2.0f * zx * zy + cy;
+                    zx = t;
+                    n++;
+                }
+                eimg[yy * W + xx + base] = (n << 20) | (yy << 7) | xx;
+            }
+        for (int i = base; i < W * H + base; i++) {
+            if ((img[i] & 0xfffff) != (eimg[i] & 0xfffff) && bad < 0)
+                bad = i;
+            differ += img[i] != eimg[i];
+        }
+        // 繰り返しの数は、float の丸めの違いで境界の少しの画素だけ変わりうる
+        if (bad < 0 && differ < W * H / 50)
+            printf("case collapse ok\n");
+        else
+            printf("case collapse NG at %d (%d differ)\n", bad, differ);
+        if (differ)
+            fprintf(stderr, "  collapse: %d of %d pixels differ from the CPU\n", differ, W * H);
+    }
+
     // 7. GPU に出せないループ（割り算）は CPU で動く（MANDATORY でなければ）
     if (!(argc > 1 && !strcmp(argv[1], "gpu"))) {
 #pragma omp target teams distribute parallel for

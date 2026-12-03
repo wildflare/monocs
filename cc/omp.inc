@@ -190,6 +190,7 @@ typedef struct {
   int schedule;                 // 0 static、1 dynamic
   char *chunk;
   bool nowait;
+  int collapse;                 // collapse(n) の n（CPU では外側だけを分ける。target の GPU は 2 まで）
 } OmpClauses;
 
 static void omp_var_list(Token **rest, Token *tok, OmpVars *v, const char *op) {
@@ -242,6 +243,9 @@ static void omp_clauses(Token *tok, OmpClauses *c) {
       omp_var_list(&tok, tok->next, &c->priv, NULL);
     } else if (equal(tok, "firstprivate")) {
       omp_var_list(&tok, tok->next, &c->firstpriv, NULL);
+    } else if (equal(tok, "collapse") && tok->next->kind == TK_LPAREN && tok->next->next->loc[0] >= '1' && tok->next->next->loc[0] <= '9') {
+      c->collapse = atoi(tok->next->next->loc);
+      tok = skip_paren(tok->next->next);
     } else if (equal(tok, "shared") || equal(tok, "default") || equal(tok, "collapse") || equal(tok, "proc_bind") ||
                equal(tok, "copyin") || equal(tok, "ordered") || equal(tok, "safelen") || equal(tok, "simdlen") ||
                equal(tok, "aligned") || equal(tok, "linear")) {
@@ -316,7 +320,7 @@ static void omp_clauses(Token *tok, OmpClauses *c) {
 
 static const char omp_decls[] =
     "void __monocs_omp_parallel(void (*)(void **), void **, int, int);"
-    "long long __monocs_omp_target(const unsigned *, unsigned, unsigned, long long, long long, void **, int,"
+    "long long __monocs_omp_target(const unsigned *, unsigned, unsigned, unsigned, long long, long long, long long, void **, int,"
     " const char *);"
     "long long __monocs_omp_trip(long long, long long, long long, int);"
     "void __monocs_omp_loop_init(long long *, int, long long, long long);"
@@ -738,11 +742,34 @@ static Node *omp_target_loop(Token **rest, Token *d, Token *k, Token *stmt_tok) 
   Token *var = NULL, *body = NULL, *end = NULL;
   char *lb = NULL, *ub = NULL;
   const char *why = omp_target_head(stmt_tok, &var, &lb, &ub, &body, &end);
-  if (!why && (tc.priv.n || tc.firstpriv.n || tc.red.n))
-    why = "private, firstprivate and reduction (not yet on the GPU)";
+  if (!why && tc.firstpriv.n)
+    why = "firstprivate (not yet on the GPU)";
+  if (!why && tc.collapse > 2)
+    why = "collapse of more than 2 loops (not on the GPU)";
+  // collapse(2): 本体は for (int X = 0; X < W; X++) …だけ（W は外の繰り返しで変わらない）
+  Token *xvar = NULL;
+  char *inner = NULL;
+  if (!why && tc.collapse == 2) {
+    Token *xb, *xe;
+    char *xlb;
+    why = omp_target_head(body, &xvar, &xlb, &inner, &xb, &xe);
+    while (xlb && (*xlb == ' ' || *xlb == '('))
+      xlb++;
+    if (!why && !(xlb[0] == '0' && (!xlb[1] || xlb[1] == ' ' || xlb[1] == ')')))
+      why = "with collapse(2), the inner loop must start at 0";
+    if (!why && xe != end)
+      why = "with collapse(2), the outer loop must contain only the inner loop";
+    for (Token *t = body; !why && t != xb; t = t->next)
+      if (t->kind == TK_IDENT && equal_tok(t, var))
+        why = "with collapse(2), the inner loop's bounds must not use the outer variable";
+    if (!why) {
+      body = xb;
+      end = xe;
+    }
+  }
   QpuLoop q = {0};
   if (!why) {
-    q = qg_compile(body, end, var);
+    q = qg_compile(body, end, var, xvar, inner, &tc);
     why = q.why;
   }
   int id = ++omp_counter;
@@ -751,15 +778,16 @@ static Node *omp_target_loop(Token **rest, Token *d, Token *k, Token *stmt_tok) 
   const char *cond = tc.if_expr ? tc.if_expr : "1";
   OmpStr s = {0};
   if (!why) {
-    unsigned info = (unsigned)q.ncode | (unsigned)q.narr << 16 | (unsigned)q.nsc << 24;
+    unsigned info = (unsigned)q.ncode | (unsigned)q.narr << 16 | (unsigned)q.nred << 20 | (unsigned)q.nsc << 24;
     omp_addf(&s,
              "{ %s static _Alignas(8) const unsigned __omp_qcode%d[] = { %s }; void *__omp_qargs%d[] = { %s };"
-             " %s = __monocs_omp_target(__omp_qcode%d, %uU, %uU, (long long)(%s), (long long)(%s), __omp_qargs%d,"
-             " (%s) != 0, \"%s\"); }",
-             omp_decls, id, q.words, id, q.args, dname, id, info, q.wmask, lb, ub, id, cond, where);
+             " %s = __monocs_omp_target(__omp_qcode%d, %uU, %uU, %uU, (long long)(%s), (long long)(%s),"
+             " (long long)(%s), __omp_qargs%d, (%s) != 0, \"%s\"); }",
+             omp_decls, id, q.words, id, q.args, dname, id, info, q.shape, q.red, lb, ub, inner ? inner : "0", id,
+             cond, where);
   } else {
-    omp_addf(&s, "{ %s %s = __monocs_omp_target(0, 0U, 0U, 0LL, 0LL, 0, (%s) != 0, \"%s\\t%s\"); }", omp_decls, dname,
-             cond, where, omp_c_string(why));
+    omp_addf(&s, "{ %s %s = __monocs_omp_target(0, 0U, 0U, 0U, 0LL, 0LL, 0LL, 0, (%s) != 0, \"%s\\t%s\"); }",
+             omp_decls, dname, cond, where, omp_c_string(why));
   }
   free(q.words);
   free(q.args);

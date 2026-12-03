@@ -428,11 +428,13 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 
 // ---- #pragma omp target のループ（2026-12-04）----
 // コンパイラ（cc/omp_qpu.inc）が GPU（QPU）の機械語にできたループは、ここで GPU と CPU のどちらで動かすかを決める。
-// GPU で動かすのは、16 回分の塊の数 blocks = (ub - lb) / 16 の分（先頭の blocks * 16 回）で、その数を返す。
-// 残り（と GPU を使わないとき全部）は、呼んだ側が parallel for と同じに CPU で動かす。
-//   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | 外の変数の数 << 24
-//   shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18（cc/omp_qpu.inc）
-//   args: 配列の先頭の番地…、外の変数の番地…。cond: if の節
+// GPU で動かすのは先頭の 16 回分の塊の分で、済ませた外側の繰り返しの数を返す。残り（と GPU を使わないとき全部）は、
+// 呼んだ側が parallel for と同じに CPU で動かす。
+//   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | reduction の数 << 20
+//     | 外の変数の数 << 24。shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18
+//   red: reduction ごとに 4 ビット（演算 0 + 1 * 2 min 3 max 4 & 5 | 6 ^、ビット 3 は float）
+//   inner: collapse(2) の内側の数 W（0 なら 1 重のループ）。繰り返しは (ub - lb) * W 回で、GPU は W の倍数の行を受け持つ
+//   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…。cond: if の節
 //   環境変数: OMP_TARGET_OFFLOAD=DISABLED（いつも CPU）・MANDATORY（GPU で動かせなければ止まる。大きさを問わず GPU）、
 //   MONOCS_OMP_REPORT=1（どちらで動いたかを標準エラーに）
 #include <stdio.h>
@@ -466,15 +468,65 @@ static void cache_flush(const void *p, size_t len)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-// GPU で動かす。動かせなければ理由を返す（*done は 0 のまま）
-static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shape, long long lb, long long ub,
-                              void **args, long long *done, int *nqpu_out)
+static long long gcd_ll(long long a, long long b)
 {
-    int ncode = (int)(info & 0xffff), narr = (int)(info >> 16 & 0xff), nsc = (int)(info >> 24 & 0xff);
-    long long blocks = (ub - lb) / 16;
-    if (lb < -2147483648LL || ub > 2147483647LL)
+    while (b) {
+        long long t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+// 16 の要素の途中の値を、変数 var（の今の値）にまとめる
+static void fold_reduction(void *var, unsigned op, const uint32_t *part, int n)
+{
+    bool f = op >> 3 & 1;
+    op &= 7;
+    if (f) {
+        float acc;
+        memcpy(&acc, var, 4);
+        for (int i = 0; i < n; i++) {
+            float v;
+            memcpy(&v, &part[i], 4);
+            acc = op == 0 ? acc + v : op == 1 ? acc * v : op == 2 ? (v < acc ? v : acc) : (v > acc ? v : acc);
+        }
+        memcpy(var, &acc, 4);
+    } else {
+        int32_t acc;
+        memcpy(&acc, var, 4);
+        for (int i = 0; i < n; i++) {
+            int32_t v = (int32_t)part[i];
+            acc = op == 0   ? (int32_t)((uint32_t)acc + (uint32_t)v)
+                  : op == 2 ? (v < acc ? v : acc)
+                  : op == 3 ? (v > acc ? v : acc)
+                  : op == 4 ? acc & v
+                  : op == 5 ? acc | v
+                            : acc ^ v;
+        }
+        memcpy(var, &acc, 4);
+    }
+}
+
+// GPU で動かす。動かせなければ理由を返す（*done は 0 のまま）。done は外側の繰り返しの数
+static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shape, unsigned red, long long lb,
+                              long long ub, long long inner, void **args, long long *done, int *nqpu_out)
+{
+    int ncode = (int)(info & 0xffff), narr = (int)(info >> 16 & 0xf), nred = (int)(info >> 20 & 0xf);
+    int nsc = (int)(info >> 24 & 0xff);
+    long long w = inner ? inner : 1;
+    if (lb < -2147483648LL || ub > 2147483647LL || w > 2147483647LL)
         return "the loop range does not fit in int";
-    int nunif = 4 + narr + nsc;
+    if (inner && (ub - lb) > (1LL << 40) / w)
+        return "too many iterations";
+    // GPU は 16 回分の塊で受け持つ。collapse(2) では、行の区切りに合わせる（lcm(16, W) の倍数）
+    long long total = (ub - lb) * w, unit = 16 / gcd_ll(16, w) * w;
+    long long elems = total / unit * unit, blocks = elems / 16;
+    if (blocks <= 0)
+        return "fewer than 16 iterations";
+    if (blocks * 16 > 2147483647LL)
+        return "too many iterations";
+    int nunif = 6 + narr + nsc + nred;
     if (nunif > TARGET_MAX_UNIF)
         return "too many arrays and variables";
     for (int j = 0; j < narr; j++)
@@ -490,43 +542,53 @@ static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shap
     }
     int nqpu = blocks < TARGET_MAX_QPUS ? (int)blocks : TARGET_MAX_QPUS;
     _Alignas(64) uint32_t unif[TARGET_MAX_QPUS][TARGET_MAX_UNIF];
+    _Alignas(64) uint32_t part[4][TARGET_MAX_QPUS][16];     // reduction の途中の値（QPU ごとに 16 個）
     uint32_t ua[TARGET_MAX_QPUS];
+    long long base = inner ? lb * w : lb;       // 配列の添字の始め（collapse(2) は y * W + x）
     for (int q = 0; q < nqpu; q++) {
         uint32_t *u = unif[q];
-        long long first = lb + 16LL * q;
+        long long first = 16LL * q;
         u[0] = (uint32_t)((blocks - q + nqpu - 1) / nqpu);
         u[1] = (uint32_t)nqpu * 64;
-        u[2] = (uint32_t)first;
+        u[2] = (uint32_t)(inner ? first : lb + first);
         u[3] = (uint32_t)nqpu * 16;
+        u[4] = (uint32_t)(inner ? w : 0);
+        u[5] = (uint32_t)(inner ? lb : 0);
         for (int j = 0; j < narr; j++)
-            u[4 + j] = bus_addr((char *)args[j] + first * 4);
+            u[6 + j] = bus_addr((char *)args[j] + (base + first) * 4);
         for (int k = 0; k < nsc; k++)
-            memcpy(&u[4 + narr + k], args[narr + k], 4);
+            memcpy(&u[6 + narr + k], args[narr + k], 4);
+        for (int r = 0; r < nred; r++)
+            u[6 + narr + nsc + r] = bus_addr(part[r][q]);
         ua[q] = bus_addr(u);
     }
     size_t bytes = (size_t)blocks * 64;
     for (int j = 0; j < narr; j++)
-        cache_flush((char *)args[j] + lb * 4, bytes);
+        cache_flush((char *)args[j] + base * 4, bytes);
     cache_flush(code, (size_t)ncode * 8);
     cache_flush(unif, sizeof unif);
+    cache_flush(part, sizeof part);
     int r = qpu_execute(bus_addr(code), ua, nqpu, 60000);
     for (int j = 0; j < narr; j++)
         if (shape >> j & 1)
-            cache_flush((char *)args[j] + lb * 4, bytes);
+            cache_flush((char *)args[j] + base * 4, bytes);
+    cache_flush(part, sizeof part);
     atomic_flag_clear(&target_busy);
     if (r < 0) {
         // 途中まで書いたかもしれないので、CPU でやり直すと答えが変わりうる（a[i] = a[i] * 2 など）。止める
         fprintf(stderr, "omp target: the GPU did not finish in 60 s\n");
         exit(1);
     }
-    *done = blocks * 16;
+    for (int k = 0; k < nred; k++)
+        fold_reduction(args[narr + nsc + k], red >> (4 * k) & 0xf, &part[k][0][0], nqpu * 16);
+    *done = elems / w;
     *nqpu_out = nqpu;
     return NULL;
 }
 #endif
 
-long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shape, long long lb, long long ub,
-                              void **args, int cond, const char *where)
+long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shape, unsigned red, long long lb,
+                              long long ub, long long inner, void **args, int cond, const char *where)
 {
     const char *mode = getenv("OMP_TARGET_OFFLOAD");
     bool disabled = mode && !strcasecmp(mode, "DISABLED");
@@ -548,18 +610,18 @@ long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shap
         why = "OMP_TARGET_OFFLOAD=DISABLED";
     else if (!cond)
         why = "the if clause is false";
-    else if (ub - lb < 16)
+    else if ((ub - lb) * (inner ? inner : 1) < 16 || inner < 0)
         why = "fewer than 16 iterations";
-    else if (!mandatory && ub - lb < TARGET_MIN_ITERS)
+    else if (!mandatory && (ub - lb) * (inner ? inner : 1) < TARGET_MIN_ITERS)
         why = "too few iterations for the GPU";
     else if (!mandatory && (shape >> 8 & 0x3ff) < TARGET_OPS_PER_MEM * (shape >> 18 & 0xff))
         why = "too little computation per memory access (the CPU is faster)";
     else {
 #ifdef MONOCS_OMP_LINUX
-        (void)info, (void)shape, (void)args;
+        (void)info, (void)shape, (void)red, (void)args;
         why = "no GPU";
 #else
-        why = target_gpu(code, info, shape, lb, ub, args, &done, &nqpu);
+        why = target_gpu(code, info, shape, red, lb, ub, inner, args, &done, &nqpu);
 #endif
     }
     if (why && mandatory && !disabled) {

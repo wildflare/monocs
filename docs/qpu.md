@@ -29,9 +29,14 @@ for (int i = 0; i < n; i++) {
 }
 ```
 
-- GPU に出せる形: `for (int i = LB; i < UB; i++)`、本体は宣言と代入の並び。読み書きは外の配列・ポインタの `P[i]`（4 バイトの float・int・unsigned）、外の変数（読むだけ）、本体の変数、`i`。計算は float の + - * と単項の -、int の + - & | ^ ~ << >> と 2 のべき乗の掛け算、int ↔ float。if・入れ子のループ・関数の呼び出し・割り算・比較・reduction は、まだ CPU で動きます。
+- GPU に出せる形: `for (int i = LB; i < UB; i++)`。`collapse(2)` なら `for (int y = …) for (int x = 0; x < W; x++)` の 2 重のループ（画像の 1 画素ごとの計算。16 の要素は行をまたいで x を並べます）。
+  - 本体: 宣言・代入・複合代入・`++`・`--`・`if`・`else`・`for`・`while`・`do`・`break`・`continue`。要素ごとに回数の違うループも書けます（回っている要素がなくなるまで回ります）。
+  - 読み書き: 外の配列・ポインタの `P[i]`・`P[i + c]`（`collapse(2)` なら `P[y * W + x]`）。要素は 4 バイトの float・int・unsigned。c は定数か外の int の変数です。外の変数は読むだけ（`reduction`・`private` の変数は書けます）。
+  - 計算: float の + - * と単項の -、int・unsigned の + - & | ^ ~ << >> と 2 のべき乗の掛け算、int ↔ float、比較、`!`・`&&`・`||`、`?:`。
+  - `reduction`（+ * min max & | ^。* は float だけ、& | ^ は int だけ）と `private`。
+  - まだ CPU で動くもの: 割り算・平方根・関数の呼び出し、`P[i * 2]` や `P[k[i]]` のように続いていない番地、`switch`、`firstprivate`、3 重以上の `collapse`。
 - 16 で割り切れない残りは CPU が受け持ちます。
-- 選び方: 繰り返しが 4096 より少ないか、配列の読み書き 1 回あたりの演算が 5 個より少なければ CPU（下の表のとおり、GPU は 16 個ずつの DMA の待ちで時間が決まるため）。
+- 選び方: 繰り返しが 4096 より少ないか、配列の読み書き 1 回あたりの演算が 5 個より少なければ CPU（下の表のとおり、GPU は 16 個ずつの DMA の待ちで時間が決まるため）。本体にループがあれば、計算が多いとみなします。
 - 環境変数: `OMP_TARGET_OFFLOAD=DISABLED`（いつも CPU）、`MANDATORY`（形が合えばいつも GPU。合わなければ止まる）、`MONOCS_OMP_REPORT=1`（どちらで動いたか・CPU にした理由を標準エラーに）。
 
 | 2^20 個の float（読み 1・書き 1） | GPU | CPU 3 コア | 自動で選ぶもの |
@@ -39,6 +44,8 @@ for (int i = 0; i < n; i++) {
 | `x * 2 + 1`（演算 2） | 18.6 ms | 5.7 ms | CPU |
 | 3 次の多項式（演算 6） | 17.3 ms | 11.6 ms | CPU |
 | 多項式 2 つ（演算 28） | 17.3 ms | 42.3 ms | GPU |
+
+C で書いたマンデルブロ集合（`samples/omp_mandel.c`。640×480、最大 256 回、`collapse(2)`）は GPU 61.6 ms、CPU 3 コア 338 ms（5.5 倍）です。アセンブリで書いた `samples/qpu_mandel.c`（23 ms）より遅いのは、コンパイラの作る QPU の命令に、まだ写しと待ちの命令が多いためです。
 
 GPU の float は正しく丸めません（1 回の演算で約 1 ulp。実機で測った）。target を付けることが「答えが少し違ってもよい」という印です。試験は `tools/test/openmp/target.c`（実機で `./target gpu`、速さは `./target bench`）。しくみは `cc/omp_qpu.inc`（ループの本体を QPU のアセンブリにし、コンパイルの時点で機械語にする）と `os/libc/omp.c` の `__monocs_omp_target`。
 
