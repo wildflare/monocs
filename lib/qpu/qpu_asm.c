@@ -56,18 +56,18 @@ static const Name add_ops[] = {     // Table 12
     {"nop", 0}, {"fadd", 1}, {"fsub", 2}, {"fmin", 3}, {"fmax", 4}, {"fminabs", 5}, {"fmaxabs", 6},
     {"ftoi", 7}, {"itof", 8}, {"add", 12}, {"sub", 13}, {"shr", 14}, {"asr", 15}, {"ror", 16}, {"shl", 17},
     {"min", 18}, {"max", 19}, {"and", 20}, {"or", 21}, {"xor", 22}, {"not", 23}, {"clz", 24},
-    {"v8adds", 30}, {"v8subs", 31}, {nullptr, 0}};
+    {"v8adds", 30}, {"v8subs", 31}, {NULL, 0}};
 static const Name mul_ops[] = {     // Table 13
     {"nop", 0}, {"fmul", 1}, {"mul24", 2}, {"v8muld", 3}, {"v8min", 4}, {"v8max", 5}, {"v8adds", 6}, {"v8subs", 7},
-    {nullptr, 0}};
+    {NULL, 0}};
 static const Name conds[] = {       // Table 2（.ifz など）
-    {"ifz", 2}, {"ifnz", 3}, {"ifn", 4}, {"ifnn", 5}, {"ifc", 6}, {"ifnc", 7}, {nullptr, 0}};
+    {"ifz", 2}, {"ifnz", 3}, {"ifn", 4}, {"ifnn", 5}, {"ifc", 6}, {"ifnc", 7}, {NULL, 0}};
 static const Name br_conds[] = {    // Table 11
     {"allz", 0}, {"allnz", 1}, {"anyz", 2}, {"anynz", 3}, {"alln", 4}, {"allnn", 5}, {"anyn", 6}, {"anynn", 7},
-    {"allc", 8}, {"allnc", 9}, {"anyc", 10}, {"anync", 11}, {nullptr, 0}};
+    {"allc", 8}, {"allnc", 9}, {"anyc", 10}, {"anync", 11}, {NULL, 0}};
 static const Name sigs[] = {        // Table 4
     {"bkpt", 0}, {"tswitch", 2}, {"thrend", 3}, {"sbwait", 4}, {"sbdone", 5}, {"lthrsw", 6}, {"loadcv", 7},
-    {"loadc", 8}, {"ldcend", 9}, {"ldtmu0", 10}, {"ldtmu1", 11}, {"loadam", 12}, {nullptr, 0}};
+    {"loadc", 8}, {"ldcend", 9}, {"ldtmu0", 10}, {"ldtmu1", 11}, {"loadam", 12}, {NULL, 0}};
 
 static int lookup(const Name *t, const char *s)
 {
@@ -83,7 +83,7 @@ static const ReadReg read_regs[] = {
     {"unif", 32, 32}, {"varying", 35, 35}, {"elem_num", 38, -1}, {"qpu_num", -1, 38}, {"nop", 39, 39}, {"-", 39, 39},
     {"x_coord", 41, -1}, {"y_coord", -1, 41}, {"ms_flags", 42, -1}, {"rev_flag", -1, 42},
     {"vpm", 48, 48}, {"vr_busy", 49, -1}, {"vw_busy", -1, 49}, {"vr_wait", 50, -1}, {"vw_wait", -1, 50},
-    {"mutex_acq", 51, 51}, {nullptr, 0, 0}};
+    {"mutex_acq", 51, 51}, {NULL, 0, 0}};
 // 書ける名前（Table 14）。r0〜r3・r5 は別に扱う
 typedef struct { const char *name; int a, b; } WriteReg;
 static const WriteReg write_regs[] = {
@@ -94,7 +94,7 @@ static const WriteReg write_regs[] = {
     {"vw_addr", -1, 50}, {"mutex_rel", 51, 51}, {"sfu_recip", 52, 52}, {"sfu_recipsqrt", 53, 53},
     {"sfu_exp", 54, 54}, {"sfu_log", 55, 55}, {"tmu0_s", 56, 56}, {"tmu0_t", 57, 57}, {"tmu0_r", 58, 58},
     {"tmu0_b", 59, 59}, {"tmu1_s", 60, 60}, {"tmu1_t", 61, 61}, {"tmu1_r", 62, 62}, {"tmu1_b", 63, 63},
-    {nullptr, 0, 0}};
+    {NULL, 0, 0}};
 
 // ---- 字句 ----
 static void skip_sp(const char **p)
@@ -135,7 +135,7 @@ static bool parse_number(const char *s, bool *is_float, double *f, long long *i)
     char *end;
     const char *d = s[0] == '-' ? s + 1 : s;
     bool hex = d[0] == '0' && (d[1] == 'x' || d[1] == 'X');
-    *is_float = !hex && strpbrk(s, ".eE") != nullptr;
+    *is_float = !hex && strpbrk(s, ".eE") != NULL;
     if (*is_float) {
         *f = strtod(s, &end);
         return *end == '\0';
@@ -318,7 +318,7 @@ static bool parse_alu_part(Asm *a, char *text, Insn *in)
     char base[32];
     int cond;
     bool setf;
-    if (!split_mnemonic(a, word, base, sizeof base, &cond, &setf, nullptr))
+    if (!split_mnemonic(a, word, base, sizeof base, &cond, &setf, NULL))
         return false;
     char rest[256];
     snprintf(rest, sizeof rest, "%s", p);
@@ -465,7 +465,7 @@ static bool encode(Asm *a, Insn *in)
 {
     int ws = 0, wa = W_NOP, wm = W_NOP;
     if (in->kind == 1) {        // ldi
-        if (!choose_ws(a, &in->add.dst, nullptr, &ws, &wa, &wm))
+        if (!choose_ws(a, &in->add.dst, NULL, &ws, &wa, &wm))
             return false;
         uint32_t hi = (uint32_t)SIG_LDI << 28 | (uint32_t)in->add.cond << 17 | (uint32_t)in->add.setf << 13 |
                       (uint32_t)ws << 12 | (uint32_t)wa << 6 | (uint32_t)wm;
@@ -481,7 +481,7 @@ static bool encode(Asm *a, Insn *in)
         return true;
     }
     if (in->kind == 2) {        // 分岐（Figure 7）
-        if (!choose_ws(a, &in->link, nullptr, &ws, &wa, &wm))
+        if (!choose_ws(a, &in->link, NULL, &ws, &wa, &wm))
             return false;
         int32_t imm = 0;
         if (in->br_label[0]) {
@@ -510,7 +510,7 @@ static bool encode(Asm *a, Insn *in)
             return fail(a, "a signal cannot be used with a small immediate");
         sig = SIG_SMALLIMM;
     }
-    if (!choose_ws(a, in->add.used ? &in->add.dst : nullptr, in->mul.used ? &in->mul.dst : nullptr, &ws, &wa, &wm))
+    if (!choose_ws(a, in->add.used ? &in->add.dst : NULL, in->mul.used ? &in->mul.dst : NULL, &ws, &wa, &wm))
         return false;
     bool setf = in->add.setf || in->mul.setf;
     if (in->mul.setf && in->add.used && in->add.op != 0)
@@ -643,7 +643,7 @@ static bool assemble_line(Asm *a, char *line)
             t++;
         if (*t && !parse_alu_part(a, t, &in))
             return false;
-        part = semi ? semi + 1 : nullptr;
+        part = semi ? semi + 1 : NULL;
     }
     return encode(a, &in);
 }
@@ -697,7 +697,7 @@ int qpu_asm(const char *src, uint32_t **out, char *err, size_t errlen)
         if (a->out && pass(a)) {
             n = count;
             *out = a->out;
-            a->out = nullptr;
+            a->out = NULL;
         }
         free(a->out);
     }

@@ -1,4 +1,4 @@
-SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c main.c options.c parse.c platform.c preprocess.c strings.c tokenize.c type.c unicode.c
+SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c main.c options.c parse.c platform.c preprocess.c qpu_asm.c strings.c tokenize.c type.c unicode.c
 
 TEST_SRCS!=ls test/*.c
 
@@ -16,7 +16,9 @@ slimcc: $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
 
 $(OBJS): slimcc.h
-parse.o parse.lib.o parse.stage2.o parse.san.o: omp.inc
+parse.o parse.lib.o parse.stage2.o parse.san.o: omp.inc omp_qpu.inc
+# qpu_asm.c は lib/qpu/qpu_asm.c（/usr/lib/qpu と共有するアセンブラ）を取り込む
+qpu_asm.o qpu_asm.lib.o qpu_asm.stage2.o qpu_asm.san.o: ../lib/qpu/qpu_asm.c ../lib/qpu/monocs_qpu.h
 
 # codegen.c は ir.inc（中間表現を使うコード生成。AArch64 の部分は ir_a64.inc・ir_a64_emit.inc）と sched.inc（命令の並べ替え）を取り込む
 codegen.o codegen.lib.o codegen.stage2.o codegen.san.o: ir.inc ir_a64.inc ir_a64_emit.inc sched.inc
@@ -37,7 +39,7 @@ test: $(TESTS)
 	./slimcc -hashmap-test
 
 # libslimcc（メモリ上でのコンパイル・リンク）と、Linux 上で確かめる slimcc-jit
-LIB_SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c libslimcc.c memlink.c options.c parse.c platform.c preprocess.c strings.c tokenize.c type.c unicode.c zone.c
+LIB_SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c libslimcc.c memlink.c options.c parse.c platform.c preprocess.c qpu_asm.c strings.c tokenize.c type.c unicode.c zone.c
 LIB_OBJS=$(LIB_SRCS:.c=.lib.o)
 
 %.lib.o: %.c slimcc.h libslimcc.h

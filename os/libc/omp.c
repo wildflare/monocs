@@ -313,7 +313,7 @@ double omp_get_wtick(void)
     return 1e-6;
 }
 
-// デバイス（target）。今はデバイスがなく、target はいつもホスト（CPU）で動く（2026-12-04）。
+// デバイス（target）。GPU（QPU）はデバイスとしては数えない（下の __monocs_omp_target が target のループの一部を GPU で計算する）。
 // teams はチームが 1 つ（target の teams は文をそのまま 1 回動かす）
 static int default_device;
 
@@ -424,4 +424,155 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
         l->owner = 0;
         atomic_store((atomic_int *)(void *)&l->locked, 0);
     }
+}
+
+// ---- #pragma omp target のループ（2026-12-04）----
+// コンパイラ（cc/omp_qpu.inc）が GPU（QPU）の機械語にできたループは、ここで GPU と CPU のどちらで動かすかを決める。
+// GPU で動かすのは、16 回分の塊の数 blocks = (ub - lb) / 16 の分（先頭の blocks * 16 回）で、その数を返す。
+// 残り（と GPU を使わないとき全部）は、呼んだ側が parallel for と同じに CPU で動かす。
+//   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | 外の変数の数 << 24
+//   shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18（cc/omp_qpu.inc）
+//   args: 配列の先頭の番地…、外の変数の番地…。cond: if の節
+//   環境変数: OMP_TARGET_OFFLOAD=DISABLED（いつも CPU）・MANDATORY（GPU で動かせなければ止まる。大きさを問わず GPU）、
+//   MONOCS_OMP_REPORT=1（どちらで動いたかを標準エラーに）
+#include <stdio.h>
+#include <strings.h>
+#ifndef MONOCS_OMP_LINUX
+#include <errno.h>
+#include "../kernel/qpu.h"
+#endif
+
+#define TARGET_MIN_ITERS 4096    // これより少ない繰り返しは CPU（GPU を動かす手間のほうが大きい）
+// GPU は 16 個ずつの DMA の読み書きの待ちで時間が決まり、CPU（3 コア）は演算の数で決まる。実機（2026-12-04、2^20 個、
+// 読み 1・書き 1）: 演算 2 個 GPU 18.6・CPU 5.7 ms、6 個 17.3・11.6 ms、28 個 17.3・42.3 ms（同じになるのは約 9 個）。
+// 読み書き 1 回あたりの演算がこれより少なければ CPU
+#define TARGET_OPS_PER_MEM 5
+#define TARGET_MAX_QPUS 12
+#define TARGET_MAX_UNIF 32
+
+#ifndef MONOCS_OMP_LINUX
+static atomic_flag target_busy = ATOMIC_FLAG_INIT;
+
+static uint32_t bus_addr(const void *p)
+{
+    return (uint32_t)(uintptr_t)p | 0xC0000000U;    // キャッシュを通らない別名（lib/qpu/qpu.c と同じ）
+}
+
+static void cache_flush(const void *p, size_t len)
+{
+    uintptr_t a = (uintptr_t)p & ~(uintptr_t)63, end = (uintptr_t)p + len;
+    for (; a < end; a += 64)
+        __asm__ volatile("dc civac, %0" ::"r"(a) : "memory");
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+// GPU で動かす。動かせなければ理由を返す（*done は 0 のまま）
+static const char *target_gpu(const uint32_t *code, unsigned info, unsigned shape, long long lb, long long ub,
+                              void **args, long long *done, int *nqpu_out)
+{
+    int ncode = (int)(info & 0xffff), narr = (int)(info >> 16 & 0xff), nsc = (int)(info >> 24 & 0xff);
+    long long blocks = (ub - lb) / 16;
+    if (lb < -2147483648LL || ub > 2147483647LL)
+        return "the loop range does not fit in int";
+    int nunif = 4 + narr + nsc;
+    if (nunif > TARGET_MAX_UNIF)
+        return "too many arrays and variables";
+    for (int j = 0; j < narr; j++)
+        if ((uintptr_t)args[j] & 3)
+            return "an array is not aligned to 4 bytes";
+    if (atomic_flag_test_and_set(&target_busy))
+        return "the GPU is busy (another target)";
+    const char *why = NULL;
+    if (qpu_open() < 0) {
+        why = errno == EBUSY ? "the GPU is used by another program" : "no GPU";
+        atomic_flag_clear(&target_busy);
+        return why;
+    }
+    int nqpu = blocks < TARGET_MAX_QPUS ? (int)blocks : TARGET_MAX_QPUS;
+    _Alignas(64) uint32_t unif[TARGET_MAX_QPUS][TARGET_MAX_UNIF];
+    uint32_t ua[TARGET_MAX_QPUS];
+    for (int q = 0; q < nqpu; q++) {
+        uint32_t *u = unif[q];
+        long long first = lb + 16LL * q;
+        u[0] = (uint32_t)((blocks - q + nqpu - 1) / nqpu);
+        u[1] = (uint32_t)nqpu * 64;
+        u[2] = (uint32_t)first;
+        u[3] = (uint32_t)nqpu * 16;
+        for (int j = 0; j < narr; j++)
+            u[4 + j] = bus_addr((char *)args[j] + first * 4);
+        for (int k = 0; k < nsc; k++)
+            memcpy(&u[4 + narr + k], args[narr + k], 4);
+        ua[q] = bus_addr(u);
+    }
+    size_t bytes = (size_t)blocks * 64;
+    for (int j = 0; j < narr; j++)
+        cache_flush((char *)args[j] + lb * 4, bytes);
+    cache_flush(code, (size_t)ncode * 8);
+    cache_flush(unif, sizeof unif);
+    int r = qpu_execute(bus_addr(code), ua, nqpu, 60000);
+    for (int j = 0; j < narr; j++)
+        if (shape >> j & 1)
+            cache_flush((char *)args[j] + lb * 4, bytes);
+    atomic_flag_clear(&target_busy);
+    if (r < 0) {
+        // 途中まで書いたかもしれないので、CPU でやり直すと答えが変わりうる（a[i] = a[i] * 2 など）。止める
+        fprintf(stderr, "omp target: the GPU did not finish in 60 s\n");
+        exit(1);
+    }
+    *done = blocks * 16;
+    *nqpu_out = nqpu;
+    return NULL;
+}
+#endif
+
+long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shape, long long lb, long long ub,
+                              void **args, int cond, const char *where)
+{
+    const char *mode = getenv("OMP_TARGET_OFFLOAD");
+    bool disabled = mode && !strcasecmp(mode, "DISABLED");
+    bool mandatory = mode && !strcasecmp(mode, "MANDATORY");
+    const char *report = getenv("MONOCS_OMP_REPORT");
+    bool verbose = report && *report && strcmp(report, "0");
+    long long done = 0;
+    int nqpu = 0;
+    const char *why = NULL;
+    double t0 = omp_get_wtime();
+    char at[256];       // where は「ファイル:行」、直せなかったループは「ファイル:行\t理由」
+    snprintf(at, sizeof at, "%s", where);
+    char *tab = strchr(at, '\t');
+    if (tab)
+        *tab = '\0';
+    if (!code)
+        why = tab ? tab + 1 : "the loop cannot run on the GPU";
+    else if (disabled)
+        why = "OMP_TARGET_OFFLOAD=DISABLED";
+    else if (!cond)
+        why = "the if clause is false";
+    else if (ub - lb < 16)
+        why = "fewer than 16 iterations";
+    else if (!mandatory && ub - lb < TARGET_MIN_ITERS)
+        why = "too few iterations for the GPU";
+    else if (!mandatory && (shape >> 8 & 0x3ff) < TARGET_OPS_PER_MEM * (shape >> 18 & 0xff))
+        why = "too little computation per memory access (the CPU is faster)";
+    else {
+#ifdef MONOCS_OMP_LINUX
+        (void)info, (void)shape, (void)args;
+        why = "no GPU";
+#else
+        why = target_gpu(code, info, shape, lb, ub, args, &done, &nqpu);
+#endif
+    }
+    if (why && mandatory && !disabled) {
+        fprintf(stderr, "omp target %s: OMP_TARGET_OFFLOAD=MANDATORY, but the loop cannot run on the GPU: %s\n", at,
+                why);
+        exit(1);
+    }
+    if (verbose) {
+        if (why)
+            fprintf(stderr, "omp target %s: CPU: %s\n", at, why);
+        else
+            fprintf(stderr, "omp target %s: GPU %lld of %lld iterations on %d QPUs (%.3f ms)\n", at, done, ub - lb,
+                    nqpu, (omp_get_wtime() - t0) * 1e3);
+    }
+    return done;
 }

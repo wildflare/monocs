@@ -11,3 +11,5 @@ int __monocs_omp_single(void);
 void __monocs_omp_lock(void);
 void __monocs_omp_unlock(void);
 void __monocs_omp_flush(void);
+long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shape, long long lb, long long ub,
+                              void **args, int cond, const char *where);

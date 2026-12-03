@@ -141,7 +141,7 @@ Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a
 ## 6.6 マルチコア
 
 - **pthread**: スレッド 1 つに空いたコアを 1 つまるごと渡します。サービスがあるとアプリのコアは 3 つなので、作れるスレッドは 2 つまで（足りなければ `EAGAIN`）。
-- **OpenMP**: `-fopenmp`。`#pragma omp parallel for` などが使えます。
+- **OpenMP**: `-fopenmp`。`#pragma omp parallel for` などが使えます。`#pragma omp target teams distribute parallel for` を付けたループは、計算が多ければ GPU で動きます（Zero 2 W。9.7）。
 - **Monocs の関数**: `monocs_core_start(コア, 関数, 引数)`・`monocs_core_wait(コア)`。
 
 例: `/usr/share/samples/primes_pthread.c`・`primes_omp.c`・`primes_mc.c`（実機で 1・2・3 コア 1155・714・497ms）。

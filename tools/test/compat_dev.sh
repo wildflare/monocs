@@ -7,7 +7,7 @@
 # 3. sockets/run.py（Pi 5 を相手に TCP・UDP・select のサーバー・DNS と HTTP）
 # 4. SIGWINCH（telnet でつないで画面の大きさを変える。device/winch.c）
 # 5. pthread（tools/test/pthread/pthtest.c）
-# 6. OpenMP（tools/test/openmp/omptest.c）
+# 6. OpenMP（tools/test/openmp/omptest.c）と target の GPU（tools/test/openmp/target.c gpu: GPU の結果が CPU と合う）
 # 7. 同時に開ける fd（tools/test/fds/fdtest.c。ファイルとソケットで番号を分け合う）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
@@ -76,6 +76,13 @@ $N --timeout 300 cmd 'cd /tmp; cc -o omptest -fopenmp omptest.c && ./omptest > o
 $N cmd 'cat /tmp/omp_out.txt' > "$T/omp_out.txt"
 if diff "$T/omp_gcc.txt" "$T/omp_out.txt" > "$T/d"; then echo "openmp: ok ($(wc -l < "$T/omp_out.txt") 行が GCC の -fopenmp と同じ)"
 else echo "openmp: DIFF (< GCC, > Monocs)"; cat "$T/d"; fail=1; fi
+gcc -O1 -fopenmp -o "$T/target" "$R/tools/test/openmp/target.c" -lm
+"$T/target" | grep -v cpu-only > "$T/target_gcc.txt"
+$N push "$R/tools/test/openmp/target.c" /tmp/target.c > /dev/null || { echo "push failed"; fail=1; }
+$N --timeout 300 cmd 'cd /tmp; cc -o target -fopenmp target.c && ./target gpu > target_out.txt 2> target_err.txt; cd /' > /dev/null 2>&1
+$N cmd 'cat /tmp/target_out.txt' > "$T/target_out.txt"
+if diff "$T/target_gcc.txt" "$T/target_out.txt" > "$T/d"; then echo "openmp target (GPU): ok ($(wc -l < "$T/target_out.txt") 行)"
+else echo "openmp target (GPU): DIFF (< GCC, > Monocs)"; cat "$T/d"; $N cmd 'cat /tmp/target_err.txt'; fail=1; fi
 # 7. fd（Linux で ulimit -n を 256 にしたときと同じ出力）
 gcc -O1 -o "$T/fdtest" "$R/tools/test/fds/fdtest.c"
 "$T/fdtest" > "$T/fd_linux.txt"

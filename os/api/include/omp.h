@@ -21,7 +21,8 @@ void omp_set_nested(int nested);
 double omp_get_wtime(void);
 double omp_get_wtick(void);
 
-// デバイス（#pragma omp target）。今はデバイスがなく、target はいつも CPU で動く（omp_get_num_devices は 0）
+// デバイス（#pragma omp target）。GPU（QPU）は CPU とメモリを共有し、target のループの一部を代わりに計算するだけなので
+// デバイスとしては数えない（omp_get_num_devices は 0。target のループがどちらで動くかは MONOCS_OMP_REPORT=1 で出る）
 int omp_get_num_devices(void);
 int omp_get_initial_device(void);
 int omp_get_device_num(void);

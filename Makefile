@@ -52,7 +52,7 @@ LWIP_INC       := -I$(LWIP)/include -Ios/net/port
 # slimcc-a64 をライブラリ（libslimcc）としてカーネルに組み込む（cc/libslimcc.h）
 SLIMCC         := cc
 SLIMCC_SRCS    := alloc assembler bitint codegen hashmap ld libslimcc memlink options parse \
-                  preprocess strings tokenize type unicode zone platform/monocs
+                  preprocess qpu_asm strings tokenize type unicode zone platform/monocs
 SLIMCC_OBJS    := $(SLIMCC_SRCS:%=$(BUILD)/slimcc/%.o)
 
 SDIMG          := $(BUILD)/sdcard.img
@@ -240,6 +240,7 @@ $(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc $(SLIMCC)/pl
 
 # 中のコンパイラの識別（run のコンパイルのキャッシュの鍵。os/slimcc/cache.c が読む）。コンパイラの出力に効くものから作る
 COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc)) $(SLIMCC)/platform/monocs.c \
+                    lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h \
                     os/slimcc/cache.c os/slimcc/cache.h os/slimcc/run.c
 COMPILER_ID      := $(BUILD)/gen/compiler_id.h
 $(COMPILER_ID): $(COMPILER_ID_SRCS) tools/compiler_id.sh

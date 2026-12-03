@@ -3,7 +3,7 @@
 #   sh tools/test/openmp.sh [KERNEL]   （既定は標準の slimcc 版 build/kslim/kernel8.img。GCC 版は build/kernel8.img。先に make sdimage）
 # 1. Linux: slimcc -fopenmp でコンパイルし、os/libc/omp.c（MONOCS_OMP_LINUX）とつないだものが、GCC と同じ出力
 #    （スレッドの数 1・2・3・既定）
-# 2. Monocs（QEMU）: cc -o omptest -fopenmp omptest.c && ./omptest の出力が GCC と同じ（2 回）
+# 2. Monocs（QEMU）: cc -o omptest -fopenmp omptest.c && ./omptest の出力が GCC と同じ（2 回）。target.c（GPU のない QEMU では CPU）も
 set -e
 R=$(cd "$(dirname "$0")/../.." && pwd)
 K=${1:-$R/build/kslim/kernel8.img}
@@ -23,19 +23,30 @@ for n in 1 2 3 ""; do
     if diff "$T/g.txt" "$T/s.txt" > "$T/d"; then echo "ok: Linux slimcc = GCC (threads ${n:-default})"
     else echo "DIFF: Linux threads ${n:-default} (< GCC, > slimcc)"; cat "$T/d"; fail=1; fi
 done
+# target（Linux には GPU がないので CPU で。GCC と同じ出力）
+gcc -O1 -fopenmp -o "$T/tgcc" "$D/target.c" -lm
+"$T/tgcc" > "$T/target_gcc.txt"
+"$R/cc/slimcc" -fopenmp -I "$R/os/api/include" -c -o "$T/tslim.o" "$D/target.c"
+gcc -o "$T/tslim" "$T/tslim.o" "$T/rt.o" -pthread -lm
+"$T/tslim" > "$T/t.txt"
+if diff "$T/target_gcc.txt" "$T/t.txt" > "$T/d"; then echo "ok: Linux slimcc target = GCC"
+else echo "DIFF: Linux target (< GCC, > slimcc)"; cat "$T/d"; fail=1; fi
 unset OMP_NUM_THREADS
 cp "$R/build/sdcard.img" "$T/sd.img"
 P="$T/sd.img@@1048576"
 mmd -i "$P" ::/root/test 2>/dev/null || true
-mcopy -i "$P" "$D/omptest.c" ::/root/test/
+mcopy -i "$P" "$D/omptest.c" "$D/target.c" ::/root/test/
 python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:cd /root/test\r' 'until:/root/test> :30' \
-    'keys:cc -o omptest -fopenmp omptest.c && ./omptest > o1.txt; cc -o omptest -fopenmp omptest.c && ./omptest > o2.txt; echo done""-1\r' 'until:done-1:600' \
+    'keys:cc -o omptest -fopenmp omptest.c && ./omptest > o1.txt; cc -o omptest -fopenmp omptest.c && ./omptest > o2.txt; cc -o target -fopenmp target.c && ./target > t1.txt; echo done""-1\r' 'until:done-1:600' \
     > "$T/qemu.log" 2>&1 || true
 for f in o1 o2; do
     mcopy -n -i "$P" ::/root/test/$f.txt "$T/$f.txt" 2>/dev/null || echo "($f.txt がない)"
     if diff "$T/gcc.txt" "$T/$f.txt" > "$T/d"; then echo "ok: Monocs $f = GCC ($(wc -l < "$T/$f.txt") 行)"
     else echo "DIFF: Monocs $f (< GCC, > Monocs)"; cat "$T/d"; fail=1; fi
 done
+mcopy -n -i "$P" ::/root/test/t1.txt "$T/t1.txt" 2>/dev/null || echo "(t1.txt がない)"
+if diff "$T/target_gcc.txt" "$T/t1.txt" > "$T/d"; then echo "ok: Monocs target = GCC ($(wc -l < "$T/t1.txt") 行。QEMU に GPU はなく CPU で)"
+else echo "DIFF: Monocs target (< GCC, > Monocs)"; cat "$T/d"; fail=1; fi
 grep -a "invalid pointer\|does not stop\|exception" "$T/qemu.log" && fail=1
 [ -n "${KEEP:-}" ] && cp -r "$T" "$KEEP"
 exit $fail

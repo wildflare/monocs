@@ -191,7 +191,7 @@ API(sched_yield) API_EXT(sched_get_priority_max) API_EXT(sched_get_priority_min)
 // OpenMP（os/libc/omp.c。-fopenmp でコンパイルしたコードが呼ぶ __monocs_omp_* と、omp.h の関数）
 API(__monocs_omp_parallel) API(__monocs_omp_trip) API(__monocs_omp_loop_init) API(__monocs_omp_loop_next)
 API(__monocs_omp_loop_end) API(__monocs_omp_barrier) API(__monocs_omp_single) API(__monocs_omp_lock) API(__monocs_omp_unlock)
-API(__monocs_omp_flush)
+API(__monocs_omp_flush) API(__monocs_omp_target)
 API(omp_get_thread_num) API(omp_get_num_threads) API(omp_get_max_threads) API(omp_set_num_threads)
 API(omp_get_num_procs) API(omp_in_parallel) API(omp_get_level) API(omp_get_dynamic) API(omp_set_dynamic)
 API(omp_get_nested) API(omp_set_nested) API(omp_get_wtime) API(omp_get_wtick)
