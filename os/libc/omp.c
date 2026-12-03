@@ -434,7 +434,7 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 //     | 外の変数の数 << 24。shape: 書く配列（ビット 0〜7）| 16 回分の塊ごとの演算の数 << 8 | DMA の読み書きの数 << 18
 //     | ばらばらの番地から読む配列の数 << 26 | ばらばらの番地へ書く配列の数 << 30
 //   red: reduction ごとに 4 ビット（演算 0 + 1 * 2 min 3 max 4 & 5 | 6 ^、ビット 3 は float）| TMU で読む配列（読むだけ
-//     のもの。ビット 16〜23）
+//     のもの。ビット 16〜23）| ループの変数を 2^24 より小さいとみなして float にした（ビット 24）
 //   inner: collapse(2) の内側の数 W（0 なら 1 重のループ）。繰り返しは (ub - lb) * W 回で、GPU は W の倍数の行を受け持つ
 //   args: 配列の先頭の番地…、外の変数の番地…、reduction の変数の番地…、ばらばらの番地から読む配列・書く配列ごとに
 //     先頭・ARM のキャッシュを書き出す範囲の始め・大きさ（バイト）。cond: if の節
@@ -664,6 +664,8 @@ long long __monocs_omp_target(const unsigned *code, unsigned info, unsigned shap
         why = "the if clause is false";
     else if ((ub - lb) * (inner ? inner : 1) < 16 || inner < 0)
         why = "fewer than 16 iterations";
+    else if ((red >> 24 & 1) && (lb < -(1L << 24) || ub > (1L << 24) || inner > (1L << 24)))
+        why = "the loop variable is too large to become a float on the GPU";
     else if (!mandatory && (ub - lb) * (inner ? inner : 1) < TARGET_MIN_ITERS)
         why = "too few iterations for the GPU";
     else if (!mandatory && (shape >> 8 & 0x3ff) < TARGET_OPS_PER_MEM * (shape >> 18 & 0xff))

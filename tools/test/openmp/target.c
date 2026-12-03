@@ -148,7 +148,7 @@ int main(int argc, char **argv)
     k[6] = INT32_MAX;
     u[7] = 0xffffffffu;
     ud[8] = 0x80000000u;
-    ud[9] = 0xffffffffu;
+    ud[9] = 0xffffff7fu;
     sd[10] = INT32_MIN;
     sd[11] = INT32_MIN;
     k[11] = INT32_MIN;
@@ -465,6 +465,25 @@ int main(int argc, char **argv)
     check_i("unsigned-div", (int *)qu, (int *)equ, 0, N);
     check_i("unsigned-rem-mul", (int *)ru, (int *)eru, 0, N);
     check_i("int-div-const", c, ec, 0, N);
+
+    // 16. unsigned と float の変換（2^31 以上も。C と同じく近いほうへ丸め、0 の方向へ切り捨て）
+#pragma omp target teams distribute parallel for
+    for (int i = 0; i < N; i++) {
+        y[i] = (float)u[i];
+        z[i] = (float)k[i];
+        qu[i] = (unsigned)(float)ud[i];
+        ru[i] = (unsigned)(fabsf(a[i]) * 4.0f) + (unsigned)(float)((u[i] | 0x80000000u) & 0xffffff7fu);
+    }
+    for (int i = 0; i < N; i++) {
+        ey[i] = (float)u[i];
+        ez[i] = (float)k[i];
+        equ[i] = (unsigned)(float)ud[i];
+        eru[i] = (unsigned)(fabsf(a[i]) * 4.0f) + (unsigned)(float)((u[i] | 0x80000000u) & 0xffffff7fu);
+    }
+    check_i("unsigned-to-float", (int *)y, (int *)ey, 0, N);
+    check_i("int-to-float", (int *)z, (int *)ez, 0, N);
+    check_i("float-to-unsigned", (int *)qu, (int *)equ, 0, N);
+    check_i("float-to-unsigned2", (int *)ru, (int *)eru, 0, N);
 
     // 15. ばらばらの番地への書き込み（P[添字] = v）: 外の配列（置き換え。N は素数なので i * 7919 % N は並べ替え）、
     // map を付けたポインタ、if の中（書かない要素は前の値のまま）

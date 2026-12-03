@@ -60,6 +60,7 @@ typedef struct {
   int ntemps;
   bool toggle;
   int last_w;               // 直前の命令が書いた regfile（すぐ次で読めない）。なければ -1
+  bool lane_small;          // I・X・Y を 2^24 より小さいとみなして float にした（ランタイムが範囲を確かめる）
   int flags_mask;           // フラグが今「このマスクの 0 の要素で Z」を表しているレジスタ（-1: わからない）
   int nlabel;
   int narr;
@@ -1309,6 +1310,77 @@ static int qg_u2f(QGen *g, int x) {
   return f;
 }
 
+// int・unsigned → float（C と同じく近いほうへ、ちょうど中間なら偶数へ丸める）。QPU の itof は 0 の方向へ切り捨てる
+// （実機で確かめた）ので、整数のうちに 24 ビットに丸めてから itof する。大きさ m の上位の 24 ビットより下（mask）を、
+// mask / 2 と残す最下位のビットを足してから落とす。2^31 以上は半分にして itof し 2 倍する（2 倍はいつも正確）
+static void qg_uge_flags(QGen *g, int x, int y);
+
+static int qg_i2f(QGen *g, int x, bool uns) {
+  int m = qg_temp(g), sh = qg_temp(g), mk = qg_temp(g), t = qg_temp(g), sg = -1;
+  if (x < 0 || m < 0 || sh < 0 || mk < 0 || t < 0)
+    return -1;
+  if (uns) {
+    qg_op(g, "mov", m, x, -1);
+  } else {
+    sg = qg_temp(g);
+    if (sg < 0)
+      return -1;
+    qg_op(g, "asr", t, x, qg_shamt(g, 31));   // 負なら -1
+    qg_op(g, "xor", m, x, t);
+    qg_op(g, "sub", m, m, t);             // |x|（INT_MIN は 0x80000000 のまま）
+    qg_op(g, "and", sg, x, qg_const(g, 0x80000000u));
+  }
+  qg_op(g, "clz", sh, m, -1);
+  qg_op(g, "sub", sh, QG_IMM + 8, sh);
+  qg_op(g, "max", sh, sh, QG_IMM + 0);   // 落とすビットの数（0..8）
+  qg_op(g, "shl", mk, QG_IMM + 1, sh);
+  qg_op(g, "sub", mk, mk, QG_IMM + 1);   // 落とすビット
+  qg_op(g, "shr", t, m, sh);
+  qg_op(g, "and", t, t, QG_IMM + 1);
+  qg_op(g, "and", t, t, mk);             // 残す最下位のビット（落とすものがなければ 0）
+  qg_op(g, "shr", sh, mk, QG_IMM + 1);
+  qg_op(g, "add", t, t, sh);
+  qg_op(g, "add", t, m, t);
+  qg_op(g, "not", mk, mk, -1);
+  qg_op(g, "and", t, t, mk);             // 丸めた値（2^32 にあふれたら 0）
+  qg_op(g, "itof", mk, t, -1);
+  qg_op(g, "shr", sh, t, QG_IMM + 1);
+  qg_op(g, "itof", sh, sh, -1);
+  qg_op(g, "fadd", sh, sh, sh);
+  qg_op2(g, "mov", "", true, -1, t, -1);  // N: 2^31 以上
+  qg_op2(g, "mov", ".ifn", false, mk, sh, -1);
+  g->flags_mask = -1;
+  if (uns) {
+    qg_uge_flags(g, m, qg_const(g, 0xffffff80u));   // ここから上は 2^32 に丸める
+    qg_op2(g, "mov", ".ifz", false, mk, qg_const(g, 0x4f800000u), -1);
+  } else {
+    qg_op(g, "or", mk, mk, sg);
+    qg_consume(g, sg);
+  }
+  qg_consume(g, x);
+  qg_consume(g, m);
+  qg_consume(g, sh);
+  qg_consume(g, t);
+  return mk;
+}
+
+// float → unsigned（0 の方向へ切り捨て）: 2^31 以上は 2^31 を引いて ftoi し、上のビットを立てる
+static int qg_f2u(QGen *g, int f) {
+  int h = qg_temp(g), t = qg_temp(g), c = qg_const(g, 0x4f000000u);    // 2^31
+  if (f < 0 || h < 0 || t < 0 || c < 0)
+    return -1;
+  qg_op(g, "fsub", h, f, c);
+  qg_op(g, "ftoi", h, h, -1);
+  qg_op(g, "xor", h, h, qg_const(g, 0x80000000u));
+  qg_op(g, "ftoi", t, f, -1);
+  qg_op2(g, "fsub", "", true, -1, f, c);      // N: 2^31 より小さい
+  qg_op2(g, "mov", ".ifnn", false, t, h, -1);
+  g->flags_mask = -1;
+  qg_consume(g, f);
+  qg_consume(g, h);
+  return t;
+}
+
 // フラグを「x >= y（符号なし）の要素で Z」にする
 static void qg_uge_flags(QGen *g, int x, int y) {
   int sx = qg_temp(g), sy = qg_temp(g), hb = qg_const(g, 0x80000000u);
@@ -1828,13 +1900,18 @@ static int qg_expr(QGen *g, Node *n, int cur) {
     if (qg_is_f32(to) && qg_is_f32(from))
       return qg_expr(g, n->m.lhs, cur);
     if (qg_is_f32(to) && qg_is_i32(from)) {
-      if (from->is_unsigned)
-        return qg_fail(g, "unsigned to float (the GPU converts only signed int)"), -1;
-      return qg_unop(g, "itof", qg_expr(g, n->m.lhs, cur));
+    {
+      Node *src = qg_strip_int_casts(n->m.lhs);
+      if (!from->is_unsigned && src->kind == ND_VAR && qg_lane(g, src->m.var) >= 0) {
+        g->lane_small = true;    // I・X・Y は |値| < 2^24 なら itof で正確（ランタイムが確かめる）
+        return qg_unop(g, "itof", qg_expr(g, n->m.lhs, cur));
+      }
+      return qg_i2f(g, qg_expr(g, n->m.lhs, cur), from->is_unsigned);
+    }
     }
     if (qg_is_i32(to) && qg_is_f32(from)) {
       if (to->is_unsigned)
-        return qg_fail(g, "float to unsigned (the GPU converts only to signed int)"), -1;
+        return qg_f2u(g, qg_expr(g, n->m.lhs, cur));
       return qg_unop(g, "ftoi", qg_expr(g, n->m.lhs, cur));
     }
     if (qg_is_f32(to) && from->kind == TY_DOUBLE) {
@@ -2620,6 +2697,8 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
       res.red |= (unsigned)(g->red_op[r] | g->red_float[r] << 3) << (4 * r);
       omp_addf(&a, "%s(void *)&(%.*s)", na++ ? ", " : "", g->red_tok[r]->len, g->red_tok[r]->loc);
     }
+    if (g->lane_small)
+      res.red |= 1u << 24;
     for (int k = 0; k < g->ngat; k++)
       omp_addf(&a, "%s%s", na++ ? ", " : "", g->gat_args[k]);
     for (int k = 0; k < g->nsct; k++)
