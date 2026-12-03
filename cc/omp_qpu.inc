@@ -61,6 +61,7 @@ typedef struct {
   bool toggle;
   int last_w;               // 直前の命令が書いた regfile（すぐ次で読めない）。なければ -1
   bool lane_small;          // I・X・Y を 2^24 より小さいとみなして float にした（ランタイムが範囲を確かめる）
+  int temp_rr;              // 次に探す一時のアキュムレーター（0..2 = r1..r3）
   int flags_mask;           // フラグが今「このマスクの 0 の要素で Z」を表しているレジスタ（-1: わからない）
   int nlabel;
   int narr;
@@ -193,14 +194,18 @@ static int qg_alloc(QGen *g, int file) {
 }
 
 // 一時の値: 空いていればアキュムレーター r1〜r3（すぐ次の命令でも読め、A・B の読み出しの枠も使わない）
+// 前に使ったものの次から探す（同じアキュムレーターを使い回すと、並べ替えで動かせない依存ができる）
 static int qg_temp(QGen *g) {
-  for (int r = QG_ACC + 1; r < QG_ACC + 4; r++)
+  for (int k = 0; k < 3; k++) {
+    int r = QG_ACC + 1 + (g->temp_rr + k) % 3;
     if (g->owner[r] == OWN_FREE) {
+      g->temp_rr = (r - QG_ACC) % 3;
       g->owner[r] = OWN_TEMP;
       if (g->ntemps < QG_MAX_TEMP)
         g->temps[g->ntemps++] = r;
       return r;
     }
+  }
   return qg_alloc_own(g, -1, OWN_TEMP);
 }
 
@@ -1282,6 +1287,814 @@ static uint32_t qg_pow2_recip(Node *n) {
 
 // ---- int の掛け算・割り算 ----
 // シフトの数 k（0〜31）の小さな即値（QPU のシフトは下の 5 ビットだけを見る: -16 は 16。実機で確かめた）
+// ---- 命令の並べ替えと組み合わせ（2026-12-04）----
+// QPU は 1 つの命令で add の側と mul の側の 2 つの演算をする。作ったアセンブリ（1 行に 1 つの演算）を、ラベル・分岐
+// （と後ろの 3 命令）・特別なレジスタ（vpm・DMA・TMU・SFU・r4・r5・unif など）を使う行で区切った塊ごとに、依存を
+// 守って並べ直し、add の側と mul の側を 1 つの命令にまとめる（リスト・スケジューリング）。塊の中の nop は外し、
+// regfile を書いてすぐ次で読む所には nop を入れ直す。まとめた命令が組み立てられるか（読む口・書く先）は qpu_asm で
+// 1 行ずつ確かめる。組み立てた全体が通らなければ、並べ替えない元のものを使う。SLIMCC_QPU_NO_SCHED=1 で切る。
+#define QS_MAX 4096
+
+typedef struct {
+  char text[96];
+  int kind;           // 0 並べ替える演算、1 nop、2 そのまま（区切り）、3 ラベル
+  int side;           // 1 add、2 mul、3 どちらも（mov）
+  char dst[8];
+  char src[3][8];
+  int nsrc;
+  bool cond, setf;
+} QsLine;
+
+static bool qs_alnum(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static bool qs_is_reg(const char *t) {
+  return (t[0] == 'r' && t[1] >= '0' && t[1] <= '3' && !t[2]) ||
+         ((t[0] == 'r') && (t[1] == 'a' || t[1] == 'b') && (t[2] >= '0' && t[2] <= '9'));
+}
+
+static bool qs_is_rf(const char *t) {
+  return t[0] == 'r' && (t[1] == 'a' || t[1] == 'b') && (t[2] >= '0' && t[2] <= '9');
+}
+
+// 1 行を読む。並べ替えられる演算かを決める
+static void qs_parse(QsLine *l, const char *s, size_t n) {
+  memset(l, 0, sizeof *l);
+  if (n >= sizeof l->text)
+    n = sizeof l->text - 1;
+  memcpy(l->text, s, n);
+  l->text[n] = '\0';
+  l->kind = 2;
+  if (n && l->text[n - 1] == ':') {
+    l->kind = 3;
+    return;
+  }
+  if (!strcmp(l->text, "nop")) {
+    l->kind = 1;
+    return;
+  }
+  if (strchr(l->text, ';'))
+    return;
+  static const char *const special[] = {"vpm", "vw_", "vr_", "unif", "tmu", "sfu", "r4", "r5", "mutex", "host_int",
+                                        "varying", "ldi", "brr", "sacq", "srel", "nop"};
+  for (size_t i = 0; i < sizeof special / sizeof *special; i++)
+    if (strstr(l->text, special[i]))
+      return;
+  char op[24];
+  int k = 0;
+  const char *p = l->text;
+  while (*p && *p != ' ' && k < (int)sizeof op - 1)
+    op[k++] = *p++;
+  op[k] = '\0';
+  l->cond = strstr(op, ".if") != NULL;
+  l->setf = strstr(op, ".setf") != NULL;
+  char *dot = strchr(op, '.');
+  if (dot)
+    *dot = '\0';
+  static const char *const addops[] = {"fadd", "fsub", "fmin", "fmax", "fminabs", "fmaxabs", "ftoi", "itof", "add",
+                                       "sub", "shr", "asr", "ror", "shl", "min", "max", "and", "or", "xor", "not",
+                                       "clz"};
+  static const char *const mulops[] = {"fmul", "mul24", "v8muld", "v8min", "v8max"};
+  for (size_t i = 0; i < sizeof addops / sizeof *addops; i++)
+    if (!strcmp(op, addops[i]))
+      l->side = 1;
+  for (size_t i = 0; i < sizeof mulops / sizeof *mulops; i++)
+    if (!strcmp(op, mulops[i]))
+      l->side = 2;
+  if (!strcmp(op, "mov"))
+    l->side = 3;
+  if (!l->side)
+    return;
+  // オペランド
+  char tok[4][16];
+  int nt = 0;
+  while (*p && nt < 4) {
+    while (*p == ' ' || *p == ',')
+      p++;
+    int m = 0;
+    while (*p && *p != ',' && *p != ' ' && m < 15)
+      tok[nt][m++] = *p++;
+    tok[nt][m] = '\0';
+    if (m)
+      nt++;
+  }
+  if (nt < 2)
+    return;
+  if (strcmp(tok[0], "-")) {
+    if (!qs_is_reg(tok[0]))
+      return;
+    snprintf(l->dst, sizeof l->dst, "%s", tok[0]);
+  }
+  for (int i = 1; i < nt; i++)
+    if (qs_is_reg(tok[i]))
+      snprintf(l->src[l->nsrc++], sizeof l->src[0], "%s", tok[i]);
+  l->kind = 0;
+}
+
+static bool qs_reads(const QsLine *l, const char *r) {
+  for (int i = 0; i < l->nsrc; i++)
+    if (!strcmp(l->src[i], r))
+      return true;
+  // 条件付きで書くものは、書かない要素で前の値を残す（読むのと同じ）
+  return l->cond && l->dst[0] && !strcmp(l->dst, r);
+}
+
+// j（前）の後に i を置くときの最小の間（命令の数。0 なら同じ命令に入れてよい）。依存がなければ -1
+static int qs_dep(const QsLine *j, const QsLine *i) {
+  int d = -1;
+  if (j->dst[0] && qs_reads(i, j->dst))
+    d = qs_is_rf(j->dst) ? 2 : 1;          // regfile は 1 命令あける
+  if (j->dst[0] && !strcmp(j->dst, i->dst) && d < 1)
+    d = 1;
+  if (j->setf && (i->cond || i->setf) && d < 1)
+    d = 1;
+  if (i->dst[0] && qs_reads(j, i->dst) && d < 0)
+    d = 0;                                 // 前が読む所を書く: 同じ命令なら前の値を読む
+  if (j->cond && i->setf && d < 0)
+    d = 0;
+  return d;
+}
+
+// a（add の側）と m（mul の側）を 1 つの命令にした行が組み立てられるか
+static bool qs_pair_text(const QsLine *a, const QsLine *m, char *out, size_t n) {
+  if (m->setf)
+    return false;
+  snprintf(out, n, "%s ; %s", a->text, m->text);
+  uint32_t *w;
+  char err[160];
+  int r = qpu_asm(out, &w, err, sizeof err);
+  if (r < 0)
+    return false;
+  free(w);
+  return r == 1;
+}
+
+// 書き出す行と、その命令が書いた regfile（あれば 2 つまで）
+typedef struct {
+  OmpStr *out;
+  char wrote[2][8];      // 直前の命令が書いた regfile
+} QsOut;
+
+static void qs_emit(QsOut *o, const char *text, const char *w1, const char *w2) {
+  omp_add(o->out, text);
+  omp_add(o->out, "\n");
+  snprintf(o->wrote[0], 8, "%s", w1 && qs_is_rf(w1) ? w1 : "");
+  snprintf(o->wrote[1], 8, "%s", w2 && qs_is_rf(w2) ? w2 : "");
+}
+
+// 区切りの行・ラベルの前に、その行が直前の命令の書いた regfile を読むなら nop（区切りの行は名前が出ていれば読むとみなす）
+static void qs_guard(QsOut *o, const char *text) {
+  for (int k = 0; k < 2; k++) {
+    const char *w = o->wrote[k];
+    if (!w[0])
+      continue;
+    for (const char *p = strstr(text, w); p; p = strstr(p + 1, w))
+      if (!qs_alnum(p[strlen(w)]) && (p == text || !qs_alnum(p[-1]))) {
+        qs_emit(o, "nop", NULL, NULL);
+        return;
+      }
+  }
+}
+
+// i を命令 c に置けるか（first が同じ命令に入れる相手。なければ -1）
+static bool qs_ready(QsOut *o, QsLine *L, const int *cyc, int i, int c, int first) {
+  for (int j = 0; j < i; j++) {
+    int d = qs_dep(&L[j], &L[i]);
+    if (d < 0)
+      continue;
+    if (j == first) {
+      if (d > 0)
+        return false;
+    } else if (cyc[j] < 0 || cyc[j] + d > c)
+      return false;
+  }
+  if (first > i && qs_dep(&L[i], &L[first]) > 0)
+    return false;
+  if (c == 0)
+    for (int s = 0; s < L[i].nsrc; s++)
+      for (int k = 0; k < 2; k++)
+        if (o->wrote[k][0] && !strcmp(L[i].src[s], o->wrote[k]))
+          return false;
+  return true;
+}
+
+static void qs_block(QsOut *o, QsLine *L, int n) {
+  int *cyc = malloc(sizeof(int) * (size_t)n), *height = malloc(sizeof(int) * (size_t)n);
+  bool *tried = malloc((size_t)n);
+  // 終わりまでの最も長い道（優先の順）
+  for (int i = n - 1; i >= 0; i--) {
+    height[i] = 1;
+    for (int k = i + 1; k < n; k++) {
+      int d = qs_dep(&L[i], &L[k]);
+      if (d >= 0 && height[k] + d > height[i])
+        height[i] = height[k] + d;
+    }
+    cyc[i] = -1;
+  }
+  int done = 0;
+  for (int c = 0; done < n; c++) {
+    int first = -1;
+    for (int i = 0; i < n; i++)
+      if (cyc[i] < 0 && qs_ready(o, L, cyc, i, c, -1) && (first < 0 || height[i] > height[first]))
+        first = i;
+    if (first < 0) {
+      qs_emit(o, "nop", NULL, NULL);
+      continue;
+    }
+    // 組む相手: 側が違い、同じ命令に置けるもの。高いものから試す
+    memset(tried, 0, (size_t)n);
+    char t[200];
+    int second = -1;
+    for (int tries = 0; tries < 6 && second < 0; tries++) {
+      int best = -1;
+      for (int i = 0; i < n; i++) {
+        if (cyc[i] >= 0 || i == first || tried[i])
+          continue;
+        const QsLine *a = &L[first], *b = &L[i];
+        if (!((a->side & 1 && b->side & 2) || (a->side & 2 && b->side & 1)))
+          continue;
+        if (qs_ready(o, L, cyc, i, c, first) && (best < 0 || height[i] > height[best]))
+          best = i;
+      }
+      if (best < 0)
+        break;
+      tried[best] = true;
+      const QsLine *a = &L[first], *b = &L[best];
+      if (((a->side & 1) && (b->side & 2) && qs_pair_text(a, b, t, sizeof t)) ||
+          ((b->side & 1) && (a->side & 2) && qs_pair_text(b, a, t, sizeof t)))
+        second = best;
+    }
+    cyc[first] = c;
+    done++;
+    if (second >= 0) {
+      cyc[second] = c;
+      done++;
+      qs_emit(o, t, L[first].dst, L[second].dst);
+    } else
+      qs_emit(o, L[first].text, L[first].dst, NULL);
+  }
+  free(cyc);
+  free(height);
+  free(tried);
+}
+
+// 分岐の遅延の 3 命令を埋める: ループの戻りの分岐 brr.anynz -, L の後ろの nop に、L の先頭の命令を写し、分岐の先を
+// 写した分の後ろ（新しいラベル）にする。写した命令はループを出るときにも動くので、写せるのは
+//   - アキュムレーターだけに書き、ループを出た後でその値を読む前に書き直すもの（道をたどって確かめる）
+//   - 条件 .ifnz で書くもの（brr.anynz が落ちるのはすべての要素の Z が立っているときなので、どれも書かない）
+// で、フラグを変えず、特別なレジスタを使わないもの。
+static int fd_nlines;
+static const char **fd_lines;
+static bool *fd_vis;      // 1 回の問い合わせでたどった飛び先（輪になった道を 2 回たどらない）
+
+static size_t fd_len(int i) {
+  return strcspn(fd_lines[i], "\n");
+}
+
+static bool fd_is_label(int i) {
+  size_t n = fd_len(i);
+  return n && fd_lines[i][n - 1] == ':';
+}
+
+static int fd_find_label(const char *name, size_t n) {
+  for (int i = 0; i < fd_nlines; i++)
+    if (fd_len(i) == n + 1 && !strncmp(fd_lines[i], name, n) && fd_lines[i][n] == ':')
+      return i;
+  return -1;
+}
+
+// 行 i に名前 r（アキュムレーター）が出るか。書くだけ（条件なしで先頭のオペランド、ほかに出ない）なら 2、
+// 読むなら 1、出ないなら 0
+static int fd_use(int i, const char *r) {
+  size_t n = fd_len(i);
+  const char *s = fd_lines[i];
+  int res = 0;
+  const char *part = s;
+  while (part < s + n) {
+    const char *e = memchr(part, ';', (size_t)(s + n - part));
+    if (!e)
+      e = s + n;
+    // オペランドを順に
+    const char *p = part;
+    while (p < e && *p == ' ')
+      p++;
+    const char *op = p;
+    while (p < e && *p != ' ')
+      p++;
+    bool cond = false;
+    for (const char *c = op; c < p - 2; c++)
+      if (c[0] == '.' && c[1] == 'i' && c[2] == 'f')
+        cond = true;
+    int idx = 0;
+    while (p < e) {
+      while (p < e && (*p == ' ' || *p == ','))
+        p++;
+      const char *t = p;
+      while (p < e && *p != ',' && *p != ' ')
+        p++;
+      if (t == p)
+        break;
+      if ((size_t)(p - t) == strlen(r) && !strncmp(t, r, (size_t)(p - t))) {
+        if (idx == 0 && !cond) {
+          if (!res)
+            res = 2;
+        } else
+          return 1;
+      }
+      idx++;
+    }
+    part = e + 1;
+  }
+  return res;
+}
+
+// 行 i から先で、アキュムレーター r を読む前に必ず書き直すか（depth は分岐をたどる深さ）
+static bool fd_dead(int i, const char *r, int depth) {
+  if (i < fd_nlines) {
+    if (fd_vis[i])
+      return true;          // 前にたどった所（そこから先は調べている）
+    fd_vis[i] = true;
+  }
+  for (; i < fd_nlines; i++) {
+    if (fd_is_label(i))
+      continue;
+    if (!strncmp(fd_lines[i], "brr", 3)) {
+      // 遅延の 3 命令の後、飛ぶ先と（条件付きなら）続き
+      if (depth > 32)
+        return false;
+      int k = i + 1, m = 0;
+      for (; k < fd_nlines && m < 3; k++) {
+        if (fd_is_label(k))
+          continue;
+        int u = fd_use(k, r);
+        if (u == 1)
+          return false;
+        if (u == 2)
+          return true;
+        m++;
+      }
+      const char *c = strchr(fd_lines[i], ',');
+      if (!c || c > fd_lines[i] + fd_len(i))
+        return false;
+      c++;
+      while (*c == ' ')
+        c++;
+      size_t n = fd_len(i) - (size_t)(c - fd_lines[i]);
+      int t = fd_find_label(c, n);
+      if (t < 0 || !fd_dead(t, r, depth + 1))
+        return false;
+      if (!strncmp(fd_lines[i], "brr ", 4) || !strncmp(fd_lines[i], "brr -", 5))
+        return true;                 // 条件なしの分岐
+      i = k - 1;
+      depth++;
+      continue;
+    }
+    int u = fd_use(i, r);
+    if (u == 1)
+      return false;
+    if (u == 2)
+      return true;
+  }
+  return true;                       // 終わり（thrend の後）
+}
+
+// 写せる命令か（exit はループを出たときに続く行）
+static bool fd_movable(int i, int exit) {
+  const char *s = fd_lines[i];
+  size_t n = fd_len(i);
+  char buf[160];
+  if (n >= sizeof buf || fd_is_label(i) || !strncmp(s, "brr", 3) || !strncmp(s, "nop", 3) || !strncmp(s, "ldi", 3))
+    return false;
+  memcpy(buf, s, n);
+  buf[n] = '\0';
+  static const char *const special[] = {"vpm", "vw_", "vr_", "unif", "tmu", "sfu", "r4", "r5", "mutex", "host_int",
+                                        "varying", "thrend", "rot", ".setf", "sacq", "srel", "elem_num", "qpu_num"};
+  for (size_t k = 0; k < sizeof special / sizeof *special; k++)
+    if (strstr(buf, special[k]))
+      return false;
+  for (char *part = buf; part;) {
+    char *e = strchr(part, ';');
+    if (e)
+      *e = '\0';
+    char *p = part;
+    while (*p == ' ')
+      p++;
+    char *op = p;
+    while (*p && *p != ' ')
+      p++;
+    char save = *p;
+    *p = '\0';
+    bool ifnz = strstr(op, ".ifnz") != NULL, cond = strstr(op, ".if") != NULL;
+    *p = save;
+    while (*p == ' ')
+      p++;
+    char d[8];
+    int m = 0;
+    while (p[m] && p[m] != ',' && p[m] != ' ' && m < 7)
+      m++;
+    snprintf(d, sizeof d, "%.*s", m, p);
+    if (strcmp(d, "-") && !ifnz) {
+      bool acc = d[0] == 'r' && d[1] >= '0' && d[1] <= '3' && !d[2];
+      memset(fd_vis, 0, (size_t)fd_nlines);
+      if (!acc || cond || !fd_dead(exit, d, 0))
+        return false;
+    }
+    part = e ? e + 1 : NULL;
+  }
+  return true;
+}
+
+static char *qg_fill_delay(const char *src) {
+  int cap = 64;
+  fd_nlines = 0;
+  fd_lines = malloc(sizeof(char *) * cap);
+  for (const char *p = src; *p;) {
+    if (fd_nlines == cap)
+      fd_lines = realloc(fd_lines, sizeof(char *) * (cap *= 2));
+    fd_lines[fd_nlines++] = p;
+    const char *e = strchr(p, '\n');
+    p = e ? e + 1 : p + strlen(p);
+  }
+  fd_vis = malloc((size_t)fd_nlines + 1);
+  // 決める: 分岐の行ごとに、写す数 k と、ラベルを置く行
+  int *kk = calloc((size_t)fd_nlines + 1, sizeof(int)), *lab_at = calloc((size_t)fd_nlines + 1, sizeof(int));
+  bool any = false;
+  for (int i = 0; i + 3 < fd_nlines; i++) {
+    if (strncmp(fd_lines[i], "brr.anynz -, ", 13) || strncmp(fd_lines[i + 1], "nop\n", 4) ||
+        strncmp(fd_lines[i + 2], "nop\n", 4) || strncmp(fd_lines[i + 3], "nop\n", 4))
+      continue;
+    int t = fd_find_label(fd_lines[i] + 13, fd_len(i) - 13);
+    if (t < 0 || t >= i)
+      continue;
+    int k = 0;
+    while (k < 3 && t + 1 + k < i && !fd_is_label(t + 1 + k) && !lab_at[t + 1 + k] && fd_movable(t + 1 + k, i + 4))
+      k++;
+    if (k) {
+      kk[i] = k;
+      lab_at[t + 1 + k] = i + 1;    // ここに置くラベルは、分岐 i の番号
+      any = true;
+    }
+  }
+  OmpStr out = {0};
+  if (any)
+    for (int i = 0; i < fd_nlines; i++) {
+      if (lab_at[i])
+        omp_addf(&out, "dslot%d:\n", lab_at[i] - 1);
+      if (kk[i]) {
+        int t = fd_find_label(fd_lines[i] + 13, fd_len(i) - 13);
+        omp_addf(&out, "brr.anynz -, dslot%d\n", i);
+        for (int m = 0; m < 3 - kk[i]; m++)
+          omp_add(&out, "nop\n");
+        for (int m = 0; m < kk[i]; m++)
+          omp_addf(&out, "%.*s\n", (int)fd_len(t + 1 + m), fd_lines[t + 1 + m]);
+        i += 3;
+        continue;
+      }
+      omp_addf(&out, "%.*s\n", (int)fd_len(i), fd_lines[i]);
+    }
+  free(kk);
+  free(lab_at);
+  free(fd_lines);
+  free(fd_vis);
+  return any ? out.p : NULL;
+}
+
+// regfile の A・B の割り当てを直す: 並べ替えで組みたい 2 つの演算が同じ側の regfile を読むと組めない（A・B から
+// 1 つずつしか読めない）。近くにあり add と mul に分かれる演算どうしが読むレジスタ（ループの中ほど重く数える）を、
+// 違う側に置く。1 つの命令が一緒に読むレジスタ（違う側でないと読めない）・一緒に書くレジスタは、組にして一緒に
+// 動かす。小さな即値・elem_num・qpu_num と一緒に読むものは動かさない。名前を付け直した文を返す（NULL なら直さない）
+#define QF_NREG 64
+
+static int qf_reg_at(const char *p, const char *line) {
+  if (p > line && qs_alnum(p[-1]))
+    return -1;
+  if (p[0] != 'r' || (p[1] != 'a' && p[1] != 'b') || p[2] < '0' || p[2] > '9')
+    return -1;
+  int n = p[2] - '0', m = 3;
+  if (p[3] >= '0' && p[3] <= '9')
+    n = n * 10 + p[3] - '0', m = 4;
+  if (qs_alnum(p[m]) || n > 31)
+    return -1;
+  return (p[1] == 'b') * 32 + n;
+}
+
+typedef struct {
+  int reads[4], nreads;     // この部分（; で分けたもの）が読む regfile
+  int dst;                  // 書く regfile（-1）
+  bool special_a, special_b;  // A・B の読み出しの枠をほかが使う（小さな即値・rot・qpu_num は B、elem_num は A）
+} QfPart;
+
+static void qf_part(QfPart *q, const char *s, const char *e) {
+  memset(q, 0, sizeof *q);
+  q->dst = -1;
+  const char *p = s;
+  while (p < e && *p == ' ')
+    p++;
+  const char *op = p;
+  while (p < e && *p != ' ')
+    p++;
+  bool first = true;
+  bool is_ldi = !strncmp(op, "ldi", 3) && op[3] == ' ';
+  bool is_br = !strncmp(op, "brr", 3);
+  while (p < e) {
+    while (p < e && (*p == ' ' || *p == ','))
+      p++;
+    const char *t = p;
+    while (p < e && *p != ',' && *p != ' ')
+      p++;
+    if (t == p)
+      break;
+    int r = qf_reg_at(t, s);
+    if (first) {
+      first = false;
+      if (r >= 0)
+        q->dst = r;
+      continue;
+    }
+    if (is_ldi || is_br)
+      continue;
+    if (r >= 0) {
+      if (q->nreads < 4)
+        q->reads[q->nreads++] = r;
+    } else if (!strncmp(t, "elem_num", 8))
+      q->special_b = true;          // elem_num は A の 38 番を読む: 一緒に読む regfile は B に
+    else if (!strncmp(t, "qpu_num", 7))
+      q->special_a = true;
+    else if ((*t >= '0' && *t <= '9') || *t == '-' || *t == '.')
+      q->special_a = true;          // 小さな即値は B の枠: 一緒に読む regfile は A に
+  }
+}
+
+static char *qg_regfiles(const char *src) {
+  int w[QF_NREG][QF_NREG];
+  memset(w, 0, sizeof w);
+  int hard[QF_NREG][QF_NREG];
+  memset(hard, 0, sizeof hard);     // 1: 違う側でなければならない、2: 同じ側（動かさない組）
+  int fixed[QF_NREG];
+  bool used[QF_NREG] = {0};
+  for (int i = 0; i < QF_NREG; i++)
+    fixed[i] = -1;
+  // 行に分け、ループの深さを数える
+  int nl = 0, cap = 64;
+  const char **ls = malloc(sizeof(char *) * cap);
+  for (const char *p = src; *p;) {
+    if (nl == cap)
+      ls = realloc(ls, sizeof(char *) * (cap *= 2));
+    ls[nl++] = p;
+    const char *e = strchr(p, '\n');
+    p = e ? e + 1 : p + strlen(p);
+  }
+  int *depth = calloc((size_t)nl + 1, sizeof(int));
+  for (int i = 0; i < nl; i++)
+    if (!strncmp(ls[i], "brr", 3)) {
+      const char *c = strchr(ls[i], ',');
+      if (!c)
+        continue;
+      c++;
+      while (*c == ' ')
+        c++;
+      size_t n = strcspn(c, "\n");
+      for (int k = 0; k < i; k++)
+        if (!strncmp(ls[k], c, n) && ls[k][n] == ':')
+          for (int m = k; m <= i; m++)
+            depth[m]++;
+    }
+  QfPart *parts = calloc((size_t)nl * 2, sizeof(QfPart));
+  int *side = calloc((size_t)nl, sizeof(int));
+  for (int i = 0; i < nl; i++) {
+    const char *e = ls[i] + strcspn(ls[i], "\n");
+    const char *semi = memchr(ls[i], ';', (size_t)(e - ls[i]));
+    qf_part(&parts[2 * i], ls[i], semi ? semi : e);
+    if (semi) {
+      const char *s2 = semi + 1;
+      while (*s2 == ' ')
+        s2++;
+      if (strncmp(s2, "rot", 3))
+        qf_part(&parts[2 * i + 1], s2, e);
+      else
+        parts[2 * i].special_a = true;
+    } else
+      parts[2 * i + 1].dst = -1;
+    // 1 つの命令の中の決まり
+    int rd[8], nr = 0;
+    bool sa = false, sb = false;
+    for (int h = 0; h < 2; h++) {
+      QfPart *q = &parts[2 * i + h];
+      for (int k = 0; k < q->nreads; k++)
+        rd[nr++] = q->reads[k];
+      sa |= q->special_a;
+      sb |= q->special_b;
+      if (q->dst >= 0)
+        used[q->dst] = true;
+    }
+    for (int k = 0; k < nr; k++) {
+      used[rd[k]] = true;
+      if (sa)
+        fixed[rd[k]] = rd[k] / 32;    // 今の側のまま（組み立てられていたので、それで合っている）
+      if (sb)
+        fixed[rd[k]] = rd[k] / 32;
+      for (int m = 0; m < nr; m++)
+        if (rd[k] != rd[m])
+          hard[rd[k]][rd[m]] = 1;
+    }
+    int d0 = parts[2 * i].dst, d1 = parts[2 * i + 1].dst;
+    if (d0 >= 0 && d1 >= 0 && d0 != d1)
+      hard[d0][d1] = hard[d1][d0] = 1;
+    // 並べ替えて組みたい相手: 1 つの演算の行で、add か mul か
+    QsLine L;
+    size_t len = strcspn(ls[i], "\n");
+    qs_parse(&L, ls[i], len);
+    side[i] = L.kind == 0 ? L.side : 0;
+  }
+  // 近い行の組: 側が違い（mov はどちらにも）、間にラベル・分岐がない
+  for (int i = 0; i < nl; i++) {
+    if (!side[i])
+      continue;
+    for (int k = i + 1; k < nl && k <= i + 4; k++) {
+      if (!side[k]) {
+        if (ls[k][strcspn(ls[k], "\n") - 1] == ':' || !strncmp(ls[k], "brr", 3))
+          break;
+        continue;
+      }
+      if (!((side[i] & 1 && side[k] & 2) || (side[i] & 2 && side[k] & 1)))
+        continue;
+      int wt = 1;
+      for (int d = 0; d < depth[i] && d < 3; d++)
+        wt *= 16;
+      QfPart *a = &parts[2 * i], *b = &parts[2 * k];
+      for (int x = 0; x < a->nreads; x++)
+        for (int y = 0; y < b->nreads; y++)
+          if (a->reads[x] != b->reads[y]) {
+            w[a->reads[x]][b->reads[y]] += wt;
+            w[b->reads[y]][a->reads[x]] += wt;
+          }
+      if (a->dst >= 0 && b->dst >= 0 && a->dst != b->dst) {
+        w[a->dst][b->dst] += wt;
+        w[b->dst][a->dst] += wt;
+      }
+    }
+  }
+  free(parts);
+  free(side);
+  free(depth);
+  free(ls);
+  // 組（違う側でなければならないレジスタのつながり）ごとに、側を入れ替えるかを決める
+  int comp[QF_NREG], ncomp = 0;
+  for (int i = 0; i < QF_NREG; i++)
+    comp[i] = -1;
+  bool comp_fixed[QF_NREG] = {0};
+  for (int i = 0; i < QF_NREG; i++) {
+    if (!used[i] || comp[i] >= 0)
+      continue;
+    int stack[QF_NREG], sp = 0;
+    stack[sp++] = i;
+    comp[i] = ncomp;
+    while (sp) {
+      int r = stack[--sp];
+      if (fixed[r] >= 0)
+        comp_fixed[ncomp] = true;
+      for (int v = 0; v < QF_NREG; v++)
+        if (hard[r][v] && used[v] && comp[v] < 0) {
+          comp[v] = ncomp;
+          stack[sp++] = v;
+        }
+    }
+    ncomp++;
+  }
+  int file[QF_NREG];
+  for (int i = 0; i < QF_NREG; i++)
+    file[i] = i / 32;
+  for (int iter = 0; iter < 8; iter++) {
+    bool changed = false;
+    for (int c = 0; c < ncomp; c++) {
+      if (comp_fixed[c])
+        continue;
+      int gain = 0, na = 0, nb = 0;
+      for (int r = 0; r < QF_NREG; r++) {
+        if (!used[r])
+          continue;
+        if (comp[r] == c) {
+          for (int v = 0; v < QF_NREG; v++)
+            if (used[v] && comp[v] != c && w[r][v])
+              gain += file[v] == file[r] ? w[r][v] : -w[r][v];
+        } else if (file[r])
+          nb++;
+        else
+          na++;
+      }
+      // 入れ替えた後に 32 個に収まるか
+      int ca = 0, cb = 0;
+      for (int r = 0; r < QF_NREG; r++)
+        if (used[r] && comp[r] == c) {
+          if (file[r])
+            ca++;      // 入れ替えると A に来る数 = 今 B にある数
+          else
+            cb++;
+        }
+      if (gain > 0 && na + ca <= 32 && nb + cb <= 32) {
+        for (int r = 0; r < QF_NREG; r++)
+          if (used[r] && comp[r] == c)
+            file[r] = !file[r];
+        changed = true;
+      }
+    }
+    if (!changed)
+      break;
+  }
+  // 名前を付け直す（側ごとに、元の番号の順）
+  int map[QF_NREG], next[2] = {0, 0};
+  bool any = false;
+  for (int r = 0; r < QF_NREG; r++)
+    map[r] = r;
+  for (int r = 0; r < QF_NREG; r++)
+    if (used[r] && file[r] != r / 32)
+      any = true;
+  if (!any)
+    return NULL;
+  for (int r = 0; r < QF_NREG; r++)
+    if (used[r])
+      map[r] = file[r] * 32 + next[file[r]]++;
+  OmpStr out = {0};
+  for (const char *p = src; *p;) {
+    int r = qf_reg_at(p, src);
+    if (r >= 0) {
+      omp_addf(&out, "r%c%d", map[r] >= 32 ? 'b' : 'a', map[r] % 32);
+      p += r % 32 >= 10 ? 4 : 3;
+    } else {
+      char c[2] = {*p, 0};
+      omp_add(&out, c);
+      p++;
+    }
+  }
+  return out.p;
+}
+
+static char *qg_schedule(const char *src) {
+  int cap = 64, n = 0;
+  QsLine *L = malloc(sizeof(QsLine) * cap);
+  for (const char *s = src; *s;) {
+    const char *e = strchr(s, '\n');
+    size_t len = e ? (size_t)(e - s) : strlen(s);
+    if (n == cap)
+      L = realloc(L, sizeof(QsLine) * (cap *= 2));
+    qs_parse(&L[n++], s, len);
+    s += len + (e != NULL);
+  }
+  // 分岐の後ろの 3 命令は動かさない
+  for (int i = 0; i < n; i++)
+    if (!strncmp(L[i].text, "brr", 3))
+      for (int k = i + 1, m = 0; k < n && m < 3; k++)
+        if (L[k].kind != 3) {
+          L[k].kind = 2;
+          m++;
+        }
+  OmpStr out = {0};
+  QsOut o = {&out, {"", ""}};
+  for (int i = 0; i < n;) {
+    if (L[i].kind == 2 || L[i].kind == 3) {
+      qs_guard(&o, L[i].text);
+      if (L[i].kind == 3) {
+        omp_add(&out, L[i].text);
+        omp_add(&out, "\n");
+      } else {
+        // 区切りの行が書く regfile（名前が出ているものは書くとみなす。先頭のオペランド）
+        char d[8] = "";
+        const char *p = strchr(L[i].text, ' ');
+        if (p) {
+          while (*p == ' ')
+            p++;
+          int m = 0;
+          while (p[m] && p[m] != ',' && p[m] != ' ' && m < 7)
+            m++;
+          snprintf(d, sizeof d, "%.*s", m, p);
+        }
+        qs_emit(&o, L[i].text, d, NULL);
+      }
+      i++;
+      continue;
+    }
+    // 塊: 並べ替える演算と nop の続き
+    int j = i;
+    while (j < n && (L[j].kind == 0 || L[j].kind == 1) && j - i < QS_MAX)
+      j++;
+    QsLine *B = malloc(sizeof(QsLine) * (size_t)(j - i));
+    int nb = 0;
+    for (int k = i; k < j; k++)
+      if (L[k].kind == 0)
+        B[nb++] = L[k];
+    if (nb)
+      qs_block(&o, B, nb);
+    else
+      for (int k = i; k < j; k++)
+        qs_emit(&o, "nop", NULL, NULL);
+    free(B);
+    i = j;
+  }
+  free(L);
+  return out.p;
+}
+
 static int qg_shamt(QGen *g, int k) {
   return qg_const(g, (uint32_t)(k <= 15 ? k : k - 32));
 }
@@ -1628,6 +2441,19 @@ static int qg_arith(QGen *g, NodeKind kind, Type *ty, Node *lhs, Node *rhs, int 
       qg_consume(g, r);
       qg_consume(g, e);
       return q;
+    }
+    if (kind == ND_MUL) {
+      // 2 * x は x + x（同じ答え。小さな即値の B の枠を使わず、add の側に置ける）
+      FPVal fv;
+      Node *two = NULL, *x = NULL;
+      if (qg_is_f32(lhs->ty) && is_const_fp(lhs, &fv) && fv.chunk32[0] == 0x40000000u)
+        two = lhs, x = rhs;
+      else if (qg_is_f32(rhs->ty) && is_const_fp(rhs, &fv) && fv.chunk32[0] == 0x40000000u)
+        two = rhs, x = lhs;
+      if (two && qg_is_f32(x->ty)) {
+        int a = qg_expr(g, x, cur);
+        return qg_binop(g, "fadd", a, a);
+      }
     }
     const char *op = kind == ND_ADD ? "fadd" : kind == ND_SUB ? "fsub" : kind == ND_MUL ? "fmul" : NULL;
     if (!op)
@@ -2691,11 +3517,31 @@ static QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, con
   free(body_text.p);
   free(g->text.p);
 
-  if (getenv("SLIMCC_QPU_DUMP"))
-    fprintf(stderr, "---- QPU (%s:%d)\n%s----\n", vtok->file->name, vtok->line_no, s.p);
   uint32_t *words;
   char err[160];
-  int n = qpu_asm(s.p, &words, err, sizeof err);
+  int n = -1;
+  if (!getenv("SLIMCC_QPU_NO_SCHED")) {
+    char *rf = getenv("SLIMCC_QPU_NO_REGFILE") ? NULL : qg_regfiles(s.p);
+    char *sc = qg_schedule(rf ? rf : s.p);
+    free(rf);
+    char *fd = sc && !getenv("SLIMCC_QPU_NO_DELAY") ? qg_fill_delay(sc) : NULL;
+    if (fd) {
+      free(sc);
+      sc = fd;
+    }
+    if (sc && (n = qpu_asm(sc, &words, err, sizeof err)) >= 0) {
+      free(s.p);
+      s.p = sc;
+    } else {
+      if (getenv("SLIMCC_QPU_DUMP"))
+        fprintf(stderr, "---- QPU: the reordered code did not assemble (%s)\n%s", err, sc ? sc : "");
+      free(sc);
+    }
+  }
+  if (getenv("SLIMCC_QPU_DUMP"))
+    fprintf(stderr, "---- QPU (%s:%d)\n%s----\n", vtok->file->name, vtok->line_no, s.p);
+  if (n < 0)
+    n = qpu_asm(s.p, &words, err, sizeof err);
   if (n < 0) {
     // ここに来るのはこの変換の誤り。CPU で動かす
     res.why = arena_format(&ast_arena, "internal error in the GPU code: %s", err);
