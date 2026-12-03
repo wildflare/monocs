@@ -1,6 +1,7 @@
 // 例外の振り分けと、同期例外の表示
 // 出典: ARM DDI 0487 D13.2.37（ESR_EL1）
 
+#include "../slimcc/run.h"
 #include "klog.h"
 #include <stddef.h>
 #include <stdatomic.h>
@@ -292,8 +293,9 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
             if (why == APP_INTERRUPTED)
                 print_interrupted_at(frame);
             app_abort_from_exception(&frame->elr, why);
-        } else if (lock_depth(0) == 0 && app_timeout_due()) {
-            // シェルの timeout の期限（Linux の timeout と同じく、何も表示しない。終了の値 124 は timeout が返す）
+        } else if (lock_depth(0) == 0 && (app_timeout_due() || slimcc_watch_due())) {
+            // シェルの timeout の期限（Linux の timeout と同じく、何も表示しない。終了の値 124 は timeout が返す）か、
+            // run -w のソースが書き換わった（os/slimcc/run.c）
             curses_emergency_restore();
             app_abort_from_exception(&frame->elr, APP_TIMEDOUT);
         }

@@ -631,6 +631,12 @@ static int cmd_run(int argc, char **argv)
     // -std=c17 などで規格を選ぶ（既定は gnu23）。-D・-U・-I・-l（/lib のライブラリ）も（ファイルの前に）
     const char *flags[argc + 1];    // 引数の数だけ（前は 31 個で、それより後のオプションをファイル名と取り違えた）
     int nflags = 0;
+    bool watch = false;     // -w: ソースが書き換わるたびに動かし直す（2026-12-03）
+    while (argc >= 2 && !strcmp(argv[1], "-w")) {
+        watch = true;
+        argc--;
+        argv++;
+    }
     while (argc >= 2 && argv[1][0] == '-' && argv[1][1] &&
            (strchr("sDUIl", argv[1][1]) || !strcmp(argv[1], "-fopenmp") ||
             !strcmp(argv[1], "-fno-schedule-insns2") || !strcmp(argv[1], "-fschedule-insns2") ||
@@ -642,8 +648,12 @@ static int cmd_run(int argc, char **argv)
     }
     flags[nflags] = nullptr;
     if (argc < 2) {
-        printf("usage: run [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
+        printf("usage: run [-w] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
         return 1;
+    }
+    if (watch && !strcmp(argv[1], "-")) {
+        fprintf(stderr, "run: -w needs a file or a folder\n");
+        return 2;
     }
     if (!strcmp(argv[1], "-")) {
         // run -: キーボードから打ち込んだ C をその場で実行する（2026-11-07 までのシェルの cc）
@@ -663,6 +673,8 @@ static int cmd_run(int argc, char **argv)
             argv[1] = withc;
     }
     // プログラムには argv[1]（ファイル名）を argv[0] として渡す
+    if (watch)
+        return slimcc_run_watch(argv[1], flags, argc - 1, argv + 1);
     return slimcc_run_source(argv[1], nullptr, flags, argc - 1, argv + 1);
 }
 

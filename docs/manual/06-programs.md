@@ -22,9 +22,16 @@ run hello.c 引数…            # .c は省ける（run hello）
 run -std=c17 -DDEBUG -lgpio prog.c   # オプションはファイルの前に
 run /root/apps/mi file.txt   # フォルダなら中の .c（と Makefile）を全部まとめて
 run -                        # キーボードから打った C（. だけの行か Ctrl-D で終わり）
+run -w prog.c                # 保存するたびに動かし直す（Ctrl-C で終わり）
 ```
 
 ファイルは作りません（`tcc -run` と同じ使い方）。
+
+`run -w`（2026-12-03）は、PC のエディタで書きながら試すためのものです。PC で `sshfs monocs:/ ~/monocs` でつなぎ、Monocs の端末（ssh など）で `run -w prog.c` を動かしておくと、PC で保存するたびにコンパイルして動かし直します。
+- 動いている途中で保存したら、止めて動かし直します。終わった後は、次の保存を待ちます。
+- コンパイルのエラーなら、エラーを出して次の保存を待ちます。
+- 見るのは、ファイルならそのファイルと同じフォルダ（とその下）のヘッダー（.h）、フォルダ（`run -w DIR`）ならその下の .c・.h・Makefile・compile_flags.txt。
+- scp・sftp・HTTP で送ったときも同じです。Monocs で動くアプリは 1 つなので、Monocs の上の mi で直すときは使えません（mi を終えてから `run`）。
 
 ### 名前で動かす
 
@@ -81,7 +88,7 @@ mv /root/work/hello.c /root/apps/     # どこからでも hello で動く
 | `/tmp` | 一度きりの作業 | **起動のたびに空になる** |
 | `/usr` の下 | 置かない | Monocs の更新で入れ替わる |
 
-Pi 5 のエディタで書きたいときは、`sshfs monocs:/ ~/monocs` でつなぐと、`~/monocs/root/work` を PC のフォルダのように開けます。
+Pi 5 のエディタで書きたいときは、`sshfs monocs:/ ~/monocs` でつなぐと、`~/monocs/root/work` を PC のフォルダのように開けます。Monocs の側で `run -w FILE.c` を動かしておくと、保存するたびに動かし直します。
 
 ## 6.3 最初のプログラム
 

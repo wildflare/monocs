@@ -733,7 +733,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 ## 18. 開発の流れ
 
 - **Pi 5 で書いて送る**: `nos.py run prog.c [引数]`（送って作って動かす）、`nos.py push`・`pushdir`（置く）、`nos.py cmd 'シェルのコマンド'`。HTTP でも送れる（`curl -T FILE http://192.168.7.2/root/apps/x.c`）。ssh なら `scp FILE monocs:/root/apps/`。
-- **Monocs の上で書く**: `mi ファイル`。ssh・telnet でつなぐと、ウィンドウの大きさも伝わる。PC のエディタで直接書くなら `sshfs monocs:/ ~/monocs`。
+- **Monocs の上で書く**: `mi ファイル`。ssh・telnet でつなぐと、ウィンドウの大きさも伝わる。PC のエディタで直接書くなら `sshfs monocs:/ ~/monocs`。Monocs で `run -w FILE.c|DIR` を動かしておくと、保存するたびに動かし直す（動いていれば止めて。コンパイルのエラーなら次の保存を待つ。Ctrl-C で終わり。2026-12-03）。
 - **Pi 5 のエディタ（clangd）**: フォルダの `compile_flags.txt` はそのまま clangd が読める。`-I` に Monocs のヘッダー（リポジトリの `os/api/include`、picolibc のヘッダー）を足すと補完が効く。
 - **QEMU で試す**: `make sdimage` のイメージに入れて `make qemu`（または `tools/test/qdrive.py`）。
 - **OS の側を変えたくなったら**（使える関数を増やすなど）: リポジトリの `CLAUDE.md` の作業ルールに従う（`make`、`tools/test/verify.sh`、実機は `tools/test/hwcheck.sh`）。
