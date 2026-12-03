@@ -136,4 +136,4 @@ sys	0m0.000s
 - `pthread_create`・`pthread_join` で自分で分けるか、`#pragma omp parallel for` で分けてもらう（`-fopenmp`）。
 - 仕事が偏ると速くならない。`time` の `user` と `real` で確かめる。
 
-次の 8 章では、CPU でなく GPU で計算します。
+次は [8. GPU で計算する](08-gpu.md) です。
