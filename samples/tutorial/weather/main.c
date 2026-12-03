@@ -1,14 +1,17 @@
 // 10 章: センサーの値をブラウザで見る小さな HTTP サーバー
 //   run weather              BME280 の値を http://(Monocs のアドレス):8080/ で見せる
 //   run weather --demo       センサーなしで、作った値で
+//   svc start weather [--demo]  サービスとして裏で（コア 3 で）動かす（11 章）
 // ページは 5 秒ごとに自分で読み直す。/data は同じ値を JSON で返す
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include "bme280.h"
@@ -79,12 +82,13 @@ static void handle(int c)
     reply(c, "text/html; charset=utf-8", body);
 }
 
-int main(int argc, char **argv)
+// センサーを開き、ポート 8080 で待ち受ける。待ち受けのソケットか -1
+static int open_server(int argc, char **argv)
 {
     demo = argc > 1 && strcmp(argv[1], "--demo") == 0;
     if (!demo && bme280_open(SENSOR_BUS, SENSOR_ADDR) < 0) {
         perror("BME280 (try --demo without the sensor)");
-        return 1;
+        return -1;
     }
     int s = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
@@ -92,8 +96,17 @@ int main(int argc, char **argv)
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_ANY)};
     if (bind(s, (struct sockaddr *)&a, sizeof a) < 0 || listen(s, 4) < 0) {
         perror("listen");
-        return 1;
+        close(s);
+        return -1;
     }
+    return s;
+}
+
+int main(int argc, char **argv)
+{
+    int s = open_server(argc, argv);
+    if (s < 0)
+        return 1;
     printf("open http://<address of this Monocs>:%d/ in a browser (Ctrl-C to stop)\n", PORT);
     for (;;) {
         struct sockaddr_in from;
@@ -107,4 +120,34 @@ int main(int argc, char **argv)
         handle(c);
         close(c);
     }
+}
+
+// ---- サービスとして動かすとき（11 章。svc start weather）。main は使わず、この 3 つが呼ばれる ----
+static int server = -1;
+
+int service_start(int argc, char **argv)
+{
+    server = open_server(argc, argv);
+    if (server < 0)
+        return 1;
+    fcntl(server, F_SETFL, O_NONBLOCK);        // accept で待たない（ほかのサービスを止めないため）
+    return 0;
+}
+
+int service_poll(void)
+{
+    int c = accept(server, NULL, NULL);        // つないできていなければ、すぐ -1
+    if (c < 0)
+        return 0;                              // 仕事はなかった
+    struct timeval limit = {1, 0};             // 要求が 1 秒届かなければあきらめる
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    handle(c);
+    close(c);
+    return 1;                                  // 仕事をした
+}
+
+void service_stop(void)
+{
+    close(server);
+    bme280_close();
 }
