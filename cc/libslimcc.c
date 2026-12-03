@@ -306,6 +306,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   opt_openmp = opt && opt->openmp;
   opt_sched = !(opt && opt->no_schedule);
   opt_unroll = !(opt && opt->no_unroll);
+  opt_line_info = opt && opt->line_info;
   opt_strict_aliasing = !(opt && opt->no_strict_aliasing);
 
   // インクルードパス: 追加のパス、続いてシステムのパス（-isystem、プラットフォームのパス）。
@@ -401,6 +402,15 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   out = NULL;
   arena_off(&cc1_arena);
   opt_E = opt_cc1_asm_pp = false;
+
+  // 行の表のファイルの名前を、捨てる前に写す（opt_line_info。2026-12-03）
+  if (opt_line_info && display_files.len) {
+    char **files = calloc(display_files.len, sizeof(char *));
+    for (int i = 0; files && i < display_files.len; i++)
+      files[i] = display_files.data[i] ? strdup(display_files.data[i]) : NULL;
+    if (files)
+      asm_set_line_files(files, display_files.len);
+  }
 
   // 前処理・構文解析・コード生成の状態を捨ててから、内蔵アセンブラにかける
   size_t zone_bytes = zone_total();

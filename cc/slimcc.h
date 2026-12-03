@@ -1189,6 +1189,14 @@ void emit_text(Obj *fn);
 
 typedef struct AsmSection AsmSection;
 
+// 行の表（opt_line_info のとき。セクションの中の位置 offset から、次の項目の手前までが、ファイル file の line 行。
+// 2026-12-03。落ちたときに「ファイル:行」を出す。Monocs の os/slimcc/run.c）
+typedef struct {
+  uint32_t offset;
+  uint32_t file;    // AsmObj の lfiles の番号
+  uint32_t line;
+} AsmLine;
+
 typedef struct {
   int64_t offset;
   int type;        // R_AARCH64_*
@@ -1209,6 +1217,9 @@ struct AsmSection {
   int32_t nrel;
   int32_t caprel;
   int32_t index;
+  AsmLine *lines;
+  int32_t nline;
+  int32_t capline;
 };
 
 typedef struct {
@@ -1239,9 +1250,12 @@ typedef struct {
   char **strs;      // asm_obj_load が作った、リロケーションの名前（セクション・シンボルの名前でないもの）
   int32_t nstr;
   bool named_marked; // resolve_fixups が rel_named を付けた（付けていない（asm_obj_load で読んだ）なら名前の表で決める）
+  char **lfiles;    // 行の表のファイルの名前
+  int32_t nlfile;
 } AsmObj;
 
 AsmObj *asm_assemble(const char *text, const char *filename);
+void asm_set_line_files(char **files, int n);   // 次の asm_assemble の行の表のファイルの名前（持ち主が移る）
 void asm_dump(AsmObj *obj, FILE *out);
 void asm_write_elf(AsmObj *obj, FILE *out);
 void asm_free(AsmObj *obj);
@@ -1423,6 +1437,8 @@ typedef struct {
   int len;
   uint8_t kind;   // IRR_*
   uint8_t nop;    // IRR_INSN のオペランドの数
+  uint16_t file;  // ソースの位置（opt_line_info のとき。display_files の番号。line 0 はなし。2026-12-03）
+  uint32_t line;
   const char *mn; // IRR_INSN の命令の名前
   AOp op[4];
 } IrRec;
@@ -1440,6 +1456,7 @@ void zone_heap_free(void *p);
 #define zone_heap_malloc malloc
 #define zone_heap_free free
 #endif
+extern TLS bool opt_line_info;    // 中間表現の関数の命令に、ソースの行を付ける（Monocs のアプリ。2026-12-03）
 extern TLS bool opt_direct;       // 中間表現の関数をかけらで内蔵アセンブラに渡す（同じプロセスで .o まで作るとき）
 const SlimccFrag *slimcc_frag_get(int id);
 int slimcc_frag_nrecs(void);

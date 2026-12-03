@@ -172,6 +172,9 @@ struct IrInst {
   int nrng, caprng;
   int rcur;         // ir_linear_scan: 終わった区間の数（調べる位置は進む一方なので、前の区間は飛ばす）
   IrInst *hint;     // 同じレジスタにしたい値（コピーの相手）
+  // ソースの位置（opt_line_info のとき。作ったときの ir_line_cur。2026-12-03）
+  int line;
+  int file;
 };
 
 typedef struct {
@@ -478,10 +481,22 @@ static IrInst *ir_resolve(IrInst *v) {
   return v;
 }
 
+// 今作っている命令のソースの位置（ir_expr・ir_stmt が節の字句から入れる。opt_line_info のとき）
+TLS static int ir_line_cur, ir_file_cur;
+
+static void ir_set_loc(Node *node) {
+  if (opt_line_info && node->tok && node->tok->display_line_no) {
+    ir_line_cur = node->tok->display_line_no;
+    ir_file_cur = node->tok->display_file_no;
+  }
+}
+
 static IrInst *ir_new(IrOp op) {
   IrInst *in = ir_alloc(sizeof(IrInst));
   in->op = op;
   in->id = ir_nvals++;
+  in->line = ir_line_cur;
+  in->file = ir_file_cur;
   return in;
 }
 
@@ -1773,6 +1788,7 @@ static IrInst *ir_ckd_arith(Node *node) {
 }
 
 static IrInst *ir_expr(Node *node) {
+  ir_set_loc(node);
   switch (node->kind) {
   case ND_NULL_EXPR:
     if (ir_null_val)
@@ -2618,6 +2634,7 @@ static void ir_unroll_for(Node *node, IrUnroll *u) {
 }
 
 static void ir_stmt(Node *node) {
+  ir_set_loc(node);
   if (node->dfr_from || node->dfr_dest)
     ir_unsupported();
   switch (node->kind) {
@@ -5312,6 +5329,7 @@ static bool ir_gen_fn(Obj *fn) {
 
 // ir_gen_fn の本体（setjmp を呼ぶ関数は中間表現にならず今までのコード生成になるので、setjmp の外に分けた）
 static bool ir_gen_fn_body(Obj *fn) {
+  ir_line_cur = ir_file_cur = 0;    // 前の関数の位置を持ち越さない
   Type *rty = fn->ty->return_ty;
   if (rty->kind != TY_VOID && !ir_value_ty(rty) && !ir_struct_ty(rty))
     ir_unsupported();

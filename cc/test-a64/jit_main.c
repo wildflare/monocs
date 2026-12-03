@@ -111,6 +111,7 @@ int main(int argc, char **argv) {
   const char *incs[64];
   const char *defs[64];
   int ninc = 0, ndef = 0, repeat = 1;
+  bool lines = false;
   bool compile_only = false;
   const char *output = NULL;
   const char *std = NULL;
@@ -148,6 +149,8 @@ int main(int argc, char **argv) {
       odir = argv[++i];
     else if (!strcmp(argv[i], "-repeat") && i + 1 < argc)
       repeat = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-lines"))
+      lines = true;   // 行の表を作る（Monocs の run と同じ。slimcc_line_at）
     else
       break;
   }
@@ -157,7 +160,7 @@ int main(int argc, char **argv) {
   }
   incs[ninc] = NULL;
   defs[ndef] = NULL;
-  SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std};
+  SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std, .line_info = lines};
   const char *path = argv[i];
   if (output)
     return slimcc_compile_file(path, output, &opt);

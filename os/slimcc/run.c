@@ -221,7 +221,7 @@ static bool add_flag(Flags *f, const char *a)
 
 static void init_flags(Flags *f)
 {
-    *f = (Flags){.opt = {.std = "gnu23"}};
+    *f = (Flags){.opt = {.std = "gnu23", .line_info = true}};  // 行の表（落ちたときの「ファイル:行」。2026-12-03）
     for (int i = 0; app_defines[i]; i++) {
         f->defines[f->ndef++] = app_defines[i];
         key_add(f, app_defines[i]);
@@ -1094,15 +1094,64 @@ static void name_addr(SlimccImage *img, uint64_t addr, char *buf, size_t size)
         snprintf(buf, size, "%#llx", (unsigned long long)addr);
 }
 
+// ソースの n 行目を出す（落ちたときの表示。行の表から。2026-12-03）
+static void print_source_line(const char *file, int n)
+{
+    FILE *fp = fopen(file, "r");
+    if (!fp)
+        return;
+    char buf[256];
+    int line = 1;
+    bool at_start = true;
+    while (fgets(buf, sizeof buf, fp)) {
+        size_t len = strlen(buf);
+        bool whole = len && buf[len - 1] == '\n';
+        if (line == n) {
+            if (at_start)
+                printf("  %5d | ", n);
+            if (whole)
+                buf[--len] = '\0';
+            fputs(buf, stdout);
+            if (whole)
+                break;
+            at_start = false;
+            continue;
+        }
+        if (whole)
+            line++;
+        if (line > n)
+            break;
+    }
+    if (line == n)
+        putchar('\n');
+    fclose(fp);
+}
+
+// 関数の名前と、わかればソースの位置（「 (FILE:LINE)」）
+static void where_of(SlimccImage *img, uint64_t addr, char *buf, size_t size, const char **file, int *line)
+{
+    name_addr(img, addr, buf, size);
+    *file = nullptr;
+    *line = 0;
+    if (slimcc_line_at(img, (const void *)addr, file, line)) {
+        size_t n = strlen(buf);
+        snprintf(buf + n, size - n, " (%s:%d)", *file, *line);
+    }
+}
+
 static void print_fault(SlimccImage *img, char *where, size_t size)
 {
     where[0] = '\0';
     const FaultRecord *r = fault_get();
     if (!r)
         return;
-    char buf[96];
-    name_addr(img, r->pc, buf, sizeof buf);
+    char buf[160];
+    const char *file;
+    int line;
+    where_of(img, r->pc, buf, sizeof buf, &file, &line);
     printf("  at %s%s\n", buf, r->core ? " (on another core: a thread)" : "");
+    if (file)
+        print_source_line(file, line);
     snprintf(where, size, "%s", buf);
     // 呼び出し元: x30（葉の関数のとき、まだフレームに積んでいない）と、フレームをたどった戻り先（同じものは 1 回）
     uint64_t prev = r->pc;
@@ -1116,7 +1165,7 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
         if (a == 0 || a == prev || (i == 0 && r->nframes > 0 && r->frames[0] == a))
             continue;
         prev = a;
-        name_addr(img, a - 4, buf, sizeof buf);    // 戻り先の 1 つ前（呼んだ命令）
+        where_of(img, a - 4, buf, sizeof buf, &file, &line);   // 戻り先の 1 つ前（呼んだ命令）
         if (!strncmp(buf, "app_call+", 9))
             break;      // ここから下はアプリを動かしたシェル（Monocs）の側
         // x30 が止まった関数の中を指すときは、前に呼んだ関数の戻り先が残っているだけ（呼び出し元ではない）
@@ -1124,6 +1173,8 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
         if (i == 0 && !strncmp(buf, where, fn) && buf[fn] == '+')
             continue;
         printf("  from %s\n", buf);
+        if (file)
+            print_source_line(file, line);
     }
 }
 

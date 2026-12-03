@@ -49,7 +49,100 @@ struct SlimccImage {
   HashMap syms; // 名前 → アドレス（定義したグローバル・ローカルのシンボル）
   struct SortedSym *sorted; // 番地の順（slimcc_symbol_at）
   int nsorted;
+  // 行の表（slimcc_line_at。コンパイルのときに opt_line_info なら。番地の順、file NULL はそこから先の位置がわからない）
+  struct ImgLine *lines;
+  int nlines;
+  char **lfiles;    // ファイルの名前（重ねない）
+  int nlfiles;
 };
+
+typedef struct ImgLine {
+  const uint8_t *addr;
+  const char *file;
+  uint32_t line;
+} ImgLine;
+
+static int cmp_imgline(const void *a, const void *b) {
+  const ImgLine *x = a, *y = b;
+  if (x->addr != y->addr)
+    return x->addr < y->addr ? -1 : 1;
+  return (x->file != NULL) - (y->file != NULL);   // 同じ番地なら「わからない」（前のセクションの終わり）を先に
+}
+
+// オブジェクトの行の表を、置いた番地に直して img に写す（2026-12-03）
+static void link_lines(SlimccImage *img, AsmObj *const *objs, int nobj, int64_t **sect_ofs) {
+  int n = 0;
+  for (int k = 0; k < nobj; k++)
+    for (int i = 0; i < objs[k]->nsect; i++)
+      if (objs[k]->sects[i]->nline)
+        n += objs[k]->sects[i]->nline + 1;
+  if (!n)
+    return;
+  img->lines = malloc(sizeof(ImgLine) * n);
+  if (!img->lines)
+    return;
+  HashMap names = {0};
+  bool sorted = true;
+  for (int k = 0; k < nobj; k++) {
+    AsmObj *o = objs[k];
+    for (int i = 0; i < o->nsect; i++) {
+      AsmSection *sec = o->sects[i];
+      if (!sec->nline || !(sec->flags & ASM_SHF_ALLOC))
+        continue;
+      const uint8_t *base = img->mem + sect_ofs[k][i];
+      for (int j = 0; j < sec->nline; j++) {
+        AsmLine *l = &sec->lines[j];
+        const char *name = l->file < (uint32_t)o->nlfile ? o->lfiles[l->file] : NULL;
+        if (name && l->line) {
+          char *kept = hashmap_get(&names, name);
+          if (!kept) {
+            kept = strdup(name);
+            if (!kept)
+              continue;
+            hashmap_put(&names, kept, kept);
+            img->lfiles = realloc(img->lfiles, sizeof(char *) * (img->nlfiles + 1));
+            img->lfiles[img->nlfiles++] = kept;
+          }
+          name = kept;
+        } else {
+          name = NULL;
+        }
+        ImgLine e = {base + l->offset, name, name ? l->line : 0};
+        if (img->nlines && e.addr < img->lines[img->nlines - 1].addr)
+          sorted = false;
+        img->lines[img->nlines++] = e;
+      }
+      ImgLine end = {base + sec->size, NULL, 0};   // セクションの終わりから先はわからない
+      if (img->nlines && end.addr < img->lines[img->nlines - 1].addr)
+        sorted = false;
+      img->lines[img->nlines++] = end;
+    }
+  }
+  free(names.buckets);
+  if (!sorted)
+    qsort(img->lines, img->nlines, sizeof(ImgLine), cmp_imgline);
+}
+
+// addr の命令のソースの位置。わからなければ false
+bool slimcc_line_at(SlimccImage *img, const void *addr, const char **file, int *line) {
+  const uint8_t *a = addr;
+  if (!img || !img->nlines || a < img->lines[0].addr)
+    return false;
+  int lo = 0, hi = img->nlines - 1;     // a 以下でいちばん後ろの項目
+  while (lo < hi) {
+    int mid = (lo + hi + 1) / 2;
+    if (img->lines[mid].addr <= a)
+      lo = mid;
+    else
+      hi = mid - 1;
+  }
+  // 同じ番地に項目が続くとき（セクションの終わりと次の始め）は後ろのもの
+  if (!img->lines[lo].file)
+    return false;
+  *file = img->lines[lo].file;
+  *line = (int)img->lines[lo].line;
+  return true;
+}
 
 void __clear_cache(void *begin, void *end);
 
@@ -435,6 +528,7 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
 
   free_keys(&stubs);
   free_keys(&got);
+  link_lines(img, objs, nobj, sect_ofs);
   for (int k = 0; k < nobj; k++) {
     free(sect_addr[k].buckets);
     free(locals[k].buckets);
@@ -530,5 +624,9 @@ void slimcc_free_image(SlimccImage *img) {
       free((void *)img->syms.buckets[i].key);
   free(img->syms.buckets);
   free(img->sorted);
+  free(img->lines);
+  for (int i = 0; i < img->nlfiles; i++)
+    free(img->lfiles[i]);
+  free(img->lfiles);
   free(img);
 }

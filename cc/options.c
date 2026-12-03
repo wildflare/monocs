@@ -13,6 +13,7 @@ TLS bool opt_use_plt = true;
 TLS bool opt_optimize = true;
 TLS bool opt_reuse_stack = true;
 TLS bool opt_g;
+TLS bool opt_line_info;
 TLS bool opt_func_sections;
 TLS bool opt_openmp;   // -fopenmp（cc/omp.inc）
 TLS int opt_fp_contract = -1;   // -ffp-contract: 1 = on、0 = off、-1 = 既定（GNU の規格なら on、ISO なら off。GCC と同じ）

@@ -46,9 +46,13 @@ static void ir_rec_reserve(void) {
   ir_capkeep = ir_caprecs;
 }
 
+// 今出している命令のソースの位置（ir_emit_inst が入れる。記録に付けて、並べ替えでも一緒に動く）
+TLS static int ir_rec_line, ir_rec_file;
+
 static void ir_rec_push(const char *s, int len, int kind) {
   ir_rec_reserve();
-  ir_recs[ir_nrecs++] = (IrRec){len ? ir_rec_store(s, len) : "", len, kind};
+  ir_recs[ir_nrecs++] = (IrRec){len ? ir_rec_store(s, len) : "", len, kind, .file = (uint16_t)ir_rec_file,
+                                .line = (uint32_t)ir_rec_line};
 }
 
 // 書式済みの文字列を行に分けて記録する（emit_out から）
@@ -515,6 +519,8 @@ static void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d) {
   r->kind = IRR_INSN;
   r->mn = mn;
   r->nop = (uint8_t)nop;
+  r->file = (uint16_t)ir_rec_file;
+  r->line = (uint32_t)ir_rec_line;
   r->s = NULL;
   r->len = 0;
   r->op[0] = a;
@@ -798,6 +804,8 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb);
 static void ir_rec_take_side(void);
 
 static void ir_emit_inst(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
+  ir_rec_line = in->line;
+  ir_rec_file = in->file;
   bool fixed = ir_sched_on && ir_sched_fixed(in);
   if (fixed)
     Printstn(SCH_FIXED_BEGIN);
@@ -1780,6 +1788,7 @@ static void ir_save_regs(const int *save, int nsave, bool restore) {
 }
 
 static void ir_emit_fn2(Obj *fn) {
+  ir_rec_line = ir_rec_file = 0;
   // 入口: 退避するレジスタの場所を決めてからフレームを作る
   ir_fbase_on = false;
   if (ir_has_alloca && !ir_has_asm)

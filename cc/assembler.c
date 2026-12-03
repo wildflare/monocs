@@ -3154,12 +3154,35 @@ addsub:
 // かけら（.slimcc_frag 番号。cc/ir.inc の中間表現の関数の記録）を組み立てる（2026-11-16）。型付きの記録は
 // オペランドごとに文字列にして assemble_insn に直接渡す（行の切り出し・オペランドの区切りを通らない）。
 // 文字列の行（ラベル・アトミックなど）は今までどおり文として読む
+// 行の表に足す（opt_line_info のかけら。今のセクションの今の位置から、file の line 行。line 0 は位置がわからない）
+static void note_line(uint16_t file, uint32_t line) {
+  AsmSection *sec = cur_sect;
+  if (!sec || (!line && !sec->nline))
+    return;
+  if (sec->nline) {
+    AsmLine *last = &sec->lines[sec->nline - 1];
+    if (last->file == file && last->line == line)
+      return;
+    if (last->offset == (uint32_t)sec->size) {   // 同じ位置: 書き換える
+      last->file = file;
+      last->line = line;
+      return;
+    }
+  }
+  if (sec->nline == sec->capline) {
+    sec->capline = sec->capline ? sec->capline * 2 : 256;
+    sec->lines = realloc(sec->lines, sizeof(AsmLine) * sec->capline);
+  }
+  sec->lines[sec->nline++] = (AsmLine){(uint32_t)sec->size, file, line};
+}
+
 static void assemble_frag(int id) {
   const SlimccFrag *f = slimcc_frag_get(id);
   if (!f)
     asm_error("bad .slimcc_frag %d", id);
   for (int i = 0; i < f->n; i++) {
     const IrRec *r = &f->recs[i];
+    note_line(r->file, r->line);
     if (r->kind == IRR_LINE) {
       // ラベルだけの行（.L.ir.1.2: など）は、文として読まずに定義する
       int len = r->len;
@@ -3798,6 +3821,19 @@ static void finish(void) {
   resolve_fixups();
 }
 
+// 次の asm_assemble の行の表のファイルの名前（display_files の写し。コンパイルの状態はアセンブルの前に捨てるので、
+// libslimcc.c が先に写して渡す。files と中身は malloc したもので、持ち主はこちらに移る）
+TLS static char **pending_lfiles;
+TLS static int pending_nlfile;
+
+void asm_set_line_files(char **files, int n) {
+  for (int i = 0; i < pending_nlfile; i++)
+    free(pending_lfiles[i]);
+  free(pending_lfiles);
+  pending_lfiles = files;
+  pending_nlfile = n;
+}
+
 AsmObj *asm_assemble(const char *text, const char *filename) {
   tmp_free_all();
   free(symmap.buckets);
@@ -3830,6 +3866,20 @@ AsmObj *asm_assemble(const char *text, const char *filename) {
 
   assemble_text(text);
   finish();
+  // 行の表があれば、ファイルの名前（asm_set_line_files で受け取ったもの）を持たせる
+  bool has_lines = false;
+  for (int i = 0; i < obj->nsect; i++)
+    has_lines |= obj->sects[i]->nline > 0;
+  if (has_lines) {
+    obj->lfiles = pending_lfiles;
+    obj->nlfile = pending_nlfile;
+  } else {
+    for (int i = 0; i < pending_nlfile; i++)
+      free(pending_lfiles[i]);
+    free(pending_lfiles);
+  }
+  pending_lfiles = NULL;
+  pending_nlfile = 0;
   tmp_free_all();
   // セクション名の表は ELF の書き出し（find_section）で使うので残す
   free(symmap.buckets);
@@ -3844,8 +3894,12 @@ void asm_free(AsmObj *o) {
     free(o->sects[i]->name);
     free(o->sects[i]->data);
     free(o->sects[i]->rels);
+    free(o->sects[i]->lines);
     free(o->sects[i]);
   }
+  for (int i = 0; i < o->nlfile; i++)
+    free(o->lfiles[i]);
+  free(o->lfiles);
   for (int i = 0; i < o->nsym; i++) {
     free(o->syms[i]->name);
     free(o->syms[i]->equ);
@@ -3876,7 +3930,7 @@ void asm_free(AsmObj *o) {
 //     u8 bind・type・vis、u8 印（variant_pcs、bind_set、defined、is_common、referenced）、i64 common_align、equ
 // 読み込みは壊れた入力でも止まらないように、数と範囲を確かめる（壊れていれば NULL）
 
-#define ASM_SAVE_VERSION 1
+#define ASM_SAVE_VERSION 2   // 2: 終わりに行の表（2026-12-03）。1 も読める
 
 static void put_u8(FILE *f, uint8_t v) { fputc(v, f); }
 static void put_u32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
@@ -3957,6 +4011,15 @@ bool asm_obj_save(AsmObj *o, FILE *f) {
     put_u64(f, s->common_align);
     put_str(f, s->equ);
   }
+  // 行の表（版 2）: ファイルの名前、セクションごとの項目
+  put_u32(f, o->nlfile);
+  for (int i = 0; i < o->nlfile; i++)
+    put_str(f, o->lfiles[i]);
+  for (int i = 0; i < o->nsect; i++) {
+    AsmSection *s = o->sects[i];
+    put_u32(f, s->nline);
+    fwrite(s->lines, sizeof(AsmLine), s->nline, f);
+  }
   free(sects.buckets);
   free(syms.buckets);
   free(referenced.buckets);
@@ -4013,7 +4076,7 @@ static bool get_str(AsmRd *f, char **out) {
 static AsmObj *asm_obj_load_rd(AsmRd *f) {
   char magic[4];
   uint32_t ver, n;
-  if (!get_bytes(f, magic, 4) || memcmp(magic, "SLMO", 4) || !get_u32(f, &ver) || ver != ASM_SAVE_VERSION)
+  if (!get_bytes(f, magic, 4) || memcmp(magic, "SLMO", 4) || !get_u32(f, &ver) || ver < 1 || ver > ASM_SAVE_VERSION)
     return NULL;
   AsmObj *o = calloc(1, sizeof(AsmObj));
   // リロケーションの宛先は、シンボルを読んでから名前を入れる（番号で覚えておく）
@@ -4127,6 +4190,27 @@ static AsmObj *asm_obj_load_rd(AsmRd *f) {
       ok = idx < (uint32_t)o->nsym && (pend[i].r->sym = o->syms[idx]->name);
   }
   free(pend);
+  if (ok && ver >= 2) {
+    uint32_t nf = 0;
+    ok = get_u32(f, &nf) && nf <= ASM_LOAD_MAX / 4;
+    if (ok && nf) {
+      o->lfiles = calloc(nf, sizeof(char *));
+      for (uint32_t i = 0; ok && i < nf; i++) {
+        ok = get_str(f, &o->lfiles[i]);
+        o->nlfile = i + 1;
+      }
+    }
+    for (int i = 0; ok && i < o->nsect; i++) {
+      AsmSection *s = o->sects[i];
+      uint32_t nl = 0;
+      ok = get_u32(f, &nl) && nl <= ASM_LOAD_MAX / sizeof(AsmLine);
+      if (ok && nl) {
+        s->lines = malloc(sizeof(AsmLine) * nl);
+        ok = s->lines && get_bytes(f, s->lines, sizeof(AsmLine) * nl);
+        s->nline = s->capline = ok ? (int32_t)nl : 0;
+      }
+    }
+  }
   if (!ok) {
     asm_free(o);
     return NULL;
