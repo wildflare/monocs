@@ -17,7 +17,7 @@ API(feof) API(ferror) API(clearerr) API(fileno)
 API(remove) API(rename) API(perror) API(setvbuf) API(setbuf)
 
 // stdlib.h
-API(malloc) API(calloc) API(realloc) API(free)
+API(malloc) API(calloc) API(realloc) API(free) API(aligned_alloc) API(posix_memalign)   // 境界にそろえた確保（2026-12-04 に足した）
 API(atoi) API(atol) API(atoll) API(atof)
 API(strtol) API(strtoul) API(strtoll) API(strtoull) API(strtoimax) API(strtoumax) API(strtod) API(strtold) API(strtof)
 API(abs) API(labs) API(llabs) API(div) API(ldiv) API(lldiv)
@@ -242,6 +242,9 @@ API_AS(monocs_console_remote, contap_active)  // telnet・ssh でつないでい
 API_AS(monocs_app_running, app_is_running)    // コア 0 でアプリが動いているか（httpd の /.status）
 API_AS(monocs_shell_status, shell_last_status) // シェルが最後に動かした行の終了の値（httpd の /.status）
 API_AS(monocs_klog_read, klog_read)           // カーネルの記録（dmesg。httpd の /.log。os/kernel/klog.c）
+API_AS(monocs_qpu_open, qpu_open)        // GPU の QPU（os/kernel/qpu.c。Zero 2 W のための関数、約束の外）
+API_AS(monocs_qpu_close, qpu_close)
+API_AS(monocs_qpu_execute, qpu_execute)
 API_AS(monocs_sysstat, sysstat_get)           // システムの様子（/bin/top。os/kernel/sysstat.c）
 API_AS(monocs_rexec_start, rexec_start)       // シェルの 1 行を頼む（sshd の exec。os/kernel/rexec.c）
 API_AS(monocs_rexec_read, rexec_read)

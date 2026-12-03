@@ -9,13 +9,14 @@
 #   /usr/lib/spi       SPI のマスター（lib/spi/。monocs_spi.h。自作。/lib/gpio を使う）
 #   /usr/lib/softuart  ソフトウェアの UART（lib/softuart/。monocs_softuart.h。自作。/lib/gpio を使う）
 #   /usr/lib/pwm       ハードウェアの PWM（lib/pwm/。monocs_pwm.h。自作。/lib/gpio を使う）
+#   /usr/lib/qpu       GPU の QPU とアセンブラ（lib/qpu/。monocs_qpu.h。自作。Zero 2 W のための関数）
 # 実機に送る:  sh tools/tls/mklib.sh && python3 tools/uart/nos.py pushdir build/lib /lib
 set -eu
 cd "$(dirname "$0")/../.."
 OUT=build/lib
 B=third_party/bearssl
 rm -rf "$OUT"
-mkdir -p "$OUT/bearssl/inc" "$OUT/bearssl/src" "$OUT/tls" "$OUT/inflate" "$OUT/gpio" "$OUT/i2c" "$OUT/spi" "$OUT/softuart" "$OUT/pwm" "$OUT/sandbox"
+mkdir -p "$OUT/bearssl/inc" "$OUT/bearssl/src" "$OUT/tls" "$OUT/inflate" "$OUT/gpio" "$OUT/i2c" "$OUT/spi" "$OUT/softuart" "$OUT/pwm" "$OUT/qpu" "$OUT/sandbox"
 cp "$B"/inc/*.h "$OUT/bearssl/inc/"
 cp "$B"/src/*.h "$OUT/bearssl/src/"
 cp "$B/LICENSE.txt" lib/bearssl/compile_flags.txt "$OUT/bearssl/"
@@ -30,6 +31,7 @@ cp lib/i2c/* "$OUT/i2c/"
 cp lib/spi/* "$OUT/spi/"
 cp lib/softuart/* "$OUT/softuart/"
 cp lib/pwm/* "$OUT/pwm/"
+cp lib/qpu/* "$OUT/qpu/"
 cp -r lib/sandbox/* "$OUT/sandbox/"
 # サンドボックスの中の curses: OS のものを書き換えずに写す（頼り先の OS の関数は lib/sandbox/kernel_shim.c が代わる）
 mkdir -p "$OUT/sandbox/curses" "$OUT/sandbox/api/include" "$OUT/sandbox/libc"

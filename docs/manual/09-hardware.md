@@ -1,4 +1,4 @@
-# 9. ハードウェア（GPIO・I2C・SPI・UART・PWM）
+# 9. ハードウェア（GPIO・I2C・SPI・UART・PWM・GPU）
 
 40 ピンのヘッダーにつないだ部品は、コマンドで試し、ライブラリを使ったプログラムで動かせます。
 どれもカーネルには入っておらず、`/usr/lib` のライブラリ（C のソース）がレジスタを直接読み書きします。
@@ -129,7 +129,19 @@ pwm                           # 今の設定
 サーボ（SG90）は、茶を GND（6 番）、赤を 5V（2 番か 4 番）、橙を GPIO18（12 番）につないで、
 `run -lpwm /usr/share/samples/servo.c` で動くことを確かめています。
 
-## 9.7 気をつけること
+## 9.7 GPU（QPU）
+
+GPU（VideoCore IV）の計算用のプロセッサ QPU 12 個を、アセンブリで書いて動かせます（2026-12-04。`-lqpu`）。
+計算が多くメモリの読み書きが少ない仕事に向き、マンデルブロ集合では ARM の 1 コアの約 21 倍の速さでした。
+
+```sh
+run -lqpu /usr/share/samples/qpu_mandel.c     # マンデルブロ集合（QPU と ARM の時間を比べる）
+run -lqpu /usr/share/samples/qpu_vec.c        # float の配列の計算
+```
+
+書き方は `docs/qpu.md`（リポジトリ）と `/usr/lib/qpu/monocs_qpu.h` の冒頭。Zero 2 W のための関数で、ほかのハードウェアでは動きません。
+
+## 9.8 気をつけること
 
 - OS とアプリは同じ特権で動くので、ライブラリを使わずにレジスタを直接触ることもできます（`docs/programming-guide.md` の 14 章）。
   ただし Wi-Fi（GPIO34〜41）・SD カード（GPIO48〜53）のピンを変えると、OS が動かなくなります。

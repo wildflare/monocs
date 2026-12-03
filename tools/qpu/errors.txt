@@ -1,0 +1,15 @@
+# 1 行に「書いたもの|出るはずの誤り（の一部）」
+add ra0, ra1, ra2|too many register file reads
+add r0, r1, 100|is not a small immediate
+mov ra0, r1\nmov r0, ra0|which the previous instruction wrote
+frob r0, r1, r2|unknown instruction
+add.ifq r0, r1, r2|unknown suffix
+brr -, nowhere\nnop\nnop\nnop|no label 'nowhere'
+add r0, r1|takes 3 operands
+nop ; thrend ; ldtmu0|two signals
+x: nop\nx: nop|defined twice
+add r0, r1, 2 ; fmul r1, r2, 3|two different small immediates
+mov rb0, r1 ; mov rb1, r2|cannot be written to these registers together
+ldi r0, 0x100000000|does not fit in 32 bits
+add r0, r1, 1 ; thrend|signal cannot be used with a small immediate
+sacq 16|semaphore number

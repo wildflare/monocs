@@ -673,6 +673,10 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
   - 例: `samples/servo.c`（サーボ SG90: `cc -o servo -lpwm /usr/share/samples/servo.c && ./servo` で端から端へ。つなぎ方はファイルの頭）。
   - シェルの **`pwm`**（/usr/bin。Monocs のコマンド）: `pwm`（今の設定）、`pwm 18 1000 25`（1kHz・25%）、`pwm 18 servo 1500`、`pwm 18 invert on`、`pwm 18 off`。
   - ほかのピンで PWM が要るときは、GPIO をソフトウェアで切り替える（ライブラリはない）。
+- **GPU（QPU）** は共有のライブラリ `/usr/lib/qpu`（`-lqpu`、`#include <monocs_qpu.h>`。2026-12-04）。**Zero 2 W のための関数で、約束の外**（ほかのハードウェアにはない）:
+  - `qpu_open()`（QPU の数 12、-1 は使えない: EBUSY・ENODEV）、`qpu_assemble(src)`・`qpu_assemble_file(path)`（失敗は NULL と `qpu_error()`）、`qpu_alloc(size)`（GPU と共有するメモリ。ふつうの malloc のメモリは渡せない）、`qpu_bus(p)`・`qpu_float(f)`（ユニフォームに入れる値）、`qpu_execute(p, nqpu, uniforms, nunif, timeout_ms)`、`qpu_close()`。
+  - 同時に 1 つのプログラムだけ。終わると（Ctrl-C でも）電源を切る。計算が多くメモリの読み書きが少ないものに向く（マンデルブロ集合で ARM の 1 コアの約 21 倍。読んで少し計算して書くだけのものは ARM と同じ）。
+  - アセンブリの書き方・決まり（regfile は A・B から 1 つずつ、前の命令が書いた ra・rb はすぐ読めない、分岐の後の 3 命令、VPM と DMA の手順）は `docs/qpu.md`。例: `samples/qpu_mandel.c`・`samples/qpu_vec.c`。
 - 起動に関係ないドライバは、カーネルに入れずに C のソースとして置く。
   - I2C・SPI のセンサー、ボタン・LED などの GPIO の部品のように、呼ばれたときにレジスタを読み書きするだけのものは、共有のライブラリ（`/usr/lib/名前`、`-l名前`。3.6）として書く。使うアプリと一緒にコンパイルされ、2 回目からはキャッシュで速い。
   - 音や HDMI の画面のように、常駐して割り込みを受けたり、アプリをまたいで状態を持ったりするものは `/drivers` に置く方針（仕組みはまだない。最初のそういうドライバを作るときに作る）。

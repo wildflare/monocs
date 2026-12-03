@@ -19,6 +19,7 @@
 #include "klog.h"
 #include "../net/udp_api.h"
 #include "svc.h"
+#include "qpu.h"
 #include "../libc/posix.h"
 #include "../libc/pipe_os.h"
 #include "app.h"
@@ -141,6 +142,7 @@ static void free_service(int i)
     socket_close_owner(i + 1);
     pipe_close_owner(i + 1);
     mman_close_owner(i + 1);
+    qpu_close_owner(i + 1);
     tcp_api_close_owner(i + 1);
     udp_api_close_owner(i + 1);
     if (svcs[i].img)

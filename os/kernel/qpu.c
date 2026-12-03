@@ -16,7 +16,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <errno.h>
+#include <limits.h>
+#include <stdatomic.h>
+
 #include "qpu.h"
+#include "svc.h"
 #include "../drivers/mailbox.h"
 #include "../drivers/timer.h"
 
@@ -60,11 +65,8 @@ bool qpu_enable(bool on)
     buf[4] = 0;
     buf[5] = on;
     buf[6] = 0;
-    if (!mailbox_call(buf) || !(buf[4] & 0x80000000U))
-        return false;
-    if (buf[5] != 0)
-        printf("qpu: enable(%d) answered %#x\n", on, buf[5]);
-    return true;
+    // 答えは 0 が成功（実機。hello_fft は答えをそのまま返す）。QEMU は 1 を返し、V3D もない
+    return mailbox_call(buf) && (buf[4] & 0x80000000U) && buf[5] == 0;
 }
 
 // ---- 命令の組み立て（Section 3 の Figure 3・4 と Table 1。64 ビットの命令を下位・上位の 32 ビットで） ----
@@ -130,7 +132,8 @@ static int build_test_program(QpuInsn *p)
     return n;
 }
 
-// QPU を nqpu 個動かして、終わるまで待つ（最大 timeout_ms）。code・unifs[q] はバスアドレス
+// QPU を nqpu 個動かして、終わるまで待つ（最大 timeout_ms）。code・unifs[q] はバスアドレス。
+// 要求の FIFO は 16 個まで（Table 65）。待つ間は眠らずに調べる（終わりの割り込みは使っていない）
 static bool qpu_run_direct(uint32_t code, const uint32_t *unifs, int nqpu, int timeout_ms)
 {
     v3d_write(V3D_DBCFG, 0);            // 割り込みを使わない
@@ -149,6 +152,67 @@ static bool qpu_run_direct(uint32_t code, const uint32_t *unifs, int nqpu, int t
         if (timer_now_us() > end)
             return false;
     return true;
+}
+
+// ---- アプリ・サービスから（OS の関数 monocs_qpu_*。Zero 2 W のための関数で、約束の外。2026-12-03） ----
+// 使えるのは同時に 1 つの持ち主（svc_owner）。持ち主が終わったら電源を切る（動いたままの QPU も止まる）
+#define NO_HOLDER INT_MIN
+static _Atomic int holder = NO_HOLDER;
+
+int qpu_open(void)
+{
+    int me = svc_owner();
+    int none = NO_HOLDER;
+    if (!atomic_compare_exchange_strong(&holder, &none, me) && none != me) {
+        errno = EBUSY;
+        return -1;
+    }
+    if (!qpu_enable(true) || (v3d_read(V3D_IDENT0) & 0xFFFFFF) != 0x443356) {
+        qpu_enable(false);
+        atomic_store(&holder, NO_HOLDER);
+        errno = ENODEV;
+        return -1;
+    }
+    uint32_t id1 = v3d_read(V3D_IDENT1);
+    return (int)((id1 >> 8 & 0xF) * (id1 >> 4 & 0xF));    // QUPS × NSLC（Table 80）
+}
+
+static void release(void)
+{
+    v3d_write(V3D_SRQCS, 1u << 0 | 1u << 7);    // 待っている要求を消す
+    qpu_enable(false);
+    atomic_store(&holder, NO_HOLDER);
+}
+
+void qpu_close(void)
+{
+    if (atomic_load(&holder) == svc_owner())
+        release();
+}
+
+void qpu_close_owner(int owner)
+{
+    if (atomic_load(&holder) == owner)
+        release();
+}
+
+int qpu_execute(uint32_t code, const uint32_t *unifs, int nqpu, int timeout_ms)
+{
+    if (atomic_load(&holder) != svc_owner()) {
+        errno = EPERM;      // qpu_open していない
+        return -1;
+    }
+    if (nqpu < 1 || nqpu > 16 || !unifs) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (timeout_ms <= 0)
+        timeout_ms = 10000;
+    if (!qpu_run_direct(code, unifs, nqpu, timeout_ms)) {
+        errno = ETIMEDOUT;
+        return -1;
+    }
+    return 0;
 }
 
 int qpu_selftest(int nqpu)

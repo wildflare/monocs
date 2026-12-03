@@ -94,6 +94,13 @@ int monocs_shell_status(void);            // シェルが最後に動かした�
 void monocs_sha256(const void *data, size_t len, uint8_t out[32]);   // SHA-256（FIPS 180-4）
 size_t monocs_klog_read(char *buf, size_t size);  // カーネルの記録（dmesg と同じもの。古いものから。写したバイト数）
 bool monocs_console_hangup(void);         // シェルで exit・logout が打たれたら true（1 回だけ）。出力を送り切ってから接続を閉じる
+// GPU（VideoCore IV の QPU）。Zero 2 W のための関数で、約束の外（ほかのハードウェアにはない）。ふつうは /usr/lib/qpu
+// （-lqpu、monocs_qpu.h）から使う。同時に 1 つのプログラムだけ。終わったら電源を切る（2026-12-03）
+int monocs_qpu_open(void);        // QPU の数（12）。-1 は EBUSY（ほかが使っている）・ENODEV
+void monocs_qpu_close(void);
+// nqpu 個の QPU で code を動かし、全部が終わるまで待つ（timeout_ms。0 以下は 10 秒）。番地はどれも GPU から見た
+// バスアドレス（qpu_bus）。unifs[q] は q 番目の QPU のユニフォームの並び。0、時間切れは -1（ETIMEDOUT）
+int monocs_qpu_execute(uint32_t code, const uint32_t *unifs, int nqpu, int timeout_ms);
 #include "monocs_sysstat.h"     // monocs_sysstat（システムの様子。/bin/top）
 #include "monocs_netinfo.h"     // monocs_netif_list（ネットワークの口。/usr/bin/ip）
 // シェルの 1 行を動かしてもらう（サービスから。sshd の exec。os/kernel/rexec.c）。シェルがプロンプトで入力を待つ間に

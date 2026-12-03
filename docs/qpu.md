@@ -1,0 +1,79 @@
+# GPU（QPU）で計算する
+
+Zero 2 W の GPU（VideoCore IV）には、QPU という計算用のプロセッサが 12 個あります。1 個の QPU は 1 命令で 16 個の値をまとめて計算します（16 要素の SIMD）。Monocs では、QPU のアセンブリを書き、C のプログラムから動かせます（2026-12-04）。
+
+**Zero 2 W のための関数です。** Monocs の約束（C の規格と約束した関数だけを使ったコードは、ほかのハードウェアでもそのまま動く）の外にあります。QPU はこの GPU にしかありません。
+
+## 何に向くか
+
+実機（Zero 2 W、1000MHz）で測った数字です。
+
+| 計算 | QPU 12 個 | ARM 1 コア（slimcc） |
+|---|---|---|
+| マンデルブロ集合 640×480、最大 256 回（`samples/qpu_mandel.c`） | 23 ms | 483 ms（約 21 倍） |
+| float の配列 78 万個に `x * 2 + 1`（`samples/qpu_vec.c`） | 11 ms | 10 ms |
+
+- **向く**: 値ごとの計算が多く、メモリの読み書きが少ないもの（繰り返しの多い計算、画像の 1 画素ごとの計算、多くの値の同じ式）。
+- **向かない**: 読んで少し計算して書くだけのもの。メモリの速さで決まり、ARM と変わりません。
+- QPU の float は ARM と丸めが少し違います。マンデルブロ集合の例では、境界の 0.6% の画素で繰り返しの数が違いました。
+
+## 使い方
+
+```c
+#include <monocs_qpu.h>          // run -lqpu prog.c、cc -lqpu …
+
+int n = qpu_open();              // 電源を入れる。QPU の数（12）。-1 は使えない（ほかのプログラムが使っている、QEMU など）
+QpuProgram *p = qpu_assemble(src);         // アセンブリを組み立てる。失敗は NULL と qpu_error()（"line 3: ..."）
+float *buf = qpu_alloc(16 * sizeof(float));   // GPU と共有するメモリ
+uint32_t unif[2] = { qpu_bus(buf), qpu_float(1.5f) };   // ユニフォーム: QPU が unif で順に読む値
+qpu_execute(p, 1, unif, 2, 1000);          // QPU 1 個で動かし、終わるまで待つ（最大 1000 ms）
+qpu_close();
+```
+
+- `qpu_execute(p, nqpu, uniforms, nunif, timeout_ms)` は、nqpu 個の QPU で同じプログラムを動かします。q 番目の QPU は `uniforms[q * nunif]` から nunif 個を読みます。
+- GPU に渡す番地は `qpu_bus(ポインタ)`、float の値は `qpu_float(f)` でユニフォームに入れます。
+- `qpu_alloc` のメモリは、`qpu_execute` の前後で ARM のキャッシュと合わせます。ふつうの `malloc` のメモリは GPU に渡せません。
+- 同時に使えるのは 1 つのプログラムだけです。プログラムが終わると（Ctrl-C でも）電源を切り、動いたままの QPU も止まります。
+- アセンブリはファイルからも読めます: `qpu_assemble_file("prog.qasm")`。
+
+## アセンブリの書き方
+
+1 行に 1 つの命令です。`#` か `//` から後は注釈、`名前:` はラベルです。全体の一覧は `/usr/lib/qpu/monocs_qpu.h` の冒頭にあります。
+
+```
+mov ra0, unif                  # ユニフォームを 1 つ読む
+mov r1, elem_num               # 要素の番号 0..15
+itof r1, r1                    # 整数 → float
+fmul r0, r1, ra3 ; mov rb2, 1  # add の側と mul の側を ; で並べる（1 命令で 2 つ）
+fsub.setf -, r2, 4.0           # 結果を捨て、印（Z・N・C）だけ更新
+fadd.ifn ra9, r0, ra8          # 印 N が立っている要素だけ書く
+ldi r2, 0x80904000             # 32 ビットの値（小さな即値に入らないとき）
+sub.setf ra12, ra12, 1
+brr.anynz -, loop              # どれかの要素が 0 でなければ loop へ（後ろの 3 命令は必ず実行される）
+nop
+nop
+nop
+nop ; thrend                   # 終わり（その後に nop を 2 つ）
+nop
+nop
+```
+
+- **レジスタ**: アキュムレーター `r0`〜`r5`（r4 は読むだけ、SFU・TMU の結果）と、regfile `ra0`〜`ra31`・`rb0`〜`rb31`。各 QPU が別々に持ちます。
+- **1 命令の決まり**: regfile は A（ra）から 1 つ、B（rb）から 1 つまでしか読めません（同じものは何度でも）。小さな即値は B の枠を使います。前の命令が書いた ra・rb は、すぐ次の命令では読めません。どちらもアセンブラが誤りにします。
+- **小さな即値**: 整数 -16..15、float は 1.0 2.0 4.0 … 128.0 と 1/256 … 0.5。float の演算には `1.0` のように小数点を付けて書きます（`1` は整数の 1 のビット）。それ以外は `ldi`。
+- **条件**: `.ifz .ifnz .ifn .ifnn .ifc .ifnc`。分岐の条件は 16 要素全体について `.allz .anyz .allnz .anynz .alln .anyn .allnn .anynn .allc .anyc .allnc .anync`。
+- **メモリの読み書き**は VPM（GPU の中の 12KB のメモリ）と DMA を通します。決まった手順なので、`samples/qpu_vec.c` を写して使うのが早道です。
+  - 読む: `vr_setup` に DMA の読み込みの設定、`vr_addr` に番地、`vr_wait` を読んで待つ。次に `vr_setup` に VPM の読み出しの設定をして（3 命令以上あけて）`vpm` を読む。
+  - 書く: `vw_setup` に VPM の書き込みの設定をして `vpm` に書く。次に `vw_setup` に DMA の書き出しの設定、`vw_addr` に番地、`vw_wait` を読んで待つ。
+  - VPM の行は QPU ごとに分けます（`qpu_num` を行の番号にする）。
+- **SFU**（1/x、1/√x、2^x、log2）: `sfu_recip` などに書くと、2 命令後に `r4` に結果が出ます。
+
+詳しい命令の形式は、Broadcom の「VideoCore IV 3D Architecture Reference Guide」（VideoCoreIV-AG100-R、2013）にあります。
+
+## しくみ
+
+- 電源はメールボックスのタグ 0x30012 で入れます（raspberrypi/userland の hello_fft の mailbox.c による。ファームウェアの公式の一覧にはない）。
+- 実行は V3D のレジスタ（0x3FC00000）から直接行います: SRQUL・SRQUA・SRQPC に QPU ごとの要求を入れ、SRQCS の「終わった数」を待ちます（hello_fft の gpu_fft_base_exec_direct と同じ手順）。OS の関数 `monocs_qpu_open`・`close`・`execute`（os/kernel/qpu.c）。
+- メモリは ARM の RAM をそのまま使います。GPU からの番地はキャッシュを通らない別名（物理アドレス | 0xC0000000）です。
+- アセンブラ（`lib/qpu/qpu_asm.c`）は Monocs の中で動く C で、Linux でも試せます（`sh tools/qpu/test.sh`）。
+- シェルの `qputest [N]`（開発用）は、カーネルの中で手で組み立てた小さなプログラムを N 個の QPU で動かして確かめます。
