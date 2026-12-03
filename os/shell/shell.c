@@ -40,6 +40,7 @@
 #include "../libc/console.h"
 #include "../kernel/app.h"
 #include "../kernel/sandbox.h"
+#include "../kernel/qpu.h"
 int sandbox_cmd(int argc, char **argv);    // os/slimcc/sandbox_cmd.c
 int cweb_cmd(int argc, char **argv);       // os/slimcc/cweb_cmd.c
 #include "../kernel/lock.h"
@@ -365,6 +366,12 @@ static int sdtest_hs_fn(void *arg)
 
 // SDHOST のドライバを、区画の外の空いているセクタで試す（os/drivers/sd_test.c）。
 // sdtest hs [N]: High Speed（50MHz）を、SDHOST のまま区画の最後の空きクラスタで試す
+// qputest [N]（2026-12-03。開発用）: GPU の QPU を N 個動かして、書き出した値を確かめる（os/kernel/qpu.c）
+static int cmd_qputest(int argc, char **argv)
+{
+    return qpu_selftest(argc > 1 ? atoi(argv[1]) : 1);
+}
+
 // sbtest（2026-11-26。開発用）: サンドボックス（os/kernel/sandbox.c）の段階 2 を試す。小さな機械語を EL0 で動かし、
 // 終わる・OS のメモリ・OS のコード・周辺機器・特権の命令・自分のコードへの書き込み・回り続ける（時間の上限）で戻るか
 static int cmd_sbtest(int, char **)
@@ -1139,6 +1146,7 @@ static const struct {
     { "recv",     cmd_recv,     H_DEV, "recv PATH SIZE CRC32 [BLOCK]", "ファイルを受け取る（nos.py が使う）", nullptr },
     { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },
     { "sbtest",   cmd_sbtest,   H_DEV, "sbtest", "サンドボックスの試験", nullptr },
+    { "qputest",  cmd_qputest,  H_DEV, "qputest [N]", "GPU の QPU の試験", nullptr },
     { "sdtest",   cmd_sdtest,   H_DEV, "sdtest [N] | sdtest hs [N]", "SD カードのドライバの試験",
       "hs: 50MHz を、区画の最後の空きクラスタで試す" },
 };
