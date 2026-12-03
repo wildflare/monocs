@@ -894,9 +894,26 @@ char *dlerror(void)
     return (char *)e;
 }
 
+// 細かい時計（CNTPCT_EL0。実機 19.2MHz = 52ns 刻み）とナノ秒の変換（2026-12-03。前の CLOCK_MONOTONIC はマイクロ秒刻み）
+static uint64_t ns_of_count(uint64_t c)
+{
+    uint64_t f = timer_freq();
+    return c / f * 1000000000ull + c % f * 1000000000ull / f;
+}
+
+static uint64_t count_of_ns(uint64_t ns)     // 切り上げ（早く起きないように）
+{
+    uint64_t f = timer_freq();
+    return ns / 1000000000ull * f + (ns % 1000000000ull * f + 999999999ull) / 1000000000ull;
+}
+
+static bool clock_is_monotonic(clockid_t id)
+{
+    return id == CLOCK_MONOTONIC || id == CLOCK_MONOTONIC_RAW || id == CLOCK_MONOTONIC_COARSE;
+}
+
 int clock_gettime(clockid_t clock_id, struct timespec *tp)
 {
-    uint64_t us = timer_now_us();
     if (clock_id == CLOCK_REALTIME) {
         struct timeval tv;
         gettimeofday(&tv, nullptr);     // os/libc/syscalls.c（RTC がないので起動を 2026-01-01 とする）
@@ -904,12 +921,30 @@ int clock_gettime(clockid_t clock_id, struct timespec *tp)
         tp->tv_nsec = tv.tv_usec * 1000;
         return 0;
     }
-    if (clock_id != CLOCK_MONOTONIC && clock_id != CLOCK_MONOTONIC_RAW && clock_id != CLOCK_MONOTONIC_COARSE) {
+    if (!clock_is_monotonic(clock_id)) {
         errno = EINVAL;
         return -1;
     }
-    tp->tv_sec = (time_t)(us / 1000000);
-    tp->tv_nsec = (long)(us % 1000000) * 1000;
+    uint64_t ns = ns_of_count(timer_count());
+    tp->tv_sec = (time_t)(ns / 1000000000ull);
+    tp->tv_nsec = (long)(ns % 1000000000ull);
+    return 0;
+}
+
+// 刻みの細かさ: CLOCK_MONOTONIC は時計の 1 刻み（実機 53ns に切り上げ）、CLOCK_REALTIME はマイクロ秒（gettimeofday）
+int clock_getres(clockid_t clock_id, struct timespec *res)
+{
+    long ns;
+    if (clock_is_monotonic(clock_id))
+        ns = (long)((1000000000ull + timer_freq() - 1) / timer_freq());
+    else if (clock_id == CLOCK_REALTIME)
+        ns = 1000;
+    else {
+        errno = EINVAL;
+        return -1;
+    }
+    if (res)
+        *res = (struct timespec){0, ns};
     return 0;
 }
 
@@ -941,35 +976,92 @@ int usleep(useconds_t us)
     return 0;
 }
 
+// 時計の値 end（timer_count）まで待つ。0 か、シグナルの関数が呼ばれたら EINTR（Linux と同じ。os/libc/signal.c）。
+// 1 ティック（10ms）より長く残っていれば、次の割り込みまで眠る（cpu_idle がシグナルを渡す。コア 1〜3 では
+// 何もしないので回る）。残りは時計を見て回る（起きる時刻の精度のため。2026-12-03 から時計の刻みで。前はマイクロ秒）
+static int sleep_until_count(uint64_t end)
+{
+    uint32_t sigs = signal_delivered();
+    uint64_t tick = timer_freq() / TIMER_HZ;
+    for (;;) {
+        uint64_t now = timer_count();
+        if (now >= end)
+            return 0;
+        if (end - now > tick)
+            cpu_idle();
+        else
+            while (timer_count() < end)
+                ;
+        if (signal_delivered() != sigs)
+            return EINTR;
+    }
+}
+
+static bool timespec_ok(const struct timespec *t)
+{
+    return t->tv_nsec >= 0 && t->tv_nsec < 1000000000L;
+}
+
+static uint64_t timespec_ns(const struct timespec *t)
+{
+    return (uint64_t)t->tv_sec * 1000000000ull + (uint64_t)t->tv_nsec;
+}
+
+// 残りの時間を rem に
+static void set_rem(struct timespec *rem, uint64_t end)
+{
+    if (!rem)
+        return;
+    uint64_t now = timer_count();
+    uint64_t left = now < end ? ns_of_count(end - now) : 0;
+    *rem = (struct timespec){(time_t)(left / 1000000000ull), (long)(left % 1000000000ull)};
+}
+
 int nanosleep(const struct timespec *req, struct timespec *rem)
 {
-    if (req->tv_sec < 0 || req->tv_nsec < 0 || req->tv_nsec >= 1000000000L) {
+    if (req->tv_sec < 0 || !timespec_ok(req)) {
         errno = EINVAL;
         return -1;
     }
-    // シグナルの関数が呼ばれたら、残りの時間を返して早く戻る（-1、EINTR。Linux と同じ。os/libc/signal.c）
-    uint64_t end = timer_now_us() + (uint64_t)req->tv_sec * 1000000 + (uint64_t)(req->tv_nsec + 999) / 1000;
-    uint32_t sigs = signal_delivered();
-    for (;;) {
-        uint64_t now = timer_now_us();
-        if (now >= end)
-            break;
-        // 1 ティック（10ms）より長く残っていれば、次の割り込みまで眠る（cpu_idle がシグナルを渡す）。残りは
-        // timer_delay_us（1 ティックより短い待ちは眠らずに回る）
-        if (end - now > 1000000 / TIMER_HZ)
-            cpu_idle();
-        else
-            timer_delay_us(end - now);
-        if (signal_delivered() != sigs) {
-            now = timer_now_us();
-            uint64_t left = now < end ? end - now : 0;
-            if (rem)
-                *rem = (struct timespec){(time_t)(left / 1000000), (long)(left % 1000000) * 1000};
-            errno = EINTR;
-            return -1;
-        }
+    uint64_t end = timer_count() + count_of_ns(timespec_ns(req));
+    if (sleep_until_count(end)) {
+        set_rem(rem, end);
+        errno = EINTR;
+        return -1;
     }
     if (rem)
         *rem = (struct timespec){0};
     return 0;
+}
+
+// clock_nanosleep（2026-12-03。POSIX。cyclictest などが TIMER_ABSTIME で決まった時刻まで眠るのに使う）。
+// 戻り値は誤りの番号（errno は変えない。POSIX と同じ）。CLOCK_MONOTONIC と CLOCK_REALTIME
+int clock_nanosleep(clockid_t clock_id, int flags, const struct timespec *req, struct timespec *rem)
+{
+    if (!timespec_ok(req))
+        return EINVAL;
+    if (!clock_is_monotonic(clock_id) && clock_id != CLOCK_REALTIME)
+        return clock_id == CLOCK_PROCESS_CPUTIME_ID ? ENOTSUP : EINVAL;
+    uint64_t now = timer_count(), end;
+    if (flags & TIMER_ABSTIME) {
+        if (req->tv_sec < 0)
+            return 0;               // もう過ぎている
+        if (clock_is_monotonic(clock_id)) {
+            end = count_of_ns(timespec_ns(req));    // CLOCK_MONOTONIC は時計の値そのもの（ns_of_count）
+        } else {
+            struct timespec cur;    // CLOCK_REALTIME: 今の日時との差
+            clock_gettime(CLOCK_REALTIME, &cur);
+            now = timer_count();
+            uint64_t want = timespec_ns(req), have = timespec_ns(&cur);
+            end = want <= have ? now : now + count_of_ns(want - have);
+        }
+    } else {
+        if (req->tv_sec < 0)
+            return EINVAL;
+        end = now + count_of_ns(timespec_ns(req));
+    }
+    int e = sleep_until_count(end);
+    if (e && !(flags & TIMER_ABSTIME))
+        set_rem(rem, end);
+    return e;
 }

@@ -192,3 +192,30 @@ void mman_close_owner(int owner)
         free(p);
     }
 }
+
+// mlock・mlockall（2026-12-03）: ページングがない（メモリはいつも RAM にある）ので、何もしない。Linux の
+// リアルタイムのプログラム（cyclictest など）が呼ぶ
+int mlock(const void *addr, size_t len)
+{
+    (void)addr;
+    (void)len;
+    return 0;
+}
+
+int munlock(const void *addr, size_t len)
+{
+    (void)addr;
+    (void)len;
+    return 0;
+}
+
+int mlockall(int flags)
+{
+    (void)flags;
+    return 0;
+}
+
+int munlockall(void)
+{
+    return 0;
+}

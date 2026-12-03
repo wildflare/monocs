@@ -115,6 +115,9 @@ int pthread_setcancelstate(int state, int *old);
 int pthread_setcanceltype(int type, int *old);
 void pthread_testcancel(void);
 int pthread_setname_np(pthread_t thread, const char *name);
+// 優先度（受け付けて覚えるだけ。Monocs のスレッドはコアを 1 つまるごと持ち、割り込まれないので効き目はない）
+int pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *param);
+int pthread_getschedparam(pthread_t thread, int *policy, struct sched_param *param);
 int pthread_getname_np(pthread_t thread, char *name, size_t len);
 
 // シグナル（Linux では signal.h。picolibc の signal.h にないのでここで）

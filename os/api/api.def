@@ -69,7 +69,7 @@ API(mkdir) API(chdir) API(getcwd) API(stat) API(fstat) API(isatty)
 API(opendir) API(readdir) API(closedir)
 
 // POSIX（os/libc/posix.c。Monocs にプロセスはないので getpid・kill・popen は形だけ）、locale.h、wchar.h
-API(access) API(lstat) API(realpath) API(utime) API(statvfs) API(clock_gettime) API(clock_settime) API(settimeofday) API(nanosleep) API(getentropy)
+API(access) API(lstat) API(realpath) API(utime) API(statvfs) API(clock_gettime) API(clock_getres) API(clock_nanosleep) API(clock_settime) API(settimeofday) API(nanosleep) API(getentropy)
 API(getpid) API(kill) API(popen) API(pclose)
 // シグナル（os/libc/signal.c）。sigemptyset などは signal.h のインライン関数
 API(signal) API(sigaction) API(raise) API(sigprocmask) API(sigpending) API(sigsuspend) API(pause) API(psignal)
@@ -187,7 +187,7 @@ API(pthread_rwlock_init) API(pthread_rwlock_destroy) API(pthread_rwlock_rdlock) 
 API(pthread_rwlock_wrlock) API(pthread_rwlock_trywrlock) API(pthread_rwlock_unlock)
 API(pthread_barrier_init) API(pthread_barrier_destroy) API(pthread_barrier_wait)
 API(pthread_spin_init) API(pthread_spin_destroy) API(pthread_spin_lock) API(pthread_spin_trylock) API(pthread_spin_unlock)
-API(sched_yield) API(sysconf)
+API(sched_yield) API_EXT(sched_get_priority_max) API_EXT(sched_get_priority_min) API_EXT(sched_setscheduler) API_EXT(sched_getscheduler) API_EXT(sched_setparam) API_EXT(sched_getparam) API(pthread_setschedparam) API(pthread_getschedparam) API_EXT(mlock) API_EXT(munlock) API_EXT(mlockall) API_EXT(munlockall) API(sysconf)
 // OpenMP（os/libc/omp.c。-fopenmp でコンパイルしたコードが呼ぶ __monocs_omp_* と、omp.h の関数）
 API(__monocs_omp_parallel) API(__monocs_omp_trip) API(__monocs_omp_loop_init) API(__monocs_omp_loop_next)
 API(__monocs_omp_loop_end) API(__monocs_omp_barrier) API(__monocs_omp_single) API(__monocs_omp_lock) API(__monocs_omp_unlock)

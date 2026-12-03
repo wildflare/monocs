@@ -23,6 +23,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
+#include <sched.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <dlfcn.h>
 #include <pwd.h>
@@ -536,5 +538,39 @@ int main(int argc, char **argv)
     }
     struct passwd *pw = getpwuid(0);
     printf("getpwuid %s %s\n", pw ? pw->pw_name : "-", pw ? pw->pw_dir : "-");
+    {   // 時計と眠る（2026-12-03）: clock_getres・clock_nanosleep・sched の優先度の範囲（root でなくても決まるもの）
+        struct timespec res, t0, t1;
+        int g = clock_getres(CLOCK_MONOTONIC, &res);
+        int gbad = clock_getres(12345, &res) == -1 && errno == EINVAL;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        int r1 = clock_nanosleep(CLOCK_MONOTONIC, 0, &(struct timespec){0, 2000000}, NULL);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        long long el = (t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec);
+        struct timespec until = t1;
+        until.tv_nsec += 3000000;
+        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+        int r2 = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, NULL);
+        struct timespec t2;
+        clock_gettime(CLOCK_MONOTONIC, &t2);
+        int after = t2.tv_sec > until.tv_sec || (t2.tv_sec == until.tv_sec && t2.tv_nsec >= until.tv_nsec);
+        int r3 = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &(struct timespec){0, 0}, NULL);   // 過ぎた時刻
+        int r4 = clock_nanosleep(CLOCK_MONOTONIC, 0, &(struct timespec){0, 1000000000}, NULL);    // tv_nsec が範囲の外
+        int r5 = clock_nanosleep(CLOCK_REALTIME, 0, &(struct timespec){0, 1000000}, NULL);
+        int prio = sched_get_priority_max(SCHED_FIFO), pmin = sched_get_priority_min(SCHED_RR),
+            pother = sched_get_priority_max(SCHED_OTHER), pbad = sched_get_priority_max(1234) == -1 && errno == EINVAL;
+        int pol = sched_getscheduler(0);
+        struct sched_param sp = {.sched_priority = 0};
+        int sp0 = sched_setscheduler(0, SCHED_OTHER, &sp);
+        sp.sched_priority = 5;
+        int sp5 = sched_setscheduler(0, SCHED_OTHER, &sp) == -1 && errno == EINVAL;
+        int tp, tpol;
+        struct sched_param tsp;
+        tp = pthread_getschedparam(pthread_self(), &tpol, &tsp);
+        printf("clock getres %d %d fine %d bad %d nanosleep %d %d abs %d %d past %d einval %d realtime %d\n", g,
+               res.tv_sec == 0 && res.tv_nsec > 0, res.tv_nsec <= 1000, gbad, r1, el >= 2000000, r2, after, r3,
+               r4 == EINVAL, r5);
+        printf("sched max %d min %d other %d bad %d policy %d set %d bad %d pthread %d %d %d\n", prio, pmin, pother, pbad,
+               pol, sp0, sp5, tp, tpol, tsp.sched_priority);
+    }
     return 0;
 }

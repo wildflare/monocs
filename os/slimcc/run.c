@@ -88,7 +88,8 @@ static int compare_names(const void *a, const void *b)
 // アプリに渡す定義。_POSIX_MONOTONIC_CLOCK は「CLOCK_MONOTONIC がある」の印で、本来は OS（unistd.h）が決める。
 // picolibc は RTEMS のときしか定義せず、time.h が CLOCK_MONOTONIC を隠すので、Monocs（os/libc/posix.c の
 // clock_gettime）が持つことをここで知らせる。picolibc・カーネルのビルド（slimcc コマンド）には渡さない
-// _POSIX_THREADS は pthread がある印（os/libc/pthread.c）。_SC_NPROCESSORS_* などは picolibc の unistd.h にないので
+// _POSIX_THREADS は pthread がある印（os/libc/pthread.c）。_POSIX_PRIORITY_SCHEDULING は sched_setscheduler などがある印
+// （2026-12-03。picolibc の sched.h がこれで宣言を隠す。中身は os/libc/pthread.c。受け付けて覚えるだけ）。_SC_NPROCESSORS_* などは picolibc の unistd.h にないので
 // ここで渡す（値は os/libc/syscalls.c の sysconf と同じ）
 // コンパイルがメモリを多く使った（cc/libslimcc.c が SLIMCC_MEM_REPORT 以上のとき呼ぶ）: dmesg に残す（2026-11-20。vim の
 // regexp.c の 1 つの関数が中間表現で 240MB を使い、3 コアで同時にコンパイルしてヒープが尽きた。どこが重いかを残す）
@@ -99,6 +100,7 @@ void slimcc_mem_report(const char *path, size_t zone_bytes, const char *big_fn, 
 }
 
 static const char *const app_defines[] = {"_POSIX_MONOTONIC_CLOCK=200112L", "_POSIX_THREADS=200809L",
+                                          "_POSIX_PRIORITY_SCHEDULING=200809L",
                                           "_SC_NPROCESSORS_CONF=1000", "_SC_NPROCESSORS_ONLN=1001",
                                           "_SC_PHYS_PAGES=1002", "_SC_AVPHYS_PAGES=1003",
                                           // tmpnam の名前の大きさと置き場所（Linux の glibc と同じ。picolibc は 8 と ""。

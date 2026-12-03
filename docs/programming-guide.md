@@ -228,7 +228,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **stdlib**: `malloc` `calloc` `realloc` `free`、`atoi` 系、`strto*`（`strtold` まで）、`abs` 系、`div` 系、`qsort` `bsearch` `rand` `srand`、`exit` `_Exit` `abort` `atexit`（32 個まで） `getenv`
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
 - **ctype**、**math**（double・float・一部の long double）、`isnan` などのマクロ
-- **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_settime` `settimeofday` `nanosleep`
+- **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_getres` `clock_settime` `settimeofday` `nanosleep` `clock_nanosleep`
 - **ファイル**: `open` `close` `read` `write` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）
 - **プログラムの実行**: `system`（→ 6.4）
 - **形だけのもの**: `getpid`（動かすたびに変わる番号）、`kill`（今のアプリにだけ送れる。→ 6.5）
@@ -518,7 +518,7 @@ int main(void)
 
 Linux と同じ書き方で、空いたコアを使える。スケジューラはないので、**スレッド 1 つに空いたコアを 1 つまるごと渡す**。
 - 同時に動かせるスレッドは、空いたコアの数（サービスがあるとコア 1・2 の 2 つ）まで。それより多く作ると `pthread_create` が `EAGAIN`。終わったスレッドのコアは、また使える。`sysconf(_SC_NPROCESSORS_ONLN)`・`get_nprocs()`（`<sys/sysinfo.h>`）はコア 0 を含むコアの数（3）なので、「コアの数 − 1 本のスレッド + main」で分けるとちょうど埋まる（例: `samples/primes_pthread.c`。実機で 3 スレッド 497ms、`primes_mc.c` と同じ）。「コアの数だけスレッドを作って main は待つ」プログラムは、最後の 1 本が EAGAIN になる。
-- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate。stacksize は覚えるだけで、スタックはコアごとに 8MB）、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`。ない: `pthread_cancel`（ENOSYS）、優先度、アプリが定義する `_Thread_local`・`__thread` の変数（→ 4.2）。
+- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate。stacksize は覚えるだけで、スタックはコアごとに 8MB）、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: スレッドはコアを 1 つまるごと持ち、割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）、アプリが定義する `_Thread_local`・`__thread` の変数（→ 4.2）。
 - 待つ関数（mutex・条件変数・join など）は、コアを wfe で眠らせて待つ。条件変数の signal は、待っているもの全部を起こす（POSIX が認める「余分に起きる」）。
 - スレッドの中の `exit()`・例外（NULL への書き込みなど）は、アプリ全体を終わらせる（Linux と同じ。例外なら `$?` は 139）。main から戻ると、動いているスレッドは止まる。シグナル（Ctrl-C など）は main のスレッドに届く。
 - スレッドの中では system()・popen・curses・`monocs_core_start` は使えない（コア 0 のもの）。サービスからはスレッドを作れない。
@@ -588,9 +588,10 @@ if (h >= 0) {
 ## 12. 時刻と待ち
 
 - `time()`・`clock_gettime(CLOCK_REALTIME)` は日時。Pi 5 から合わせてもらうまでは 2026-01-01 00:00 UTC から数える（`monocs_clock_known()` で合ったかわかる）。合わせるのは SNTP のサービス（起動の直後と 1 時間ごと。Pi 5 に聞き、答えがなければ Wi-Fi の先の pool.ntp.org）と、nos.py がつなぐたび。
-- `clock_gettime(CLOCK_MONOTONIC)`・`timer_now_us()` は起動からの時間（マイクロ秒の精度。戻らない）。時間を測るのはこちら。
+- `clock_gettime(CLOCK_MONOTONIC)` は起動からの時間（時計の刻み 52ns の精度。`clock_getres` で 53ns。戻らない。2026-12-03 まではマイクロ秒）。`timer_now_us()` はマイクロ秒。時間を測るのはこちら。
 - `localtime` は TZ（既定は JST、`date -z +0900` で変える）。
-- 待つ: `nanosleep`・`timer_delay_us(us)`。コア 0 では 10ms（1 ティック）より長い分は眠り、残りは回って待つ。コア 1〜3 ではずっと回って待つ。
+- 待つ: `nanosleep`・`clock_nanosleep`（`TIMER_ABSTIME` で決まった時刻まで。CLOCK_MONOTONIC・CLOCK_REALTIME）・`timer_delay_us(us)`。コア 0 では 10ms（1 ティック）より長い分は眠り、残りは時計を見て回って待つ。コア 1〜3 ではずっと回って待つ。
+- 起きる時刻の精度（2026-12-03、実機、`tools/timing/latency.c` で 1ms ごと 30 秒）: pthread のスレッド（コア 1・2）は、Wi-Fi で大きなファイルを受けている間も遅れが最大 0.1µs。main（コア 0）は何もしていなければほとんど 1µs 未満（最大 約 60µs）だが、割り込み（Wi-Fi の受信など）を受けるので、通信が多いと数 ms 遅れることがある。決まった間隔で GPIO を動かすなど、時間に厳しいものはスレッドで動かす。
 - タイマーの割り込みは 100Hz（`timer_ticks()`）。
 
 ---
