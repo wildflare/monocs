@@ -5,6 +5,9 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include <monocs.h>
 #include <monocs_gpio.h>
 
@@ -184,4 +187,51 @@ int pwm_get(int pin, double *freq_hz, double *duty)
     if (duty)
         *duty = range ? (double)(data > range ? range : data) / range : 0;
     return on;
+}
+
+// ---- 名前で選ぶ形 ----
+
+struct pwm_channel {
+    int pin;
+};
+
+pwm_channel *pwm_open(const char *name)
+{
+    static const struct { const char *name; int pin; } pins[] = {
+        {"GPIO12", 12}, {"GPIO13", 13}, {"GPIO18", 18}, {"GPIO19", 19}};
+    for (size_t i = 0; name && i < sizeof pins / sizeof pins[0]; i++)
+        if (!strcasecmp(name, pins[i].name)) {
+            pwm_channel *c = malloc(sizeof *c);
+            if (c)
+                c->pin = pins[i].pin;
+            return c;
+        }
+    errno = ENOENT;
+    return nullptr;
+}
+
+int pwm_set_period(pwm_channel *c, uint64_t period_ns, uint64_t duty_ns)
+{
+    if (!c) {
+        errno = EINVAL;
+        return -1;
+    }
+    return pwm_set_ns(c->pin, period_ns, duty_ns);
+}
+
+int pwm_servo_us(pwm_channel *c, int pulse_us)
+{
+    if (!c) {
+        errno = EINVAL;
+        return -1;
+    }
+    return pwm_servo(c->pin, pulse_us);
+}
+
+void pwm_close(pwm_channel *c)
+{
+    if (!c)
+        return;
+    pwm_off(c->pin);
+    free(c);
 }

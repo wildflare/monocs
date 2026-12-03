@@ -646,14 +646,19 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 - アプリも EL1 なので、周辺機器のレジスタ（`0x3F000000` から。GPIO は `0x3F200000`）を直接読み書きできる。`volatile` のポインタで 32 ビットずつ触る。
 - OS が使っているもの（UART、USB、SD、タイマー、割り込み、メールボックス、LED）は触らないこと。壊れたら `reboot`（効かなければ電源を入れ直す）。
 - LED は `led_set(on)` を使う（アプリが終わると OS の点滅に戻る）。
-- **GPIO** は共有のライブラリ `/usr/lib/gpio`（`-lgpio`、`#include <monocs_gpio.h>`。2026-11-16）を使う:
+- **ピン・バスは名前で選ぶ**（2026-12-04。ふつうの書き方）: GPIO・I2C・PWM は、ピンやバスを名前（`"GPIO17"`、`"i2c-1"`）で開いて、返る手（`gpio_line *` など。`FILE *` と同じ使い方）で読み書きする。ほかのハードウェアの Monocs に移っても、名前を変えるだけで同じに動く（名前はプログラムの頭に `#define` で置くか、引数で受けるとよい）。下の番号で指定する関数は「Zero 2 W のための書き方」で、いつか外す。
+  - GPIO: `gpio_line *l = gpio_open("GPIO17", GPIO_OUTPUT)`（出力は Low で始まる）、`gpio_open("GPIO27", GPIO_INPUT | GPIO_PULL_UP)`、`gpio_set(l, 0/1)`、`gpio_get(l)`、`gpio_wait(l, GPIO_EDGE_FALLING, timeout_ms)`、`gpio_close(l)`（入力に戻す）、`gpio_line_name(i)`（使える名前の一覧。終わりは NULL）。失敗は NULL で、errno は ENOENT（ない名前）・EBUSY（OS が使っている）・EINVAL。
+  - I2C: `i2c_device *d = i2c_device_open(NULL, 0x76, 400000)`（NULL はその基板のふつうのバス。Zero 2 W では "i2c-1"）、`i2c_device_read_reg(d, reg)`・`i2c_device_read_regs(d, reg, buf, len)`・`i2c_device_write_reg`・`i2c_device_write_regs`・`i2c_device_write`・`i2c_device_read`、`i2c_device_close`、`i2c_bus_probe(bus, addr)`、`i2c_bus_name(i)`。
+  - PWM: `pwm_channel *c = pwm_open("GPIO18")`、`pwm_set_period(c, period_ns, duty_ns)`、`pwm_servo_us(c, us)`、`pwm_close(c)`（止める）。
+  - 確かめる: `tools/test/device/named.c`（何もつながない実機。compat_dev.sh の 8）。
+- **GPIO**（Zero 2 W のための書き方。BCM の番号で）は共有のライブラリ `/usr/lib/gpio`（`-lgpio`、`#include <monocs_gpio.h>`。2026-11-16）を使う:
   - `gpio_mode(pin, GPIO_IN / GPIO_OUT / GPIO_ALT0〜5)`、`gpio_pull(pin, GPIO_PULL_OFF / DOWN / UP)`、`gpio_write(pin, 0/1)`、`gpio_read(pin)`、`gpio_toggle`、`gpio_read_all()`・`gpio_write_mask(mask, value)`（GPIO0〜31 をまとめて）、`gpio_get_mode`、`gpio_pin_ok`。
   - `gpio_wait_edge(pin, GPIO_EDGE_RISING / FALLING / BOTH, timeout_ms)`: 起きたエッジ（RISING・FALLING）か 0（時間切れ）。ピンのエッジの印（GPEDS）で拾うので、待つ間の短いパルスも落とさない。待つ間は CPU を使い続ける（Ctrl-C で止まる）。割り込みは使わない。
   - 番号は BCM の GPIO の番号（ヘッダーの 11 番 = GPIO17。`pinctrl -p get` で対応がわかる）。変えられるのは GPIO0〜27 のうち、コンソールの UART（14・15）を除くもの（ほかは -1、errno は EBUSY・EINVAL）。読むのは 0〜53 のどれでも。
   - 設定はアプリが終わっても残る（Linux の pinctrl・pigpio と同じ）。プルは読み出せない（BCM2837 にその仕組みがない）。電源を入れたときは全部入力で、GPIO0〜8 はプルアップ、9〜27 はプルダウン。
   - 例: `samples/gpio_blink.c`（`cc -o blink -lgpio /usr/share/samples/gpio_blink.c && ./blink`。LED の点滅、ボタンで止める）。3.3V、ピンあたり 16mA まで。5V をつながない。
   - シェルの **`pinctrl`**（/usr/bin。Raspberry Pi OS の pinctrl と同じ書き方）: `pinctrl get [GPIO]`、`pinctrl set 17 op dh`、`pinctrl set 27 ip pu`、`pinctrl lev 27`、`pinctrl funcs 18`、`pinctrl poll 27`（変わるたびに 1 行）、`-p`（ヘッダーのピンの番号）、`-e`（set の後に状態を出す）。プルの欄はいつも `--`。Pi 5 からは `nos.py cmd 'pinctrl set 17 op dh'`。
-- **I2C** は共有のライブラリ `/usr/lib/i2c`（`-li2c`、`#include <monocs_i2c.h>`。2026-11-16。中で /usr/lib/gpio を使う）:
+- **I2C**（Zero 2 W のための書き方。バスの番号で）は共有のライブラリ `/usr/lib/i2c`（`-li2c`、`#include <monocs_i2c.h>`。2026-11-16。中で /usr/lib/gpio を使う）:
   - バス 1 = GPIO2（SDA、ヘッダーの 3 番）・GPIO3（SCL、5 番）。基板に 1.8kΩ のプルアップがある。バス 0 = GPIO0・1（27・28 番。HAT の ID の EEPROM 用で、基板のプルアップがない。外に付ける）。
   - `i2c_open(bus, hz)`（省くと最初に使うときに 100kHz で開く）、`i2c_read_reg(bus, addr, reg)`・`i2c_write_reg`・`i2c_read_regs(bus, addr, reg, buf, len)`・`i2c_write_regs`、`i2c_write`・`i2c_read`、`i2c_write_read`（リピーテッドスタート。書くのは 16 バイトまで）、`i2c_probe`、`i2c_close`。失敗は -1 で、errno は ENXIO（応答がない）・ETIMEDOUT・EINVAL・EIO。
   - BCM2835 の I2C は、相手のクロックストレッチ（SCL の引き伸ばし）を正しく扱えない（ハードウェアの誤り。Linux の Raspberry Pi でも同じ）。そういう機器は遅いクロックで。
@@ -670,7 +675,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
   - 送信は呼んだコアで行い、1 バイトの間は割り込みを止める（9600bps で約 1ms）。
   - TX と RX を同じピンにすると、送ったものを自分で受ける（線なしの試験）。電圧は 3.3V（5V の機器の TX を直接つながない）。
   - シェルの **`softuart`**（/usr/bin。Monocs のコマンド）: `softuart [-b BAUD] TX RX`（端末のように使う。Ctrl-] で終わる）、`softuart -b 115200 -x "AT\r\n" -w 500 17 27`（送って、返ってきたものを出して終わる。Pi 5 から nos.py で使える）。
-- **PWM** は共有のライブラリ `/usr/lib/pwm`（`-lpwm`、`#include <monocs_pwm.h>`。2026-11-16。中で /usr/lib/gpio を使う）。ハードウェアが波を出し続ける（CPU を使わない）:
+- **PWM**（Zero 2 W のための書き方。BCM の番号で）は共有のライブラリ `/usr/lib/pwm`（`-lpwm`、`#include <monocs_pwm.h>`。2026-11-16。中で /usr/lib/gpio を使う）。ハードウェアが波を出し続ける（CPU を使わない）:
   - ピン: チャンネル 0 = GPIO12（ヘッダーの 32 番）・18（12 番）、チャンネル 1 = GPIO13（33 番）・19（35 番）。同じチャンネルの 2 本は同じ波になる。
   - `pwm_set(pin, freq_hz, duty)`（duty は 0.0〜1.0。1Hz〜4.8MHz）、`pwm_set_ns(pin, period_ns, duty_ns)`（Linux の /sys/class/pwm と同じ形）、`pwm_servo(pin, pulse_us)`（50Hz）、`pwm_set_polarity`、`pwm_off`（ピンは休みの値の出力にする）、`pwm_get`（今の設定をレジスタから）。
   - PWM のクロックは 9.6MHz（水晶 19.2MHz の 1/2）に決める。細かさは 9.6MHz ÷ 周波数 段（1kHz で 9600 段、20kHz で 480 段）。

@@ -2,6 +2,15 @@
 //
 //   使い方: compile_flags.txt か cc に -lpwm。`#include <monocs_pwm.h>`
 //
+//   ふつうの書き方（ピンを名前で選ぶ）:
+//
+//     pwm_channel *c = pwm_open("GPIO18");
+//     pwm_set_period(c, 1000000, 250000);   // 周期 1ms（1kHz）、High 0.25ms
+//     pwm_servo_us(c, 1500);                // サーボの信号（50Hz、1.5ms のパルス）
+//     pwm_close(c);                         // 止める
+//
+//   Zero 2 W のための書き方（BCM の番号で。いつか外す）:
+//
 //     pwm_set(18, 1000, 0.25);      // GPIO18 に 1kHz・High が 25% の波
 //     pwm_servo(13, 1500);          // GPIO13 にサーボの信号（50Hz、1.5ms のパルス）
 //     pwm_off(18);                  // 止める（ピンは休みの値（Low）の出力のまま）
@@ -20,6 +29,21 @@
 #include <stdint.h>
 
 #define PWM_CLOCK_HZ    9600000
+
+// ---- ふつうの書き方（名前で選ぶ）----
+
+typedef struct pwm_channel pwm_channel;
+
+// PWM を出せるピンを名前（"GPIO18"）で開く。失敗は NULL（errno: ENOENT ない名前・PWM を出せないピン）
+pwm_channel *pwm_open(const char *pin);
+// 周期 period_ns、High の長さ duty_ns（ナノ秒）で出す。0 = 成功
+int pwm_set_period(pwm_channel *c, uint64_t period_ns, uint64_t duty_ns);
+// サーボの信号（50Hz、High が pulse_us マイクロ秒。ふつうは 500〜2500）。0 = 成功
+int pwm_servo_us(pwm_channel *c, int pulse_us);
+// 止めて閉じる（ピンは Low の出力のまま）
+void pwm_close(pwm_channel *c);
+
+// ---- Zero 2 W のための書き方（BCM の番号で）----
 
 // 周波数 freq_hz（1〜4800000）、duty（0.0〜1.0。High の割合）で出す。0 = 成功
 int pwm_set(int pin, double freq_hz, double duty);

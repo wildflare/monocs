@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <monocs.h>
 
 #define GPIO_BASE   0x3F200000UL    // 周辺機器 0x3F000000 + 0x200000（バスアドレス 0x7E200000）
@@ -163,4 +164,102 @@ int gpio_wait_edge(int pin, int edge, int timeout_ms)
     *reg(GPFEN0) &= ~bit;
     *reg(GPEDS0) = bit;
     return got;
+}
+
+// ---- 名前で選ぶ形 ----
+
+struct gpio_line {
+    int pin;
+};
+
+// "GPIO17" → 17（大文字・小文字は問わない）。ない名前は -1
+static int pin_of(const char *name)
+{
+    if (!name || (name[0] | 32) != 'g' || (name[1] | 32) != 'p' || (name[2] | 32) != 'i' || (name[3] | 32) != 'o')
+        return -1;
+    const char *p = name + 4;
+    if (*p < '0' || *p > '9' || (p[0] == '0' && p[1]))
+        return -1;
+    int n = 0;
+    for (; *p >= '0' && *p <= '9'; p++)
+        if ((n = n * 10 + (*p - '0')) > 99)
+            return -1;
+    return *p ? -1 : n;
+}
+
+gpio_line *gpio_open(const char *name, int flags)
+{
+    int pin = pin_of(name);
+    if (pin < 0 || pin > GPIO_PIN_MAX) {
+        errno = ENOENT;
+        return nullptr;
+    }
+    int dir = flags & (GPIO_INPUT | GPIO_OUTPUT), pull = flags & 3;
+    if ((dir != GPIO_INPUT && dir != GPIO_OUTPUT) || (flags & ~(GPIO_INPUT | GPIO_OUTPUT | 3)) || pull == 3 ||
+        (dir == GPIO_OUTPUT && pull)) {
+        errno = EINVAL;
+        return nullptr;
+    }
+    if (check_pin(pin) < 0)
+        return nullptr;
+    gpio_line *l = malloc(sizeof *l);
+    if (!l)
+        return nullptr;
+    l->pin = pin;
+    if (dir == GPIO_OUTPUT) {
+        gpio_write(pin, 0);
+        gpio_mode(pin, GPIO_OUT);
+    } else {
+        gpio_mode(pin, GPIO_IN);
+        if (pull)
+            gpio_pull(pin, pull);
+    }
+    return l;
+}
+
+int gpio_set(gpio_line *l, int value)
+{
+    if (!l) {
+        errno = EINVAL;
+        return -1;
+    }
+    return gpio_write(l->pin, value);
+}
+
+int gpio_get(gpio_line *l)
+{
+    if (!l) {
+        errno = EINVAL;
+        return -1;
+    }
+    return gpio_read(l->pin);
+}
+
+int gpio_wait(gpio_line *l, int edge, int timeout_ms)
+{
+    if (!l) {
+        errno = EINVAL;
+        return -1;
+    }
+    return gpio_wait_edge(l->pin, edge, timeout_ms);
+}
+
+void gpio_close(gpio_line *l)
+{
+    if (!l)
+        return;
+    gpio_mode(l->pin, GPIO_IN);
+    free(l);
+}
+
+const char *gpio_line_name(int i)
+{
+    static const char *const names[] = {"GPIO0",  "GPIO1",  "GPIO2",  "GPIO3",  "GPIO4",  "GPIO5",  "GPIO6",
+                                        "GPIO7",  "GPIO8",  "GPIO9",  "GPIO10", "GPIO11", "GPIO12", "GPIO13",
+                                        "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20",
+                                        "GPIO21", "GPIO22", "GPIO23", "GPIO24", "GPIO25", "GPIO26", "GPIO27"};
+    for (int pin = 0; pin <= GPIO_PIN_MAX; pin++)
+        if (gpio_pin_ok(pin) && i-- == 0)
+            return names[pin];
+    return nullptr;
 }

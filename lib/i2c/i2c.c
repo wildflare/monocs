@@ -4,6 +4,8 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <monocs.h>
 #include <monocs_gpio.h>
 
@@ -334,4 +336,104 @@ int i2c_probe(int bus, int addr)
     if (i2c_read(bus, addr, &v, 1) == 1)
         return 1;
     return errno == ENXIO ? 0 : -1;
+}
+
+// ---- 名前で選ぶ形 ----
+
+struct i2c_device {
+    int bus, addr;
+};
+
+#define I2C_DEFAULT_BUS 1      // ヘッダーの 3・5 番（基板にプルアップがある）
+
+static int bus_of(const char *name)
+{
+    if (!name)
+        return I2C_DEFAULT_BUS;
+    if (!strcmp(name, "i2c-0"))
+        return 0;
+    if (!strcmp(name, "i2c-1"))
+        return 1;
+    errno = ENOENT;
+    return -1;
+}
+
+i2c_device *i2c_device_open(const char *bus, int addr, int hz)
+{
+    int b = bus_of(bus);
+    if (b < 0)
+        return nullptr;
+    if (addr < 0 || addr > 0x7F) {
+        errno = EINVAL;
+        return nullptr;
+    }
+    if (i2c_open(b, hz) < 0)
+        return nullptr;
+    i2c_device *d = malloc(sizeof *d);
+    if (!d)
+        return nullptr;
+    d->bus = b;
+    d->addr = addr;
+    return d;
+}
+
+#define CHECK_DEV(d)                                                                                                   \
+    if (!(d)) {                                                                                                        \
+        errno = EINVAL;                                                                                                \
+        return -1;                                                                                                     \
+    }
+
+int i2c_device_read_reg(i2c_device *d, int reg_)
+{
+    CHECK_DEV(d);
+    return i2c_read_reg(d->bus, d->addr, reg_);
+}
+
+int i2c_device_read_regs(i2c_device *d, int reg_, void *buf, int len)
+{
+    CHECK_DEV(d);
+    return i2c_read_regs(d->bus, d->addr, reg_, buf, len);
+}
+
+int i2c_device_write_reg(i2c_device *d, int reg_, int value)
+{
+    CHECK_DEV(d);
+    return i2c_write_reg(d->bus, d->addr, reg_, value);
+}
+
+int i2c_device_write_regs(i2c_device *d, int reg_, const void *buf, int len)
+{
+    CHECK_DEV(d);
+    return i2c_write_regs(d->bus, d->addr, reg_, buf, len);
+}
+
+int i2c_device_write(i2c_device *d, const void *data, int len)
+{
+    CHECK_DEV(d);
+    return i2c_write(d->bus, d->addr, data, len);
+}
+
+int i2c_device_read(i2c_device *d, void *data, int len)
+{
+    CHECK_DEV(d);
+    return i2c_read(d->bus, d->addr, data, len);
+}
+
+void i2c_device_close(i2c_device *d)
+{
+    free(d);
+}
+
+int i2c_bus_probe(const char *bus, int addr)
+{
+    int b = bus_of(bus);
+    if (b < 0)
+        return -1;
+    return i2c_probe(b, addr);
+}
+
+const char *i2c_bus_name(int i)
+{
+    static const char *const names[] = {"i2c-1", "i2c-0"};     // ふつうのバスが先
+    return i >= 0 && i < 2 ? names[i] : nullptr;
 }

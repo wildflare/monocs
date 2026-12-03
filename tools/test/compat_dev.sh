@@ -9,6 +9,7 @@
 # 5. pthread（tools/test/pthread/pthtest.c）
 # 6. OpenMP（tools/test/openmp/omptest.c）と target の GPU（tools/test/openmp/target.c gpu: GPU の結果が CPU と合う）
 # 7. 同時に開ける fd（tools/test/fds/fdtest.c。ファイルとソケットで番号を分け合う）
+# 8. 名前で選ぶ GPIO・I2C・PWM（device/named.c。何もつないでいないとき）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -91,5 +92,9 @@ $N push "$R/tools/test/fds/fdtest.c" /tmp/fdtest.c > /dev/null || { echo "push f
 $N --timeout 300 cmd 'cc -o /tmp/fdtest /tmp/fdtest.c && /tmp/fdtest' > "$T/fd_out.txt" 2>/dev/null
 if diff "$T/fd_linux.txt" "$T/fd_out.txt" > "$T/d"; then echo "fds: ok ($(head -1 "$T/fd_out.txt"))"
 else echo "fds: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 8. 名前で選ぶ GPIO・I2C・PWM
+$N push "$R/tools/test/device/named.c" /tmp/named.c > /dev/null || { echo "push failed"; fail=1; }
+if $N --timeout 300 cmd 'run -lgpio -li2c -lpwm /tmp/named.c' > "$T/named.txt" 2>&1; then echo "named gpio/i2c/pwm: ok"
+else echo "named gpio/i2c/pwm: NG"; grep -v "^ok" "$T/named.txt"; fail=1; fi
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

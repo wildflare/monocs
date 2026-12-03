@@ -2,6 +2,19 @@
 //
 //   使い方: compile_flags.txt か cc に -lgpio。`#include <monocs_gpio.h>`
 //
+//   ふつうの書き方（ピンを名前で選ぶ。ほかのハードウェアの Monocs でも、名前を変えるだけで同じに動く）:
+//
+//     gpio_line *led = gpio_open("GPIO17", GPIO_OUTPUT);     // 出力（初めは Low）
+//     gpio_set(led, 1);                                      // High に
+//     gpio_line *btn = gpio_open("GPIO27", GPIO_INPUT | GPIO_PULL_UP);
+//     if (gpio_get(btn) == 0) ...                            // 押されている（GND につながった）
+//     gpio_wait(btn, GPIO_EDGE_FALLING, 5000);               // 押されるまで（5 秒まで）待つ
+//     gpio_close(led);                                       // 入力に戻す
+//
+//   - 名前は Raspberry Pi・Linux と同じ "GPIO17" の形（gpio_line_name で一覧を聞ける）。
+//
+//   Zero 2 W のための書き方（BCM の番号で。いつか外す）:
+//
 //     gpio_mode(17, GPIO_OUT);  gpio_write(17, 1);           // GPIO17 を High に
 //     gpio_mode(27, GPIO_IN);   gpio_pull(27, GPIO_PULL_UP); // ボタン（押すと GND につながる）
 //     if (gpio_read(27) == 0) ...
@@ -40,6 +53,30 @@
 #define GPIO_EDGE_BOTH      3
 
 #define GPIO_PIN_MAX    27      // ヘッダーに出ている最後の GPIO
+
+// ---- ふつうの書き方（名前で選ぶ）----
+
+typedef struct gpio_line gpio_line;
+
+// gpio_open の flags: GPIO_INPUT か GPIO_OUTPUT に、入力なら GPIO_PULL_UP・GPIO_PULL_DOWN を | で足す
+// （プルを書かなければ今のまま）
+#define GPIO_INPUT      0x10
+#define GPIO_OUTPUT     0x20
+
+// ピンを名前（"GPIO17"）で開く。出力は Low で始める。失敗は NULL（errno: ENOENT ない名前、EBUSY OS が使っている、EINVAL flags）
+gpio_line *gpio_open(const char *name, int flags);
+// 出力の値を決める（0 = Low、ほか = High）。0 = 成功
+int gpio_set(gpio_line *l, int value);
+// 今の値（0・1）。-1 = 失敗
+int gpio_get(gpio_line *l);
+// エッジを待つ（gpio_wait_edge と同じ。GPIO_EDGE_RISING・FALLING・BOTH）。起きた向き、0 = 時間切れ、-1 = 失敗
+int gpio_wait(gpio_line *l, int edge, int timeout_ms);
+// 閉じる（ピンを入力に戻す）
+void gpio_close(gpio_line *l);
+// 使えるピンの名前の i 番目（0 から。終わりは NULL）
+const char *gpio_line_name(int i);
+
+// ---- Zero 2 W のための書き方（BCM の番号で）----
 
 // pin を使えるか（1 = 使える、0 = 使えない（範囲の外・OS が使っている））
 int gpio_pin_ok(int pin);

@@ -47,7 +47,20 @@ pinctrl poll 27               # 値が変わるたびに 1 行
 watch -n 1 gpio readall       # 1 秒ごとに表示し直す
 ```
 
-ライブラリ（`-lgpio`、`#include <monocs_gpio.h>`）:
+ライブラリ（`-lgpio`、`#include <monocs_gpio.h>`）。ピンを名前で開くのがふつうの書き方です（ほかのハードウェアの Monocs でも、名前を変えるだけで同じに動きます）:
+
+```c
+gpio_line *led = gpio_open("GPIO17", GPIO_OUTPUT);                 // 出力（初めは Low）
+gpio_line *btn = gpio_open("GPIO27", GPIO_INPUT | GPIO_PULL_UP);   // 入力、プルアップ
+gpio_set(led, 1);                                                   // High に
+if (gpio_get(btn) == 0) ...                                         // 押されている
+gpio_wait(btn, GPIO_EDGE_FALLING, 5000);                            // 押されるまで（5 秒まで）待つ
+gpio_close(led);                                                    // 入力に戻す
+```
+
+使える名前は `gpio_line_name(i)` で聞けます（`"GPIO0"`〜`"GPIO27"`。コンソールの GPIO14・15 を除く）。
+
+Zero 2 W のための書き方（BCM の番号で。いつか外します）:
 
 | 関数 | 意味 |
 |---|---|
@@ -74,7 +87,20 @@ i2cget -y 1 0x76 0xd0         # レジスタを読む
 i2cset -y 1 0x76 0xf4 0x27    # 書く
 ```
 
-ライブラリ（`-li2c`、`#include <monocs_i2c.h>`）:
+ライブラリ（`-li2c`、`#include <monocs_i2c.h>`）。機器ごとに、バスの名前とアドレスで開くのがふつうの書き方です:
+
+```c
+i2c_device *s = i2c_device_open(NULL, 0x76, 400000);   // NULL はこの基板のふつうのバス（"i2c-1"）
+int id = i2c_device_read_reg(s, 0xD0);                  // 1 バイト読む（失敗は -1）
+i2c_device_write_reg(s, 0xF4, 0x27);
+uint8_t buf[6];
+i2c_device_read_regs(s, 0xF7, buf, 6);                  // まとめて読む（リピーテッドスタート）
+i2c_device_close(s);
+```
+
+ほかに `i2c_device_write`・`i2c_device_read`・`i2c_device_write_regs`・`i2c_bus_probe(bus, addr)`・`i2c_bus_name(i)`。
+
+Zero 2 W のための書き方（バスの番号で。いつか外します）:
 
 ```c
 i2c_open(1, 400000);                        // バス 1 を 400kHz で（0 なら 100kHz）
@@ -123,8 +149,17 @@ pwm 18 off                    # 止める
 pwm                           # 今の設定
 ```
 
-ライブラリ（`-lpwm`）: `pwm_set(pin, freq_hz, duty)`（duty は 0.0〜1.0）、`pwm_set_ns`、`pwm_servo(pin, us)`、
-`pwm_set_polarity`、`pwm_off`、`pwm_get`。プログラムが終わっても波は出続けます。
+ライブラリ（`-lpwm`）。ピンを名前で開くのがふつうの書き方です:
+
+```c
+pwm_channel *c = pwm_open("GPIO18");
+pwm_set_period(c, 1000000, 250000);   // 周期 1ms（1kHz）、High 0.25ms
+pwm_servo_us(c, 1500);                // サーボ（50Hz、1.5ms のパルス）
+pwm_close(c);                         // 止める
+```
+
+Zero 2 W のための書き方（BCM の番号で）: `pwm_set(pin, freq_hz, duty)`（duty は 0.0〜1.0）、`pwm_set_ns`、`pwm_servo(pin, us)`、
+`pwm_set_polarity`、`pwm_off`、`pwm_get`。プログラムが終わっても波は出続けます（`pwm_close`・`pwm_off` で止めるまで）。
 
 サーボ（SG90）は、茶を GND（6 番）、赤を 5V（2 番か 4 番）、橙を GPIO18（12 番）につないで、
 `run -lpwm /usr/share/samples/servo.c` で動くことを確かめています。
