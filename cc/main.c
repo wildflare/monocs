@@ -958,7 +958,7 @@ bool ignore_missing_dep(const char *path, const char *filename, Token *tok) {
       return true;
     }
     if (tok)
-      error_tok(tok, "file not found");
+      error_tok(tok, "'%s' file not found", filename);
     error("`%s` file not found", filename);
   }
   return false;

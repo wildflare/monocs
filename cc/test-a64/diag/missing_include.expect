@@ -1,0 +1,3 @@
+missing_include.c:3:5: error: implicit declaration of function 'printf'; did you forget '#include <stdio.h>'?
+    3 |     printf("x\n");
+      |     ^~~~~~

@@ -1,0 +1,6 @@
+macro.c:1:20: error: expected an expression
+    1 | #define F(x) ((x) +)
+      |                    ^
+macro.c:2:24: note: in expansion of macro
+    2 | int main(void){ return F(1); }
+      |                        ^

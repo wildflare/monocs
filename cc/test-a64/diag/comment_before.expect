@@ -1,0 +1,4 @@
+comment_before.c:3:14: error: expected ',' or ';' before 'return'
+    3 |     int n = 3 /* count */
+      |              ^
+      |              ;

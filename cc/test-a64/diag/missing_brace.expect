@@ -1,0 +1,4 @@
+missing_brace.c:5:14: error: expected '}' at end of input
+    5 |     return 0;
+      |              ^
+      |              }

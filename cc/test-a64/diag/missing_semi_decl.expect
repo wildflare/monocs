@@ -1,0 +1,4 @@
+missing_semi_decl.c:4:14: error: expected ',' or ';' before 'printf'
+    4 |     int x = 3
+      |              ^
+      |              ;

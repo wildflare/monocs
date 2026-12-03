@@ -1,0 +1,4 @@
+missing_semi_tab.c:6:34: error: expected ';' before '}'
+    6 | 		printf("%d\n", a)   // コメント
+      | 		                 ^
+      | 		                 ;

@@ -154,8 +154,8 @@ bool ignore_missing_dep(const char *path, const char *filename, Token *tok) {
     const char *hint = slimcc_include_hint ? slimcc_include_hint(filename) : NULL;
     if (tok) {
       if (hint)
-        error_tok(tok, "file not found\n%s", hint);
-      error_tok(tok, "file not found");
+        error_tok_trailer(tok, hint, "'%s' file not found", filename);
+      error_tok(tok, "'%s' file not found", filename);
     }
     if (hint)
       error("`%s` file not found\n%s", filename, hint);

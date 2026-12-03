@@ -192,7 +192,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **アプリの `_Thread_local`**: リンクでエラー（`thread-local variables are not supported`）。
 - **NEON の組み込み関数（`arm_neon.h`）**: 使えない。インラインアセンブリなら NEON の命令も書ける。
 - **`__int128`**: `_BitInt(128)` として扱う（使えるが、`__SIZEOF_INT128__` は定義されない）。
-- **宣言のない関数の呼び出し**: エラー（`implicit declaration of a function`）。
+- **宣言のない関数の呼び出し**: エラー（`implicit declaration of function 'NAME'`。よく使う標準の関数なら、足りない `#include` を案内する）。
 - **警告**: ほとんど出さない。GCC なら警告になる誤りもそのまま通ることがある。
 - **最適化の指定**: `-O` はない（いつも同じ最適化をする）。
 - **ループの最適化**（2026-11-15 から）: ループの中で変わらない計算（大域の配列の番地・定数・その組み合わせ）と、ループの中で書き換えられない場所の読み出し（大域変数・ポインタのメンバーなど。2026-11-16 から）を外に出す、for・while を「前で 1 回、後ろで 1 回調べる」形にする（条件がメモリを読むものは除く）、`for (i = a; i < n; i += s)` の形（符号つきの整数の i、ループを含まない小さな本体）を 2 回分ずつ回す（`-fno-unroll-loops` でしない）。配列の和のループで約 3 倍、nbody で約 1.5 倍速くなった。コンパイルは数 % 遅くなる。
@@ -209,12 +209,20 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 ### 4.4 エラーの見方
 
 ```
-/p1.c:33:
-    printf("isatty0=%d\n", isatty(0));
-                           ^ implicit declaration of a function
+/root/p1.c:4:14: error: expected ',' or ';' before 'printf'
+    4 |     int x = 3
+      |              ^
+      |              ;
 ```
 
-コンパイルのエラーは「ファイル:行」と、その行・位置を出す。リンクのエラーは `link error: undefined symbol 'NAME'`（表にない関数か、定義を書き忘れた関数）、`multiple definition of 'NAME'`（同じグローバルが 2 つ）。
+コンパイルのエラーは GCC と同じ形（2026-12-03 から）: 「ファイル:行:桁: error: 文」、その行（行番号付き）と位置の印（`^~~`）。直し方の案があれば、その下に足す文字（例は「;」）。
+- 「;」「)」「}」の書き忘れは、書き忘れた所（前の行の終わり）を指す。最後の「}」を忘れたら `expected '}' at end of input`。
+- 名前の打ちまちがいは、近い名前を案内する（`'cuont' undeclared; did you mean 'count'?`、構造体のメンバー、関数）。
+- `#include` を忘れた標準の関数（printf・malloc・strlen・sqrt など）は、`did you forget '#include <stdio.h>'?`。
+- 引数の数の誤りは、関数の名前と引数の数（`too few arguments to function 'f' (it takes 2)`）。
+- エラーは最初の 1 つで止まる（GCC は続けて探す）。マクロの中の誤りは、その後に `note: in expansion of macro` と使った所。
+
+リンクのエラーは `link error: undefined symbol 'NAME'`（表にない関数か、定義を書き忘れた関数）、`multiple definition of 'NAME'`（同じグローバルが 2 つ）。
 
 ---
 

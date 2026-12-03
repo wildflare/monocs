@@ -1,0 +1,3 @@
+undeclared.c:6:9: error: 'cuont' undeclared; did you mean 'count'?
+    6 |         cuont += i;
+      |         ^~~~~

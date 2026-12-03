@@ -1,0 +1,3 @@
+typo_function.c:5:17: error: implicit declaration of function 'comptue'; did you mean 'compute'?
+    5 |     int value = comptue(3);
+      |                 ^~~~~~~

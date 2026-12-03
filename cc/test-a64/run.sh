@@ -320,5 +320,18 @@ else
     ng "slimcc でコンパイルした版: $r"
 fi
 
+echo "15. エラーの表示（test-a64/diag/*.c の標準エラーが *.expect と同じか。GCC と同じ形、よくあるまちがいの文）"
+n=0; bad=0
+for f in test-a64/diag/*.c; do
+    n=$((n + 1))
+    out=$(cd test-a64/diag && ../../slimcc -fsyntax-only "$(basename "$f")" 2>&1 >/dev/null)
+    if [ "$out" != "$(cat "${f%.c}.expect")" ]; then
+        bad=$((bad + 1))
+        echo "    違う: $f"
+        echo "$out" | diff "${f%.c}.expect" - | head -8 | sed 's/^/      /'
+    fi
+done
+[ $bad -eq 0 ] && ok "$n ファイル" || ng "$bad / $n ファイルが違う"
+
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

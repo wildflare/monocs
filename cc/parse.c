@@ -337,6 +337,147 @@ static Scope *decl_scope(void) {
 
 TLS static bool find_var_past_base; // find_var が、関数のいちばん外のスコープより外で見つけた（OpenMP の切り出し）
 
+// --- 誤りの文の補い（2026-12-03。名前の打ちまちがいの「did you mean」、足りない #include の案内） ---
+
+// 編集距離（入れ替えも 1 と数える。Damerau-Levenshtein の制限版）。長い名前は比べない
+static int name_distance(const char *a, int na, const char *b, int nb) {
+  enum { N = 40 };
+  if (na >= N || nb >= N)
+    return N;
+  int d[N][N];
+  for (int i = 0; i <= na; i++)
+    d[i][0] = i;
+  for (int j = 0; j <= nb; j++)
+    d[0][j] = j;
+  for (int i = 1; i <= na; i++) {
+    for (int j = 1; j <= nb; j++) {
+      int c = a[i - 1] != b[j - 1];
+      int v = d[i - 1][j] + 1;
+      if (d[i][j - 1] + 1 < v)
+        v = d[i][j - 1] + 1;
+      if (d[i - 1][j - 1] + c < v)
+        v = d[i - 1][j - 1] + c;
+      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2][j - 2] + 1 < v)
+        v = d[i - 2][j - 2] + 1;
+      d[i][j] = v;
+    }
+  }
+  return d[na][nb];
+}
+
+// 近い名前を選ぶ。打った名前の長さの 3 分の 1 まで（少なくとも 1）の違いで、いちばん近いもの
+typedef struct {
+  const char *name;
+  int len;
+  int dist;
+} NameGuess;
+
+static void guess_name(NameGuess *g, Token *tok, const char *name, int len) {
+  if (tok->len < 3)     // 短い名前は、近い名前がたくさんあって当てにならない
+    return;
+  if (len == tok->len && !memcmp(name, tok->loc, len))
+    return;
+  if (len > 2 && name[0] == '_' && name[1] == '_')    // 処理系の名前は案内しない
+    return;
+  int limit = tok->len / 3 > 1 ? tok->len / 3 : 1;
+  int dist = name_distance(tok->loc, tok->len, name, len);
+  if (dist <= limit && (!g->name || dist < g->dist)) {
+    g->name = name;
+    g->len = len;
+    g->dist = dist;
+  }
+}
+
+// 見えている変数・関数（want_fn なら関数だけ、でなければ関数以外）から近い名前
+static NameGuess guess_var(Token *tok, bool want_fn) {
+  NameGuess g = {0};
+  for (Scope *sc = scope; sc; sc = sc->parent) {
+    for (int i = 0; i < sc->vars.capacity; i++) {
+      HashEntry *e = &sc->vars.buckets[i];
+      if (!e->key || e->key == TOMBSTONE)
+        continue;
+      VarScope *vs = e->val;
+      if (!vs || vs->type_def)
+        continue;
+      bool is_fn = vs->var && vs->var->ty->kind == TY_FUNC;
+      if (is_fn == want_fn)
+        guess_name(&g, tok, e->key, e->keylen);
+    }
+  }
+  return g;
+}
+
+// 宣言のない関数を使ったとき、よく使う標準の関数なら、読むべきヘッダー
+static const char *header_of(Token *tok) {
+  static const char *const tbl[][2] = {
+    {"printf", "stdio.h"}, {"fprintf", "stdio.h"}, {"sprintf", "stdio.h"}, {"snprintf", "stdio.h"},
+    {"puts", "stdio.h"}, {"putchar", "stdio.h"}, {"getchar", "stdio.h"}, {"fgets", "stdio.h"},
+    {"fopen", "stdio.h"}, {"fclose", "stdio.h"}, {"fread", "stdio.h"}, {"fwrite", "stdio.h"},
+    {"scanf", "stdio.h"}, {"sscanf", "stdio.h"}, {"perror", "stdio.h"}, {"fputs", "stdio.h"},
+    {"fflush", "stdio.h"}, {"getline", "stdio.h"},
+    {"malloc", "stdlib.h"}, {"calloc", "stdlib.h"}, {"realloc", "stdlib.h"}, {"free", "stdlib.h"},
+    {"exit", "stdlib.h"}, {"atoi", "stdlib.h"}, {"atof", "stdlib.h"}, {"strtol", "stdlib.h"},
+    {"strtod", "stdlib.h"}, {"rand", "stdlib.h"}, {"srand", "stdlib.h"}, {"qsort", "stdlib.h"},
+    {"abs", "stdlib.h"}, {"getenv", "stdlib.h"}, {"system", "stdlib.h"},
+    {"strlen", "string.h"}, {"strcpy", "string.h"}, {"strncpy", "string.h"}, {"strcmp", "string.h"},
+    {"strncmp", "string.h"}, {"strcat", "string.h"}, {"strchr", "string.h"}, {"strrchr", "string.h"},
+    {"strstr", "string.h"}, {"strdup", "string.h"}, {"memcpy", "string.h"}, {"memmove", "string.h"},
+    {"memset", "string.h"}, {"memcmp", "string.h"}, {"strerror", "string.h"},
+    {"sqrt", "math.h"}, {"pow", "math.h"}, {"sin", "math.h"}, {"cos", "math.h"}, {"tan", "math.h"},
+    {"atan2", "math.h"}, {"exp", "math.h"}, {"log", "math.h"}, {"fabs", "math.h"}, {"floor", "math.h"},
+    {"ceil", "math.h"}, {"round", "math.h"}, {"fmod", "math.h"},
+    {"isdigit", "ctype.h"}, {"isalpha", "ctype.h"}, {"isspace", "ctype.h"}, {"toupper", "ctype.h"},
+    {"tolower", "ctype.h"}, {"isalnum", "ctype.h"},
+    {"time", "time.h"}, {"clock", "time.h"}, {"clock_gettime", "time.h"}, {"nanosleep", "time.h"},
+    {"sleep", "unistd.h"}, {"usleep", "unistd.h"}, {"read", "unistd.h"}, {"write", "unistd.h"},
+    {"close", "unistd.h"}, {"open", "fcntl.h"},
+    {"pthread_create", "pthread.h"}, {"pthread_join", "pthread.h"},
+    {"assert", "assert.h"},
+  };
+  for (size_t i = 0; i < sizeof(tbl) / sizeof(*tbl); i++)
+    if (strlen(tbl[i][0]) == (size_t)tok->len && !memcmp(tbl[i][0], tok->loc, tok->len))
+      return tbl[i][1];
+  if (tok->len > 7 && !memcmp(tok->loc, "monocs_", 7))
+    return "monocs.h";
+  return NULL;
+}
+
+// "struct P" などの名前（誤りの文に使う）
+static void type_name_of(Type *ty, char *buf, int size) {
+  const char *kw = ty->kind == TY_UNION ? "union" : "struct";
+  if (ty->tag)
+    snprintf(buf, size, "%s %.*s", kw, ty->tag->len, ty->tag->loc);
+  else
+    snprintf(buf, size, "anonymous %s", kw);
+}
+
+static void guess_member(NameGuess *g, Type *ty, Token *tok) {
+  for (Member *mem = ty->members; mem; mem = mem->next) {
+    if (mem->name)
+      guess_name(g, tok, mem->name->loc, mem->name->len);
+    else if (mem->ty->kind == TY_STRUCT || mem->ty->kind == TY_UNION)
+      guess_member(g, mem->ty, tok);
+  }
+}
+
+NORETURN static void error_no_member(Token *tok, Type *ty) {
+  char name[96];
+  type_name_of(ty, name, sizeof name);
+  NameGuess g = {0};
+  guess_member(&g, ty, tok);
+  if (g.name)
+    error_tok(tok, "'%s' has no member named '%.*s'; did you mean '%.*s'?", name, tok->len, tok->loc,
+              g.len, g.name);
+  error_tok(tok, "'%s' has no member named '%.*s'", name, tok->len, tok->loc);
+}
+
+static int param_count(Type *ty) {
+  int n = 0;
+  for (Obj *p = ty->param_list; p; p = p->param_next)
+    n++;
+  return n;
+}
+
 static VarScope *find_var(Token *tok) {
   bool past = false;
   for (Scope *sc = scope; sc; sc = sc->parent) {
@@ -808,8 +949,19 @@ static bool comma_list(Token **rest, Token **tok_rest, TokenKind end, bool skip_
   Token *tok = *tok_rest;
   if (consume_tk(rest, tok, end))
     return false;
-  if (skip_comma)
+  if (skip_comma) {
+    if (tok->kind != TK_COMMA) {
+      // 「,」か終わりのどちらかが来るはず。終わりを書き忘れたなら前の行の終わりを指す（2026-12-03）
+      const char *e = end == TK_SEMI ? ";" : end == TK_RPAREN ? ")" : end == TK_RBRACK ? "]" :
+                      end == TK_RCURLY ? "}" : NULL;
+      if (e) {
+        char what[24];
+        snprintf(what, sizeof what, "',' or '%s'", e);
+        error_expected(tok, what, e);
+      }
+    }
     *tok_rest = skip_tk(tok, TK_COMMA);
+  }
   return true;
 }
 
@@ -2193,7 +2345,7 @@ static Member *struct_designator(Token **rest, Token *tok, Type *ty) {
 
   Member *mem = get_struct_member(ty, tok);
   if (!mem)
-    error_tok(tok, "struct has no such member");
+    error_no_member(tok, ty);
   if (mem->name)
     *rest = tok->next;
   return mem;
@@ -3468,6 +3620,8 @@ static Node *compound_stmt2(Token **rest, Token *tok, NodeKind kind) {
   Node *result = NULL;
   for (;;) {
     Token *label_list = label_stmt(&tok, tok, &cur);
+    if (tok->kind == TK_EOF)
+      error_expected(tok, "'}'", "}");   // 閉じないまま終わった（2026-12-03）
 
     if (tok->kind == TK_RCURLY)
       break;
@@ -5349,7 +5503,7 @@ static Node *struct_ref(Node *node, Token *tok) {
   for (;;) {
     Member *mem = get_struct_member(ty, tok);
     if (!mem)
-      error_tok(tok, "no such member");
+      error_no_member(tok, ty);
     node = new_unary(ND_MEMBER, node, tok);
     node->m.member = mem;
 
@@ -5431,8 +5585,12 @@ static Node *funcall(Token **rest, Token *tok, Node *fn) {
 
       param = param->param_next;
     } else {
-      if (!ty->is_variadic && !ty->is_oldstyle)
+      if (!ty->is_variadic && !ty->is_oldstyle) {
+        if (fn->kind == ND_VAR)
+          error_tok(tok, "too many arguments to function '%s' (it takes %d)", fn->m.var->name,
+                    param_count(ty));
         error_tok(tok, "too many arguments");
+      }
 
       if (is_integer(arg->ty) && arg->ty->size < ty_int->size)
         arg = new_cast(arg, ty_int);
@@ -5444,8 +5602,12 @@ static Node *funcall(Token **rest, Token *tok, Node *fn) {
     cur = cur->param_next = alloc_ast_var(arg->ty);
     cur->arg_expr = arg;
   }
-  if (param)
+  if (param) {
+    if (fn->kind == ND_VAR)
+      error_tok(tok, "too few arguments to function '%s' (it takes %d)", fn->m.var->name,
+                param_count(ty));
     error_tok(tok, "too few arguments");
+  }
 
   Node *node = new_node(ND_FUNCALL, tok);
   node->call.expr = fn;
@@ -5887,9 +6049,20 @@ static Node *primary(Token **rest, Token *tok) {
       if (opt_std < STD_C99)
         return new_var_node(func_prototype_implicit(tok), tok);
 
-      error_tok(tok, "implicit declaration of a function");
+      const char *h = header_of(tok);
+      if (h)
+        error_tok(tok, "implicit declaration of function '%.*s'; did you forget '#include <%s>'?",
+                  tok->len, tok->loc, h);
+      NameGuess g = guess_var(tok, true);
+      if (g.name)
+        error_tok(tok, "implicit declaration of function '%.*s'; did you mean '%.*s'?", tok->len,
+                  tok->loc, g.len, g.name);
+      error_tok(tok, "implicit declaration of function '%.*s'", tok->len, tok->loc);
     }
-    error_tok(tok, "undefined variable");
+    NameGuess g = guess_var(tok, false);
+    if (g.name)
+      error_tok(tok, "'%.*s' undeclared; did you mean '%.*s'?", tok->len, tok->loc, g.len, g.name);
+    error_tok(tok, "'%.*s' undeclared", tok->len, tok->loc);
   }
 
   if (tok->kind == TK_STR) {

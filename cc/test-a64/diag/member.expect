@@ -1,0 +1,3 @@
+member.c:5:14: error: 'struct point' has no member named 'ypso'; did you mean 'ypos'?
+    5 |     return p.ypso;
+      |              ^~~~

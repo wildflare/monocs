@@ -477,6 +477,8 @@ NORETURN void error_tok(Token *tok, const char *fmt, ...) FMTCHK(2, 3);
 void warn_tok(Token *tok, const char *fmt, ...) FMTCHK(2, 3);
 void notice_tok(Token *tok, const char *fmt, ...) FMTCHK(2, 3);
 void verror_at_tok(Token *tok, const char *fmt, va_list ap);
+NORETURN void error_expected(Token *tok, const char *what, const char *fixit);
+NORETURN void error_tok_trailer(Token *tok, const char *trailer, const char *fmt, ...) FMTCHK(3, 4);
 bool equal(Token *tok, const char *op);
 bool equal_ext(Token *tok, const char *op);
 Token *skip_tk(Token *tok, TokenKind);

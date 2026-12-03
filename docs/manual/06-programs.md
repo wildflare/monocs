@@ -103,6 +103,7 @@ Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a
 ## 6.4 知っておくこと
 
 - **既定の規格は gnu23**（C23 と GNU の拡張）。宣言していない関数を呼ぶとエラーです（警告ではない）。
+- **コンパイルのエラー**は GCC と同じ形（`ファイル:行:桁: error: …`、行番号付きの行と `^` の印）で、最初の 1 つで止まります。「;」の書き忘れは前の行の終わりを指し、名前の打ちまちがいには `did you mean`、`#include` の忘れには足りないヘッダーを案内します。
 - **使える関数は OS の関数表（`os/api/api.def`、約 840 個）にあるものだけ**です。ないものは動かすときに
   `link error: undefined symbol 'fork'` のようになります。
 - 同時に動くのは 1 つ。`fork`・`exec` はありませんが、`system()`・`popen()` は使えます（入れ子に動く）。
@@ -122,7 +123,7 @@ Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a
 | `-ltls` | TLS（HTTPS）でつなぐ（中身は BearSSL） |
 | `-linflate` | gzip・zlib の展開 |
 
-`-l名前` を付け忘れてライブラリのヘッダー（`monocs_pwm.h` など）を `#include` すると、「file not found」の下に
+`-l名前` を付け忘れてライブラリのヘッダー（`monocs_pwm.h` など）を `#include` すると、「'monocs_pwm.h' file not found」の下に
 `note: monocs_pwm.h is in the library /usr/lib/pwm; add -lpwm …` と案内が出ます（勝手にはつなぎません。Linux の gcc と同じ動きにするため）。
 
 自分で作るときは、`/usr/lib/名前/` に .c と .h、オプションがあれば `compile_flags.txt`（1 行に 1 つ）、入れたくないファイルは `.runignore` に書きます。
