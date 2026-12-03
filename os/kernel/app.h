@@ -52,6 +52,9 @@ enum app_result app_pending_reason(void);
 int app_timeout_push(uint64_t deadline_us, int sig, uint64_t kill_after_us);
 // 外す（push の逆の順に）。期限で止めたら true
 bool app_timeout_pop(int slot);
+// アプリの外（組み込みのコマンドが待っている間。run -w など）から: いちばん内側の timeout の期限を過ぎたか（過ぎたら
+// 止めたことにする）
+bool app_timeout_expired(void);
 // タイマー割り込みから: 期限を過ぎた timeout の中でアプリが動いているか
 bool app_timeout_due(void);
 // 今のアプリを、timeout の期限で止める（system() から戻ったとき。割り込みを待たずに）

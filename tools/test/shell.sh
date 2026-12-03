@@ -43,6 +43,7 @@ python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' \
     'keys:timeout -k 1 1 ./ignore >> t.txt; echo kill-after $? >> t.txt\r' 'until:/root/test> :120' \
     'keys:timeout -s INT 1 ./spin; echo int $? >> t.txt\r' 'until:/root/test> :120' \
     'keys:timeout -s NOPE 1 ./spin; echo badsig $? >> t.txt\r' 'until:/root/test> :60' \
+    'keys:timeout 1 run -w exit7.c > /dev/null; echo watch $? >> t.txt\r' 'until:/root/test> :120' \
     'keys:while true; do true; done\r' 'wait:2' 'keys:\x03' 'until:/root/test> :30' 'keys:echo loop-stop $? >> t.txt\r' 'until:/root/test> :60' \
     'keys:echo bg &\r' 'until:/root/test> :30' 'keys:echo amp $? >> t.txt\r' 'until:/root/test> :60' \
     'keys:dmesg > d.txt; echo done""-t\r' 'until:done-t:120' > "$T/qemu.log" 2>&1 || true
@@ -70,6 +71,7 @@ kill 124
 kill-after 124
 int 124
 badsig 125
+watch 124
 loop-stop 130
 amp 2
 E

@@ -260,6 +260,17 @@ bool app_timeout_pop(int slot)
     return fired;
 }
 
+bool app_timeout_expired(void)
+{
+    uint64_t now = timer_now_us();
+    for (int i = 0; i < ntimeouts; i++)
+        if (now >= timeouts[i].deadline && timeouts[i].level == depth + 1) {
+            timeouts[i].fired = true;
+            return true;
+        }
+    return false;
+}
+
 bool app_timeout_due(void)
 {
     int n = ntimeouts;

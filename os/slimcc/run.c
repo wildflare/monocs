@@ -1624,8 +1624,13 @@ int slimcc_run_watch(const char *path, const char *const *flags, int argc, char 
         else
             fprintf(stderr, "run -w: exited with status %d; waiting for changes (Ctrl-C to quit)\n", status);
         uint32_t intr = uart_shell_interrupts();
-        while (!watch_quiet_change() && uart_shell_interrupts() == intr)
+        bool expired = false;
+        while (!watch_quiet_change() && uart_shell_interrupts() == intr && !(expired = app_timeout_expired()))
             cpu_idle();
+        if (expired) {      // timeout の期限（Linux の timeout と同じく 124）
+            status = 124;
+            break;
+        }
         if (uart_shell_interrupts() != intr) {
             fprintf(stderr, "^C\n");
             status = 130;
