@@ -20,3 +20,4 @@ uint64_t mmu_stack_guard(int core);  // コア core のガードページの先�
 // DATA: EL0 が読み書き・実行できない）・戻す（NORMAL: EL1 だけ）
 enum mmu_sandbox { MMU_SANDBOX_NORMAL, MMU_SANDBOX_CODE, MMU_SANDBOX_DATA, MMU_SANDBOX_IMAGE };   // IMAGE: EL0 が読み書き・実行
 bool mmu_sandbox_map(uint64_t addr, uint64_t size, enum mmu_sandbox kind);
+bool mmu_readable(uint64_t addr);   // EL1 で読めるか（AT S1E1R）

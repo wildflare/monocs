@@ -1730,7 +1730,7 @@ static const SysReg sysregs[] = {
   {"ttbr0_el1", SR(3, 0, 2, 0, 0)},     {"ttbr1_el1", SR(3, 0, 2, 0, 1)},
   {"tcr_el1", SR(3, 0, 2, 0, 2)},       {"mair_el1", SR(3, 0, 10, 2, 0)},
   {"vbar_el1", SR(3, 0, 12, 0, 0)},     {"esr_el1", SR(3, 0, 5, 2, 0)},
-  {"far_el1", SR(3, 0, 6, 0, 0)},       {"elr_el1", SR(3, 0, 4, 0, 1)},
+  {"par_el1", SR(3, 0, 7, 4, 0)},       {"far_el1", SR(3, 0, 6, 0, 0)},       {"elr_el1", SR(3, 0, 4, 0, 1)},
   {"spsr_el1", SR(3, 0, 4, 0, 0)},      {"sp_el0", SR(3, 0, 4, 1, 0)},
   {"elr_el2", SR(3, 4, 4, 0, 1)},       {"spsr_el2", SR(3, 4, 4, 0, 0)},
   {"elr_el3", SR(3, 6, 4, 0, 1)},       {"spsr_el3", SR(3, 6, 4, 0, 0)},
@@ -3223,6 +3223,12 @@ static bool directive(const char *name, const char *args) {
 
   if (DIR_IS(".slimcc_frag")) {
     assemble_frag(atoi(args));
+    return true;
+  }
+  if (DIR_IS(".slimcc_line")) {   // 今までのコード生成の行の印（ファイルの番号 行）
+    char *end;
+    long file = strtol(args, &end, 10);
+    note_line((uint16_t)file, (uint32_t)strtol(end, NULL, 10));
     return true;
   }
 

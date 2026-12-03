@@ -54,6 +54,10 @@ struct SlimccImage {
   int nlines;
   char **lfiles;    // ファイルの名前（重ねない）
   int nlfiles;
+  // run -g の変数の表（.slimcc_vars セクション。オブジェクトごとに 1 つの範囲）
+  const uint8_t **dv_start;
+  size_t *dv_size;
+  int ndv;
 };
 
 typedef struct ImgLine {
@@ -121,6 +125,28 @@ static void link_lines(SlimccImage *img, AsmObj *const *objs, int nobj, int64_t 
   free(names.buckets);
   if (!sorted)
     qsort(img->lines, img->nlines, sizeof(ImgLine), cmp_imgline);
+}
+
+// .slimcc_vars（run -g の変数の表。cc/codegen.c の emit_var_table）の置き場所を覚える
+static void link_debug_vars(SlimccImage *img, AsmObj *const *objs, int nobj, int64_t **sect_ofs) {
+  for (int k = 0; k < nobj; k++)
+    for (int i = 0; i < objs[k]->nsect; i++) {
+      AsmSection *sec = objs[k]->sects[i];
+      if (!sec->size || !(sec->flags & ASM_SHF_ALLOC) || strcmp(sec->name, ".slimcc_vars"))
+        continue;
+      img->dv_start = realloc(img->dv_start, sizeof(*img->dv_start) * (img->ndv + 1));
+      img->dv_size = realloc(img->dv_size, sizeof(*img->dv_size) * (img->ndv + 1));
+      img->dv_start[img->ndv] = img->mem + sect_ofs[k][i];
+      img->dv_size[img->ndv++] = sec->size;
+    }
+}
+
+bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size) {
+  if (!img || i < 0 || i >= img->ndv)
+    return false;
+  *data = img->dv_start[i];
+  *size = img->dv_size[i];
+  return true;
 }
 
 // addr の命令のソースの位置。わからなければ false
@@ -529,6 +555,7 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   free_keys(&stubs);
   free_keys(&got);
   link_lines(img, objs, nobj, sect_ofs);
+  link_debug_vars(img, objs, nobj, sect_ofs);
   for (int k = 0; k < nobj; k++) {
     free(sect_addr[k].buckets);
     free(locals[k].buckets);
@@ -628,5 +655,7 @@ void slimcc_free_image(SlimccImage *img) {
   for (int i = 0; i < img->nlfiles; i++)
     free(img->lfiles[i]);
   free(img->lfiles);
+  free(img->dv_start);
+  free(img->dv_size);
   free(img);
 }

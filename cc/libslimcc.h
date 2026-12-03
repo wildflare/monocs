@@ -24,6 +24,7 @@ typedef struct {
   bool no_schedule;                 // -fno-schedule-insns2（命令を並べ替えない。cc/sched.inc）
   bool no_strict_aliasing;          // -fno-strict-aliasing（型による別名の判定をしない。cc/ir.inc）
   bool no_unroll;                   // -fno-unroll-loops（ループを展開しない。cc/ir.inc）
+  bool debug_vars;                  // run -g: 最適化しない今までのコード生成で、変数の表（.slimcc_vars）を出す（2026-12-03）
   bool line_info;                   // 命令にソースの行を付け、行の表を作る（slimcc_line_at。落ちたときの表示。2026-12-03）
   const char *const *forced_includes; // -include FILE（ソースの頭で #include "FILE" したのと同じ。NULL で終わる。NULL 可）
 } SlimccOptions;
@@ -92,6 +93,8 @@ void *slimcc_symbol(SlimccImage *img, const char *name);
 const char *slimcc_symbol_at(SlimccImage *img, const void *addr, size_t *off);
 // addr の命令のソースの位置（line_info でコンパイルしたもの。2026-12-03）。わからなければ false
 bool slimcc_line_at(SlimccImage *img, const void *addr, const char **file, int *line);
+// run -g（debug_vars）の変数の表の i 番目の範囲（.slimcc_vars。形は cc/codegen.c の emit_var_table）。なければ false
+bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size);
 void slimcc_free_image(SlimccImage *img);
 // 配置したメモリ（コード・データ・BSS がひと続き）の場所と大きさ（Monocs がつないだ結果を覚えて使い回すため）
 void slimcc_image_range(SlimccImage *img, void **mem, size_t *size);

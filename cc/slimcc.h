@@ -1456,6 +1456,7 @@ void zone_heap_free(void *p);
 #define zone_heap_malloc malloc
 #define zone_heap_free free
 #endif
+extern TLS bool opt_debug_vars;   // run -g: 最適化せず局所変数をスタックに置き、変数の表を出す（落ちたときの値。2026-12-03）
 extern TLS bool opt_line_info;    // 中間表現の関数の命令に、ソースの行を付ける（Monocs のアプリ。2026-12-03）
 extern TLS bool opt_direct;       // 中間表現の関数をかけらで内蔵アセンブラに渡す（同じプロセスで .o まで作るとき）
 const SlimccFrag *slimcc_frag_get(int id);

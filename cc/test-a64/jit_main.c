@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
   const char *incs[64];
   const char *defs[64];
   int ninc = 0, ndef = 0, repeat = 1;
-  bool lines = false;
+  bool lines = false, dv = false;
   bool compile_only = false;
   const char *output = NULL;
   const char *std = NULL;
@@ -149,6 +149,8 @@ int main(int argc, char **argv) {
       odir = argv[++i];
     else if (!strcmp(argv[i], "-repeat") && i + 1 < argc)
       repeat = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-dv"))
+      dv = true;      // run -g と同じ（最適化せず、変数の表を出す）
     else if (!strcmp(argv[i], "-lines"))
       lines = true;   // 行の表を作る（Monocs の run と同じ。slimcc_line_at）
     else
@@ -160,7 +162,7 @@ int main(int argc, char **argv) {
   }
   incs[ninc] = NULL;
   defs[ndef] = NULL;
-  SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std, .line_info = lines};
+  SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std, .line_info = lines, .debug_vars = dv};
   const char *path = argv[i];
   if (output)
     return slimcc_compile_file(path, output, &opt);
@@ -230,6 +232,26 @@ int main(int argc, char **argv) {
       slimcc_free_obj(more[k]);
   } else {
     img = slimcc_link(obj, resolve, NULL, alloc_exec, free_exec);
+  if (img && getenv("SLIMCC_DUMP_VARS")) {   // run -g の変数の表を出す（確かめ用）
+    const void *d;
+    size_t sz;
+    for (int r = 0; slimcc_debug_vars(img, r, &d, &sz); r++) {
+      const unsigned char *p = d, *end = p + sz;
+      while (p + 16 <= end) {
+        unsigned long long fn = ((const unsigned long long *)p)[0], cnt = ((const unsigned long long *)p)[1];
+        size_t off = 0;
+        const char *nm = slimcc_symbol_at(img, (void *)fn, &off);
+        fprintf(stderr, "fn %#llx (%s+%zu) n=%llu\n", fn, nm ? nm : "?", off, cnt);
+        if (cnt > 1024) break;
+        const unsigned char *v = p + 16;
+        for (unsigned long long i = 0; i < cnt; i++, v += 32)
+          fprintf(stderr, "  %s : %s ofs %d size %d kind %d\n", *(char **)v, *(char **)(v + 8), *(int *)(v + 16), *(int *)(v + 20), *(int *)(v + 24));
+        const unsigned char *q = v;
+        for (unsigned long long i = 0; i < 2 * cnt; i++) q += strlen((const char *)q) + 1;
+        p = (const unsigned char *)(((unsigned long)q + 7) & ~7UL);
+      }
+    }
+  }
   }
   slimcc_free_obj(obj);
   if (!img)

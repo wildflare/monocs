@@ -192,6 +192,8 @@ static bool add_flag(Flags *f, const char *a)
         else
             flag_overflow(f, a, MAX_FLAGS);
     }
+    else if (!strcmp(a, "-g"))
+        f->opt.debug_vars = true;   // 最適化せず、落ちたときに局所変数の値を出す（cc/codegen.c の emit_var_table。2026-12-03）
     else if (!strcmp(a, "-fopenmp"))
         f->opt.openmp = true;   // #pragma omp（cc/omp.inc。ランタイムは os/libc/omp.c）
     else if (!strcmp(a, "-fno-schedule-insns2") || !strcmp(a, "-fschedule-insns2"))
@@ -1139,6 +1141,166 @@ static void where_of(SlimccImage *img, uint64_t addr, char *buf, size_t size, co
     }
 }
 
+// run -g の変数の表（cc/codegen.c の emit_var_table）から、関数 fn（の始まりの番地）の表を探す
+typedef struct {
+    const char *name, *type;
+    int32_t ofs, size, kind, pad;
+} DbgVar;
+_Static_assert(sizeof(DbgVar) == 32, "DbgVar");
+
+enum { DV_SIGNED = 1, DV_UNSIGNED, DV_BOOL, DV_FLOAT, DV_DOUBLE, DV_PTR, DV_CHARPTR, DV_CHARARRAY, DV_OTHER, DV_CHAR };
+
+static const DbgVar *dbg_vars_of(SlimccImage *img, uint64_t fn, int *n)
+{
+    const void *data;
+    size_t size;
+    for (int r = 0; slimcc_debug_vars(img, r, &data, &size); r++) {
+        const uint8_t *p = data, *end = p + size;
+        while (p + 16 <= end) {
+            uint64_t f = ((const uint64_t *)p)[0];
+            uint64_t cnt = ((const uint64_t *)p)[1];
+            const DbgVar *v = (const DbgVar *)(p + 16);
+            if (cnt > 1024 || (const uint8_t *)(v + cnt) > end)
+                break;
+            if (f == fn) {
+                *n = (int)cnt;
+                return v;
+            }
+            // 次の表: 変数の後ろの名前と型の文字列を飛ばして、8 にそろえる
+            const uint8_t *q = (const uint8_t *)(v + cnt);
+            for (uint64_t i = 0; i < 2 * cnt && q < end; i++)
+                q += strnlen((const char *)q, (size_t)(end - q)) + 1;
+            p = (const uint8_t *)(((uintptr_t)q + 7) & ~(uintptr_t)7);
+        }
+    }
+    return nullptr;
+}
+
+// 文字列を "…" で（最大 max 文字。制御文字は \n などに）
+static void quote_str(const char *s, size_t len, bool more, char *out, size_t cap)
+{
+    size_t o = 0;
+    out[o++] = '"';
+    size_t i = 0;
+    for (; i < len && o + 6 < cap; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\')
+            o += (size_t)snprintf(out + o, cap - o, "\\%c", c);
+        else if (c == '\n')
+            o += (size_t)snprintf(out + o, cap - o, "\\n");
+        else if (c < 0x20 || c == 0x7f)
+            o += (size_t)snprintf(out + o, cap - o, "\\x%02x", c);
+        else
+            out[o++] = (char)c;
+    }
+    out[o++] = '"';
+    if ((more || i < len) && o + 4 < cap)
+        o += (size_t)snprintf(out + o, cap - o, "...");
+    out[o] = '\0';
+}
+
+static void format_var(const DbgVar *v, uint64_t fp, char *out, size_t cap)
+{
+    uint64_t addr = fp + (int64_t)v->ofs;
+    uint8_t b[16] = {0};
+    int sz = v->size;
+    if (v->kind != DV_CHARARRAY && v->kind != DV_OTHER && (sz <= 0 || sz > 16)) {
+        snprintf(out, cap, "?");
+        return;
+    }
+    if (v->kind != DV_OTHER && v->kind != DV_CHARARRAY && !fault_read(addr, b, (uint64_t)sz)) {
+        snprintf(out, cap, "(unreadable)");
+        return;
+    }
+    uint64_t u = 0;
+    memcpy(&u, b, sz > 8 ? 8 : (size_t)sz);
+    int64_t s = sz >= 8 ? (int64_t)u : (int64_t)(u << (64 - 8 * sz)) >> (64 - 8 * sz);
+    switch (v->kind) {
+    case DV_SIGNED: snprintf(out, cap, "%lld", (long long)s); return;
+    case DV_UNSIGNED: snprintf(out, cap, "%llu", (unsigned long long)u); return;
+    case DV_BOOL: snprintf(out, cap, "%s", u ? "true" : "false"); return;
+    case DV_CHAR:
+        if (u >= 0x20 && u < 0x7f)
+            snprintf(out, cap, "%d '%c'", (int)u, (int)u);
+        else
+            snprintf(out, cap, "%d", (int)u);
+        return;
+    case DV_FLOAT: {
+        float x;
+        memcpy(&x, b, 4);
+        snprintf(out, cap, "%g", (double)x);
+        return;
+    }
+    case DV_DOUBLE: {
+        double x;
+        memcpy(&x, b, 8);
+        snprintf(out, cap, "%g", x);
+        return;
+    }
+    case DV_PTR: snprintf(out, cap, "0x%llx", (unsigned long long)u); return;
+    case DV_CHARPTR: {
+        char s2[48], q[160];
+        size_t k = 0;
+        if (u) {    // 先を 1 文字ずつ（読めるところまで）
+            while (k < sizeof s2 - 1 && fault_read(u + k, &s2[k], 1) && s2[k])
+                k++;
+        }
+        if (!u || (k == 0 && !fault_read(u, s2, 1))) {
+            snprintf(out, cap, "0x%llx", (unsigned long long)u);
+            return;
+        }
+        s2[k] = '\0';
+        quote_str(s2, k, k == sizeof s2 - 1, q, sizeof q);
+        snprintf(out, cap, "0x%llx %s", (unsigned long long)u, q);
+        return;
+    }
+    case DV_CHARARRAY: {
+        char s2[48], q[160];
+        size_t k = v->size < (int)sizeof s2 - 1 ? (size_t)v->size : sizeof s2 - 1;
+        if (!fault_read(addr, s2, k)) {
+            snprintf(out, cap, "(unreadable)");
+            return;
+        }
+        size_t len = strnlen(s2, k);
+        quote_str(s2, len, len == k && (size_t)v->size > k, q, sizeof q);
+        snprintf(out, cap, "%s", q);
+        return;
+    }
+    default: snprintf(out, cap, "{...}"); return;
+    }
+}
+
+static bool dbg_vars_of_any(SlimccImage *img)
+{
+    const void *d;
+    size_t s;
+    return slimcc_debug_vars(img, 0, &d, &s);
+}
+
+// fn（始まりの番地）の局所変数を fp のフレームから出す（run -g でコンパイルした関数だけ）
+static void print_frame_vars(SlimccImage *img, uint64_t pc, uint64_t fp)
+{
+    size_t off;
+    const char *name = slimcc_symbol_at(img, (const void *)pc, &off);
+    int n = 0;
+    const DbgVar *vars = name ? dbg_vars_of(img, pc - off, &n) : nullptr;
+    if (!vars || !n || fp < 0x80000 || (fp & 7))
+        return;
+    int col = printf("    %s:", name);
+    for (int i = 0; i < n; i++) {
+        char val[192], item[320];
+        format_var(&vars[i], fp, val, sizeof val);
+        int len = snprintf(item, sizeof item, " %s = %s (%s)%s", vars[i].name, val, vars[i].type, i + 1 < n ? "," : "");
+        if (col + len > 100 && i > 0) {
+            printf("\n     ");
+            col = 5;
+        }
+        fputs(item, stdout);
+        col += len;
+    }
+    putchar('\n');
+}
+
 static void print_fault(SlimccImage *img, char *where, size_t size)
 {
     where[0] = '\0';
@@ -1160,6 +1322,11 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
     list[n++] = r->lr;
     for (int i = 0; i < r->nframes; i++)
         list[n++] = r->frames[i];
+    // run -g の変数: 出した関数ごとに（番地とフレーム）。x30 の呼び出し元は、止まった関数がフレームを作っていない（葉）
+    uint64_t vpc[FAULT_FRAMES + 2], vfp[FAULT_FRAMES + 2];
+    int nv = 0;
+    vpc[nv] = r->pc;
+    vfp[nv++] = r->fps[0];
     for (int i = 0; i < n; i++) {
         uint64_t a = list[i];
         if (a == 0 || a == prev || (i == 0 && r->nframes > 0 && r->frames[0] == a))
@@ -1175,6 +1342,13 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
         printf("  from %s\n", buf);
         if (file)
             print_source_line(file, line);
+        vpc[nv] = a - 4;
+        vfp[nv++] = r->fps[i];      // list[i]（i ≥ 1）は frames[i - 1] で、そのフレームは fps[i]。x30 なら fps[0]
+    }
+    if (nv && dbg_vars_of_any(img)) {
+        printf("  local variables:\n");
+        for (int i = 0; i < nv; i++)
+            print_frame_vars(img, vpc[i], vfp[i]);
     }
 }
 

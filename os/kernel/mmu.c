@@ -202,3 +202,15 @@ bool mmu_sandbox_map(uint64_t addr, uint64_t size, enum mmu_sandbox kind)
     __asm__ volatile("dsb ishst\n\ttlbi vmalle1is\n\tdsb ish\n\tisb" ::: "memory");
     return true;
 }
+
+// addr を EL1 で読めるか（ページ表で調べる。AT S1E1R。落ちたときの変数の表示が、ガードページなどを読まないように。2026-12-03）
+bool mmu_readable(uint64_t addr)
+{
+    uint64_t daif = read_sysreg(daif);
+    irq_disable();
+    __asm__ volatile("at s1e1r, %0" :: "r"(addr));
+    isb();
+    uint64_t par = read_sysreg(par_el1);
+    write_sysreg(daif, daif);
+    return !(par & 1);
+}

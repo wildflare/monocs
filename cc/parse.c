@@ -790,6 +790,12 @@ static void push_var_name2(const char *key, int keylen, Token *tok, Obj *var) {
 
 static void push_var_name(Token *name, Obj *var) {
   push_var_name2(name->loc, name->len, name, var);
+  // run -g の変数の表（codegen.c の emit_var_table）のため、局所変数に名前を持たせる（2026-12-03）
+  if (opt_debug_vars && var->kind == OBJ_LOCAL && !var->name) {
+    char *s = arena_calloc(&ast_arena, name->len + 1);
+    memcpy(s, name->loc, name->len);
+    var->name = s;
+  }
 }
 
 static void push_gvar_name(Token *name, Obj *var) {

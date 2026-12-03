@@ -16,9 +16,13 @@ typedef struct {
     uint64_t lr;            // x30（葉の関数なら呼び出し元。フレームにまだ積んでいない）
     uint64_t frames[FAULT_FRAMES];   // フレームポインタ（x29）をたどった戻り先
     int nframes;
+    // フレームポインタ: fps[0] は止まったときの x29、fps[k + 1] は frames[k] に戻る関数のフレーム（run -g の変数。2026-12-03）
+    uint64_t fps[FAULT_FRAMES + 1];
 } FaultRecord;
 
 void fault_clear(void);
 // 記録する（もう記録があれば何もしない。最初に止まったところを残す）
 void fault_record(const struct trap_frame *f);
 const FaultRecord *fault_get(void);
+// 止まったときのメモリを読む（スタックは止まったときの写しから。シェルに戻ると上書きされるため。読めなければ false）
+bool fault_read(uint64_t addr, void *buf, uint64_t n);

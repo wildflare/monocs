@@ -2972,6 +2972,19 @@ static void gen_defr(Node *node) {
   }
 }
 
+// 今までのコード生成の行の印（opt_line_info。内蔵アセンブラが行の表に足す。中間表現の関数は ir.inc。2026-12-03）
+TLS static int lm_file = -1, lm_line;
+
+static void line_mark(Token *tok) {
+  if (!opt_line_info || reg_analysis || !tok || !tok->display_line_no)
+    return;
+  if (tok->display_file_no == lm_file && tok->display_line_no == lm_line)
+    return;
+  lm_file = tok->display_file_no;
+  lm_line = tok->display_line_no;
+  Printftn(".slimcc_line %d %d", lm_file, lm_line);
+}
+
 static void print_loc(Token *tok) {
   TLS static int file_no, line_no, id;
 
@@ -3160,6 +3173,7 @@ static bool try_reg_update(Node *lhs, NodeKind kind, Node *rhs, bool is_void) {
 static void gen_expr2(Node *node, bool is_void) {
   if (opt_g)
     print_loc(node->tok);
+  line_mark(node->tok);
 
   if (is_void && !(node->ty->qual & (Q_VOLATILE | Q_ATOMIC)))
     if (gen_void_expr2(node))
@@ -3570,6 +3584,7 @@ static bool gen_if_stmt(Node *node, bool is_reach) {
 static bool gen_reachable_stmt(Node *node) {
   if (opt_g)
     print_loc(node->tok);
+  line_mark(node->tok);
 
   switch (node->kind) {
   case ND_IF:
@@ -3600,6 +3615,7 @@ static bool gen_reachable_stmt(Node *node) {
 static bool gen_unreachable_stmt(Node *node) {
   if (opt_g)
     print_loc(node->tok);
+  line_mark(node->tok);
 
   switch (node->kind) {
   case ND_IF:
@@ -3747,6 +3763,7 @@ static void gen_switch(Node *node) {
 static void gen_stmt(Node *node) {
   if (opt_g)
     print_loc(node->tok);
+  line_mark(node->tok);
 
   switch (node->kind) {
   case ND_NULL_STMT: {
@@ -4738,6 +4755,138 @@ static void reg_select(Obj *fn) {
   }
 }
 
+// run -g の変数の表（.slimcc_vars。os/slimcc/run.c が落ちたときに読む。2026-12-03）。関数ごとに:
+//   .quad 関数, .quad 数, 変数ごとに .quad 名前, .quad 型の文字列, .long x29 からの位置, .long 大きさ, .long 種類, .long 0
+enum { DV_SIGNED = 1, DV_UNSIGNED, DV_BOOL, DV_FLOAT, DV_DOUBLE, DV_PTR, DV_CHARPTR, DV_CHARARRAY, DV_OTHER, DV_CHAR };
+
+static bool is_char_type(Type *ty) {
+  return ty->kind == TY_CHAR || ty->kind == TY_PCHAR;
+}
+
+static void type_str(Type *ty, char *buf, size_t cap) {
+  if (cap < 2) {
+    if (cap) *buf = '\0';
+    return;
+  }
+  if ((ty->qual & Q_CONST) && ty->kind != TY_PTR && ty->kind != TY_ARRAY && cap > 7) {
+    memcpy(buf, "const ", 6);
+    Type t2 = *ty;
+    t2.qual &= ~Q_CONST;
+    type_str(&t2, buf + 6, cap - 6);
+    return;
+  }
+  const char *u = ty->is_unsigned ? "unsigned " : "";
+  switch (ty->kind) {
+  case TY_VOID: snprintf(buf, cap, "void"); return;
+  case TY_BOOL: snprintf(buf, cap, "_Bool"); return;
+  case TY_PCHAR: snprintf(buf, cap, "char"); return;
+  case TY_CHAR: snprintf(buf, cap, "%schar", ty->is_unsigned ? "unsigned " : "signed "); return;
+  case TY_SHORT: snprintf(buf, cap, "%sshort", u); return;
+  case TY_INT: snprintf(buf, cap, "%sint", u); return;
+  case TY_LONG: snprintf(buf, cap, "%slong", u); return;
+  case TY_LONGLONG: snprintf(buf, cap, "%slong long", u); return;
+  case TY_FLOAT: snprintf(buf, cap, "float"); return;
+  case TY_DOUBLE: snprintf(buf, cap, "double"); return;
+  case TY_LDOUBLE: snprintf(buf, cap, "long double"); return;
+  case TY_STRUCT:
+  case TY_UNION: {
+    const char *k = ty->kind == TY_STRUCT ? "struct" : "union";
+    if (ty->tag)
+      snprintf(buf, cap, "%s %.*s", k, ty->tag->len, ty->tag->loc);
+    else
+      snprintf(buf, cap, "%s", k);
+    return;
+  }
+  case TY_PTR:
+    if (ty->base && (ty->base->kind == TY_FUNC || ty->base->kind == TY_FUNC_INCMP)) {
+      snprintf(buf, cap, "function pointer");
+      return;
+    }
+    if (ty->base) {
+      type_str(ty->base, buf, cap);
+      size_t n = strlen(buf);
+      snprintf(buf + n, cap - n, n && buf[n - 1] == '*' ? "*" : " *");
+      return;
+    }
+    break;
+  case TY_ARRAY:
+    if (ty->base) {
+      type_str(ty->base, buf, cap);
+      size_t n = strlen(buf);
+      snprintf(buf + n, cap - n, "[%" PRIi64 "]", ty->array_len);
+      return;
+    }
+    break;
+  default:
+    break;
+  }
+  snprintf(buf, cap, "?");
+}
+
+static int dv_kind(Type *ty) {
+  switch (ty->kind) {
+  case TY_BOOL: return DV_BOOL;
+  case TY_PCHAR:
+  case TY_CHAR: return DV_CHAR;
+  case TY_SHORT:
+  case TY_INT:
+  case TY_LONG:
+  case TY_LONGLONG: return ty->is_unsigned ? DV_UNSIGNED : DV_SIGNED;
+  case TY_FLOAT: return DV_FLOAT;
+  case TY_DOUBLE: return DV_DOUBLE;
+  case TY_PTR: return ty->base && is_char_type(ty->base) ? DV_CHARPTR : DV_PTR;
+  case TY_ARRAY: return ty->base && is_char_type(ty->base) ? DV_CHARARRAY : DV_OTHER;
+  default: return DV_OTHER;
+  }
+}
+
+static void collect_dbg_vars(Scope *sc, Obj **list, int *n, int max) {
+  int start = *n;
+  for (Obj *var = sc->locals; var && *n < max; var = var->next) {
+    if (!var->name || !var->name[0] || !strncmp(var->name, "__", 2) || var->ptr != x29 || var->reg)
+      continue;
+    list[(*n)++] = var;
+  }
+  for (int i = start, j = *n - 1; i < j; i++, j--) {   // 宣言の順に
+    Obj *t = list[i];
+    list[i] = list[j];
+    list[j] = t;
+  }
+  for (Scope *sub = sc->children; sub; sub = sub->sibling_next)
+    collect_dbg_vars(sub, list, n, max);
+}
+
+static void emit_var_table(Obj *fn, const char *fn_name) {
+  enum { MAX_DBG = 64 };
+  Obj *vars[MAX_DBG];
+  int n = 0;
+  if (lvar_ptr == x29)    // 境界の大きな変数のある関数（x19 が土台）は出さない
+    collect_dbg_vars(fn->ty->scopes, vars, &n, MAX_DBG);
+  int64_t id = count();
+  Printstn(".pushsection .slimcc_vars,\"a\",@progbits");
+  Printstn(".balign 8");
+  Printftn(".quad \"%s\"", fn_name);
+  Printftn(".quad %d", n);
+  for (int i = 0; i < n; i++) {
+    Printftn(".quad .L.dvn.%" PRIi64 ".%d", id, i);
+    Printftn(".quad .L.dvt.%" PRIi64 ".%d", id, i);
+    Printftn(".long %d", vars[i]->ofs);
+    Printftn(".long %d", (int)MIN(vars[i]->ty->size, INT32_MAX));
+    Printftn(".long %d", dv_kind(vars[i]->ty));
+    Printstn(".long 0");
+  }
+  for (int i = 0; i < n; i++) {
+    char tbuf[96];
+    type_str(vars[i]->ty, tbuf, sizeof tbuf);
+    Printfsn(".L.dvn.%" PRIi64 ".%d:", id, i);
+    Printftn(".asciz \"%s\"", vars[i]->name);
+    Printfsn(".L.dvt.%" PRIi64 ".%d:", id, i);
+    Printftn(".asciz \"%s\"", tbuf);
+  }
+  Printstn(".balign 8");
+  Printstn(".popsection");
+}
+
 // emit_text が作った関数ごとの出力。構文解析の途中（関数を読み終えるたび）に作られるので、
 // エラーで中断したときは codegen_reset で解放する（ライブラリとして何度もコンパイルするため）
 TLS static FuncObj **emitted;
@@ -4794,7 +4943,11 @@ void emit_text(Obj *fn) {
   }
 
   ext_refs = &(HashMap){0};
-  if (!ir_gen_fn(fn)) {
+  lm_file = -1;
+  if (opt_debug_vars) {
+    gen_fn_code(fn);    // run -g: 最適化しない。変数はすべてスタックに（reg_select をしない）
+    emit_var_table(fn, fn_name);
+  } else if (!ir_gen_fn(fn)) {
     reg_select(fn);
     gen_fn_code(fn);
   }

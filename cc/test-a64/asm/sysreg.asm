@@ -157,3 +157,5 @@ f:
     msr pmevcntr30_el0, x6
     mrs x5, pmevtyper30_el0
     msr pmevtyper30_el0, x6
+    mrs x5, par_el1
+    msr par_el1, x6
