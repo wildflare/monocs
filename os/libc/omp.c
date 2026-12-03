@@ -313,6 +313,50 @@ double omp_get_wtick(void)
     return 1e-6;
 }
 
+// デバイス（target）。今はデバイスがなく、target はいつもホスト（CPU）で動く（2026-12-04）。
+// teams はチームが 1 つ（target の teams は文をそのまま 1 回動かす）
+static int default_device;
+
+int omp_get_num_devices(void)
+{
+    return 0;
+}
+
+int omp_get_initial_device(void)
+{
+    return omp_get_num_devices();
+}
+
+int omp_get_device_num(void)
+{
+    return omp_get_initial_device();
+}
+
+int omp_is_initial_device(void)
+{
+    return 1;
+}
+
+int omp_get_default_device(void)
+{
+    return default_device;
+}
+
+void omp_set_default_device(int device)
+{
+    default_device = device;
+}
+
+int omp_get_num_teams(void)
+{
+    return 1;
+}
+
+int omp_get_team_num(void)
+{
+    return 0;
+}
+
 void omp_init_lock(omp_lock_t *l)
 {
     l->locked = 0;

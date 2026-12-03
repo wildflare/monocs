@@ -210,6 +210,44 @@ int main(void)
     }
     omp_destroy_lock(&lock);
     printf("lock %d\n", locked);
+
+    // 15b. parallel の次の行の for は、各スレッドがループ全体を回す（parallel for ではない）、shared の節
+    int whole = 0, ten = 10;
+#pragma omp parallel shared(ten) reduction(+ : whole)
+    for (int i = 0; i < ten; i++)
+        whole += i;
+    printf("parallel then for %d\n", whole == 45 * maxt);
+
+    // 16. target（デバイスがなければ CPU で動く。メモリは共有）
+    enum { TN = 1000 };
+    static float tx[TN], ty[TN];
+    for (int i = 0; i < TN; i++)
+        tx[i] = (float)i;
+    float scale = 2.5f;
+#pragma omp target teams distribute parallel for map(to : tx[0:TN]) map(from : ty[0:TN])
+    for (int i = 0; i < TN; i++)
+        ty[i] = tx[i] * scale + 1.0f;
+    double tsum = 0;
+    for (int i = 0; i < TN; i++)
+        tsum += ty[i];
+    long long tred = 0;
+#pragma omp target parallel for map(tofrom : tred) reduction(+ : tred)
+    for (int i = 0; i < TN; i++)
+        tred += i;
+    int tonce = 0;
+#pragma omp target map(tofrom : tonce)
+    tonce += 1;
+#pragma omp target data map(tofrom : ty[0:TN])
+    {
+#pragma omp target update from(ty[0:TN])
+#pragma omp target teams distribute
+        for (int i = 0; i < TN; i++)
+            ty[i] = -ty[i];
+    }
+    int tinit = 0;
+#pragma omp target map(from : tinit)
+    tinit = omp_is_initial_device();
+    printf("target %.1f %lld %d %.1f %d devices %d\n", tsum, tred, tonce, ty[TN - 1], tinit, omp_get_num_devices());
     printf("done\n");
     return 0;
 }

@@ -248,7 +248,7 @@ static void omp_clauses(Token *tok, OmpClauses *c) {
         error_tok(tok, "OpenMP: copyin is not supported");
       tok = tok->next;
       if (tok->kind == TK_LPAREN)
-        tok = skip_paren(tok);
+        tok = skip_paren(tok->next);
     } else if (equal(tok, "reduction")) {
       tok = skip_tk(tok->next, TK_LPAREN);
       char op[8] = "";
@@ -295,6 +295,15 @@ static void omp_clauses(Token *tok, OmpClauses *c) {
         tok = end;
       }
       tok = skip_tk(tok, TK_RPAREN);
+    } else if (equal(tok, "map") || equal(tok, "device") || equal(tok, "is_device_ptr") ||
+               equal(tok, "has_device_addr") || equal(tok, "use_device_ptr") || equal(tok, "use_device_addr") ||
+               equal(tok, "defaultmap") || equal(tok, "depend") || equal(tok, "thread_limit") ||
+               equal(tok, "num_teams") || equal(tok, "dist_schedule") || equal(tok, "allocate") ||
+               equal(tok, "order") || equal(tok, "bind")) {
+      // target の節: メモリは共有なので何もしない（2026-12-04）
+      tok = tok->next;
+      if (tok->kind == TK_LPAREN)
+        tok = skip_paren(tok->next);
     } else if (equal(tok, "nowait")) {
       c->nowait = true;
       tok = tok->next;
@@ -638,24 +647,10 @@ static Node *omp_outline_region(Token *body, Token *at, char *num_threads, char 
 // ---- 指示 ----
 
 // #pragma omp …（tok は TK_PRAGMA の omp）と、その次の文。置き換えた文を返す（なければ NULL）
-static Node *omp_directive(Token **rest, Token *tok) {
-  omp_file = tok->file;
-  Token *line_end = omp_skip_line(tok);
-  Token *d = tok->next;
-  Token *stmt_tok = line_end;
+// parallel [for]。d は parallel（か target）の字句、k は節の始め。is_for なら次の文は for（omp_for_loop）
+static Node *omp_parallel(Token **rest, Token *d, Token *k, bool is_for, Token *stmt_tok) {
   OmpClauses c = {0};
-
-  if (equal(d, "parallel")) {
-    Token *k = d->next;
-    bool is_for = false;
-    if (k->kind == TK_for || equal(k, "for")) {
-      is_for = true;
-      k = k->next;
-      if (equal(k, "simd"))
-        k = k->next;
-    } else if (equal(k, "sections")) {
-      error_tok(k, "OpenMP: sections is not supported");
-    }
+  {
     omp_clauses(k, &c);
     // 本文: { [firstprivate の受け取り] { [private などの宣言] 文 [reduction] } }
     Token *end;
@@ -686,6 +681,68 @@ static Node *omp_directive(Token **rest, Token *tok) {
     Token *body = ob_finish(&b, eof);
 
     return omp_outline_region(body, d, c.num_threads, c.if_expr, end, rest);
+  }
+}
+
+// 指示の行の中の for（次の行の頭の for は、指示のあとの文）
+static bool omp_is_for(Token *t) {
+  return !t->at_bol && (t->kind == TK_for || equal(t, "for"));
+}
+
+static Node *omp_directive(Token **rest, Token *tok) {
+  omp_file = tok->file;
+  Token *line_end = omp_skip_line(tok);
+  Token *d = tok->next;
+  Token *stmt_tok = line_end;
+  OmpClauses c = {0};
+
+  if (equal(d, "parallel")) {
+    Token *k = d->next;
+    bool is_for = false;
+    if (omp_is_for(k)) {
+      is_for = true;
+      k = k->next;
+      if (equal(k, "simd"))
+        k = k->next;
+    } else if (equal(k, "sections")) {
+      error_tok(k, "OpenMP: sections is not supported");
+    }
+    return omp_parallel(rest, d, k, is_for, stmt_tok);
+  }
+
+  // target（2026-12-04）: GPU（デバイス）で動かす印。今はいつもホスト（CPU）で動かす（OpenMP が認める、
+  // デバイスがないときの動き）。メモリは ARM と共有なので map は何もしない。
+  //   target [teams] [distribute] [parallel] [for|loop] [simd]: 繰り返しを分ける語（distribute・for・loop）が
+  //   あれば parallel for と同じ、parallel だけなら parallel、ほかは文をそのまま 1 回。
+  //   target data: 文をそのまま。target enter data・exit data・update: 何もしない。
+  if (equal(d, "target")) {
+    Token *k = d->next;
+    if (!k->at_bol && equal(k, "data")) {
+      omp_clauses(k->next, &c);
+      return stmt(rest, stmt_tok, NULL);
+    }
+    if (!k->at_bol && (equal(k, "enter") || equal(k, "exit") || equal(k, "update"))) {
+      *rest = line_end;
+      return NULL;
+    }
+    bool par = false, loop = false;
+    for (; k->kind != TK_EOF && !k->at_bol; k = k->next) {
+      if (equal(k, "teams") || equal(k, "simd"))
+        continue;
+      if (equal(k, "parallel")) {
+        par = true;
+        continue;
+      }
+      if (equal(k, "distribute") || equal(k, "loop") || omp_is_for(k)) {
+        loop = true;
+        continue;
+      }
+      break;
+    }
+    if (par || loop)
+      return omp_parallel(rest, d, k, loop, stmt_tok);
+    omp_clauses(k, &c);
+    return stmt(rest, stmt_tok, NULL);
   }
 
   if (d->kind == TK_for || equal(d, "for")) {

@@ -21,6 +21,16 @@ void omp_set_nested(int nested);
 double omp_get_wtime(void);
 double omp_get_wtick(void);
 
+// デバイス（#pragma omp target）。今はデバイスがなく、target はいつも CPU で動く（omp_get_num_devices は 0）
+int omp_get_num_devices(void);
+int omp_get_initial_device(void);
+int omp_get_device_num(void);
+int omp_is_initial_device(void);
+int omp_get_default_device(void);
+void omp_set_default_device(int device);
+int omp_get_num_teams(void);
+int omp_get_team_num(void);
+
 typedef struct {
     volatile int locked;
 } omp_lock_t;

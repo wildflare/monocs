@@ -538,6 +538,7 @@ GCC と同じく `-fopenmp` を付けたときだけ `#pragma omp` が効き、`
 - 中身はコンパイラ（slimcc）が `#pragma omp parallel` の文を関数に切り出し、pthread（10.1）でチームを作って動かす。チームは「空いたコアの数 + 1」（サービスがあれば 3）まで（`omp_get_max_threads`。`OMP_NUM_THREADS`・`omp_set_num_threads`・`num_threads(n)` で減らせる）。入れ子の parallel は 1 人のチーム。
 - 使える指示: `parallel`・`for`・`parallel for`（`simd` は付けてもよい）、`critical`・`atomic`（どちらも 1 つのロック）、`barrier`、`single`、`master`・`masked`、`flush`、`task`（その場で動かす）・`taskwait`。`simd`・`declare`・`ordered` は読み捨てる。
 - 使える節: `num_threads`、`if`、`private`・`lastprivate`（private と同じ）、`firstprivate`、`shared`・`default`（変数は既定で共有）、`reduction`（+ - * & | ^ && || max min）、`schedule(static[,n])`・`schedule(dynamic[,n])`（guided・auto・runtime は dynamic）、`nowait`、`collapse`（外側の繰り返しだけを分ける）。
+- `target`（2026-12-04）: `target`・`target teams distribute parallel for` などの組み合わせ、`target data`・`target enter data`・`exit data`・`update` を受け付ける。今はいつも CPU で動く（OpenMP がデバイスのないときに認める動き。`omp_get_num_devices()` は 0）。繰り返しを分ける語（`distribute`・`for`・`loop`）があれば `parallel for` と同じに分け、なければ文を 1 回動かす。メモリは CPU と共有なので `map`・`device` などの節は何もしない（target の中のスカラーへの書き込みも外に残る）。GPU（QPU）で動かすのはこれから（docs/qpu.md）。
 - `omp for` の繰り返しは `for (int i = A; i < B; i++)` の形（比べるのは < <= > >= !=、増やし方は ++ -- += -= `i = i + s`）。繰り返しの変数は整数（ポインタは使えない）。
 - ない: `sections`、`threadprivate`、`copyin`、`ordered` の中身、`task` の依存、`#pragma omp` の行の中のマクロの展開、parallel の外の関数の中の VLA を中で使うこと。
 - 例: `samples/primes_omp.c`（`#pragma omp parallel for reduction(+ : count) schedule(dynamic, 1000)`。実機で 3 スレッド 391ms、1 スレッドの 3.0 倍。pthread で均等に分けた primes_pthread.c の 497ms より速い）。
