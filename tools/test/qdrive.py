@@ -30,4 +30,8 @@ for c in args:
     p.stdin.write((c if c == "\x03" else c + "\r").encode()); p.stdin.flush()
     if not until(b"> ", tmo):
         print("\n*** TIMEOUT", flush=True); break
+else:
+    # 止める前に SD カードへ書き出す（2026-12-03 から、アプリの終わりには書き出さない。試験はこの後でイメージを読む）
+    p.stdin.write(b" sync\r"); p.stdin.flush()
+    until(b"> ", 60)
 p.kill()

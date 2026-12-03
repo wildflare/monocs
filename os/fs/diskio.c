@@ -7,8 +7,13 @@
 //   書き込み: 書き込みを遅らせる（ライトバック。ユーザーと合意、2026-11-06）。まだ書いていないセクタの表
 //            （最大 4MB）にためて、同じセクタの書き直しは表の中でまとめる。書き出すのは、最初の書き込みから
 //            1 秒たったとき（diskio_writeback。ファイル操作のついでと、シェルが入力を待つ間）、表がいっぱいの
-//            とき、sync・reboot・アプリの終了のとき。セクタ番号の順に並べ、続くものは 1 回の複数ブロックの
-//            書き込みにする。電源が切れると、書き出す前の分（最大約 1 秒）は失われる
+//            とき、sync・fsync・reboot・poweroff のとき。セクタ番号の順に並べ、続くものは 1 回の複数ブロックの
+//            書き込みにする。電源が切れると、書き出す前の分（最大約 1 秒）は失われる。
+//            アプリの終わりには待たない（2026-12-03。Linux と同じ。前はアプリの終わりにすべて書き出していて、
+//            mi で保存して終わるのに 0.6〜1.4 秒かかった）。
+//            消したファイル・置き換えたファイルのクラスタ（FatFs の FF_USE_TRIM の CTRL_TRIM）にあたる、
+//            まだ書いていないセクタは捨てる（2026-12-03。Linux も消したファイルの汚れたページは書かない。
+//            mi の回復用のファイル・保存の一時ファイルなど）
 //   読み出し: 順に読むときの先読みと、飛び飛びの 1 セクタ（FAT・ディレクトリ）のキャッシュ。
 //            まだ書いていないセクタは、表の中身を返す（読んだものの上に重ねる）
 // FatFs を呼ぶのは VFS だけで、VFS のロックの中なので、ここはロックを取らない
@@ -35,7 +40,7 @@ static UINT wb_count;
 static int32_t wb_hash[WB_HASH];        // 表の位置 + 1（0 は空き）
 static uint64_t wb_deadline;            // 0 なら、まだ書いていないものはない
 static uint8_t run_buf[RUN_MAX * SD_SECTOR_SIZE];
-static uint64_t wb_flushes, wb_rewrites;
+static uint64_t wb_flushes, wb_rewrites, wb_trimmed;
 
 static UINT wb_slot(LBA_t sector)
 {
@@ -119,11 +124,41 @@ bool diskio_writeback(bool force)
     return wb_flush();
 }
 
-void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrites)
+void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrites, uint64_t *trimmed)
 {
     *dirty = wb_count;
     *flushes = wb_flushes;
     *rewrites = wb_rewrites;
+    if (trimmed)
+        *trimmed = wb_trimmed;
+}
+
+// 消えたクラスタの範囲 [first, last] の、まだ書いていないセクタを捨てる（CTRL_TRIM）。表を詰め直して、引く表を作り直す
+static void wb_drop_range(LBA_t first, LBA_t last)
+{
+    UINT n = 0;
+    for (UINT k = 0; k < wb_count; k++) {
+        if (wb_sector[k] >= first && wb_sector[k] <= last)
+            continue;
+        if (n != k) {
+            wb_sector[n] = wb_sector[k];
+            memcpy(wb_data[n], wb_data[k], SD_SECTOR_SIZE);
+        }
+        n++;
+    }
+    if (n == wb_count)
+        return;
+    wb_trimmed += wb_count - n;
+    wb_count = n;
+    memset(wb_hash, 0, sizeof(wb_hash));
+    for (UINT k = 0; k < n; k++) {
+        UINT h = wb_slot(wb_sector[k]);
+        while (wb_hash[h])
+            h = (h + 1) & (WB_HASH - 1);
+        wb_hash[h] = (int32_t)k + 1;
+    }
+    if (!n)
+        wb_deadline = 0;
 }
 
 // ---- 先読みと、1 セクタの読み出しのキャッシュ ----
@@ -302,6 +337,29 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
     case GET_SECTOR_SIZE:
         *(WORD *)buff = SD_SECTOR_SIZE;
         return RES_OK;
+    case CTRL_TRIM: {
+        // FatFs がクラスタを空きにした（remove_chain: f_unlink・f_truncate・置き換えの rename など）。
+        // 範囲は [0]〜[1]（両端を含む）。SD カードには知らせない（ERASE は使わない）。まだ書いていない分を捨て、
+        // 読み出しのキャッシュ・先読みも捨てる（disk_write でキャッシュに入れた、SD カードにない中身を残さない）
+        const LBA_t *rt = buff;
+        LBA_t first = rt[0], last = rt[1];
+        if (last < first)
+            return RES_OK;
+        if (wb_count)
+            wb_drop_range(first, last);
+        if (ra_count && first < ra_start + ra_count && ra_start <= last)
+            ra_count = 0;
+        if (last - first + 1 < SC_ENTRIES) {
+            for (LBA_t s = first; s <= last; s++)
+                if (sc_tag[s % SC_ENTRIES] == s + 1)
+                    sc_tag[s % SC_ENTRIES] = 0;
+        } else {
+            for (UINT i = 0; i < SC_ENTRIES; i++)
+                if (sc_tag[i] && sc_tag[i] - 1 >= first && sc_tag[i] - 1 <= last)
+                    sc_tag[i] = 0;
+        }
+        return RES_OK;
+    }
     default:
         // GET_SECTOR_COUNT などは f_mkfs 用。f_mkfs は使わない（FF_USE_MKFS = 0）
         return RES_PARERR;

@@ -67,4 +67,10 @@ for st in steps:
         print('-----')
     elif kind == 'rawtail':
         print(repr(bytes(raw[-int(arg or 400):])))
+# 止める前に SD カードへ書き出す（2026-12-03 から、アプリの終わりには書き出さない。最初の書き込みから約 1 秒で書く）。
+# 試験はこの後でイメージからファイルを読む。シェルが待っていなければ（アプリの中なら）時間切れで止める
+send(' sync; echo sync""-done\r')
+end = time.time() + 30
+while time.time() < end and b'sync-done' not in raw[last_keys[0]:]:
+    pump(0.05)
 q.kill()

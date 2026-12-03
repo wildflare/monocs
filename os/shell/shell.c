@@ -460,10 +460,11 @@ static int cmd_mem(int argc, char **argv)
            (unsigned long long)st.cmd_us / 1000, (unsigned long long)st.ready_us / 1000,
            (unsigned long long)st.pio_us / 1000, (unsigned long long)st.done_us / 1000);
     unsigned dirty;
-    uint64_t flushes, rewrites;
-    diskio_writeback_info(&dirty, &flushes, &rewrites);
-    printf("      write-back: %u sectors pending, %llu flushes, %llu rewrites merged; errors: read %llu, write %llu\n",
-           dirty, (unsigned long long)flushes, (unsigned long long)rewrites,
+    uint64_t flushes, rewrites, trimmed;
+    diskio_writeback_info(&dirty, &flushes, &rewrites, &trimmed);
+    printf("      write-back: %u sectors pending, %llu flushes, %llu rewrites merged, %llu dropped (deleted files); "
+           "errors: read %llu, write %llu\n",
+           dirty, (unsigned long long)flushes, (unsigned long long)rewrites, (unsigned long long)trimmed,
            (unsigned long long)st.read_errors, (unsigned long long)st.write_errors);
     return 0;
 }

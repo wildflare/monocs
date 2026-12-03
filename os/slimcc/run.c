@@ -1585,7 +1585,8 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     vfs_close_owner(owner); // サービス（os/kernel/svc.c）と、外側のアプリが開いたものは閉じない
     AppMark end;
     app_mark(&end);
-    vfs_sync(true);         // アプリが書いたものを SD カードに書き出す
+    // アプリが書いたものの SD カードへの書き出しは待たない（2026-12-03。Linux と同じ。最初の書き込みから約 1 秒で、
+    // シェルが待つ間・ファイル操作のついでに書き出す: os/fs/diskio.c。確実に残したいアプリは fsync、人は sync）
     app_slow_log("end", path, &end);
     if (!nested)
         klog_file_sync(true);   // アプリの例外などの記録を /var/log/dmesg に（os/kernel/klog_file.c）

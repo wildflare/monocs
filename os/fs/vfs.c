@@ -1155,7 +1155,7 @@ void vfs_sync(bool force)
 {
     unsigned dirty;
     uint64_t flushes, rewrites;
-    diskio_writeback_info(&dirty, &flushes, &rewrites);
+    diskio_writeback_info(&dirty, &flushes, &rewrites, nullptr);
     if (!dirty)
         return;     // ロックを取らずに調べる（シェルの待ちの間に何度も呼ばれるため）
     klock_acquire(&vfs_lock);

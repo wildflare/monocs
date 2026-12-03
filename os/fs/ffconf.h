@@ -10,6 +10,8 @@
 /   FF_FS_NORTC     0（元のまま）タイムスタンプは get_fattime（os/fs/vfs.c）。日時が設定されるまでは
 /                             2026-01-01 00:00 の固定（os/kernel/clock.c。2026-11-07 までは FF_FS_NORTC 1 で固定）
 /   FF_NORTC_YEAR   2025 → 2026（FF_FS_NORTC 0 では使わない）
+/   FF_USE_TRIM     0 → 1     消えたクラスタを CTRL_TRIM で知らせる。os/fs/diskio.c が、その範囲の
+/                             まだ書いていないセクタを捨てる（2026-12-03）
 /---------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------/
@@ -239,7 +241,7 @@
 /  f_fdisk(). 2^32 sectors maximum. This option has no effect when FF_LBA64 == 0. */
 
 
-#define FF_USE_TRIM		0
+#define FF_USE_TRIM		1
 /* This option switches support for ATA-TRIM. (0:Disable or 1:Enable)
 /  To enable this feature, also CTRL_TRIM command should be implemented to
 /  the disk_ioctl(). */
