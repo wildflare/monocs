@@ -45,7 +45,7 @@ for (int i = 0; i < n; i++) {
 | 3 次の多項式（演算 6） | 17.3 ms | 11.6 ms | CPU |
 | 多項式 2 つ（演算 28） | 17.3 ms | 42.3 ms | GPU |
 
-C で書いたマンデルブロ集合（`samples/omp_mandel.c`。640×480、最大 256 回、`collapse(2)`）は GPU 61.6 ms、CPU 3 コア 338 ms（5.5 倍）です。アセンブリで書いた `samples/qpu_mandel.c`（23 ms）より遅いのは、コンパイラの作る QPU の命令に、まだ写しと待ちの命令が多いためです。
+C で書いたマンデルブロ集合（`samples/omp_mandel.c`。640×480、最大 256 回、`collapse(2)`）は GPU 34.9 ms、CPU 3 コア 338 ms（9.7 倍）です。アセンブリで書いた `samples/qpu_mandel.c` は 23 ms です（コンパイラは、ループの条件と本体で同じ掛け算を 2 回するなど、まだ少し命令が多い）。
 
 GPU の float は正しく丸めません（1 回の演算で約 1 ulp。実機で測った）。target を付けることが「答えが少し違ってもよい」という印です。試験は `tools/test/openmp/target.c`（実機で `./target gpu`、速さは `./target bench`）。しくみは `cc/omp_qpu.inc`（ループの本体を QPU のアセンブリにし、コンパイルの時点で機械語にする）と `os/libc/omp.c` の `__monocs_omp_target`。
 

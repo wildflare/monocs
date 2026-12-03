@@ -29,7 +29,7 @@ int qpu_asm(const char *src, uint32_t **out, char *err, size_t errlen);   // cc/
 #define QG_MAX_LOOP 16
 
 // レジスタの番号: 0〜31 = ra0〜ra31、32〜63 = rb0〜rb31、64〜67 = r0〜r3（アキュムレーター）
-enum { QG_ACC = 64, QG_ALL = -2 };
+enum { QG_ACC = 64, QG_ALL = -2, QG_IMM = 128 };   // QG_IMM + 0〜47: 小さな即値（B の読み出しの枠を使う）
 enum { OWN_FREE, OWN_FIXED, OWN_TEMP, OWN_CACHE };
 // 要素ごとの条件（フラグ）: Z が立つ、Z が立たない、N が立つ、N が立たない
 typedef enum { P_Z, P_NZ, P_N, P_NN } QPred;
@@ -45,7 +45,9 @@ typedef struct {
   Obj *lane[2];             // I（collapse(2) なら Y）、X
   int lane_reg[2];
   Node *wnode;              // collapse(2) の W
-  unsigned char owner[64];
+  unsigned char owner[68];      // regfile 64 個とアキュムレーター r0〜r3（r0 は写しの作業用で取らない）
+  size_t last_off;              // 最後の命令の行の始め（g->text の中）
+  int last_dst;                 // 最後の命令の書き先（書き換えてよい命令のときだけ。ほかは -1）
   int temps[QG_MAX_TEMP];
   int ntemps;
   bool toggle;
@@ -99,6 +101,17 @@ static const char *qg_name(int r) {
                                    "rb8",  "rb9",  "rb10", "rb11", "rb12", "rb13", "rb14", "rb15",
                                    "rb16", "rb17", "rb18", "rb19", "rb20", "rb21", "rb22", "rb23",
                                    "rb24", "rb25", "rb26", "rb27", "rb28", "rb29", "rb30", "rb31"};
+  if (r >= QG_IMM) {
+    static char imm[48][16];
+    int c = r - QG_IMM;
+    if (c < 32)
+      snprintf(imm[c], sizeof imm[c], "%d", c < 16 ? c : c - 32);
+    else if (c < 40)
+      snprintf(imm[c], sizeof imm[c], "%d.0", 1 << (c - 32));
+    else
+      snprintf(imm[c], sizeof imm[c], "%.8g", 1.0 / (256 >> (c - 40)));
+    return imm[c];
+  }
   if (r >= QG_ACC)
     return acc[r - QG_ACC];
   return r < 32 ? ra[r] : rb[r - 32];
@@ -132,12 +145,26 @@ static int qg_alloc(QGen *g, int file) {
   return qg_alloc_own(g, file, OWN_FIXED);
 }
 
+// 一時の値: 空いていればアキュムレーター r1〜r3（すぐ次の命令でも読め、A・B の読み出しの枠も使わない）
 static int qg_temp(QGen *g) {
+  for (int r = QG_ACC + 1; r < QG_ACC + 4; r++)
+    if (g->owner[r] == OWN_FREE) {
+      g->owner[r] = OWN_TEMP;
+      if (g->ntemps < QG_MAX_TEMP)
+        g->temps[g->ntemps++] = r;
+      return r;
+    }
   return qg_alloc_own(g, -1, OWN_TEMP);
 }
 
 static void qg_free(QGen *g, int r) {
-  if (r >= 0 && r < QG_ACC)
+  if (r >= 0 && r < QG_ACC + 4 && r != QG_ACC)
+    g->owner[r] = OWN_FREE;
+}
+
+// 式の子の値を使い終わった: アキュムレーターの一時の値は、すぐ返す（regfile のものは文の終わりに）
+static void qg_consume(QGen *g, int r) {
+  if (r > QG_ACC && r < QG_ACC + 4 && g->owner[r] == OWN_TEMP)
     g->owner[r] = OWN_FREE;
 }
 
@@ -161,6 +188,8 @@ static void qg_line(QGen *g, const char *line, int dst, const int *src, int nsrc
       hazard = true;
   if (hazard)
     omp_add(&g->text, "nop\n");
+  g->last_off = g->text.len;
+  g->last_dst = -1;
   omp_add(&g->text, line);
   omp_add(&g->text, "\n");
   g->last_w = qg_is_rf(dst) ? dst : -1;
@@ -184,7 +213,20 @@ static void qg_op2(QGen *g, const char *op, const char *cond, bool setf, int dst
     return;
   int src[2] = {a, b};
   int n = b < 0 ? 1 : 2;
-  if (n == 2 && qg_is_rf(a) && qg_is_rf(b) && a != b && (a < 32) == (b < 32)) {
+  // 即値は B の枠を使う: B の regfile か別の即値と一緒なら、片方を r0 に写す
+  bool ai = a >= QG_IMM, bi = b >= QG_IMM, ab = qg_is_rf(a) && a >= 32, bb = qg_is_rf(b) && b >= 32;
+  if (n == 2 && ((ai && bi && a != b) || (ai && bb) || (bi && ab))) {
+    int c = bi ? a : a;    // 即値でないほう（両方が即値なら a）
+    if (ai && bb)
+      c = b;
+    char line[64];
+    snprintf(line, sizeof line, "mov r0, %s", qg_name(c));
+    qg_line(g, line, QG_ACC, &c, 1);
+    if (c == a)
+      src[0] = a = QG_ACC;
+    else
+      src[1] = b = QG_ACC;
+  } else if (n == 2 && qg_is_rf(a) && qg_is_rf(b) && a != b && (a < 32) == (b < 32)) {
     char line[64];
     snprintf(line, sizeof line, "mov r0, %s", qg_name(a));
     qg_line(g, line, QG_ACC, &a, 1);
@@ -201,6 +243,32 @@ static void qg_op2(QGen *g, const char *op, const char *cond, bool setf, int dst
   qg_line(g, line, dst, src, n);
   if (setf)
     g->flags_mask = -1;
+  else if (!*cond && dst >= 0)
+    g->last_dst = dst;
+}
+
+// 直前の命令の書き先を home に替え、条件 cond を付ける（t = a + b の a + b を home に直接書く）。できなければ false
+static bool qg_retarget(QGen *g, int v, int home, const char *cond) {
+  if (v < 0 || v != g->last_dst || home == v || g->owner[v] != OWN_TEMP)
+    return false;
+  const char *line = g->text.p + g->last_off;
+  const char *sp = strchr(line, ' '), *comma = sp ? strchr(sp, ',') : NULL;
+  if (!sp || !comma)
+    return false;
+  // 入力に home があれば、条件付きでも同じ（読んでから書く）。ほかの命令の入力の hazard は、home の側で見直す
+  OmpStr nl = {0};
+  omp_addn(&nl, line, sp - line);
+  omp_addf(&nl, "%s %s%s", cond, qg_name(home), comma);
+  g->text.len = g->last_off;
+  g->text.p[g->text.len] = '\0';
+  omp_add(&g->text, nl.p);
+  free(nl.p);
+  g->last_w = qg_is_rf(home) ? home : -1;
+  g->last_dst = -1;
+  if (home == g->flags_mask)
+    g->flags_mask = -1;
+  qg_free(g, v);
+  return true;
 }
 
 static void qg_op(QGen *g, const char *op, int dst, int a, int b) {
@@ -208,7 +276,28 @@ static void qg_op(QGen *g, const char *op, int dst, int a, int b) {
 }
 
 // 前置きで作る定数（塊ごとには作り直さない）
+// 小さな即値にできる値なら、その符号（qpu_asm の small_imm と同じ並び）。できなければ -1
+static int qg_small_imm(uint32_t bits) {
+  int32_t i = (int32_t)bits;
+  if (i >= -16 && i <= 15)
+    return i >= 0 ? i : 32 + i;
+  for (int k = 0; k < 8; k++) {
+    float f = (float)(1 << k), h = 1.0f / (float)(256 >> k);
+    uint32_t fb, hb;
+    memcpy(&fb, &f, 4);
+    memcpy(&hb, &h, 4);
+    if (bits == fb)
+      return 32 + k;
+    if (bits == hb)
+      return 40 + k;
+  }
+  return -1;
+}
+
 static int qg_const(QGen *g, uint32_t bits) {
+  int si = qg_small_imm(bits);
+  if (si >= 0)
+    return QG_IMM + si;
   for (int i = 0; i < g->ncst; i++)
     if (g->cst[i] == bits)
       return g->cst_reg[i];
@@ -546,6 +635,8 @@ static int qg_f64_as_f32(QGen *g, Node *n, int cur) {
 static int qg_binop(QGen *g, const char *op, int a, int b) {
   if (a < 0 || b < 0)
     return -1;
+  qg_consume(g, a);
+  qg_consume(g, b);
   int dst = qg_temp(g);
   if (dst < 0)
     return -1;
@@ -556,6 +647,7 @@ static int qg_binop(QGen *g, const char *op, int a, int b) {
 static int qg_unop(QGen *g, const char *op, int a) {
   if (a < 0)
     return -1;
+  qg_consume(g, a);
   int dst = qg_temp(g);
   if (dst < 0)
     return -1;
@@ -577,7 +669,8 @@ static int qg_home(QGen *g, Obj *v) {
     return g->loc_reg[i];
   if (g->nloc == QG_MAX_LOC)
     return qg_fail(g, "too many variables"), -1;
-  int r = qg_alloc(g, -1);
+  // int（数・添字）は A に: 即値・外の変数（B）と一緒に読めることが多い。float は交互に（2 つの変数どうしの演算）
+  int r = qg_alloc(g, qg_is_f32(v->ty) ? -1 : 0);
   if (r < 0)
     return -1;
   g->loc[g->nloc] = v;
@@ -713,8 +806,9 @@ static int qg_assign_to(QGen *g, Node *lhs, int v, int cur) {
     if (home < 0)
       return -1;
     if (cur == QG_ALL) {
-      qg_op(g, "mov", home, v, -1);
-    } else {
+      if (!qg_retarget(g, v, home, ""))
+        qg_op(g, "mov", home, v, -1);
+    } else if (!(g->flags_mask == cur && qg_retarget(g, v, home, ".ifnz"))) {
       qg_flags_of(g, cur);
       qg_op2(g, "mov", ".ifnz", false, home, v, -1);
     }
@@ -838,9 +932,10 @@ static int qg_flags(QGen *g, Node *n, int cur) {
           return -1;
       }
       // a < b は max(a, b) != a（引き算はあふれうるので使わない）
-      int m = qg_binop(g, "max", a, b);
+      int m = qg_temp(g);    // a はもう一度読むので、まだ返さない
       if (m < 0)
         return -1;
+      qg_op(g, "max", m, a, b);
       qg_op2(g, "sub", "", true, -1, m, a);
       return negate ? P_Z : P_NZ;
     }
@@ -1054,6 +1149,16 @@ static bool qg_has_jump(Node *n) {
 
 static bool qg_stmts(QGen *g, Node *n, int cur);
 
+// 値を使わない式（文・for の 3 つ目）。x++ は slimcc では (x += 1) - 1 の形なので、引く分は計算しない
+static void qg_effect(QGen *g, Node *e, int cur) {
+  add_type(e);
+  if (e->kind == ND_CAST)
+    e = e->m.lhs;
+  if (e->kind == ND_ADD && e->m.lhs->kind == ND_ARITH_ASSIGN && e->m.rhs->kind == ND_NUM)
+    e = e->m.lhs;
+  qg_expr(g, e, cur);
+}
+
 static void qg_newlabel(QGen *g, char *buf, size_t n, const char *what) {
   snprintf(buf, n, "%s%d", what, ++g->nlabel);
 }
@@ -1126,17 +1231,19 @@ static bool qg_loop(QGen *g, Node *n, int cur) {
     return false;
   qg_op(g, "mov", loopm, start, -1);
   qg_forget_arrays(g);
+  // for・while は条件を前で 1 回調べ、後ろでも調べて戻る（戻りの分岐を 1 つにする）
   char head[24], exit[24];
-  qg_newlabel(g, head, sizeof head, "loop_head");
+  qg_newlabel(g, head, sizeof head, "loop_body");
   qg_newlabel(g, exit, sizeof exit, "loop_exit");
-  qg_label(g, head);
   int mark = g->ntemps;
-  if (!is_do) {
-    if (n->ctrl.cond)
-      qg_clear_false(g, loopm, n->ctrl.cond, loopm);
+  if (!is_do && n->ctrl.cond) {
+    qg_clear_false(g, loopm, n->ctrl.cond, loopm);
     qg_release(g, mark);
     qg_skip_if_none(g, loopm, exit);
   }
+  qg_flags_of(g, loopm);
+  qg_label(g, head);
+  g->flags_mask = loopm;    // 入ってくる道（前の調べ・後ろからの分岐）は、どちらもフラグがこのマスク
   if (jumps)
     qg_op(g, "mov", iterm, loopm, -1);
   g->loops[g->nloops++] = (QLoop){loopm, iterm};
@@ -1145,18 +1252,16 @@ static bool qg_loop(QGen *g, Node *n, int cur) {
   qg_forget_arrays(g);
   if (!is_do && n->ctrl.for_inc) {
     mark = g->ntemps;
-    qg_expr(g, n->ctrl.for_inc, loopm);
+    qg_effect(g, n->ctrl.for_inc, loopm);
     qg_release(g, mark);
   }
-  if (is_do) {
+  if (n->ctrl.cond) {
     mark = g->ntemps;
     qg_clear_false(g, loopm, n->ctrl.cond, loopm);
     qg_release(g, mark);
-    qg_flags_of(g, loopm);
-    qg_branch(g, ".anynz", head);
-  } else {
-    qg_branch(g, "", head);
   }
+  qg_flags_of(g, loopm);
+  qg_branch(g, ".anynz", head);
   qg_label(g, exit);
   qg_forget_arrays(g);
   if (iterm != loopm)
@@ -1172,17 +1277,9 @@ static bool qg_stmts(QGen *g, Node *n, int cur) {
     case ND_BLOCK:
       qg_stmts(g, n->blk.body, cur);
       break;
-    case ND_EXPR_STMT: {
-      // 値を使わない x++ は、slimcc では (x += 1) - 1 の形（引く分は計算しない）
-      Node *e = n->m.lhs;
-      add_type(e);
-      if (e->kind == ND_CAST)
-        e = e->m.lhs;
-      if (e->kind == ND_ADD && e->m.lhs->kind == ND_ARITH_ASSIGN && e->m.rhs->kind == ND_NUM)
-        e = e->m.lhs;
-      qg_expr(g, e, cur);
+    case ND_EXPR_STMT:
+      qg_effect(g, n->m.lhs, cur);
       break;
-    }
     case ND_NULL_STMT:
     case ND_NULL_EXPR:
       break;
