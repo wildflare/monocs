@@ -62,6 +62,7 @@ int cweb_cmd(int argc, char **argv);       // os/slimcc/cweb_cmd.c
 #include "../kernel/klog.h"
 #include "../api/include/glob.h"
 #include "../curses/curses_os.h"
+#include "../net/wbtrace.h"
 
 #define LINE_MAX_LEN    1024
 #define TEXT_MAX        8192    // 続きの行をつないだ文の長さ
@@ -1137,6 +1138,8 @@ static const struct {
     { "perf",     cmd_perf,     H_SYS, "perf [-e EV,...] [-c] CMD...", "性能カウンタで数える",
       "キャッシュのミスなど。-l で数えられるものの一覧。perf record CMD でどの関数か" },
     { "watchdog", cmd_watchdog, H_SYS, "watchdog [on|off|status]", "固まったら再起動する", "off で止まったままにする" },
+    { "wbtrace",  cmd_wbtrace,  H_SYS, "wbtrace [HOST PORT [FULL_BELOW] | off]", "SD カードへの書き出しを UDP で送る",
+      "電源断の調べ用（tools/test/power/）" },
     { "reboot",   cmd_reboot,   H_SYS, "reboot [tryboot]", "再起動する", "tryboot: 次の 1 回だけ tryboot.txt で起動する" },
     { "poweroff", cmd_poweroff, H_SYS, "poweroff", "書き出して止まる（halt も同じ）", "その後は電源を切ってよい" },
     { "halt",     cmd_poweroff, H_NONE, nullptr, nullptr, nullptr },

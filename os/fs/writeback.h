@@ -11,3 +11,7 @@ void diskio_discard(void);
 // まだ書いていないセクタの数、書き出した回数、表の中で書き直した回数、消えたクラスタの分として捨てたセクタの数
 // （trimmed は nullptr でもよい）
 void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrites, uint64_t *trimmed);
+// 区画の配置（FatFs の FATFS）を知らせる。書き出しで、ファイルの中身 → FAT → フォルダ → FAT の残りの順を守るため
+void diskio_set_volume(void *fs);
+// 空いたクラスタを使い直すために、期限の前に書き出した回数
+uint64_t diskio_reuse_flushes(void);

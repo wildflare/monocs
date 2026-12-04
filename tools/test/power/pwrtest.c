@@ -1,6 +1,8 @@
 // 電源を急に切ったときに、ファイルがどう残るかを調べる（tools/test/power/run.sh）。Monocs で動かす。
-//   pwrtest run [MS]   /root/pwr を作り直して書き続ける。MS が正なら、その時間の後に書き出さずにすぐリセット
-//                      （ウォッチドッグ。RAM の中のものは電源断と同じく消える）、負なら電源が切れるまで書き続ける、
+//   pwrtest run [MS]   /root/pwr を作り直して書き続ける。MS が正なら、書き始めてからその時間でリセット（ウォッチドッグ。
+//                      RAM の中のものは電源断と同じく消える。何をしている途中でも、SD カードへの書き出しの途中でも
+//                      当たる。先にシェルの `watchdog off` で、カーネルが餌をやるのを止めておく）、
+//                      負なら電源が切れるまで書き続ける、
 //                      0・なしなら 2001 個で終わる。fsync が戻るたびに「synced N」
 //   pwrtest check      残ったものを調べて 1 行で出す（「check: ok …」か「check: BAD …」）
 // 書き方は 3 つを同時に:
@@ -65,13 +67,6 @@ static void make_state(uint8_t *p, uint32_t gen)
 
 static size_t small_size(uint32_t k) { return 100 + mix(k) % 8000; }
 
-static long long now_ms(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
-}
-
 static int write_file(const char *path, const void *p, size_t n, int do_fsync)
 {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -83,18 +78,17 @@ static int write_file(const char *path, const void *p, size_t n, int do_fsync)
     return close(fd) == 0 && ok ? 0 : -1;
 }
 
-static void hard_reset(void)
+// ms ミリ秒後にリセットするようにウォッチドッグを入れる（BCM2835。Linux の bcm2835_wdt.c と同じ番地・値。時間の
+// 単位は 1/65536 秒、20 ビット）。試験だけのもの
+static void arm_reset(long ms)
 {
 #if __has_include(<monocs.h>)
-    // BCM2835 のウォッチドッグですぐリセットする（Linux の bcm2835_wdt.c と同じ番地・値）。試験だけのもの
     volatile uint32_t *rstc = (volatile uint32_t *)0x3F10001C, *wdog = (volatile uint32_t *)0x3F100024;
-    __asm__ volatile("msr daifset, #2");
-    *wdog = 0x5a000000 | 10;
+    uint32_t ticks = (uint32_t)(ms * 65536 / 1000);
+    *wdog = 0x5a000000 | (ticks & 0xFFFFF);
     *rstc = 0x5a000000 | (*rstc & ~0x30u) | 0x20;
-    for (;;)
-        ;
 #else
-    _exit(9);
+    (void)ms;
 #endif
 }
 
@@ -134,12 +128,11 @@ static int run(long reset_ms)
     sync();
     printf("started\n");
     fflush(stdout);
-    long long t0 = now_ms();
+    if (reset_ms > 0)
+        arm_reset(reset_ms);
     uint8_t rec[REC];
     static uint8_t small[8200];
     for (uint32_t i = 0;; i++) {
-        if (reset_ms > 0 && now_ms() - t0 >= reset_ms)
-            hard_reset();
         make_rec(rec, i);
         if (write(log, rec, REC) != REC) {
             perror("write");
@@ -233,7 +226,7 @@ static int check(void)
     }
     // d/
     DIR *d = opendir(DIR_ "/d");
-    int nfiles = 0, nbad = 0;
+    int nfiles = 0, nbad = 0, nempty = 0;
     if (d) {
         struct dirent *e;
         static uint8_t buf[9000], want[9000];
@@ -250,12 +243,16 @@ static int check(void)
                 fclose(g);
             size_t wn = small_size(k);
             fill(want, wn, k + 2000000);
-            if (n != wn || memcmp(buf, want, wn) != 0)
+            if (n == 0)
+                nempty++;   // 作ったところまで書き出され、中身はまだ（fsync していない新しいファイル。ないのと同じ）
+            else if (n != wn || memcmp(buf, want, wn) != 0)
                 nbad++;
         }
         closedir(d);
     }
     m += snprintf(msg + m, sizeof msg - m, " %d small files", nfiles);
+    if (nempty)
+        m += snprintf(msg + m, sizeof msg - m, " (%d empty)", nempty);
     if (nbad) {
         m += snprintf(msg + m, sizeof msg - m, " (%d BROKEN)", nbad);
         bad = 1;

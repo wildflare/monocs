@@ -40,6 +40,15 @@ void cache_file_changed(const char *key);
 // FatFs の FF_FS_REENTRANT は使わない（FatFs を呼ぶのは VFS だけで、ファイルの表も同じロックで守るため）
 struct klock vfs_lock = KLOCK_INIT;
 
+// vfs_lock を外す。1 つの操作を終えたところなので、期限の来た SD カードへの書き出しをここでする（2026-12-04。
+// 前は FatFs の読み書き・CTRL_SYNC のついでにしていて、rename で行き先を消した直後など、操作の途中の形を
+// 書き出すことがあった）
+static void vfs_unlock(void)
+{
+    diskio_writeback(false);
+    klock_release(&vfs_lock);
+}
+
 // SD カードを使わない部分を守るロック（2026-11-12）: ファイルのキャッシュ、ないとわかっているパスの覚え、
 // ファイルの表の空き（used・fc・owner）、カレントディレクトリの写し（cwd）。キャッシュに当たる open・stat と、
 // キャッシュから開いたファイルの read・lseek・fstat・close は vfs_lock を取らない（ほかのコアが vfs_lock を
@@ -360,6 +369,8 @@ static bool vfs_init_unlocked(void)
 {
     FRESULT r = f_mount(&fatfs, "", 1);
     mounted = (r == FR_OK);
+    if (mounted)
+        diskio_set_volume(&fatfs);
     return mounted;
 }
 
@@ -612,7 +623,7 @@ static void refresh(int fd)
         return;
     klock_acquire(&vfs_lock);
     refresh_unlocked(fd);
-    klock_release(&vfs_lock);
+    vfs_unlock();
 }
 
 static int open_file_unlocked(const char *path, int flags)
@@ -1160,14 +1171,14 @@ void vfs_sync(bool force)
         return;     // ロックを取らずに調べる（シェルの待ちの間に何度も呼ばれるため）
     klock_acquire(&vfs_lock);
     diskio_writeback(force);
-    klock_release(&vfs_lock);
+    vfs_unlock();
 }
 
 bool vfs_init(void)
 {
     klock_acquire(&vfs_lock);
     bool r = vfs_init_unlocked();
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1212,7 +1223,7 @@ int open(const char *path, int flags, ...)
         return r;
     klock_acquire(&vfs_lock);
     r = open_unlocked(path, flags);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1235,7 +1246,7 @@ int close(int fd)
         return 0;
     klock_acquire(&vfs_lock);
     int r = close_unlocked(fd);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1262,7 +1273,7 @@ ssize_t read(int fd, void *buf, size_t count)
     }
     klock_acquire(&vfs_lock);
     ssize_t r = read_unlocked(fd, buf, count);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1278,7 +1289,7 @@ ssize_t write(int fd, const void *buf, size_t count)
         return (ssize_t)count;
     klock_acquire(&vfs_lock);
     ssize_t r = write_unlocked(fd, buf, count);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1295,7 +1306,7 @@ off_t lseek(int fd, off_t offset, int whence)
         return lseek_unlocked(fd, offset, whence);  // キャッシュから: ロックを取らない（FatFs を使わない）
     klock_acquire(&vfs_lock);
     off_t r = lseek_unlocked(fd, offset, whence);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1319,7 +1330,7 @@ int fstat(int fd, struct stat *st)
         return fstat_unlocked(fd, st);  // キャッシュから: ロックを取らない
     klock_acquire(&vfs_lock);
     int r = fstat_unlocked(fd, st);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1347,7 +1358,7 @@ bool vfs_file_stamp(const char *path, uint64_t *size, uint32_t *stamp)
     FILINFO info;
     klock_acquire(&vfs_lock);
     FRESULT r = f_stat(path, &info);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     if (r != FR_OK || (info.fattrib & AM_DIR))
         return false;
     *size = info.fsize;
@@ -1372,7 +1383,7 @@ int stat(const char *restrict path, struct stat *restrict st)
     }
     klock_acquire(&vfs_lock);
     int r = stat_unlocked(path, st);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1380,7 +1391,7 @@ int unlink(const char *path)
 {
     klock_acquire(&vfs_lock);
     int r = unlink_unlocked(path);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1388,7 +1399,7 @@ int rename(const char *from, const char *to)
 {
     klock_acquire(&vfs_lock);
     int r = rename_unlocked(from, to);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1445,7 +1456,7 @@ int ftruncate(int fd, off_t length)
     }
     klock_acquire(&vfs_lock);
     int r = ftruncate_unlocked(fd, length);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1491,7 +1502,7 @@ int fsync(int fd)
         return 0;
     klock_acquire(&vfs_lock);
     int r = fsync_unlocked(fd);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1511,7 +1522,7 @@ void sync(void)
             mark_others_stale(fd);
     }
     diskio_writeback(true);
-    klock_release(&vfs_lock);
+    vfs_unlock();
 }
 
 // chmod・fchmod・chown・fchown: FAT にはファイルの持ち主と許可の印がない。ファイルがあれば何もせずに成功する
@@ -1567,7 +1578,7 @@ int utime(const char *path, const struct utimbuf *times)
     klock_acquire(&vfs_lock);
     fc_invalidate(path);    // ファイルのキャッシュは日時も持つ
     FRESULT r = f_utime(path, &fno);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r == FR_OK ? 0 : set_errno(r);
 }
 
@@ -1600,7 +1611,7 @@ int vfs_fd_path_for_utime(int fd, char *out, size_t size)
             }
         }
     }
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1618,7 +1629,7 @@ int monocs_fat_attr(const char *path, int set, int clear)
         if (r == FR_OK)
             r = f_stat(path, &fno);
     }
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r == FR_OK ? fno.fattrib & (mask | AM_DIR) : set_errno(r);
 }
 
@@ -1630,7 +1641,7 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
     DWORD nfree;
     FATFS *fs;
     FRESULT r = f_getfree("", &nfree, &fs);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     if (r != FR_OK)
         return set_errno(r);
     memset(buf, 0, sizeof(*buf));
@@ -1645,7 +1656,7 @@ int mkdir(const char *path, mode_t mode)
 {
     klock_acquire(&vfs_lock);
     int r = mkdir_unlocked(path, mode);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1653,7 +1664,7 @@ int chdir(const char *path)
 {
     klock_acquire(&vfs_lock);
     int r = chdir_unlocked(path);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1677,7 +1688,7 @@ int vfs_dir_open(const char *path)
 {
     klock_acquire(&vfs_lock);
     int r = vfs_dir_open_unlocked(path);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1685,7 +1696,7 @@ int vfs_dir_read(int handle, char *name, size_t size, bool *is_dir, bool *hidden
 {
     klock_acquire(&vfs_lock);
     int r = vfs_dir_read_unlocked(handle, name, size, is_dir, hidden);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1693,7 +1704,7 @@ int vfs_dir_close(int handle)
 {
     klock_acquire(&vfs_lock);
     int r = vfs_dir_close_unlocked(handle);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1711,7 +1722,7 @@ void vfs_close_owner(int owner)
 {
     klock_acquire(&vfs_lock);
     vfs_close_owner_unlocked(owner);
-    klock_release(&vfs_lock);
+    vfs_unlock();
 }
 
 // SD カードを直接読み書きする（サービスの HTTP サーバーの区画の取り出し・書き戻し）。FatFs と同じロックの中で
@@ -1719,7 +1730,7 @@ static int vfs_raw(bool write, uint32_t sector, uint32_t count, void *buf)
 {
     klock_acquire(&vfs_lock);
     bool ok = write ? sd_write(sector, count, buf) : sd_read(sector, count, buf);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return ok ? 0 : -1;
 }
 
@@ -1739,7 +1750,7 @@ int vfs_exclusive(int (*fn)(void *), void *arg)
     klock_acquire(&vfs_lock);
     diskio_writeback(true);
     int r = fn(arg);
-    klock_release(&vfs_lock);
+    vfs_unlock();
     return r;
 }
 
@@ -1747,7 +1758,7 @@ void vfs_discard(void)
 {
     klock_acquire(&vfs_lock);
     diskio_discard();
-    klock_release(&vfs_lock);
+    vfs_unlock();
 }
 
 void vfs_cache_info(struct vfs_cache_info *info)
