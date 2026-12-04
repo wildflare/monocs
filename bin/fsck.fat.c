@@ -1,11 +1,17 @@
-// fsck.fat -n: SD カードの FAT32 を読むだけで調べる（直さない）。dosfstools の fsck.fat -n と同じ考え方の、
-// 小さなもの（2026-12-04。電源を急に切ったときに壊れていないかを、Monocs の上で確かめるため）。
-//   fsck.fat [-n] [-v]           Monocs: SD カードの最初の FAT の区画
-//   fsck.fat [-n] [-v] IMAGE     Linux（試験用）: イメージのファイル（MBR 付きか、区画だけ）
+// fsck.fat: SD カードの FAT32 を調べる。dosfstools の fsck.fat と同じ考え方の、小さなもの（2026-12-04。電源を
+// 急に切ったときに壊れていないかを、Monocs の上で確かめるため）。
+//   fsck.fat [-n] [-v]           Monocs: SD カードの最初の FAT の区画を、読むだけで調べる
+//   fsck.fat -a [-v]             Monocs: 場所が無駄になるだけの問題を直す（下）
+//   fsck.fat [-n|-a] [-v] IMAGE  Linux（試験用）: イメージのファイル（MBR 付きか、区画だけ）
+// -a（-y も同じ）で直すのは、電源が切れたときに残りうる、場所が無駄になるだけのものだけ: どのファイルにも属さない
+// クラスタを空きに、ファイルの鎖が大きさより長ければ余りを空きに、2 つ目の FAT を 1 つ目と同じに、FSInfo の空きの
+// 数。ほかの問題（フォルダが空きを指す、重なる…）が 1 つでもあれば、何も直さない（どのファイルのものか確かでない
+// クラスタを捨てないように）。Monocs では直す間、ファイルシステムを独り占めする（monocs_fs_repair_begin）
 // 調べるもの: 2 つの FAT が同じか、フォルダをすべてたどって、ファイル・フォルダのクラスタの鎖が正しいか
 // （範囲の外・途中の空き・輪・ほかと重なる（cross-link）・大きさと長さが合わない）、「.」「..」、長い名前の
 // 印（チェックサム）、どこからもたどれない使用中のクラスタ（lost）、FSInfo の空きの数。
-// 終了の値: 0 = 問題なし、1 = 問題あり、2 = 読めない。FSInfo の空きの数の違いは問題に数えない（注意だけ）
+// 終了の値: 0 = 問題なし、1 = 問題あり（-a ならすべて直した）、2 = 読めない、4 = -a で直せない問題が残った。
+// FSInfo の空きの数の違いは問題に数えない（注意だけ）
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,8 +41,14 @@ static uint32_t nclusters;      // データのクラスタの数（番号は 2�
 static uint32_t root_cluster, fsinfo_sector;
 static uint32_t *fat;           // 1 つ目の FAT（全部）
 static uint8_t *owned;          // クラスタごとに、たどれたか（1 ビット）
-static int verbose;
+static int verbose, repair;
 static long problems, files, dirs;
+static long unfixable;          // -a で直せない問題の数
+static int fsinfo_wrong;        // FSInfo の空きの数が違う（-a なら直す）
+static uint8_t *fat_dirty;      // -a: 書き直す FAT のセクタ（1 ビット）
+struct shorten { uint32_t start, want; };
+static struct shorten *shortens;
+static size_t nshortens, capshortens;
 
 static int read_sectors(uint32_t sector, uint32_t count, void *buf)
 {
@@ -49,12 +61,24 @@ static int read_sectors(uint32_t sector, uint32_t count, void *buf)
 #endif
 }
 
+static int write_sectors(uint32_t sector, uint32_t count, const void *buf)
+{
+#if ON_MONOCS
+    return monocs_disk_write(part_start + sector, count, buf);
+#else
+    off_t off = ((off_t)part_start + sector) * SECTOR;
+    size_t n = (size_t)count * SECTOR;
+    return pwrite(image_fd, buf, n, off) == (ssize_t)n ? 0 : -1;
+#endif
+}
+
 static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
 static void problem(const char *fmt, const char *path, unsigned long a, unsigned long b)
 {
     problems++;
+    unfixable++;    // 直せるものは、呼んだ側が戻す（fixable）
     if (problems <= 200) {
         printf("%s: ", path);
         printf(fmt, a, b);
@@ -62,6 +86,15 @@ static void problem(const char *fmt, const char *path, unsigned long a, unsigned
     } else if (problems == 201) {
         printf("(more problems are not shown)\n");
     }
+}
+
+static void fixable(void) { unfixable--; }
+
+static void set_fat(uint32_t c, uint32_t v)
+{
+    fat[c] = (fat[c] & ~FAT_MASK) | (v & FAT_MASK);
+    uint32_t sec = c / (SECTOR / 4);
+    fat_dirty[sec >> 3] |= (uint8_t)(1 << (sec & 7));
 }
 
 static int is_owned(uint32_t c) { return owned[c >> 3] >> (c & 7) & 1; }
@@ -227,9 +260,23 @@ static void check_dir(const struct dirjob *d)
                         problem("has size %lu but no clusters%.0lu", path, size, 0);
                     continue;
                 }
+                long before = problems;
                 uint32_t got = follow(path, start, NULL, 0);
-                if (got != want)
+                if (got != want) {
                     problem("has %lu clusters but its size needs %lu", path, got, want);
+                    if (got > want && want > 0 && problems == before + 1) {
+                        fixable();      // 鎖のほかに問題がなく、長いだけ
+                        if (nshortens == capshortens) {
+                            capshortens = capshortens ? capshortens * 2 : 16;
+                            shortens = realloc(shortens, capshortens * sizeof *shortens);
+                            if (!shortens) {
+                                perror("fsck.fat");
+                                exit(2);
+                            }
+                        }
+                        shortens[nshortens++] = (struct shorten){start, want};
+                    }
+                }
             }
             if (verbose)
                 printf("%s %lu\n", path, (unsigned long)size);
@@ -241,29 +288,60 @@ static void check_dir(const struct dirjob *d)
     free(chain);
 }
 
-int main(int argc, char **argv)
+// -a: 直せる問題だけのときに呼ぶ。鎖の余り・どのファイルにも属さないクラスタを空きにし、変えた FAT のセクタを
+// すべての FAT に書き、FSInfo の空きの数を直す。1（直した）か 2（書けない）
+static int fix(unsigned long lost, unsigned long free_count)
 {
-    const char *image = NULL;
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-n"))
-            continue;       // いつも読むだけ
-        else if (!strcmp(argv[i], "-v"))
-            verbose = 1;
-        else if (argv[i][0] == '-') {
-            fprintf(stderr, "usage: fsck.fat [-n] [-v]%s\n", ON_MONOCS ? "" : " IMAGE");
+    unsigned long freed_tail = 0;
+    for (size_t i = 0; i < nshortens; i++) {
+        uint32_t c = shortens[i].start;
+        for (uint32_t k = 1; k < shortens[i].want; k++)
+            c = fat[c] & FAT_MASK;
+        uint32_t next = fat[c] & FAT_MASK;
+        set_fat(c, 0x0FFFFFFF);
+        while (valid_cluster(next)) {
+            uint32_t after = fat[next] & FAT_MASK;
+            set_fat(next, 0);
+            freed_tail++;
+            next = after;
+        }
+    }
+    for (uint32_t c = 2; c < nclusters + 2; c++) {
+        uint32_t v = fat[c] & FAT_MASK;
+        if (v != 0 && v != FAT_BAD && !is_owned(c))
+            set_fat(c, 0);
+    }
+    unsigned long sectors = 0;
+    for (uint32_t sec = 0; sec < fat_size; sec++) {
+        if (!(fat_dirty[sec >> 3] >> (sec & 7) & 1))
+            continue;
+        for (uint32_t f = 0; f < nfats; f++)
+            if (write_sectors(fat_start + f * fat_size + sec, 1, (uint8_t *)fat + (size_t)sec * SECTOR) < 0) {
+                fprintf(stderr, "fsck.fat: cannot write the FAT\n");
+                return 2;
+            }
+        sectors++;
+    }
+    free_count += lost + freed_tail;
+    uint8_t fi[SECTOR];
+    if (fsinfo_sector && read_sectors(fsinfo_sector, 1, fi) == 0 && le32(fi) == 0x41615252 &&
+        le32(fi + 484) == 0x61417272) {
+        fi[488] = (uint8_t)free_count;
+        fi[489] = (uint8_t)(free_count >> 8);
+        fi[490] = (uint8_t)(free_count >> 16);
+        fi[491] = (uint8_t)(free_count >> 24);
+        if (write_sectors(fsinfo_sector, 1, fi) < 0) {
+            fprintf(stderr, "fsck.fat: cannot write FSInfo\n");
             return 2;
-        } else
-            image = argv[i];
+        }
     }
-#if ON_MONOCS
-    (void)image;
-    monocs_disk_sync(true);     // まだ書いていない分を書き出してから、カードを直接読む
-#else
-    if (!image || (image_fd = open(image, O_RDONLY)) < 0) {
-        fprintf(stderr, "fsck.fat: give an image file\n");
-        return 2;
-    }
-#endif
+    printf("fixed: freed %lu lost clusters and %lu clusters past the end of %zu files; wrote %lu FAT sectors "
+           "to all %lu FATs\n", lost, freed_tail, nshortens, sectors, (unsigned long)nfats);
+    return 1;
+}
+
+static int check(void)
+{
     uint8_t s0[SECTOR];
     part_start = 0;
     if (read_sectors(0, 1, s0) < 0) {
@@ -305,7 +383,8 @@ int main(int argc, char **argv)
     fat = malloc(fat_bytes);
     owned = calloc((nclusters + 2 + 7) / 8, 1);
     uint8_t *other = malloc(1 << 20);
-    if (!fat || !owned || !other) {
+    fat_dirty = calloc((fat_size + 7) / 8, 1);
+    if (!fat || !owned || !other || !fat_dirty) {
         fprintf(stderr, "fsck.fat: out of memory\n");
         return 2;
     }
@@ -327,11 +406,17 @@ int main(int argc, char **argv)
             }
             const uint32_t *a = (const uint32_t *)((uint8_t *)fat + (size_t)s * SECTOR), *b = (const uint32_t *)other;
             for (uint32_t k = 0; k < n * (SECTOR / 4); k++)
-                differ += (a[k] & FAT_MASK) != (((const uint32_t *)b)[k] & FAT_MASK);
+                if ((a[k] & FAT_MASK) != (((const uint32_t *)b)[k] & FAT_MASK)) {
+                    differ++;
+                    uint32_t sec = s + k / (SECTOR / 4);    // -a で 1 つ目を写す
+                    fat_dirty[sec >> 3] |= (uint8_t)(1 << (sec & 7));
+                }
         }
     free(other);
-    if (differ)
+    if (differ) {
         problem("the FATs differ in %lu entries%.0lu", "FAT", differ, 0);
+        fixable();      // FatFs は 1 つ目を使い、Monocs は 1 つ目を先に書く: 1 つ目を写す
+    }
 
     // フォルダをたどる
     if (!valid_cluster(root_cluster)) {
@@ -363,21 +448,71 @@ int main(int argc, char **argv)
                 lost_chains++;
         }
     }
-    if (lost)
+    if (lost) {
         problem("%lu clusters in %lu chains are in use but belong to no file (lost)", "FAT", lost, lost_chains);
+        fixable();
+    }
     uint8_t fi[SECTOR];
     if (fsinfo_sector && read_sectors(fsinfo_sector, 1, fi) == 0 && le32(fi) == 0x41615252 &&
         le32(fi + 484) == 0x61417272) {
         uint32_t said = le32(fi + 488);
-        if (said != 0xFFFFFFFF && said != free_count)
+        if (said != 0xFFFFFFFF && said != free_count) {
             printf("note: FSInfo says %lu free clusters, but %lu are free (harmless)\n", (unsigned long)said,
                    free_count);
+            fsinfo_wrong = 1;
+        }
     }
     printf("%ld files, %ld folders, %lu/%lu clusters used\n", files, dirs, used, (unsigned long)nclusters);
+    if (repair && !problems && fsinfo_wrong)
+        return fix(0, free_count);
+    if (repair && problems) {
+        printf("%ld problem%s found\n", problems, problems == 1 ? "" : "s");
+        if (unfixable) {
+            printf("not fixed: %ld of them %s more than wasted space (fix them on a PC)\n", unfixable,
+                   unfixable == 1 ? "is" : "are");
+            return 4;
+        }
+        return fix(lost, free_count);
+    }
     if (problems) {
         printf("%ld problem%s found\n", problems, problems == 1 ? "" : "s");
         return 1;
     }
     printf("no problems found\n");
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *image = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-n"))
+            repair = 0;
+        else if (!strcmp(argv[i], "-a") || !strcmp(argv[i], "-y"))
+            repair = 1;
+        else if (!strcmp(argv[i], "-v"))
+            verbose = 1;
+        else if (argv[i][0] == '-') {
+            fprintf(stderr, "usage: fsck.fat [-n|-a] [-v]%s\n", ON_MONOCS ? "" : " IMAGE");
+            return 2;
+        } else
+            image = argv[i];
+    }
+#if ON_MONOCS
+    (void)image;
+    if (repair)
+        monocs_fs_repair_begin();   // 独り占めして、開いているファイルと遅らせている書き込みを書き出す
+    else
+        monocs_disk_sync(true);     // まだ書いていない分を書き出してから、カードを直接読む
+    int r = check();
+    if (repair)
+        monocs_fs_repair_end();
+    return r;
+#else
+    if (!image || (image_fd = open(image, repair ? O_RDWR : O_RDONLY)) < 0) {
+        fprintf(stderr, "fsck.fat: give an image file\n");
+        return 2;
+    }
+    return check();
+#endif
 }

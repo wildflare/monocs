@@ -34,7 +34,8 @@ def minsync(done):
     return v
 
 
-stats = {'cuts': 0, 'ok': 0, 'lost': 0, 'longer': 0, 'fatdiff': 0, 'empty': 0, 'fsck': 0, 'data': 0}
+repair = os.environ.get('REPAIR') == '1'   # 切れたイメージを fsck.fat -a で直し、中身と dosfstools でもう一度調べる
+stats = {'repair_bad': 0, 'cuts': 0, 'ok': 0, 'lost': 0, 'longer': 0, 'fatdiff': 0, 'empty': 0, 'fsck': 0, 'data': 0}
 shown = 0
 
 
@@ -66,6 +67,20 @@ def test(image, done, where):
         stats['data'] += 1
     if 'empty)' in co:
         stats['empty'] += 1
+    if repair:
+        pre = open(tmp, 'rb').read()
+        ra = subprocess.run([fsck, '-a', tmp], capture_output=True, text=True)
+        rc = subprocess.run([sim, 'check', tmp, str(minsync(done))], capture_output=True, text=True).stdout.strip()
+        rd = subprocess.run(['fsck.fat', '-n', tmp], capture_output=True, text=True).returncode
+        if ra.returncode not in (0, 1) or rd != 0 or not rc.startswith('check: ok'):
+            stats['repair_bad'] += 1
+            if stats['repair_bad'] == 1 and os.environ.get('KEEP'):
+                import shutil
+                shutil.copy(tmp, os.environ['KEEP'])
+                open(os.environ['KEEP'] + '.pre', 'wb').write(pre)
+            if shown < 15:
+                shown += 1
+                print(f'  cut {where}: after fsck.fat -a (exit {ra.returncode}): {rc}, dosfstools {rd}')
     if not bad and co.startswith('check: ok'):
         stats['ok'] += 1
     elif shown < 15:
@@ -88,4 +103,6 @@ os.remove(tmp)
 print(f"{len(cmds)} commands, {stats['cuts']} cuts: ok {stats['ok']}, fsck problems {stats['fsck']}, "
       f"broken data {stats['data']} (allowed: lost clusters in {stats['lost']}, chain longer than size in {stats['longer']}, "
       f"FAT 2 behind FAT 1 in {stats['fatdiff']}, a new file still empty in {stats['empty']})")
-sys.exit(1 if stats['fsck'] or stats['data'] else 0)
+if repair:
+    print(f"after fsck.fat -a: {stats['cuts'] - stats['repair_bad']} of {stats['cuts']} cuts clean (dosfstools) with the data intact")
+sys.exit(1 if stats['fsck'] or stats['data'] or stats['repair_bad'] else 0)

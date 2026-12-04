@@ -231,6 +231,8 @@ API_AS(monocs_disk_read, vfs_raw_read)       // SD カードを直接読み書�
 API_AS(monocs_disk_write, vfs_raw_write)
 API_AS(monocs_disk_sync, vfs_sync)
 API_AS(monocs_disk_discard, vfs_discard)
+API_AS(monocs_fs_repair_begin, vfs_repair_begin)
+API_AS(monocs_fs_repair_end, vfs_repair_end)
 API_AS(monocs_reboot, system_reboot)         // 再起動する（os/shell/shell.c）
 API_AS(monocs_console_open, contap_open)     // コンソールの写し（os/kernel/contap.c）
 API_AS(monocs_console_close, contap_close)

@@ -194,7 +194,23 @@ static bool is_fat(LBA_t sector)
 }
 
 // 書き出す順番（下の wb_flush）の組
-enum { C_DATA, C_FAT, C_DIR, C_INFO };
+enum { C_DATA, C_FAT, C_DIRNEW, C_DIR, C_INFO };
+
+// クラスタ c は、この書き出しで新しく使い始めたものか（カードの FAT では空きで、今は使っている）
+static bool newly_allocated(uint32_t c)
+{
+    LBA_t fs = vol->fatbase + c / (SD_SECTOR_SIZE / 4);
+    uint8_t *now = wb_lookup(fs);
+    if (!now)
+        return false;       // その FAT のセクタを変えていない
+    UINT k = (UINT)((now - wb_data[0]) / SD_SECTOR_SIZE);
+    if (wb_pre[k] < 0)
+        return false;
+    uint32_t o, n;
+    memcpy(&o, pre_data[wb_pre[k]] + (c % (SD_SECTOR_SIZE / 4)) * 4, 4);
+    memcpy(&n, now + (c % (SD_SECTOR_SIZE / 4)) * 4, 4);
+    return (o & 0x0FFFFFFFu) == 0 && (n & 0x0FFFFFFFu) != 0;
+}
 
 static int wb_class(UINT k)
 {
@@ -205,7 +221,27 @@ static int wb_class(UINT k)
         return C_FAT;
     if (s < vol->fatbase)
         return C_INFO;
-    return wb_meta[k] ? C_DIR : C_DATA;
+    if (!wb_meta[k])
+        return C_DATA;
+    // この書き出しで新しく使い始めたフォルダのクラスタ（フォルダを伸ばした・mkdir）は、前からあるフォルダの
+    // セクタより先に書き、FAT でつなぐのは最後にする（dir_new。fat_step）
+    return newly_allocated(cluster_of(s)) ? C_DIRNEW : C_DIR;
+}
+
+// この書き出しで新しく使い始めたフォルダのクラスタ（wb_flush が集める）
+#define DIRNEW_MAX 1024
+static uint32_t dirnew[DIRNEW_MAX];
+static UINT dirnew_count;
+static bool dirnew_overflow;
+
+static bool dir_new(uint32_t c)
+{
+    if (dirnew_overflow)
+        return true;
+    for (UINT i = 0; i < dirnew_count; i++)
+        if (dirnew[i] == c)
+            return true;
+    return false;
 }
 
 #define FAT_EOC(v)  ((v) >= 0x0FFFFFF8u)
@@ -228,7 +264,9 @@ static void fat_step(UINT k, int step, uint8_t *out)
         memcpy(&o, pre + i, 4);
         memcpy(&n, now + i, 4);
         uint32_t oc = o & 0x0FFFFFFFu, nc = n & 0x0FFFFFFFu;
-        bool take = oc == 0 || (step == 1 && FAT_EOC(oc) && nc != 0);
+        // フォルダを伸ばしたつなぎ（つなぐ先が新しいフォルダのクラスタ）は最後まで書かない: フォルダの古い
+        // セクタより先につなぐと、途中で切れたとき、新しいクラスタの中身が古いフォルダの終わりの印の後ろに見える
+        bool take = oc == 0 || (step == 1 && FAT_EOC(oc) && nc != 0 && !dir_new(nc));
         uint32_t v = take ? n : o;
         memcpy(out + i, &v, 4);
     }
@@ -251,9 +289,10 @@ static bool write_run(LBA_t start, UINT n)
 //   1. ファイルの中身
 //   2. FAT: 新しく使うクラスタの印だけ（fat_step 0）。ここで切れると、どのファイルにも属さないクラスタが残るだけ
 //   3. FAT: ファイルを伸ばしたつなぎも（fat_step 1）。ここで切れると、ファイルの鎖が大きさより長くなるだけ
-//   4. フォルダ
-//   5. FAT の残り（空けた・縮めたもの）。ここで切れても、属さないクラスタが残るだけ
-//   6. FSInfo など FAT より前のもの（空きの数は目安）
+//   4. この書き出しで新しく使い始めたフォルダのクラスタ（mkdir・フォルダを伸ばした）。まだどこからもたどれない
+//   5. 前からあるフォルダのセクタ
+//   6. FAT の残り（空けた・縮めたもの、フォルダを伸ばしたつなぎ）。ここで切れても、属さないクラスタが残るだけ
+//   7. FSInfo など FAT より前のもの（空きの数は目安）
 // FAT のセクタは、前の段と同じ中身になる段では書かない（ふつうはほとんどの段が飛ぶ）
 // 番号が続くものは 1 回の複数ブロックの書き込みにする
 static bool wb_flush(void)
@@ -265,9 +304,22 @@ static bool wb_flush(void)
     // FAT のセクタごとに、どの段で書くか（前の段と同じ中身なら書かない）。中身は fat_img に作っておく
     static uint8_t need[WB_MAX];        // ビット 0: step 0、1: step 1、2: 最後
     static uint8_t fat_img[2][PRE_MAX][SD_SECTOR_SIZE];
+    dirnew_count = 0;
+    dirnew_overflow = false;
     for (UINT i = 0; i < wb_count; i++) {
         order[i] = i;
         cls[i] = (uint8_t)wb_class(i);
+        if (cls[i] == C_DIRNEW) {
+            uint32_t c = cluster_of(wb_sector[i]);
+            if (!dir_new(c)) {
+                if (dirnew_count < DIRNEW_MAX)
+                    dirnew[dirnew_count++] = c;
+                else
+                    dirnew_overflow = true;
+            }
+        }
+    }
+    for (UINT i = 0; i < wb_count; i++) {
         need[i] = 0;
         if (cls[i] != C_FAT)
             continue;
@@ -290,7 +342,7 @@ static bool wb_flush(void)
     bool ok = true;
     // 段: 組と、FAT ならどの形か（0・1 = fat_step、2 = 最後の中身）
     static const struct { uint8_t cls, fat; } passes[] = {
-        {C_DATA, 0}, {C_FAT, 0}, {C_FAT, 1}, {C_DIR, 0}, {C_FAT, 2}, {C_INFO, 0},
+        {C_DATA, 0}, {C_FAT, 0}, {C_FAT, 1}, {C_DIRNEW, 0}, {C_DIR, 0}, {C_FAT, 2}, {C_INFO, 0},
     };
     for (UINT p = 0; p < sizeof passes / sizeof passes[0]; p++) {
         uint8_t c = passes[p].cls, bit = (uint8_t)(1u << passes[p].fat);

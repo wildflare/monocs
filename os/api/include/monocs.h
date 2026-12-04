@@ -66,6 +66,10 @@ int monocs_disk_read(uint32_t sector, uint32_t count, void *buf);
 int monocs_disk_write(uint32_t sector, uint32_t count, const void *buf);
 void monocs_disk_sync(bool force);      // 遅らせている書き込みを書き出す（force でなければ 1 秒たったものだけ）
 void monocs_disk_discard(void);         // 遅らせている書き込みと読み出しのキャッシュを捨てる
+// FAT を直す間（fsck.fat -a）、ファイルシステムを独り占めする。begin は書き込みで開いているファイルと遅らせている
+// 書き込みを書き出してから戻る。間はほかのコア・サービスのファイルの操作が待つ。end で FatFs の覚えを捨てて外す
+void monocs_fs_repair_begin(void);
+void monocs_fs_repair_end(void);
 void monocs_reboot(bool sync);          // 再起動する（sync なら、先に書き込みを済ませる）
 // 内蔵 Wi-Fi の自動の接続を少し進める（/etc/wpa_supplicant.conf のネットワークにつなぎ、切れたらつなぎ直す。
 // 待たない。何かしたら 1）。サービス services/wifid.c が呼び続ける

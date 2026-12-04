@@ -174,6 +174,24 @@ static int run(const char *base, const char *outdir, int iters)
             f_unlink(p);
             op_end();
         }
+        // フォルダを作って中にファイルを置き、30 個前のものを消す（mkdir・rmdir の新しいクラスタ）
+        if (i % 10 == 5) {
+            snprintf(p, sizeof p, "/pwr/s%u", i);
+            f_mkdir(p);
+            op_end();
+            snprintf(p, sizeof p, "/pwr/s%u/x", i);
+            n = small_size(i + 77);
+            fill(small, n, i + 3000000);
+            write_file(p, small, n, 0);
+            if (i >= 35) {
+                snprintf(p, sizeof p, "/pwr/s%u/x", i - 30);
+                f_unlink(p);
+                op_end();
+                snprintf(p, sizeof p, "/pwr/s%u", i - 30);
+                f_unlink(p);
+                op_end();
+            }
+        }
     }
     f_close(&log);
     diskio_writeback(true);
@@ -264,6 +282,36 @@ static int check(const char *img, long minsync)
             }
         }
         f_closedir(&d);
+    }
+    // フォルダ sN の中の x
+    int ndirs = 0, dbad = 0;
+    if (f_opendir(&d, "/pwr") == FR_OK) {
+        while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+            unsigned k;
+            if (fi.fname[0] != 's' || sscanf(fi.fname, "s%u", &k) != 1)
+                continue;
+            ndirs++;
+            char p[300];
+            snprintf(p, sizeof p, "/pwr/%s/x", fi.fname);
+            static uint8_t buf[9000], want[9000];
+            br = 0;
+            FILINFO xi;
+            if (f_stat(p, &xi) != FR_OK || xi.fsize == 0)
+                continue;
+            if (f_open(&f, p, FA_READ) == FR_OK) {
+                f_read(&f, buf, sizeof buf, &br);
+                f_close(&f);
+            }
+            size_t wn = small_size(k + 77);
+            fill(want, wn, k + 3000000);
+            if (br != wn || memcmp(buf, want, wn))
+                dbad++;
+        }
+        f_closedir(&d);
+    }
+    if (dbad) {
+        m += snprintf(msg + m, sizeof msg - m, " dirs %d (%d BROKEN)", ndirs, dbad);
+        bad = 1;
     }
     m += snprintf(msg + m, sizeof msg - m, " small %d", n);
     if (nempty)

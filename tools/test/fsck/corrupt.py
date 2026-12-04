@@ -44,6 +44,8 @@ small = [e for e in top if not e[2] & 0x10 and 0 < e[4]]
 folders = [e for e in top if e[2] & 0x10]
 if kind == 'size':
     e = small[0]; f.seek(e[0] + 28); f.write(struct.pack('<I', e[4] + 10 * csz))
+elif kind == 'longer':     # 電源が切れて、鎖が大きさより長く残った形
+    e = big[0]; f.seek(e[0] + 28); f.write(struct.pack('<I', csz + 1))
 elif kind == 'cross':
     a, c = small[0], small[1]
     f.seek(c[0] + 20); f.write(struct.pack('<H', a[3] >> 16)); f.seek(c[0] + 26); f.write(struct.pack('<H', a[3] & 0xFFFF))

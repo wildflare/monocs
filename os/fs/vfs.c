@@ -1525,6 +1525,32 @@ void sync(void)
     vfs_unlock();
 }
 
+// fsck.fat -a が FAT を直す間、ファイルシステムを独り占めする（2026-12-04）。書き込みで開いているファイルは
+// f_sync して、FatFs が使い始めたクラスタをフォルダからたどれるようにし（でないと「どのファイルにも属さない」と
+// 見えて空きに戻される）、遅らせている書き込みを書き出してから戻る。間は、このコアの monocs_disk_read・write だけ
+// を使う（ロックは同じコアなら重ねて取れる）。vfs_repair_end で、FatFs が覚えている FAT の窓・空きの数と、
+// 読み出しのキャッシュを捨ててから外す
+void vfs_repair_begin(void)
+{
+    klock_acquire(&vfs_lock);
+    for (int fd = FD_CONSOLE_COUNT; fd < VFS_MAX_FILES; fd++) {
+        struct vfs_file *f = &files[fd];
+        if (f->used && !f->fc && !f->null && (f->fil.flag & FA_WRITE) && f_sync(&f->fil) == FR_OK)
+            mark_others_stale(fd);
+    }
+    diskio_writeback(true);
+}
+
+void vfs_repair_end(void)
+{
+    diskio_writeback(true);
+    diskio_discard();
+    fatfs.winsect = (LBA_t)0 - 1;   // 窓の中身を読み直させる（汚れていない: begin で書き出した）
+    fatfs.wflag = 0;
+    fatfs.free_clst = 0xFFFFFFFF;   // 空きの数は数え直させる
+    klock_release(&vfs_lock);
+}
+
 // chmod・fchmod・chown・fchown: FAT にはファイルの持ち主と許可の印がない。ファイルがあれば何もせずに成功する
 // （Linux の vfat の quiet と同じ。SQLite は新しい控えのファイルを本体と同じ許可にしようとする）。
 // 読み出し専用の属性は fatattr（monocs_fat_attr）で

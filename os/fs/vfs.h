@@ -32,6 +32,9 @@ int vfs_raw_read(uint32_t sector, uint32_t count, void *buf);
 int vfs_raw_write(uint32_t sector, uint32_t count, const void *buf);
 // 遅らせている書き込みと読み出しのキャッシュを捨てる（SD カードを直接書き換えた後に。すぐ再起動すること）
 void vfs_discard(void);
+// fsck.fat -a が FAT を直す間、ファイルシステムを独り占めする（monocs_fs_repair_begin・end）
+void vfs_repair_begin(void);
+void vfs_repair_end(void);
 // ファイルの大きさと FAT の生の日時（fdate << 16 | ftime）。ふつうのファイルでなければ false。vfs_now_stamp は今の
 // 日時を同じ形で（FatFs が書くときと同じ。時計が合う前は決まった値）
 bool vfs_file_stamp(const char *path, uint64_t *size, uint32_t *stamp);
