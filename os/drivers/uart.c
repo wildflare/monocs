@@ -314,6 +314,11 @@ static bool (*ctrl_c_handler)(void);
 static volatile bool raw_keys;
 static const char *interrupt_name = "^C";   // 最後にアプリを止めたキー（表示用）
 
+bool uart_get_raw(void)
+{
+    return raw_keys;
+}
+
 void uart_set_raw(bool raw)
 {
     raw_keys = raw;

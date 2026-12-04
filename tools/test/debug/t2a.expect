@@ -1,0 +1,42 @@
+mdb: debugging t2.c (16 lines). 'run' starts it, 'help' shows the commands.
+(mdb) start
+Temporary breakpoint 1 at 0xADDR: main at t2.c:20.
+
+Temporary breakpoint 1, main at t2.c:20
+20	    int r = fact(4);
+(mdb) step
+fact at t2.c:4
+4	    if (n <= 1)
+(mdb) next
+6	    return n * fact(n - 1);
+(mdb) step
+4	    if (n <= 1)
+(mdb) bt
+#0  fact at t2.c:4
+#1  0xADDR in fact at t2.c:6
+#2  0xADDR in main at t2.c:20
+(mdb) up
+#1  0xADDR in fact at t2.c:6
+6	    return n * fact(n - 1);
+(mdb) p n
+$1 = 4
+(mdb) down
+#0  fact at t2.c:4
+4	    if (n <= 1)
+(mdb) p n
+$2 = 3
+(mdb) finish
+Run till exit from fact at t2.c:4
+fact at t2.c:6
+6	    return n * fact(n - 1);
+(mdb) next
+main at t2.c:21
+21	    printf("fact %d\n", r);
+(mdb) next
+fact 24
+22	    if (argc > 1 && argv[1][0] == 'l')
+(mdb) break 22
+Breakpoint 2 at 0xADDR: main at t2.c:22.
+(mdb) c
+[program exited with status 0]
+0

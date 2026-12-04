@@ -37,6 +37,8 @@ void app_abort_from_exception(uint64_t *elr, enum app_result reason);
 
 // Ctrl-C を受けたときに UART から呼ばれる。アプリの実行中なら停止を予約して true を返す
 bool app_request_interrupt(void);
+// run -d のデバッガー（os/slimcc/debug.c）: Ctrl-C で止める。true なら受け取った
+extern bool (*debug_intr_hook)(void);
 bool app_interrupt_pending(void);
 // ほかのコア（スレッド）から、アプリ全体を終わらせる・止める（reason は APP_EXITED か APP_FAULTED。status は終了の
 // 値。run_atexit なら atexit の関数を呼んでから）。コア 0 が次のタイマー割り込みで止める

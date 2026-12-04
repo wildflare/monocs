@@ -1,0 +1,25 @@
+mdb: debugging t2.c (16 lines). 'run' starts it, 'help' shows the commands.
+(mdb) run
+fact 24
+
+Program received an exception (SIGSEGV).
+main at t2.c:28
+28	        *p = 1;
+The program cannot continue; 'quit' or 'continue' ends it.
+(mdb) bt
+#0  main at t2.c:28
+(mdb) p p
+$1 = 0x8
+(mdb) info locals
+argc = 2
+argv = 0xADDR
+r = 24
+p = 0x8
+(mdb) c
+
+*** program stopped by exception
+  at main+0x130 (t2.c:28)
+     28 |         *p = 1;
+  local variables:
+    main: argc = 2 (int), argv = 0xADDR (char **), r = 24 (int), p = 0x8 (int *)
+139

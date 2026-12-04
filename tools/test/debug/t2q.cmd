@@ -1,0 +1,3 @@
+tbreak fact
+run
+quit

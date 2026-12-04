@@ -1,0 +1,14 @@
+mdb: debugging t3.c (11 lines). 'run' starts it, 'help' shows the commands.
+(mdb) break 7
+Breakpoint 1 at 0xADDR: work at t3.c:7.
+(mdb) run
+
+Breakpoint 1, work at t3.c:7
+7	        s += i % 7;
+(mdb) p i
+$1 = 0
+(mdb) delete
+(mdb) c
+299995 299995
+[program exited with status 0]
+0

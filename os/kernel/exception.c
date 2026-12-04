@@ -160,9 +160,18 @@ static void dump_frame(uint64_t type, const struct trap_frame *f)
     uart_puts("\n");
 }
 
+bool (*debug_brk_hook)(struct trap_frame *f);
+void (*debug_fault_hook)(struct trap_frame *f);
+void (*debug_irq_hook)(struct trap_frame *f);
+
 static void handle_sync(uint64_t type, struct trap_frame *f)
 {
     uint32_t ec = (f->esr >> ESR_EC_SHIFT) & ESR_EC_MASK;
+
+    // run -d のブレークポイント（os/slimcc/debug.c）
+    bool (*brk)(struct trap_frame *) = debug_brk_hook;
+    if (ec == EC_BRK64 && type == EXC_SYNC && brk && brk(f))
+        return;
 
     // BRK は内容を表示して次の命令から再開する（デバッグ用のブレークポイント）
     if (ec == EC_BRK64 && type == EXC_SYNC) {
@@ -184,6 +193,10 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
         return;
     }
 
+    // run -d: 止めて調べさせてから（os/slimcc/debug.c）
+    void (*fh)(struct trap_frame *) = debug_fault_hook;
+    if (fh && app_is_running() && type == EXC_SYNC)
+        fh(f);
     // アプリの実行中なら、内容を表示してシェルへ戻す（curses の代わりの画面から戻してから表示する）
     if (app_is_running()) {
         curses_emergency_restore();
@@ -286,6 +299,10 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
                     mmio_write32(CORE0_MBOX0_SET + 16 * c, STALL_MBOX_BIT);
         }
         irq_dispatch();
+        // run -d の Ctrl-C（os/slimcc/debug.c）
+        void (*ih)(struct trap_frame *) = debug_irq_hook;
+        if (ih && lock_depth(0) == 0)
+            ih(frame);
         // ロックを持っている間（malloc や SD カードの読み書きの途中）は、次のタイマー割り込みまで待つ
         if (app_interrupt_pending() && lock_depth(0) == 0) {
             enum app_result why = app_pending_reason();     // Ctrl-C か、スレッドからの exit・例外

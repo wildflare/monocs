@@ -1,0 +1,10 @@
+mdb: debugging t2.c (16 lines). 'run' starts it, 'help' shows the commands.
+(mdb) tbreak fact
+Temporary breakpoint 1 at 0xADDR: fact at t2.c:4.
+(mdb) run
+
+Temporary breakpoint 1, fact at t2.c:4
+4	    if (n <= 1)
+(mdb) quit
+[program killed]
+137

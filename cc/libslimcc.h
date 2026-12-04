@@ -93,6 +93,8 @@ void *slimcc_symbol(SlimccImage *img, const char *name);
 const char *slimcc_symbol_at(SlimccImage *img, const void *addr, size_t *off);
 // addr の命令のソースの位置（line_info でコンパイルしたもの。2026-12-03）。わからなければ false
 bool slimcc_line_at(SlimccImage *img, const void *addr, const char **file, int *line);
+// 行の表の i 番目（番地の順。file が NULL の項目は、そこから先の位置がわからない）。なければ false（run -d）
+bool slimcc_line_entry(SlimccImage *img, int i, const void **addr, const char **file, int *line);
 // run -g（debug_vars）の変数の表の i 番目の範囲（.slimcc_vars。形は cc/codegen.c の emit_var_table）。なければ false
 bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size);
 void slimcc_free_image(SlimccImage *img);

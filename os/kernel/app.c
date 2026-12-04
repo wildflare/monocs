@@ -201,10 +201,15 @@ enum app_result app_pending_reason(void)
     return pending_reason;
 }
 
+bool (*debug_intr_hook)(void);
+
 bool app_request_interrupt(void)
 {
     if (!cur)
         return false;
+    bool (*dh)(void) = debug_intr_hook;
+    if (!uart_interrupt_is_quit() && dh && dh())
+        return true;
     // Ctrl-C（raw でないとき）: アプリが SIGINT に関数を登録していれば、止めずに渡す（os/libc/signal.c）。
     // Ctrl-\ はいつも止める
     if (!uart_interrupt_is_quit() && signal_on_interrupt_key())

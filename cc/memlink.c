@@ -170,6 +170,16 @@ bool slimcc_line_at(SlimccImage *img, const void *addr, const char **file, int *
   return true;
 }
 
+// 行の表の i 番目（番地の順。file が NULL の項目は、そこから先の位置がわからない）。なければ false（run -d）
+bool slimcc_line_entry(SlimccImage *img, int i, const void **addr, const char **file, int *line) {
+  if (!img || i < 0 || i >= img->nlines)
+    return false;
+  *addr = img->lines[i].addr;
+  *file = img->lines[i].file;
+  *line = (int)img->lines[i].line;
+  return true;
+}
+
 void __clear_cache(void *begin, void *end);
 
 TLS static bool link_failed;

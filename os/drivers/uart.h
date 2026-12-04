@@ -35,6 +35,7 @@ void uart_set_ctrl_c_handler(bool (*handler)(void));
 void uart_raise_interrupt(void);    // Ctrl-\ を受けたのと同じにする（文字は入れない）
 // raw: Ctrl-C を文字としてアプリに渡し、代わりに Ctrl-\ でアプリを止める（curses の raw()。アプリが終わったら戻す）
 void uart_set_raw(bool raw);
+bool uart_get_raw(void);
 // アプリが動いていないときに押された Ctrl-C の数（シェルの繰り返しを止める）
 uint32_t uart_shell_interrupts(void);
 bool uart_interrupt_is_quit(void);  // 最後にアプリを止めるキーとして受けたのが Ctrl-\ か

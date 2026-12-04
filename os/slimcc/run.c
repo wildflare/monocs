@@ -46,6 +46,7 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../drivers/sd.h"
 #include "../kernel/exception.h"
 #include "../drivers/timer.h"
+#include "debug.h"
 
 #define CODE_ALIGN 4096
 
@@ -193,7 +194,7 @@ static bool add_flag(Flags *f, const char *a)
         else
             flag_overflow(f, a, MAX_FLAGS);
     }
-    else if (!strcmp(a, "-g"))
+    else if (!strcmp(a, "-g") || !strcmp(a, "-d"))   // -d: run -d のデバッガー（os/slimcc/debug.c）
         f->opt.debug_vars = true;   // 最適化せず、落ちたときに局所変数の値を出す（cc/codegen.c の emit_var_table。2026-12-03）
     else if (!strcmp(a, "-fopenmp"))
         f->opt.openmp = true;   // #pragma omp（cc/omp.inc。ランタイムは os/libc/omp.c）
@@ -1142,41 +1143,6 @@ static void where_of(SlimccImage *img, uint64_t addr, char *buf, size_t size, co
     }
 }
 
-// run -g の変数の表（cc/codegen.c の emit_var_table）から、関数 fn（の始まりの番地）の表を探す
-typedef struct {
-    const char *name, *type;
-    int32_t ofs, size, kind, pad;
-} DbgVar;
-_Static_assert(sizeof(DbgVar) == 32, "DbgVar");
-
-enum { DV_SIGNED = 1, DV_UNSIGNED, DV_BOOL, DV_FLOAT, DV_DOUBLE, DV_PTR, DV_CHARPTR, DV_CHARARRAY, DV_OTHER, DV_CHAR };
-
-static const DbgVar *dbg_vars_of(SlimccImage *img, uint64_t fn, int *n)
-{
-    const void *data;
-    size_t size;
-    for (int r = 0; slimcc_debug_vars(img, r, &data, &size); r++) {
-        const uint8_t *p = data, *end = p + size;
-        while (p + 16 <= end) {
-            uint64_t f = ((const uint64_t *)p)[0];
-            uint64_t cnt = ((const uint64_t *)p)[1];
-            const DbgVar *v = (const DbgVar *)(p + 16);
-            if (cnt > 1024 || (const uint8_t *)(v + cnt) > end)
-                break;
-            if (f == fn) {
-                *n = (int)cnt;
-                return v;
-            }
-            // 次の表: 変数の後ろの名前と型の文字列を飛ばして、8 にそろえる
-            const uint8_t *q = (const uint8_t *)(v + cnt);
-            for (uint64_t i = 0; i < 2 * cnt && q < end; i++)
-                q += strnlen((const char *)q, (size_t)(end - q)) + 1;
-            p = (const uint8_t *)(((uintptr_t)q + 7) & ~(uintptr_t)7);
-        }
-    }
-    return nullptr;
-}
-
 // 文字列を "…" で（最大 max 文字。制御文字は \n などに）
 static void quote_str(const char *s, size_t len, bool more, char *out, size_t cap)
 {
@@ -1202,7 +1168,7 @@ static void quote_str(const char *s, size_t len, bool more, char *out, size_t ca
 
 static void format_var(const DbgVar *v, uint64_t fp, char *out, size_t cap)
 {
-    uint64_t addr = fp + (int64_t)v->ofs;
+    uint64_t addr = fp + (uint64_t)v->addr;
     uint8_t b[16] = {0};
     int sz = v->size;
     if (v->kind != DV_CHARARRAY && v->kind != DV_OTHER && (sz <= 0 || sz > 16)) {
@@ -1271,27 +1237,22 @@ static void format_var(const DbgVar *v, uint64_t fp, char *out, size_t cap)
     }
 }
 
-static bool dbg_vars_of_any(SlimccImage *img)
-{
-    const void *d;
-    size_t s;
-    return slimcc_debug_vars(img, 0, &d, &s);
-}
-
 // fn（始まりの番地）の局所変数を fp のフレームから出す（run -g でコンパイルした関数だけ）
 static void print_frame_vars(SlimccImage *img, uint64_t pc, uint64_t fp)
 {
     size_t off;
     const char *name = slimcc_symbol_at(img, (const void *)pc, &off);
     int n = 0;
-    const DbgVar *vars = name ? dbg_vars_of(img, pc - off, &n) : nullptr;
+    const DbgVar *vars = name ? dbg_vars_of(img, pc - off, &n, nullptr) : nullptr;
     if (!vars || !n || fp < 0x80000 || (fp & 7))
         return;
     int col = printf("    %s:", name);
     for (int i = 0; i < n; i++) {
         char val[192], item[320];
         format_var(&vars[i], fp, val, sizeof val);
-        int len = snprintf(item, sizeof item, " %s = %s (%s)%s", vars[i].name, val, vars[i].type, i + 1 < n ? "," : "");
+        int tl = (int)strcspn(vars[i].type, "|");    // 「表示用の名前|型の形」
+        int len = snprintf(item, sizeof item, " %s = %s (%.*s)%s", vars[i].name, val, tl, vars[i].type,
+                           i + 1 < n ? "," : "");
         if (col + len > 100 && i > 0) {
             printf("\n     ");
             col = 5;
@@ -1346,7 +1307,7 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
         vpc[nv] = a - 4;
         vfp[nv++] = r->fps[i];      // list[i]（i ≥ 1）は frames[i - 1] で、そのフレームは fps[i]。x30 なら fps[0]
     }
-    if (nv && dbg_vars_of_any(img)) {
+    if (nv && dbg_vars_any(img)) {
         printf("  local variables:\n");
         for (int i = 0; i < nv; i++)
             print_frame_vars(img, vpc[i], vfp[i]);
@@ -1473,6 +1434,7 @@ static void app_slow_log(const char *what, const char *path, const AppMark *a)
 }
 
 static int run_image(SlimccImage *img, const char *path, int argc, char **argv);
+static bool debug_next;     // 次の run_image をデバッガーで（run -d）
 
 // ---- つないだ結果の覚え（2026-11-20。vim の起動 2.1 秒のうち、キャッシュの確かめと読み込み 1.0 秒、つなぐ 0.9 秒、
 // 部品の解放 0.3 秒を、2 回目から省く） ----
@@ -1802,9 +1764,13 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
         return slimcc_run_program(path, argc, argv);
     AppMark start;
     app_mark(&start);
+    bool debug = false;     // run -d（os/slimcc/debug.c）。コードに BRK を書くので、つないだ結果は覚えない
+    for (int i = 0; flags && flags[i]; i++)
+        if (!strcmp(flags[i], "-d"))
+            debug = true;
     // つないだ結果の覚え（外側のアプリのときだけ）
     char key[1024], root[512];
-    bool cacheable = !src && !app_is_running() && img_key(path, flags, key, sizeof key, root, sizeof root);
+    bool cacheable = !debug && !src && !app_is_running() && img_key(path, flags, key, sizeof key, root, sizeof root);
     SlimccImage *img = cacheable ? img_take(key) : nullptr;
     if (img) {
         snprintf(slow_phases, sizeof slow_phases, "reused the linked program; ");
@@ -1837,6 +1803,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
     slow_phases[0] = '\0';
     if (!img)
         return -1;
+    debug_next = debug && !app_is_running();
     return run_image(img, path ? path : "-", argc, argv);
 }
 
@@ -1887,7 +1854,18 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     }
     int my_depth = app_depth() + 1;
     fault_clear();
-    enum app_result result = app_call(entry, argc, argv, &status);
+    bool debugging = debug_next;
+    debug_next = false;
+    enum app_result result;
+    if (debugging && !debug_session_begin(img, path)) {
+        result = APP_EXITED;    // (mdb) の quit: 動かさない
+        status = 0;
+        debugging = false;
+    } else {
+        result = app_call(entry, argc, argv, &status);
+    }
+    if (debugging)
+        debug_session_end(status, result == APP_FAULTED);
     pthread_app_end(my_depth);  // このアプリのスレッドの記録を消す（コアは app_call が止めた）
     if (!nested) {
         pmu_app_end();

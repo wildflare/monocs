@@ -1,0 +1,67 @@
+mdb: debugging t.c (14 lines). 'run' starts it, 'help' shows the commands.
+(mdb) break sq
+Breakpoint 1 at 0xADDR: sq at t.c:6.
+(mdb) run
+
+Breakpoint 1, sq at t.c:6
+6	    int r = n * n;
+(mdb) bt
+#0  sq at t.c:6
+#1  0xADDR in main at t.c:20
+(mdb) info locals
+n = 3
+r = 0
+(mdb) p n
+$1 = 3
+(mdb) finish
+Run till exit from sq at t.c:6
+main at t.c:20
+20	    s += sq(3);
+(mdb) next
+21	    printf("%d %d %s\n", s, fact(5), msg);
+(mdb) p s
+$2 = 109
+(mdb) p b
+$3 = {x = 3, y = 4, next = 0xADDR}
+(mdb) p b.next->x
+$4 = 1
+(mdb) p b.next->next
+$5 = 0x0
+(mdb) p arr
+$6 = {10, 20, 30, 40}
+(mdb) p arr[2]
+$7 = 30
+(mdb) p *b.next
+$8 = {x = 1, y = 2, next = 0x0}
+(mdb) p g
+$9 = 42
+(mdb) p msg
+$10 = 0xADDR "hello"
+(mdb) p &arr[1]
+$11 = 0xADDR
+(mdb) p *&g
+$12 = 42
+(mdb) p nosuch
+No symbol "nosuch" in current context.
+(mdb) p b.nosuch
+There is no member named nosuch.
+(mdb) info break
+Num     Type           Disp Enb Address            What
+1       breakpoint     keep y   0xADDR in sq at t.c:6
+	breakpoint already hit 1 time
+(mdb) delete 1
+(mdb) list sq
+1	#include <stdio.h>
+2	struct point { int x, y; struct point *next; };
+3	int g = 42;
+4	static const char *msg = "hello";
+5	int sq(int n) {
+6	    int r = n * n;
+7	    return r;
+8	}
+9	int fact(int n) {
+10	    if (n <= 1)
+(mdb) c
+109 120 hello
+[program exited with status 2]
+2
