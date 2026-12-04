@@ -39,6 +39,8 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB serial | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` (quit with Ctrl-A, Ctrl-X) |
 
+Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
+
 The editor is GNU nano (`nano FILE.c`, save with Ctrl-O, quit with Ctrl-X). The first run compiles nano itself, which takes about 20 seconds.
 For details, see [chapter 2](docs/manual/02-setup.md) and [chapter 3](docs/manual/03-connect.md) of the manual.
 

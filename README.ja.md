@@ -37,6 +37,8 @@ Hello, Monocs!
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB シリアル | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00`（終わりは Ctrl-A、Ctrl-X） |
 
+Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
+
 エディタは GNU nano（`nano FILE.c`、保存 Ctrl-O、終了 Ctrl-X）。初回だけ nano 自身のコンパイルで約 20 秒かかります。
 詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
 
