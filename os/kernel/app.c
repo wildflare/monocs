@@ -32,6 +32,7 @@ struct app_ctx {
     enum app_result abort_reason;       // 例外・Ctrl-C で止めるときの理由
     struct app_ctx *outer;              // ひとつ外側のアプリ（system() を呼んだもの）
     char name[48];                      // argv[0] の最後の部分（top）
+    char argv0[128];                    // argv[0] そのもの（error() の頭）
 };
 
 static struct app_ctx *volatile cur;    // いちばん内側の、動いているアプリ（なければ NULL）
@@ -40,6 +41,13 @@ static volatile bool interrupt_pending;
 static volatile enum app_result pending_reason = APP_INTERRUPTED;   // interrupt_pending の理由
 static volatile int pending_status;         // APP_EXITED・APP_FAULTED のときの終了の値
 static volatile bool pending_atexit;        // 止める前に atexit の関数を呼ぶ（スレッドの中の exit）
+
+// 今のアプリの argv[0]（アプリでなければ ""。glibc の program_invocation_name にあたる）
+const char *app_argv0(void)
+{
+    struct app_ctx *c = cur;
+    return c ? c->argv0 : "";
+}
 
 int app_depth(void)
 {
@@ -102,6 +110,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
     c.atexit_count = 0;
     c.outer = cur;
     c.name[0] = '\0';
+    snprintf(c.argv0, sizeof c.argv0, "%s", argc > 0 && argv[0] ? argv[0] : "");
     if (argc > 0 && argv[0]) {
         const char *base = strrchr(argv[0], '/');
         snprintf(c.name, sizeof c.name, "%s", base && base[1] ? base + 1 : argv[0]);

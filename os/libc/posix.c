@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <locale.h>
+#include <langinfo.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,8 +59,28 @@ extern int optind, opterr, optopt;
 // アプリを始める: 外側（シェル、または system() を呼んだアプリ）の状態を控えて、新しいプロセスと同じ状態にする
 static void locale_names_reset(const char *name);
 
+// __argv: picolibc の <stdlib.h> が宣言する、プログラムの argv（gnulib の getprogname が使う。2026-12-04）。
+// アプリを始めるときに posix_app_argv で入れる（入れ子のアプリが終わったら外側のものに戻す）
+char **__argv;
+
+void posix_app_argv(char **argv)
+{
+    __argv = argv;
+}
+
+extern unsigned int error_message_count;     // os/libc/linuxextra.c
+extern int error_one_per_line;
+extern void (*error_print_progname)(void);
+
 void posix_app_begin(PosixApp *outer)
 {
+    outer->argv = __argv;
+    outer->err_count = error_message_count;
+    outer->err_one = error_one_per_line;
+    outer->err_prog = error_print_progname;
+    error_message_count = 0;
+    error_one_per_line = 0;
+    error_print_progname = nullptr;
     outer->pid = app_pid;
     outer->optarg = optarg;
     outer->optind = optind;
@@ -94,6 +115,10 @@ static void tmpfile_app_end(void);
 
 void posix_app_end(const PosixApp *outer)
 {
+    __argv = outer->argv;
+    error_message_count = outer->err_count;
+    error_one_per_line = outer->err_one;
+    error_print_progname = outer->err_prog;
     popen_app_end();
     tmpfile_app_end();
     env_app_end();
@@ -119,6 +144,15 @@ static void locale_names_reset(const char *name)
 {
     for (int i = 0; i < LOCALE_CATS; i++)
         snprintf(cat_names[i], sizeof cat_names[0], "%s", name ? name : "C");
+}
+
+// nl_langinfo: CODESET は glibc と同じく文字の種類の名前（UTF-8 か、C の ANSI_X3.4-1968）。picolibc はロケールの
+// 名前（C.UTF-8）を返していた。ほかは picolibc のまま
+char *app_nl_langinfo(nl_item item)
+{
+    if (item == CODESET)
+        return MB_CUR_MAX > 1 ? "UTF-8" : "ANSI_X3.4-1968";
+    return nl_langinfo(item);
 }
 
 static bool locale_name_ok(const char *name)
@@ -299,6 +333,20 @@ int app_fflush(FILE *f)
     fflush(stdout);
     fflush(stderr);
     return 0;
+}
+
+// fileno: 標準入力・標準出力・標準エラーは 0・1・2（Linux と同じ）。Monocs のこの 3 つは picolibc の fd のない FILE
+// （os/libc/syscalls.c）で、picolibc の fileno は EBADF を返していた。ncurses は fileno(stdout) の fd で端末を
+// 設定する（tcsetattr・TIOCGWINSZ）ので、raw にできなかった（nano。2026-12-04）
+int app_fileno(FILE *f)
+{
+    if (f == stdin)
+        return 0;
+    if (f == stdout)
+        return 1;
+    if (f == stderr)
+        return 2;
+    return fileno(f);
 }
 
 // ---- 一時ファイル（tmpnam・tmpfile。2026-11-16。Lua の os.tmpname・io.tmpfile） ----
@@ -589,6 +637,9 @@ int execve(const char *path, char *const argv[], char *const envp[])
     errno = ENOSYS;
     return -1;
 }
+int execl(const char *path, const char *arg, ...) { (void)path; (void)arg; errno = ENOSYS; return -1; }
+int execlp(const char *file, const char *arg, ...) { (void)file; (void)arg; errno = ENOSYS; return -1; }
+int execle(const char *path, const char *arg, ...) { (void)path; (void)arg; errno = ENOSYS; return -1; }
 int dup(int fd) { (void)fd; errno = ENOSYS; return -1; }
 int dup2(int fd, int fd2) { (void)fd; (void)fd2; errno = ENOSYS; return -1; }
 pid_t wait(int *status) { (void)status; errno = ECHILD; return -1; }   // 子のプロセスはない（Linux と同じ ECHILD）
@@ -638,6 +689,18 @@ struct passwd *getpwnam(const char *name)
 {
     return name && strcmp(name, "root") == 0 ? root_passwd() : nullptr;
 }
+
+// getpwent・setpwent・endpwent: 一覧は root だけ（2026-12-04。nano の ~ の補完）
+static bool pwent_done;
+struct passwd *getpwent(void)
+{
+    if (pwent_done)
+        return nullptr;
+    pwent_done = true;
+    return root_passwd();
+}
+void setpwent(void) { pwent_done = false; }
+void endpwent(void) { pwent_done = false; }
 
 // グループも root（0）だけ
 static char *root_members[] = {(char *)"root", nullptr};

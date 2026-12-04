@@ -482,23 +482,23 @@ static void free_sources(Sources *s)
 // （# で始まる行と空の行は飛ばす。* ? [] が使える。fnmatch）。/ を含まないもの（test_buffer.c、*_test.c）は
 // どのフォルダの中でも名前で比べ、/ を含むもの（tests/、tools/*.c）はフォルダからの位置で比べる。
 // 終わりが / ならフォルダだけ。compile_flags.txt に書かないのは、clangd がその行をすべてオプションとして読むため
-#define MAX_IGNORE 64
+// 行の数は決めない（2026-12-04。前は 64 行までで、それより後ろを黙って捨てていた。nano の gnulib は 103 行）
 typedef struct {
-    char pats[MAX_IGNORE][128];
-    bool dir_only[MAX_IGNORE];
-    int n;
+    char (*pats)[128];
+    bool *dir_only;
+    int n, cap;
 } Ignore;
 
 static void load_ignore(const char *root, Ignore *ig)
 {
-    ig->n = 0;
+    *ig = (Ignore){0};
     char path[512];
     snprintf(path, sizeof(path), "%s/.runignore", root);
     FILE *fp = fopen(path, "r");
     if (!fp)
         return;
     char line[160];
-    while (ig->n < MAX_IGNORE && fgets(line, sizeof(line), fp)) {
+    while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\r\n")] = '\0';
         char *p = line;
         while (*p == ' ' || *p == '\t')
@@ -515,6 +515,17 @@ static void load_ignore(const char *root, Ignore *ig)
             p++;
         if (!*p)
             continue;
+        if (ig->n == ig->cap) {
+            int cap = ig->cap ? ig->cap * 2 : 32;
+            char (*np)[128] = realloc(ig->pats, (size_t)cap * sizeof(ig->pats[0]));
+            bool *nd = np ? realloc(ig->dir_only, (size_t)cap * sizeof(bool)) : nullptr;
+            if (np)
+                ig->pats = np;
+            if (!nd)
+                break;
+            ig->dir_only = nd;
+            ig->cap = cap;
+        }
         snprintf(ig->pats[ig->n], sizeof(ig->pats[0]), "%s", p);
         ig->dir_only[ig->n++] = dir_only;
     }
@@ -577,12 +588,11 @@ static bool add_directory_in(Sources *s, const char *root, const Ignore *ig, con
 // アプリ・ライブラリのフォルダ root の .c を足す（root の .runignore を使う）
 static bool add_directory(Sources *s, const char *root, const Flags *f)
 {
-    Ignore *ig = malloc(sizeof(Ignore));
-    if (!ig)
-        return false;
-    load_ignore(root, ig);
-    bool ok = add_directory_in(s, root, ig, root, f, 0);
-    free(ig);
+    Ignore ig;
+    load_ignore(root, &ig);
+    bool ok = add_directory_in(s, root, &ig, root, f, 0);
+    free(ig.pats);
+    free(ig.dir_only);
     return ok;
 }
 
@@ -1837,6 +1847,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     int status;
     fflush(stdout);
     posix_app_begin(&outer_posix);
+    posix_app_argv(argv);
     // 前のアプリが stdin に押し戻した文字（scanf などの ungetc）と EOF の印を消す（Linux では、プログラムごとに
     // stdin は新しい。消さないと、前のアプリが読み残した文字が次のアプリの最初の文字になる）
     stdin->unget = 0;

@@ -27,6 +27,9 @@
 #include <unistd.h>
 #include <wchar.h>
 #include <libgen.h>
+#include <langinfo.h>
+#include <uchar.h>
+#include <sys/times.h>
 #include <sys/stat.h>
 // GNU の拡張（string.h は _GNU_SOURCE のときだけ宣言する）と、posix.c の lstat
 char *strcasestr(const char *haystack, const char *needle);
@@ -36,7 +39,13 @@ size_t __locale_mb_cur_max(void);
 // 読み替える。アプリが qsort_r・strerror_r の名前で探すのは、_GNU_SOURCE でコンパイルしたもの）
 // アプリの setlocale（os/libc/posix.c。posix.h は sys/types.h を読み、lwIP の BYTE_ORDER とぶつかるので、宣言だけ）
 char *app_setlocale(int category, const char *name);
-int app_fflush(FILE *f);    // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
+extern char **__argv;       // プログラムの argv（os/libc/posix.c）
+int app_fflush(FILE *f);
+int app_fileno(FILE *f);
+char *app_nl_langinfo(nl_item item);      // CODESET は glibc と同じ（os/libc/posix.c）    // 標準入力・出力・エラーは 0・1・2（os/libc/posix.c）
+    // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
+void app_error(int status, int errnum, const char *format, ...);   // error（os/libc/linuxextra.c）
+void app_error_at_line(int status, int errnum, const char *file, unsigned int line, const char *format, ...);
 // getopt の「-」だけの語を glibc と同じに（os/libc/posix.c。表には番地だけ要るので、形は問わない）
 int app_getopt(void);
 int app_getopt_long(void);

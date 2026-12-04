@@ -1,10 +1,15 @@
 // Linux（glibc）の小さな関数: getrandom（sys/random.h）、if_nametoindex など（net/if.h）、syslog（syslog.h）。
 // 2026-12-04（libevent をソースのまま動かすため）。ヘッダーは os/api/include（mkimg.sh が /usr/include に）
+#define _GNU_SOURCE
 #include "../api/include/sys/random.h"
 #include "../api/include/net/if.h"
 #include "../api/include/syslog.h"
 #include "../api/include/monocs_netinfo.h"
 #include "../kernel/klog.h"
+#include "../kernel/app.h"
+#include "../fs/vfs.h"
+#include <fcntl.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,5 +134,103 @@ void syslog(int priority, const char *format, ...)
     va_list ap;
     va_start(ap, format);
     vsyslog(priority, format, ap);
+    va_end(ap);
+}
+
+// ---- glibc の小さな関数（2026-12-04。nano・gnulib）----
+
+// *at: dirfd の値（os/libc/dirent.c）か AT_FDCWD から
+const char *posix_at_path(int dfd, const char *path, char *out, size_t size);
+
+int openat(int dfd, const char *path, int flags, ...)
+{
+    char buf[1024];
+    const char *p = posix_at_path(dfd, path, buf, sizeof buf);
+    if (!p)
+        return -1;
+    va_list ap;
+    va_start(ap, flags);
+    int mode = (flags & O_CREAT) ? va_arg(ap, int) : 0;
+    va_end(ap);
+    return open(p, flags, mode);
+}
+
+int faccessat(int dfd, const char *path, int mode, int flags)
+{
+    (void)flags;        // AT_EACCESS・AT_SYMLINK_NOFOLLOW: 持ち主もリンクもないので同じ
+    char buf[1024];
+    const char *p = posix_at_path(dfd, path, buf, sizeof buf);
+    return p ? access(p, mode) : -1;
+}
+
+char *canonicalize_file_name(const char *path)
+{
+    return realpath(path, nullptr);
+}
+
+int getdtablesize(void)
+{
+    return VFS_MAX_FILES;
+}
+
+int getlogin_r(char *buf, size_t size)
+{
+    if (size < 5)
+        return ERANGE;
+    memcpy(buf, "root", 5);
+    return 0;
+}
+
+// error・error_at_line（glibc の <error.h>）: 標準出力を書き出し、「プログラム: 文: strerror」を標準エラーへ。
+// status が 0 でなければ exit
+unsigned int error_message_count;
+int error_one_per_line;
+void (*error_print_progname)(void);
+
+static void error_tail(int status, int errnum, const char *format, va_list ap)
+{
+    vfprintf(stderr, format, ap);
+    if (errnum)
+        fprintf(stderr, ": %s", strerror(errnum));
+    fputc('\n', stderr);
+    fflush(stderr);
+    error_message_count++;
+    if (status)
+        exit(status);
+}
+
+static void error_head(void)
+{
+    fflush(stdout);
+    if (error_print_progname)
+        error_print_progname();
+    else
+        fprintf(stderr, "%s: ", app_argv0());
+}
+
+// カーネルの中のコンパイラ（slimcc）にも error があるので、カーネルでは app_error。アプリには error の名前で渡す（api.def）
+void app_error(int status, int errnum, const char *format, ...)
+{
+    error_head();
+    va_list ap;
+    va_start(ap, format);
+    error_tail(status, errnum, format, ap);
+    va_end(ap);
+}
+
+void app_error_at_line(int status, int errnum, const char *file, unsigned int line, const char *format, ...)
+{
+    static const char *last_file;
+    static unsigned int last_line;
+    if (error_one_per_line && last_file && file && last_line == line && !strcmp(last_file, file))
+        return;
+    last_file = file;
+    last_line = line;
+    error_head();
+    if (file)
+        fprintf(stderr, "%s:%u: ", file, line);
+    va_list ap;
+    va_start(ap, format);
+    error_tail(status, errnum, format, ap);
     va_end(ap);
 }

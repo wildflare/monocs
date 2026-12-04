@@ -454,6 +454,13 @@ Linux と同じく `ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)`（`ws.ws_row`・`ws.w
 - 例: `samples/curses_demo.c`、`/usr/bin/less.c`、エディタ mi（`/root/apps/mi`）。
 - サンドボックス（`sandbox FILE.c`。docs/sandbox.md）の中でも、同じ curses が使える（OS の curses.c をそのまま写したもの）。サンドボックスの中では、Ctrl-C はキーとして届かず、いつも止める。
 
+**本物の ncurses**（2026-12-04。ncurses 6.6、`-lncursesw`。`-lncurses`・`-ltinfo`・`-ltinfow` も同じ）: 窓（`newwin`・`subwin`・`derwin`・pad）、スクロール、panel 以外の ncurses の全部が要るときは、こちらを使う（Linux の ncurses のプログラムがそのまま動く。例: GNU nano）。
+- `-lncursesw` を付けると、`<curses.h>`・`<ncurses.h>`・`<ncursesw/curses.h>`・`<term.h>` は /usr/lib/ncursesw のもの（本物の ncurses）になり、関数もそちらがつながる。付けなければ今までの小さな curses（mi・less・top が使うもの。起動が速い）。
+- 端末の記述は xterm-256color だけをライブラリに組み込んでいる（Monocs に terminfo のデータベースはない。`TERM` がほかの名前でも xterm-256color として動く）。
+- ワイド文字の関数（`get_wch`・`add_wch`・`mvaddwstr` など）は、ncurses と同じく `_XOPEN_SOURCE_EXTENDED`（か `_XOPEN_SOURCE` 500 以上、`NCURSES_WIDECHAR`）を定義したときに宣言される。
+- 初めて使うときは ncurses の 162 ファイルをコンパイルする（実機で十数秒。2 回目からキャッシュ）。
+- ncurses は `fileno(stdout)` の fd で端末を設定するので、標準入力・出力が端末のときに使う（Linux と同じ）。
+
 ---
 
 ## 9. ファイル

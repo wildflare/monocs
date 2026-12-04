@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <uchar.h>
 
 // MB_CUR_MAX（stdlib.h のマクロがこれを呼ぶ）。UTF-8 の 1 文字は 4 バイトまで
 size_t __locale_mb_cur_max(void)
@@ -211,4 +212,92 @@ size_t wcstombs(char *restrict s, const wchar_t *restrict pwcs, size_t n)
         }
         count += r;
     }
+}
+
+// mbsrtowcs・mbsnrtowcs（2026-12-04。nano・gnulib）: *src から変換し、終わり（'\0'）まで変換したら *src を NULL に。
+// dst が NULL なら数えるだけ（*src は動かさない）。nms は読むバイトの上限（mbsnrtowcs）
+size_t mbsnrtowcs(wchar_t *restrict dst, const char **restrict src, size_t nms, size_t len, mbstate_t *restrict ps)
+{
+    static mbstate_t internal;
+    mbstate_t *st = ps ? ps : &internal;
+    const char *s = *src;
+    size_t count = 0;
+    while (!dst || count < len) {
+        wchar_t wc;
+        size_t r = mbrtowc(&wc, s, nms, st);
+        if (r == (size_t)-1) {
+            if (dst)
+                *src = s;
+            errno = EILSEQ;
+            return (size_t)-1;
+        }
+        if (r == (size_t)-2) {      // nms の中で文字が終わらない
+            s += nms;
+            break;
+        }
+        if (dst)
+            dst[count] = wc;
+        if (r == 0) {
+            if (dst)
+                *src = nullptr;
+            return count;
+        }
+        s += r;
+        nms -= r;
+        count++;
+    }
+    if (dst)
+        *src = s;
+    return count;
+}
+
+size_t mbsrtowcs(wchar_t *restrict dst, const char **restrict src, size_t len, mbstate_t *restrict ps)
+{
+    return mbsnrtowcs(dst, src, (size_t)-1, len, ps);
+}
+
+// wcsnrtombs: *src の nwc 文字まで。dst が NULL なら数えるだけ。len バイトに入りきらない文字は書かない
+size_t wcsnrtombs(char *restrict dst, const wchar_t **restrict src, size_t nwc, size_t len, mbstate_t *restrict ps)
+{
+    (void)ps;
+    const wchar_t *w = *src;
+    size_t count = 0;
+    for (; nwc > 0; nwc--, w++) {
+        char tmp[4];
+        size_t r = wcrtomb(tmp, *w, nullptr);
+        if (r == (size_t)-1) {
+            if (dst)
+                *src = w;
+            return (size_t)-1;
+        }
+        if (dst) {
+            if (count + r > len)
+                break;
+            memcpy(dst + count, tmp, r);
+        }
+        if (*w == 0) {
+            if (dst)
+                *src = nullptr;
+            return count;
+        }
+        count += r;
+    }
+    if (dst)
+        *src = w;
+    return count;
+}
+
+// char32_t（Linux と同じく UTF-32 = wchar_t）
+size_t mbrtoc32(char32_t *restrict pc32, const char *restrict s, size_t n, mbstate_t *restrict ps)
+{
+    wchar_t wc;
+    size_t r = mbrtowc(&wc, s, n, ps);
+    if (pc32 && r != (size_t)-1 && r != (size_t)-2)
+        *pc32 = (char32_t)wc;
+    return r;
+}
+
+size_t c32rtomb(char *restrict s, char32_t c32, mbstate_t *restrict ps)
+{
+    return wcrtomb(s, (wchar_t)c32, ps);
 }

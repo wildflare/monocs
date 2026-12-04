@@ -37,4 +37,10 @@
 #define CLD_CONTINUED 6
 #endif
 
+// Monocs: pthread_sigmask は POSIX では <signal.h> で宣言する（picolibc にはない。gnulib が <signal.h> だけで使う。
+// 2026-12-04）。pthread_kill は pthread_t（Monocs の <pthread.h>）が要るので、<pthread.h> だけ
+#if defined(__MONOCS__) && __POSIX_VISIBLE
+int pthread_sigmask(int __how, const sigset_t *__set, sigset_t *__old);
+#endif
+
 #endif

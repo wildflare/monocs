@@ -157,7 +157,7 @@ sdcard: $(KSLIM_IMG)
 # SD カードイメージ（QEMU 用。実機用に Rufus などで書き込むこともできる）
 sdimage: $(SDIMG)
 
-$(SDIMG): $(KSLIM_IMG) os/boot/config.txt tools/mksd.sh tools/mkimg.sh LICENSE THIRD_PARTY.md $(wildcard os/api/include/*.h os/api/include/*/*.h) $(wildcard samples/*) $(wildcard samples/*/*) $(wildcard bin/*) $(wildcard bin/*/*) $(wildcard third_party/awk/*) tools/awk/mkawk.sh $(wildcard lib/*/*) $(wildcard cc/slimcc_headers/include/*) $(wildcard cc/slimcc_headers/include/*/*) $(wildcard services/*) $(wildcard services/*/*) $(wildcard $(MI_SRC)/*.c $(MI_SRC)/*.h $(MI_SRC)/Makefile $(MI_SRC)/LICENSE)
+$(SDIMG): $(KSLIM_IMG) os/boot/config.txt tools/mksd.sh tools/mkimg.sh LICENSE THIRD_PARTY.md $(wildcard os/api/include/*.h os/api/include/*/*.h) $(wildcard samples/*) $(wildcard samples/*/*) $(wildcard bin/*) $(wildcard bin/*/*) $(wildcard third_party/awk/*) tools/awk/mkawk.sh tools/ncurses/mkncurses.sh tools/port/sysroot.sh tools/tls/mklib.sh $(wildcard lib/*/*) $(wildcard cc/slimcc_headers/include/*) $(wildcard cc/slimcc_headers/include/*/*) $(wildcard services/*) $(wildcard services/*/*) $(wildcard $(MI_SRC)/*.c $(MI_SRC)/*.h $(MI_SRC)/Makefile $(MI_SRC)/LICENSE)
 	tools/mksd.sh
 	tools/mkimg.sh
 

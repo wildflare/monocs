@@ -36,24 +36,11 @@ mattrib -i "$PART" +h ::/bootcode.bin ::/start.elf ::/fixup.dat
 #   PATH の先頭）。/etc 設定、/tmp 作業用、/var ログ・キャッシュ
 mmd -i "$PART" ::/root ::/root/apps ::/tmp ::/var ::/usr/bin ::/usr/sbin ::/usr/src   # /usr/share は build/sdcard（ライセンス）から
 
-# コンパイル時に読むヘッダー
-#   /usr/lib/slimcc/include  slimcc-a64 付属（stdarg.h、stddef.h など。GCC の /usr/lib/gcc/…/include にあたる）
-#   /usr/include             picolibc と Monocs（monocs.h、curses.h、glob.h（picolibc の BSD 版を Linux と同じ形のものに置き換える）。ncurses.h・ncursesw/curses.h は curses.h を読むだけ）
+# コンパイル時に読むヘッダー（/usr/lib/slimcc/include と /usr/include。集めるのは tools/port/sysroot.sh）
+sh tools/port/sysroot.sh
 mmd -i "$PART" ::/usr/lib/slimcc
-mcopy -s -i "$PART" cc/slimcc_headers/include ::/usr/lib/slimcc/
-mcopy -s -i "$PART" build/picolibc-install/include ::/usr/
-mcopy -o -i "$PART" os/api/include/monocs.h os/api/include/monocs_auth.h os/api/include/monocs_sysstat.h os/api/include/monocs_netinfo.h os/api/include/curses.h os/api/include/ncurses.h os/api/include/glob.h ::/usr/include/
-mmd -i "$PART" ::/usr/include/ncursesw 2>/dev/null || true
-mcopy -o -i "$PART" os/api/include/ncursesw/curses.h os/api/include/ncursesw/ncurses.h ::/usr/include/ncursesw/
-# ソケット・poll（picolibc にないもの、使えないもの（poll.h・arpa/inet.h）を Linux と同じ形のもので置き換える）
-mmd -i "$PART" ::/usr/include/netinet 2>/dev/null || true
-mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/pthread.h os/api/include/omp.h os/api/include/dlfcn.h os/api/include/termcap.h os/api/include/utime.h os/api/include/ftw.h ::/usr/include/
-mcopy -o -i "$PART" os/api/include/syslog.h ::/usr/include/
-mmd -i "$PART" ::/usr/include/net 2>/dev/null || true
-mcopy -o -i "$PART" os/api/include/net/if.h ::/usr/include/net/
-mcopy -o -i "$PART" os/api/include/sys/random.h os/api/include/sys/epoll.h os/api/include/sys/timerfd.h os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
-mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h os/api/include/netinet/ip_icmp.h ::/usr/include/netinet/
-mcopy -o -i "$PART" os/api/include/arpa/inet.h ::/usr/include/arpa/
+mcopy -s -i "$PART" build/monocs-root/usr/lib/slimcc/include ::/usr/lib/slimcc/
+mcopy -s -o -i "$PART" build/monocs-root/usr/include ::/usr/
 
 # サンプルプログラム
 mcopy -s -i "$PART" samples ::/usr/share/
@@ -84,7 +71,7 @@ for d in services/*/; do
 done
 # 共有のライブラリ: TLS（/usr/lib/tls）と、その中身の BearSSL（/usr/lib/bearssl。tools/tls/mklib.sh が集める）
 sh tools/tls/mklib.sh > /dev/null
-mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/sandbox build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads ::/usr/lib/
+mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/sandbox build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads build/lib/ncursesw build/lib/ncurses build/lib/tinfo build/lib/tinfow ::/usr/lib/
 # TLS が相手を確かめるための認証局の証明書（Linux と同じ場所。このイメージを作る機械のものを写す。
 # Debian の ca-certificates（Mozilla の一覧）。なければ入れない: https は使えない）
 mmd -i "$PART" ::/etc 2>/dev/null || true

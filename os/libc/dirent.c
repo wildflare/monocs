@@ -12,6 +12,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "../fs/vfs.h"
 #include "posix.h"
 
@@ -35,6 +36,7 @@ DIR *opendir(const char *path)
         return nullptr;
     }
     d->offset = 0;
+    d->count = 0;       // telldir の位置（返した数。picolibc の DIR の count を使う）
     if (d->fd >= 0 && d->fd < VFS_MAX_DIRS && !realpath(path, dir_path[d->fd]))
         dir_path[d->fd][0] = '\0';
     return d;
@@ -48,6 +50,7 @@ struct dirent *readdir(DIR *d)
         d->buf[0] = false;
         d->dirent.d_ino = 0;
         d->dirent.d_type = DT_DIR;
+        d->count++;
         return &d->dirent;
     }
     bool is_dir, hidden;
@@ -56,7 +59,37 @@ struct dirent *readdir(DIR *d)
     d->buf[0] = hidden;     // monocs_dirent_hidden（DIR の buf は picolibc の readdir 用で、ここでは使わない）
     d->dirent.d_ino = 0;
     d->dirent.d_type = is_dir ? DT_DIR : DT_REG;
+    d->count++;
     return &d->dirent;
+}
+
+// rewinddir・telldir・seekdir（2026-12-04。gnulib・nano）: 位置は返した数（「.」「..」を含む）。rewinddir は開き直す。
+// seekdir は開き直して、その数だけ読み飛ばす
+void rewinddir(DIR *d)
+{
+    if (!d || d->fd < 0 || d->fd >= VFS_MAX_DIRS || !dir_path[d->fd][0])
+        return;
+    char path[DIRFD_PATH];
+    snprintf(path, sizeof path, "%s", dir_path[d->fd]);
+    dir_path[d->fd][0] = '\0';
+    vfs_dir_close(d->fd);
+    d->fd = vfs_dir_open(path);
+    d->offset = 0;
+    d->count = 0;
+    if (d->fd >= 0 && d->fd < VFS_MAX_DIRS)
+        snprintf(dir_path[d->fd], DIRFD_PATH, "%s", path);
+}
+
+long telldir(DIR *d)
+{
+    return d ? (long)d->count : -1;
+}
+
+void seekdir(DIR *d, long loc)
+{
+    rewinddir(d);
+    while (d && d->fd >= 0 && (long)d->count < loc && readdir(d))
+        ;
 }
 
 // 最後に readdir が返したものに、FAT の隠し属性が付いているか（ls が「.」で始まる名前と同じく隠す。
@@ -83,6 +116,18 @@ int dirfd(DIR *d)
         return -1;
     }
     return DIRFD_BASE + d->fd;
+}
+
+// fchdir: dirfd の値のフォルダへ chdir する（Monocs では opendir したフォルダだけ。open で開いたフォルダの fd はない。
+// 2026-12-04。gnulib はこれがないと opendir・open・close を丸ごと包もうとする）
+int fchdir(int fd)
+{
+    int h = fd - DIRFD_BASE;
+    if (h < 0 || h >= VFS_MAX_DIRS || !dir_path[h][0]) {
+        errno = fd >= 0 && fd < DIRFD_BASE ? ENOTDIR : EBADF;
+        return -1;
+    }
+    return chdir(dir_path[h]);
 }
 
 // *at の関数のパス: path が / で始まるか dfd が AT_FDCWD ならそのまま、dirfd の値ならそのフォルダからのパスを out に

@@ -61,3 +61,6 @@ bool app_timeout_expired(void);
 bool app_timeout_due(void);
 // 今のアプリを、timeout の期限で止める（system() から戻ったとき。割り込みを待たずに）
 [[noreturn]] void app_abort_timeout(void);
+
+// 今のアプリの argv[0]（アプリでなければ ""）
+const char *app_argv0(void);

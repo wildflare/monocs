@@ -158,6 +158,7 @@ Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a
 | `-ltls` | TLS（HTTPS）でつなぐ（中身は BearSSL） |
 | `-linflate` | gzip・zlib の展開 |
 | `-levent` | libevent 2.1.12（[第 8 章](08-network.md) の 8.5） |
+| `-lncursesw` | ncurses 6.6（本物。窓・スクロールなど全部。`-lncurses`・`-ltinfo` も同じ）。付けなければ Monocs の小さな curses（stdscr だけ） |
 | `-lqpu` | GPU（QPU）のアセンブラと実行（Zero 2 W のための関数。[第 9 章](09-hardware.md) の 9.7） |
 
 `-l名前` を付け忘れてライブラリのヘッダー（`monocs_pwm.h` など）を `#include` すると、「'monocs_pwm.h' file not found」の下に
@@ -186,9 +187,13 @@ Linux 用のソースと Makefile を、変えずにフォルダごと `/root/ap
 | SQLite 3.54.1 | `sqlite3 FILE.db` | 初回のコンパイルは約 12 秒 |
 | vim 9.2 | `vim FILE` | 初回のコンパイルは数十秒（進み具合を表示する） |
 | QuickJS | `qjs FILE.js` | 公式テストのほとんどが通る |
+| GNU nano 9.3 | `nano FILE` | ncurses（`-lncursesw`）を使う。作り方は `tools/port/nano.sh`。初回のコンパイルは約 20 秒 |
 
 Pi 5 のフォルダから送るのは `sh tools/apps/push.sh ~/dev/tools/NAME` です（`-a` を付けると、文書やテストも含めてフォルダの中身を全部送り、手元と同じ中身になる。コードは変えずにそのまま写す）。
 足りない関数が出たら OS に足していきます（どうやったかの記録は `CLAUDE.md` の各ソフトの項）。
+configure を使うソフトは、Pi 5 で `tools/port/monocs-cc`（Monocs のヘッダーで slimcc を動かし、つなぐときは足りない
+関数がないかだけを調べる代わりのコンパイラ。ヘッダーは `sh tools/port/sysroot.sh` が build/monocs-root に集める）を
+`CC=` にして、`--host=aarch64-none-elf` の cross として流します（例: `tools/port/nano.sh`、`tools/ncurses/mkncurses.sh`）。
 
 ## 6.7.1 サンドボックスと C の Web
 

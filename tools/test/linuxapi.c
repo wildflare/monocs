@@ -35,6 +35,9 @@
 #include <wctype.h>
 #include <dirent.h>
 #include <ftw.h>
+#include <error.h>
+#include <uchar.h>
+#include <langinfo.h>
 
 static volatile sig_atomic_t got;
 static void on_sig(int sig) { got = sig; }
@@ -587,6 +590,82 @@ int main(int argc, char **argv)
         closelog();
         printf("getrandom %zd if_nametoindex %u %d indextoname %d names %d\n", gr, ix, ie,
                if_indextoname(9999, nm) == NULL, IF_NAMESIZE);
+    }
+    {   // fileno・rewinddir・openat・error など（2026-12-04、ncurses・nano）
+        int fn = fileno(stdin) * 100 + fileno(stdout) * 10 + fileno(stderr);
+        mkdir("lx_dir", 0755);
+        for (int i = 0; i < 3; i++) {
+            char n[32];
+            snprintf(n, sizeof n, "lx_dir/f%d", i);
+            FILE *f = fopen(n, "w");
+            fputs("x", f);
+            fclose(f);
+        }
+        DIR *d = opendir("lx_dir");
+        int n1 = 0, n2 = 0;
+        while (readdir(d))
+            n1++;
+        rewinddir(d);
+        readdir(d);
+        long p1 = telldir(d);
+        char nm1[256];
+        struct dirent *e = readdir(d);
+        snprintf(nm1, sizeof nm1, "%s", e ? e->d_name : "");
+        while (readdir(d))
+            n2++;
+        seekdir(d, p1);
+        e = readdir(d);
+        int afterseek = e && !strcmp(e->d_name, nm1);
+        int dfd = dirfd(d);
+        int ofd = openat(dfd, "f1", O_RDONLY);
+        char ob[4] = {0};
+        int orr = ofd >= 0 ? (int)read(ofd, ob, 3) : -1;
+        if (ofd >= 0)
+            close(ofd);
+        int fa = faccessat(dfd, "f2", R_OK, 0), fa2 = faccessat(dfd, "nosuch", R_OK, 0) == -1 && errno == ENOENT;
+        char cwd0[512], cwd1[512];
+        getcwd(cwd0, sizeof cwd0);
+        int fc = fchdir(dfd);
+        getcwd(cwd1, sizeof cwd1);
+        chdir(cwd0);
+        closedir(d);
+        char *canon = canonicalize_file_name("lx_dir/../lx_dir/f0");
+        int canon_ok = canon && strstr(canon, "/lx_dir/f0") != NULL;
+        free(canon);
+        for (int i = 0; i < 3; i++) {
+            char n[32];
+            snprintf(n, sizeof n, "lx_dir/f%d", i);
+            remove(n);
+        }
+        rmdir("lx_dir");
+        printf("fileno %d dir %d %d %d seek %d openat %d %s faccessat %d %d fchdir %d %d canon %d\n", fn, n1, p1 >= 0,
+               n2, afterseek, orr, ob, fa, fa2, fc, strcmp(cwd0, cwd1) != 0, canon_ok);
+        char *oldloc = strdup(setlocale(LC_CTYPE, NULL));
+        setlocale(LC_CTYPE, "C.UTF-8");     // glibc の C は ASCII だけ（Monocs の変換はいつも UTF-8）
+        const char *src = "a\xe6\x97\xa5" "b";
+        const char *sp = src;
+        wchar_t wb[8];
+        mbstate_t st = {0};
+        size_t mr = mbsrtowcs(wb, &sp, 8, &st);
+        sp = src;
+        size_t mn = mbsnrtowcs(wb, &sp, 2, 8, &st);
+        char32_t c32;
+        mbstate_t st2 = {0};
+        size_t r32 = mbrtoc32(&c32, "\xe6\x97\xa5", 3, &st2);
+        char ob2[8];
+        size_t w32 = c32rtomb(ob2, c32, &st2);
+        setlocale(LC_CTYPE, oldloc);
+        free(oldloc);
+        struct passwd *pw = getpwent();
+        int pwn = pw && !strcmp(pw->pw_name, "root");
+        endpwent();
+        printf("mbsrtowcs %zu %d %d %d mbsnrtowcs %zu c32 %zu %x %zu getpwent %d\n", mr, wb[0], wb[1], sp == NULL, mn,
+               r32, (unsigned)c32, w32, pwn);
+        fflush(stdout);
+        error(0, ENOENT, "error test %d", 7);
+        error_at_line(0, 0, "file.c", 12, "at line");
+        fflush(stderr);
+        printf("error count %u codeset %s\n", error_message_count, nl_langinfo(CODESET));
     }
     return 0;
 }

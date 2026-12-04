@@ -12,8 +12,9 @@ API(scanf) API(fscanf) API(sscanf) API(vscanf) API(vfscanf) API(vsscanf)
 API(puts) API(fputs) API(putchar) API(fputc) API(putc)
 API(getchar) API(fgetc) API(getc) API(fgets) API(ungetc)
 API(fopen) API(fdopen) API(freopen) API(fclose) API(fread) API(fwrite) API_AS(fflush, app_fflush)
+API(__fseterr)    // ストリームのエラーの印を立てる（picolibc。gnulib の fseterr が使う）
 API(fseek) API(ftell) API(rewind) API(fgetpos) API(fsetpos)
-API(feof) API(ferror) API(clearerr) API(fileno)
+API(feof) API(ferror) API(clearerr) API_AS(fileno, app_fileno)
 API(remove) API(rename) API(perror) API(setvbuf) API(setbuf)
 
 // stdlib.h
@@ -22,6 +23,7 @@ API(atoi) API(atol) API(atoll) API(atof)
 API(strtol) API(strtoul) API(strtoll) API(strtoull) API(strtoimax) API(strtoumax) API(strtod) API(strtold) API(strtof)
 API(abs) API(labs) API(llabs) API(div) API(ldiv) API(lldiv)
 API(qsort) API(bsearch) API(rand) API(srand)
+API_EXT(tsearch) API_EXT(tfind) API_EXT(tdelete) API_EXT(twalk) API_EXT(tdestroy)
 API_AS(system, shell_system) API_AS(exit, app_exit_with_handlers) API(_Exit) API(abort) API_AS(atexit, app_atexit) API(getenv)
 
 // string.h
@@ -65,8 +67,8 @@ API(strftime) API(gettimeofday) API_AS(localtime_r, app_localtime_r) API_AS(gmti
 
 // unistd.h、fcntl.h、sys/stat.h、dirent.h（VFS）
 API(open) API(close) API(read) API(write) API(lseek) API(unlink) API(rmdir)
-API(mkdir) API(chdir) API(getcwd) API(stat) API(fstat) API(isatty)
-API(opendir) API(readdir) API(closedir)
+API(mkdir) API(chdir) API(fchdir) API(getcwd) API(stat) API(fstat) API(isatty)
+API(opendir) API(readdir) API(closedir) API(rewinddir) API(telldir) API(seekdir)
 
 // POSIX（os/libc/posix.c。Monocs にプロセスはないので getpid・kill・popen は形だけ）、locale.h、wchar.h
 API(access) API(lstat) API(realpath) API(utime) API(statvfs) API(clock_gettime) API(clock_getres) API(clock_nanosleep) API(clock_settime) API(settimeofday) API(nanosleep) API(getentropy)
@@ -77,6 +79,7 @@ API(getline) API(getdelim) API_AS(setlocale, app_setlocale) API(wcwidth)
 API(strcasestr) API(basename) API(dirname)  // picolibc（string.h の GNU、libgen.h）
 // マルチバイト文字（UTF-8。os/libc/mbchar.c）。MB_CUR_MAX は __locale_mb_cur_max() を呼ぶマクロ
 API(mbrtowc) API(mbrlen) API(mbtowc) API(mblen) API(wcrtomb) API(wctomb) API(mbstowcs) API(wcstombs) API(mbsinit)
+API(mbsrtowcs) API(mbsnrtowcs) API(mbrtoc32) API(c32rtomb)
 API(__locale_mb_cur_max)
 
 // Linux のプログラムがよく使う関数（2026-11-14）。picolibc のもの（宣言がヘッダーの規格の条件で隠れるものは
@@ -91,7 +94,7 @@ API(index) API(rindex) API(ffs)
 API_AS(strerror_r, gnu_strerror_r) API_EXT(__xpg_strerror_r)    // GNU 版と POSIX 版（ヘッダーが _GNU_SOURCE で選ぶ）
 API(asprintf) API(vasprintf) API(dprintf) API(vdprintf) API(open_memstream) API(fmemopen)
 API_AS(qsort_r, gnu_qsort_r) API_EXT(__bsd_qsort_r)            // GNU 版と BSD 版（ヘッダーが _GNU_SOURCE で選ぶ）
-API(reallocarray) API(getsubopt) API(mkstemp) API(tmpnam) API(tmpfile) API(localeconv) API(strcoll) API(strxfrm)
+API(reallocarray) API(getsubopt) API(mkstemp) API(mkstemps) API(tmpnam) API(tmpfile) API(localeconv) API(strcoll) API(strxfrm)
 API(flockfile) API(funlockfile) API(ftrylockfile) API(getc_unlocked) API(putc_unlocked) API(getchar_unlocked) API(putchar_unlocked) API(fseeko) API(ftello)   // POSIX（Lua の LUA_USE_POSIX）
 API(random) API(srandom) API(rand_r) API(drand48) API(srand48) API(lrand48)
 API(ctime) API(ctime_r) API(asctime) API(asctime_r) API_AS(timegm, app_timegm) API_EXT(strptime) API(tzset)
@@ -274,3 +277,8 @@ API_EXT(__extenddftf2) API_EXT(__extendsftf2) API_EXT(__trunctfdf2) API_EXT(__tr
 API_EXT(__fixtfsi) API_EXT(__fixtfdi) API_EXT(__fixunstfsi) API_EXT(__fixunstfdi)
 API_EXT(__floatsitf) API_EXT(__floatditf) API_EXT(__floatunsitf) API_EXT(__floatunditf)
 API_EXT(__eqtf2) API_EXT(__netf2) API_EXT(__lttf2) API_EXT(__letf2) API_EXT(__gttf2) API_EXT(__getf2)
+// glibc の小さな関数（2026-12-04。nano・gnulib。os/libc/linuxextra.c と picolibc）
+API(openat) API(faccessat) API_EXT(canonicalize_file_name) API(getdtablesize) API_EXT(getlogin_r)
+API_AS(error, app_error) API_AS(error_at_line, app_error_at_line) API_EXT(error_print_progname) API_EXT(error_message_count) API_EXT(error_one_per_line)
+API_EXT(rawmemchr) API_EXT(mempcpy) API_AS(nl_langinfo, app_nl_langinfo) API(timespec_get) API(fpathconf) API(times)
+API_EXT(getpwent) API_EXT(setpwent) API_EXT(endpwent) API(execl) API(execlp) API(execle) API(__argv)

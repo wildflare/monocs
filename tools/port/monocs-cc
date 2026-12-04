@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# configure のための代わりのコンパイラ（2026-12-04）: Monocs のヘッダー（build/monocs-root。tools/port/sysroot.sh）で
+# cc/slimcc-monocs を動かす。Monocs の run・cc と同じ定義（os/slimcc/run.c の app_defines）を渡す。
+#   -c・-E・-S は slimcc-monocs にそのまま。つなぐ（-c も -E もない）ときは、.c をコンパイルしてから、定義されて
+#   いない名前が OS の関数表（os/api/api.def）にあるかだけを確かめ、なければ「undefined reference」で失敗する
+#   （実行ファイルは作らない。中身は空のファイル。configure は cross として流す）。
+#   -l名前 は、build/lib/名前（Monocs の /usr/lib/名前）の .c も一緒に調べる（-I も足す）。
+import os, re, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SLIMCC = os.path.join(ROOT, "cc", "slimcc-monocs")
+SYSROOT = os.path.join(ROOT, "build", "monocs-root")
+LIBDIR = os.path.join(ROOT, "build", "lib")
+DEFINES = ["_POSIX_MONOTONIC_CLOCK=200112L", "_POSIX_THREADS=200809L", "_POSIX_PRIORITY_SCHEDULING=200809L",
+           "_SC_NPROCESSORS_CONF=1000", "_SC_NPROCESSORS_ONLN=1001", "_SC_PHYS_PAGES=1002", "_SC_AVPHYS_PAGES=1003",
+           "__L_tmpnam=20", '__P_tmpdir="/tmp"', "_setjmp=setjmp", "_longjmp=longjmp", "FD_SETSIZE=1024"]
+
+def api_names():
+    s = open(os.path.join(ROOT, "os", "api", "api.def")).read()
+    return set(re.findall(r"\bAPI\w*\(\s*(\w+)", s))
+
+def lib_flags(d):
+    """build/lib/名前/compile_flags.txt（Monocs と同じく、相対の -I はそのフォルダから）"""
+    out, libs = [], []
+    try:
+        for line in open(os.path.join(d, "compile_flags.txt")):
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("-l"):
+                libs.append(line[2:])
+            elif line.startswith("-I") and not line[2:].startswith("/"):
+                out.append("-I" + os.path.join(d, line[2:]))
+            else:
+                out.append(line)
+    except FileNotFoundError:
+        pass
+    return out, libs
+
+def lib_symbols(name, base, seen=None):
+    """-l名前 のライブラリ（build/lib/名前。.runignore の .c を除く）が定義する名前と、使う名前。build/port/libsyms に覚える"""
+    seen = seen or set()
+    d = os.path.join(LIBDIR, name)
+    if not os.path.isdir(d) or name in seen:
+        return None if not os.path.isdir(d) else (set(), set())
+    seen.add(name)
+    flags, sub = lib_flags(d)
+    ignore = set()
+    try:
+        ignore = {l.strip() for l in open(os.path.join(d, ".runignore")) if l.strip()}
+    except FileNotFoundError:
+        pass
+    srcs = []
+    for root, _, files in os.walk(d):
+        for f in sorted(files):
+            if f.endswith(".c"):
+                p = os.path.join(root, f)
+                rel = os.path.relpath(p, d)
+                if rel not in ignore and f not in ignore:
+                    srcs.append(p)
+    newest = max([os.path.getmtime(p) for p in srcs] + [os.path.getmtime(__file__)])
+    cache = os.path.join(ROOT, "build", "port", "libsyms", name + ".txt")
+    defined, undef = set(), set()
+    if os.path.exists(cache) and os.path.getmtime(cache) >= newest:
+        for line in open(cache):
+            k, n = line.split()
+            (defined if k == "D" else undef).add(n)
+    else:
+        tmp = tempfile.mkdtemp()
+        try:
+            for k, src in enumerate(srcs):
+                o = os.path.join(tmp, "%d.o" % k)
+                if subprocess.call(base + ["-I" + d] + flags + ["-c", src, "-o", o]):
+                    sys.stderr.write("monocs-cc: -l%s: cannot compile %s\n" % (name, src))
+                    return None
+                for line in subprocess.run(["nm", o], capture_output=True, text=True).stdout.splitlines():
+                    p = line.split()
+                    if len(p) >= 2 and p[-2] == "U":
+                        undef.add(p[-1])
+                    elif len(p) >= 3 and p[-2] in "TDBRCVWtdbr":
+                        defined.add(p[-1])
+        finally:
+            subprocess.call(["rm", "-rf", tmp])
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with open(cache, "w") as f:
+            for n in sorted(defined):
+                f.write("D %s\n" % n)
+            for n in sorted(undef):
+                f.write("U %s\n" % n)
+    for l in sub:
+        r = lib_symbols(l, base, seen)
+        if r:
+            defined |= r[0]; undef |= r[1]
+    return defined, undef
+
+def main(argv):
+    base = [SLIMCC, "-nostdinc", "-isystem", SYSROOT + "/usr/lib/slimcc/include", "-isystem", SYSROOT + "/usr/include"] + ["-D" + d for d in DEFINES]
+    args, srcs, objs, libs, out = [], [], [], [], "a.out"
+    mode_link = not any(a in ("-c", "-E", "-S", "-M", "-MM") for a in argv)
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-o",):
+            out = argv[i + 1]; i += 2; continue
+        if a.startswith("-o") and len(a) > 2:
+            out = a[2:]; i += 1; continue
+        if a.startswith("-l"):
+            libs.append(a[2:]); i += 1; continue
+        if a.startswith(("-L", "-Wl,", "-O", "-g", "-W", "-pipe", "-rdynamic", "-shared", "-static", "-pthread",
+                         "-fPIC", "-fpic", "-march", "-mcpu", "-fstack", "-fno-stack")) or a in ("-s",):
+            if a.startswith("-W") and a.startswith("-Wp,"):
+                pass
+            i += 1; continue
+        if mode_link and a.endswith((".o", ".a")):
+            objs.append(a); i += 1; continue
+        if mode_link and a.endswith(".c"):
+            srcs.append(a); i += 1; continue
+        if a in ("-I", "-D", "-U", "-include", "-isystem", "-MF", "-MT", "-MQ", "-x"):
+            args += [a, argv[i + 1]]; i += 2; continue
+        args.append(a); i += 1
+    todo, seen = list(libs), set()
+    while todo:      # -l名前 のヘッダー（そのライブラリが -l で使うものも。Monocs と同じ）
+        l = todo.pop(0)
+        d = os.path.join(LIBDIR, l)
+        if l in seen or not os.path.isdir(d):
+            continue
+        seen.add(l)
+        args.append("-I" + d)
+        todo += lib_flags(d)[1]
+    if not mode_link:
+        if "-o" not in argv and not any(x.startswith("-o") for x in argv) and not any(x in ("-E", "-M", "-MM") for x in argv):
+            pass
+        cmd = base + args + (["-o", out] if out != "a.out" or "-o" in argv else [])
+        return subprocess.call(cmd)
+    tmp = tempfile.mkdtemp()
+    try:
+        allobjs = list(objs)
+        for k, s in enumerate(srcs):
+            o = os.path.join(tmp, "%d.o" % k)
+            r = subprocess.call(base + args + ["-c", s, "-o", o])
+            if r:
+                return r
+            allobjs.append(o)
+        ldef, lundef = set(), set()
+        for l in libs:
+            r = lib_symbols(l, base)
+            if r is None:
+                sys.stderr.write("monocs-cc: cannot find -l%s\n" % l)
+                return 1
+            ldef |= r[0]; lundef |= r[1]
+        defined, undef = set(ldef), set(lundef)
+        for o in allobjs:     # .a は全部のメンバーを入れたものとして見る（足りない名前を調べるだけなので）
+            nm = subprocess.run(["nm", o], capture_output=True, text=True).stdout
+            for line in nm.splitlines():
+                p = line.split()
+                if len(p) >= 2 and p[-2] == "U":
+                    undef.add(p[-1])
+                elif len(p) >= 3 and p[-2] in "TDBRCVWtdbr":
+                    defined.add(p[-1])
+        api = api_names()
+        missing = sorted(n for n in undef - defined if n not in api and not n.startswith("__slimcc"))
+        if missing:
+            for n in missing:
+                sys.stderr.write("monocs-cc: undefined reference to `%s'\n" % n)
+            return 1
+        with open(out, "w") as f:
+            f.write("monocs-cc: not a real executable (only the link was checked)\n")
+        os.chmod(out, 0o755)
+        return 0
+    finally:
+        subprocess.call(["rm", "-rf", tmp])
+
+sys.exit(main(sys.argv[1:]))

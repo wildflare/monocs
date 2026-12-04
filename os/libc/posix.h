@@ -15,10 +15,15 @@ typedef struct {
     SignalState sig;        // シグナルの関数の表など（os/libc/signal.c）
     uint64_t cpu_base;      // getrusage の起点（アプリを始めたときの、アプリのコアの眠っていなかった時間）
     mode_t umask;
+    char **argv;            // __argv
+    unsigned err_count;     // error の error_message_count など（<error.h>。os/libc/linuxextra.c）
+    int err_one;
+    void (*err_prog)(void);
 } PosixApp;
 
 void posix_app_begin(PosixApp *outer);
 void posix_app_end(const PosixApp *outer);
+void posix_app_argv(char **argv);   // __argv（posix_app_begin の後に）
 
 char *app_setlocale(int category, const char *name);
 struct option;
