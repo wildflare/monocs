@@ -73,6 +73,7 @@
 | `mkdir [-p] DIR…`・`rmdir DIR…`・`touch FILE…` | フォルダを作る・消す、日時 |
 | `df [-h]` | 空き |
 | `fatattr [+-ahrs] FILE…` | FAT の属性 |
+| `fsck.fat [-n] [-v]` | SD カードの FAT が壊れていないか調べる（読むだけ。直さない） |
 | `less [+g\|+G] [FILE]` | 1 画面ずつ見る（/・? で検索、q で終わる） |
 | `head [-n N]`・`tail [-n N]`・`wc [-lwc]` | 頭・終わり・数える |
 | `grep [-ivnclrFE] PATTERN [FILE…]` | 探す |

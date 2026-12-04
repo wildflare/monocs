@@ -1500,6 +1500,20 @@ int fdatasync(int fd)
     return fsync(fd);
 }
 
+// sync: 書き込みで開いているすべてのファイルを書き出し（f_sync）、SD カードの書き込みのまとめも書き出す
+// （POSIX・Linux と同じ。2026-12-04 まではなかった）。シェルの sync も同じ
+void sync(void)
+{
+    klock_acquire(&vfs_lock);
+    for (int fd = FD_CONSOLE_COUNT; fd < VFS_MAX_FILES; fd++) {
+        struct vfs_file *f = &files[fd];
+        if (f->used && !f->fc && !f->null && (f->fil.flag & FA_WRITE) && f_sync(&f->fil) == FR_OK)
+            mark_others_stale(fd);
+    }
+    diskio_writeback(true);
+    klock_release(&vfs_lock);
+}
+
 // chmod・fchmod・chown・fchown: FAT にはファイルの持ち主と許可の印がない。ファイルがあれば何もせずに成功する
 // （Linux の vfat の quiet と同じ。SQLite は新しい控えのファイルを本体と同じ許可にしようとする）。
 // 読み出し専用の属性は fatattr（monocs_fat_attr）で

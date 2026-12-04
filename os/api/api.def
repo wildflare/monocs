@@ -126,7 +126,7 @@ API(gethostname) API(select) API_EXT(pselect) API_EXT(poll) API(alarm) API(fcntl
 API_EXT(getrusage) API_EXT(getrlimit) API_EXT(setrlimit) API_EXT(dlopen) API_EXT(dlsym) API_EXT(dlclose) API_EXT(dlerror)
 // SQLite の unix の VFS などが使うもの（2026-11-20）: ファイル（os/fs/vfs.c）、リンク・日時・ユーザー（os/libc/posix.c）、
 // mmap（os/libc/mman.c）
-API(ftruncate) API(truncate) API(fsync) API(fdatasync) API(chmod) API(fchmod) API(chown)
+API(ftruncate) API(truncate) API(fsync) API(fdatasync) API(sync) API(chmod) API(fchmod) API(chown)
 API(fchown) API(lchown) API(mkfifo) API(dirfd) API(fstatat) API(futimens) API(utimensat) API(ftw) API(nftw) API(readlink) API(symlink) API(link) API(utimes) API(getuid) API(geteuid)
 API(getgid) API(getegid) API(setuid) API(setgid) API_EXT(malloc_usable_size) API_EXT(getpwuid) API_EXT(getpwnam)
 API_EXT(mmap) API_EXT(munmap) API_EXT(msync) API_EXT(mprotect) API_EXT(madvise) API_EXT(posix_madvise)

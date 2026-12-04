@@ -960,7 +960,7 @@ static int cmd_svc(int argc, char **argv)
 
 static int cmd_sync(int, char **)
 {
-    vfs_sync(true);
+    sync();     // 開いているファイルも書き出す（os/fs/vfs.c）
     return 0;
 }
 
