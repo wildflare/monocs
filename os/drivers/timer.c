@@ -5,6 +5,7 @@
 #include "../kernel/smp.h"
 #include "../kernel/tryboot.h"
 #include "../kernel/watchdog.h"
+#include "../kernel/svc.h"
 #include "led.h"
 #include "uart.h"
 #include "../kernel/sysreg.h"
@@ -88,6 +89,7 @@ void timer_handle_irq(void)
     led_tick();
     tryboot_tick();     // 試しの起動の期限（過ぎたらウォッチドッグの餌をやめる）
     watchdog_tick();    // ウォッチドッグに餌をやる（os/kernel/watchdog.c）
+    svc_tick();         // 長く戻らないサービスを見つける（os/kernel/svc.c）
 
     // 受信した文字を拾う（実行中のアプリへの Ctrl-C もここで見つかる）
     uart_poll_rx();

@@ -11,8 +11,16 @@
 // アプリが終わっても止めない）。コア 3 では、すべてのサービスの service_poll を順に呼び続ける（協調型）。
 // どのサービスも仕事をしなかったら wfe で眠る（コア 0 の割り込みのたびに sev で起こす。os/drivers/irq.c）。
 // サービスが開いたファイルと TCP の接続は持ち主（svc_owner）を付け、アプリが終わっても閉じない。
-// サービスの中で例外が起きたら、コア 3 は待機に戻るので、すべてのサービスを止めて後始末する（svc_check）。
+// サービスの関数（service_start・poll・stop）の中で例外が起きたとき、また SVC_LIMIT_SEC 秒たっても戻らない
+// ときは、そのサービスだけを止める（2026-12-04。止まったサービスがコア 3 の ssh・HTTP・Wi-Fi の受信まで止め、
+// Wi-Fi だけでつないでいると SD カードを直すしかなくなるため）。runner は関数を呼ぶ前に setjmp し（call_guarded）、
+// 例外（smp_fault）や、コア 0 のタイマー（svc_tick）がメールボックスで知らせた時間切れ（smp_handle_irq）のとき、
+// 例外から戻る先を svc_abort_return にして、runner のループに戻る。ロックを持っている間は後回し（時間切れは
+// 次のタイマーで知らせ直す）。止めたサービスは、コア 0 が記録を書いてから片付ける（svc_check）。
+// runner そのもの（Wi-Fi の受信など、カーネルの中）で例外が起きたら、コア 3 は待機に戻るので、すべての
+// サービスを止めて後始末する（svc_check）。
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,10 +37,16 @@
 #include "contap.h"
 #include "sysreg.h"
 #include "../drivers/timer.h"
+#include "../drivers/bcm2837.h"
+#include "../drivers/mmio.h"
+#include "exception.h"
+#include "ksym.h"
+#include "lock.h"
 #include "../drivers/wifi.h"
 #include "../fs/vfs.h"
 #include "../net/tcp_api.h"
 #include "../slimcc/run.h"
+#include "../../cc/libslimcc.h"
 
 typedef int (*start_fn)(int argc, char **argv);
 typedef int (*poll_fn)(void);
@@ -51,7 +65,20 @@ static struct {
     char **argv;
     uint64_t busy_ticks;    // service_poll の中にいた時間（cntpct のカウント。top）
     uint64_t polls, work_polls;     // 呼んだ回数、そのうち仕事をした回数（top）
+    uint64_t max_ticks;     // いちばん長かった service_poll の 1 回（svc の一覧）
+    uint64_t max_out_ticks; // そのうち OS のロックの外の時間がいちばん長かった 1 回（見張りが数える時間）
+    volatile int failed;    // 止めた理由（SVC_FAULT・SVC_STUCK）。コア 0 が記録して片付ける
+    uint64_t failed_pc;     // 止めたときの番地
 } svcs[SVC_MAX];
+
+// サービスの関数を見張る（call_guarded・svc_tick・svc_redirect）
+#define SVC_LIMIT_SEC 5     // これより長く戻らないサービスは止める
+enum { SVC_FAULT = 1, SVC_STUCK = 2 };
+static jmp_buf guard_jmp;
+static volatile bool guard_on;          // runner がサービスの関数の中にいる
+static volatile uint64_t guard_since;   // その関数を呼んだ時刻（cntpct）
+static volatile int guard_why;          // 止めた理由
+static volatile uint64_t guard_pc;      // 止めたときの番地
 
 // シェル（コア 0）からサービスのコアへの頼みごと
 enum { CMD_NONE, CMD_START, CMD_STOP };
@@ -71,6 +98,79 @@ int svc_owner(void)
     return runner_on && cpu_id() == SVC_CORE ? current : app_owner();
 }
 
+// 例外から戻る先（svc_redirect が ELR に書く）。ロックを外して call_guarded の setjmp へ
+[[noreturn]] static void svc_abort_return(void)
+{
+    lock_release_all(SVC_CORE);
+    longjmp(guard_jmp, 1);
+}
+
+// コア 3 の例外・メールボックスの割り込みから（os/kernel/smp.c）。サービスの関数の中なら、戻る先を
+// svc_abort_return にして true。why が SVC_STUCK なら、本当に時間を過ぎているときだけ（前の呼び出しへの
+// 知らせが遅れて届いたのを、次の呼び出しに当てない）
+bool svc_redirect(uint64_t *elr, int why)
+{
+    if (cpu_id() != SVC_CORE || !runner_on || !guard_on)
+        return false;
+    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
+    if (why == SVC_STUCK && read_sysreg(cntpct_el0) - guard_since < limit)
+        return false;
+    guard_why = why;
+    guard_pc = *elr;
+    *elr = (uint64_t)svc_abort_return;
+    return true;
+}
+
+// コア 3 が OS のロックを待つ・持っていた時間を、見張りの時計から外す（os/kernel/lock.c。コア 3 から呼ぶ）
+void svc_guard_exclude(uint64_t ticks)
+{
+    if (guard_on)
+        guard_since += ticks;
+}
+
+// コア 0 のタイマー割り込み（10ms ごと。os/drivers/timer.c）: 時間を過ぎたサービスの関数があれば、コア 3 に
+// 知らせる。ロックを持っていて後回しになったときのため、戻るまで毎回知らせる
+void svc_tick(void)
+{
+    if (!runner_on || !guard_on || lock_depth(SVC_CORE) > 0)
+        return;     // ロックの中の時間は数えない（外したときに時計が進められる）
+    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
+    if (read_sysreg(cntpct_el0) - guard_since >= limit)
+        mmio_write32(CORE0_MBOX0_SET + 16 * SVC_CORE, SVC_STUCK_MBOX_BIT);
+}
+
+// サービス i の関数を呼ぶ（kind 0: start、1: poll、2: stop）。止めたときは svcs[i].failed に理由を入れて -1
+static int call_guarded(int i, int kind)
+{
+    if (setjmp(guard_jmp)) {
+        guard_on = false;
+        __asm__ volatile("msr daifclr, #2" ::: "memory");   // 割り込みを止めたところで例外になっていても戻す
+        malloc_kernel_reset();      // malloc_kernel_begin の中で止めたときのため、深さを戻す
+        malloc_kernel_begin();
+        svcs[i].failed_pc = guard_pc;
+        dmb();
+        svcs[i].failed = guard_why;
+        svcs[i].active = false;
+        return -1;
+    }
+    guard_since = read_sysreg(cntpct_el0);
+    dmb();
+    guard_on = true;
+    int r = 0;
+    if (kind == 0)
+        r = svcs[i].start ? svcs[i].start(svcs[i].argc, svcs[i].argv) : 0;
+    else if (kind == 1)
+        r = svcs[i].poll();
+    else if (svcs[i].stop)
+        svcs[i].stop();
+    guard_on = false;
+    dmb();
+    uint64_t out = read_sysreg(cntpct_el0) - guard_since;
+    if (kind == 1 && out > svcs[i].max_out_ticks)
+        svcs[i].max_out_ticks = out;
+    return r;
+}
+
 // サービスのコアで動き続ける
 // サービスのコアは、タイマーのイベントストリーム（os/drivers/timer.c の cpu_event_stream）で、仕事がなくて眠っている
 // 間も約 0.85ms ごとに起き、サービスに相手からのデータを見させる。これがないと、次の合図（コア 0 の 10ms ごとの
@@ -88,12 +188,11 @@ static void runner(void *arg)
             int i = cmd_idx;
             current = i + 1;
             if (cmd == CMD_START) {
-                int r = svcs[i].start ? svcs[i].start(svcs[i].argc, svcs[i].argv) : 0;
+                int r = call_guarded(i, 0);
                 svcs[i].active = r == 0;
                 cmd_result = r;
             } else {
-                if (svcs[i].stop)
-                    svcs[i].stop();
+                call_guarded(i, 2);
                 svcs[i].active = false;
                 cmd_result = 0;
             }
@@ -111,11 +210,16 @@ static void runner(void *arg)
                 current = i + 1;
                 uint64_t t0 = read_sysreg(cntpct_el0);
                 svcs[i].polls++;
-                if (svcs[i].poll()) {
+                int r = call_guarded(i, 1);
+                if (r != 0) {
                     busy = true;
-                    svcs[i].work_polls++;
+                    if (r > 0 || !svcs[i].failed)
+                        svcs[i].work_polls++;
                 }
-                svcs[i].busy_ticks += read_sysreg(cntpct_el0) - t0;
+                uint64_t dt = read_sysreg(cntpct_el0) - t0;
+                svcs[i].busy_ticks += dt;
+                if (dt > svcs[i].max_ticks)
+                    svcs[i].max_ticks = dt;
                 current = 0;
             }
         if (n == 0 && cmd == CMD_NONE) {
@@ -175,8 +279,46 @@ static bool reap(void)
     return true;
 }
 
+// 止めたサービスの記録（dmesg）。番地はサービスの関数名か、カーネルの関数名に直す
+static void report_failed(int i)
+{
+    char where[160] = "";
+    uint64_t pc = svcs[i].failed_pc;
+    size_t off = 0;
+    const char *fn = svcs[i].img ? slimcc_symbol_at(svcs[i].img, (const void *)pc, &off) : nullptr;
+    const char *file = nullptr;
+    int line = 0;
+    if (fn) {
+        if (svcs[i].img && slimcc_line_at(svcs[i].img, (const void *)pc, &file, &line) && file)
+            snprintf(where, sizeof(where), " at %s+0x%zx (%s:%d)", fn, off, file, line);
+        else
+            snprintf(where, sizeof(where), " at %s+0x%zx", fn, off);
+    } else {
+        uint64_t koff = 0;
+        const char *why = nullptr;
+        const char *kfn = ksym_load(&why) ? ksym_at_off(pc, &koff) : nullptr;
+        if (kfn)
+            snprintf(where, sizeof(where), " at %s+0x%llx [kernel]", kfn, (unsigned long long)koff);
+        else
+            snprintf(where, sizeof(where), " at 0x%llx", (unsigned long long)pc);
+    }
+    if (svcs[i].failed == SVC_STUCK) {
+        printf("svc: %s did not return for %d seconds%s; stopped it\n", svcs[i].name, SVC_LIMIT_SEC, where);
+        klog_printed("svc: %s did not return for %d seconds%s; stopped it", svcs[i].name, SVC_LIMIT_SEC, where);
+    } else {
+        printf("svc: %s stopped by an exception%s\n", svcs[i].name, where);
+        klog_printed("svc: %s stopped by an exception%s", svcs[i].name, where);
+    }
+}
+
 void svc_check(void)
 {
+    for (int i = 0; i < SVC_MAX; i++)
+        if (svcs[i].used && svcs[i].failed && !(cmd != CMD_NONE && cmd_idx == i)) {
+            dmb();
+            report_failed(i);
+            free_service(i);
+        }
     if (runner_on && !smp_busy(SVC_CORE)) {
         wifi_set_offload(false);    // 例外で止まった: Wi-Fi の受信の仕事をコア 0 に戻す
         reap();
@@ -294,9 +436,13 @@ int svc_start(const char *path, int argc, char **argv)
     }
     int r = post(CMD_START, i);
     if (r != 0) {
-        if (svcs[i].used) {     // 例外で止まったときは、もう後始末してある
-            printf("svc: %s: service_start failed (%d)\n", name, r);
-            klog_printed("svc: %s: service_start failed (%d)", name, r);
+        if (svcs[i].used) {     // runner ごと例外で止まったときは、もう後始末してある
+            if (svcs[i].failed) {
+                report_failed(i);
+            } else {
+                printf("svc: %s: service_start failed (%d)\n", name, r);
+                klog_printed("svc: %s: service_start failed (%d)", name, r);
+            }
             free_service(i);
         }
         svc_check();
@@ -316,8 +462,11 @@ int svc_stop(const char *name)
     }
     post(CMD_STOP, i);
     klog_printf("svc: stopped %s", name);
-    if (svcs[i].used)
+    if (svcs[i].used) {
+        if (svcs[i].failed)
+            report_failed(i);   // service_stop が戻らなかった・例外
         free_service(i);
+    }
     // 最後のサービスなら、runner が戻ってコアが空くのを待つ
     for (int k = 0; k < 1000000 && runner_on && smp_busy(SVC_CORE); k++)
         sev();
@@ -348,7 +497,11 @@ void svc_list(void)
     int n = 0;
     for (int i = 0; i < SVC_MAX; i++)
         if (svcs[i].used) {
-            printf("  %-12s %s%s\n", svcs[i].name, svcs[i].path, svcs[i].active ? "" : " (stopped)");
+            uint64_t f = read_sysreg(cntfrq_el0);
+            uint64_t us = svcs[i].max_ticks * 1000000 / f, out = svcs[i].max_out_ticks * 1000000 / f;
+            printf("  %-12s %s%s (longest poll %llu.%03llu ms, %llu.%03llu ms outside kernel locks)\n", svcs[i].name,
+                   svcs[i].path, svcs[i].active ? "" : " (stopped)", (unsigned long long)(us / 1000),
+                   (unsigned long long)(us % 1000), (unsigned long long)(out / 1000), (unsigned long long)(out % 1000));
             n++;
         }
     if (!n)

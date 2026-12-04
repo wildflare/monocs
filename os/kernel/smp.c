@@ -21,6 +21,7 @@
 #include "mmu.h"
 #include "sysreg.h"
 #include "tls.h"
+#include "svc.h"
 #include "../drivers/bcm2837.h"
 #include "../drivers/mmio.h"
 #include "../drivers/timer.h"
@@ -282,6 +283,9 @@ void smp_handle_irq(uint64_t *elr)
             const struct trap_frame *f = (const struct trap_frame *)((const char *)elr - offsetof(struct trap_frame, elr));
             stall_record(core, *elr, f->x[30]);
         }
+        // 長く戻らないサービス（os/kernel/svc.c）。ロックを持っている間は、次の知らせまで後回し
+        if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, 2))
+            return;
         // ロックを持っている間は後回しにし、最後のロックを外したとき（smp_check_abort）に止める
         if (cores[core].abort && cores[core].state == CORE_RUNNING && lock_depth(core) == 0) {
             abort_result[core] = CORE_FAILED;
@@ -309,6 +313,8 @@ void smp_check_abort(void)
 void smp_fault(uint64_t *elr)
 {
     int core = cpu_id();
+    if (svc_redirect(elr, 1))
+        return;     // サービスの関数の中の例外: そのサービスだけを止める（os/kernel/svc.c）
     if (cores[core].state == CORE_RUNNING) {
         abort_result[core] = CORE_FAILED;
         *elr = (uint64_t)abort_return;

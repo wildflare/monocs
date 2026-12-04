@@ -107,7 +107,13 @@ mi /etc/services.txt
 
 もう要らなくなったら、その行を消すか、行の頭に `#` を付けます。
 
-**気をつけること**: 起動のときにサービスが始まらなかったら（センサーがない、など）、`dmesg` に「service_start failed」と出ます。サービスがほかのサービスを止めてしまうような作りにしてしまったとき（`service_poll` で待ち続けるなど）は、ssh も効かなくなります。そのときは、Pi 5 などから SD カードの `/etc/services.txt` を直してください（SD カードを PC に差して、FAT のファイルとして直せます）。
+**気をつけること**: 起動のときにサービスが始まらなかったら（センサーがない、など）、`dmesg` に「service_start failed」と出ます。
+
+サービスの関数が 5 秒たっても戻らないとき（`service_poll` で待ち続けてしまった、など）や、サービスが落ちたときは、Monocs がそのサービスだけを止めて、場所を `dmesg` に残します。ほかのサービス（ssh など）は動き続けるので、つないで直せます。
+
+```
+svc: weather did not return for 5 seconds at service_poll+0xec (main.c:120); stopped it
+```
 
 ## 11.4 やってみよう
 

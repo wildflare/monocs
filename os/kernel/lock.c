@@ -6,6 +6,7 @@
 // コンソール（stdin・stdout・stderr）にはロックがないので、コアの出力は文字の単位で混ざりうる。
 // Cortex-A53 には LSE がないので、ldaxr/stxr（C11 のアトミック。-mno-outline-atomics）で取る。
 
+#include "svc.h"
 #include <sys/lock.h>
 #include "lock.h"
 #include "smp.h"
@@ -34,6 +35,23 @@ static struct {
 } depth_of[SMP_MAX_CORES];
 #define depth(core) (depth_of[core].n)
 
+// サービスのコア（コア 3）が OS のロックを待つ・持っていた時間は、サービスの見張り（os/kernel/svc.c）の時計から
+// 外す。SD カードへの書き出しのような重い仕事は、どれだけ長くても止めない（2026-12-04。sftp の書き込みで
+// sshd の 1 回の poll が 3.7 秒になった）。サービスのコアのときだけ測る（コア 0〜2 のロックの速さは変えない）
+static uint64_t svc_lock_since;
+
+static inline void svc_lock_enter(int me)
+{
+    if (me == SVC_CORE && depth(me) == 0)
+        svc_lock_since = read_sysreg(cntpct_el0);
+}
+
+static inline void svc_lock_leave(int me)
+{
+    if (me == SVC_CORE)
+        svc_guard_exclude(read_sysreg(cntpct_el0) - svc_lock_since);
+}
+
 static uint64_t irq_save(void)
 {
     uint64_t daif = read_sysreg(daif);
@@ -58,6 +76,8 @@ static void take(struct klock *l, bool defer)
             depth(me)++;
         return;
     }
+    if (defer)
+        svc_lock_enter(me);     // 待つ時間も外す
     for (;;) {
         uint64_t daif = irq_save();
         if (!atomic_exchange_explicit(&l->word, 1, memory_order_acquire)) {
@@ -89,18 +109,24 @@ static void give(struct klock *l, bool defer)
         return;
     // 外してから depth を減らす（その間に割り込みが来ても、中断は後回しになるだけ）。
     // 後回しにしていた中断（コア 1〜3）。コア 0 の Ctrl-C は次のタイマー割り込みで止まる
+    if (depth(me) == 1)
+        svc_lock_leave(me);
     if (--depth(me) == 0 && me != 0)
         smp_check_abort();
 }
 
 void abort_defer_begin(void)
 {
-    depth(cpu_id())++;
+    int me = cpu_id();
+    svc_lock_enter(me);
+    depth(me)++;
 }
 
 void abort_defer_end(void)
 {
     int me = cpu_id();
+    if (depth(me) == 1)
+        svc_lock_leave(me);
     if (depth(me) > 0 && --depth(me) == 0 && me != 0)
         smp_check_abort(); // 後回しにしていた中断（コア 0 の Ctrl-C は次のタイマー割り込みで止まる）
 }

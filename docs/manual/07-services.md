@@ -37,7 +37,13 @@ top                          # サービスごとの CPU の使い方も見え�
 ```
 
 - サービスが 1 つでもある間はコア 3 をサービス用に取っておくので、アプリには 3 コアに見えます。全部止めると 4 コアに戻ります。
-- サービスが例外で止まると、シェルが気づいて後始末をします（`dmesg` に記録が残る）。
+- サービスの中で例外が起きたとき、またサービスの関数（`service_start`・`service_poll`・`service_stop`）が **5 秒たっても戻らない**ときは、そのサービスだけを止めます。ほかのサービス（ssh・HTTP など）は動き続けます。止めたことと止まった場所は、画面と `dmesg` に出ます:
+  ```
+  svc: weather did not return for 5 seconds at service_poll+0xec (main.c:120); stopped it
+  svc: weather stopped by an exception at handle+0x70 (main.c:58)
+  ```
+  ただし、カーネルのロック（ファイル・`printf`・`malloc` などの中）を持っている間は止められず、外したところで止めます。
+- `svc` の一覧に、それぞれのサービスの `service_poll` のいちばん長かった 1 回（longest poll）が出ます。
 
 ## 7.4 サービスの書き方
 
