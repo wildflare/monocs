@@ -10,7 +10,8 @@
 #   /root/apps/fd・mi 作者の別のプロジェクト（FD_SRC・MI_SRC。LICENSE があるときだけ入れる）
 # 取ってきたものは、作者が公開しているハッシュ・署名か、git の版のハッシュで確かめる（下の SHA256 は 2026-12-04 に
 # 公式のページ・GitHub の API と照らした値）。
-# 使い方: sh tools/port/apps.sh [OUTDIR]（既定 build/apps）。前に make sdimage（build/lib・build/monocs-root）
+# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano own（fd・mi）
+#   から選ぶ。既定は全部。Release のイメージは nano だけ: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
 set -e
 cd "$(dirname "$0")/../.."
 R=$(pwd)
@@ -31,6 +32,7 @@ A=$OUT/root/apps
 mkdir -p "$A"
 
 # --- Lua ---------------------------------------------------------------------------------------------
+app_lua() {
 fetch https://www.lua.org/ftp/lua-5.4.9.tar.gz lua-5.4.9.tar.gz \
     2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
 rm -rf "$W/src/lua-5.4.9" && tar xzf "$DL/lua-5.4.9.tar.gz" -C "$W/src"
@@ -41,8 +43,10 @@ cp "$W/src/lua-5.4.9/README" "$A/lua/README"
 sed -n '/^\* Copyright (C)/,/^\*\*\*\*\*/p' "$A/lua/lua.h" | sed 's/^\* \{0,1\}//; /^\*\*\*\*/d' > "$A/lua/LICENSE"
 [ -s "$A/lua/LICENSE" ] || { echo "$0: no license text in lua.h" >&2; exit 1; }
 echo posix > "$A/lua/.monocs-make"     # make posix（io.popen・os.tmpname なども使える）
+}
 
 # --- SQLite ------------------------------------------------------------------------------------------
+app_sqlite3() {
 # sqlite.org のダウンロードのページは SHA3-256 を載せている
 fetch https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip sqlite-amalgamation-3540100.zip ""
 h=$(openssl dgst -sha3-256 -r "$DL/sqlite-amalgamation-3540100.zip" | cut -d' ' -f1)
@@ -50,8 +54,10 @@ h=$(openssl dgst -sha3-256 -r "$DL/sqlite-amalgamation-3540100.zip" | cut -d' ' 
     { echo "$0: sqlite-amalgamation-3540100.zip does not match its hash" >&2; exit 1; }
 mkdir -p "$A/sqlite3"
 unzip -q -j -o "$DL/sqlite-amalgamation-3540100.zip" -d "$A/sqlite3"
+}
 
 # --- QuickJS -----------------------------------------------------------------------------------------
+app_qjs() {
 fetch https://github.com/bellard/quickjs/archive/e585640ffa2cf88ce7c2d587583c6fe15928ec2f.tar.gz quickjs-e585640f.tar.gz \
     56d9d9d7e206ea77a1a0badc560536e455d50639db6c0cc6e6ca8a8c5a12d47f
 Q=$W/src/quickjs-e585640ffa2cf88ce7c2d587583c6fe15928ec2f
@@ -60,8 +66,10 @@ make -s -C "$Q" -j4 repl.c > "$W/quickjs-make.log" 2>&1 || { echo "$0: QuickJS r
 mkdir -p "$A/qjs"
 (cd "$Q" && cp -r Makefile VERSION LICENSE readme.txt *.c *.h compat intl temporal "$R/$A/qjs/")
 rm -f "$A/qjs/run-test262.c" "$A/qjs/unicode_gen.c" "$A/qjs/unicode_gen_def.h"
+}
 
 # --- vim ---------------------------------------------------------------------------------------------
+app_vim() {
 V=9.2.1373
 fetch https://github.com/vim/vim/archive/refs/tags/v$V.tar.gz vim-$V.tar.gz \
     1530e7f53811c5c1000410b6f9831d15a3f1e258d6dc4fbd7ab3dca344fb541f
@@ -96,11 +104,15 @@ mkdir -p "$RT"
 (cd "$S/runtime" && find . -type f -not -path '*/testdir/*' -not -path './icons/*' -not -path './bitmaps/*' \
     -not -path './lang/*' -not -name '*.desktop' -not -name '*.png' -not -name '*.svg' -not -name '*.xpm' -not -name '*.ico') |
     (cd "$S/runtime" && cpio -pdm --quiet "$R/$RT")
+}
 
 # --- nano --------------------------------------------------------------------------------------------
+app_nano() {
 sh tools/port/nano.sh "$A/nano" > /dev/null
+}
 
 # --- fd・mi（作者の別のプロジェクト）-----------------------------------------------------------------
+app_own() {
 own() {   # own NAME DIR
     if [ -f "$2/Makefile" ] && [ -f "$2/LICENSE" ]; then
         mkdir -p "$A/$1"
@@ -112,6 +124,9 @@ own() {   # own NAME DIR
 }
 own fd "${FD_SRC:-$HOME/dev/tools/file-dir-manager}"
 own mi "${MI_SRC:-$HOME/dev/tools/mini-editor}"
+}
+
+for app in ${APPS:-lua sqlite3 qjs vim nano own}; do app_$app; done
 
 echo "$OUT: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"
 ls "$A"

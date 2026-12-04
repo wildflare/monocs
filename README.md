@@ -6,7 +6,7 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. It
 
 ```
 $ ssh monocs
-/root> mi hello.c          # write it in mi, the bundled mini editor
+/root> nano hello.c        # write it in GNU nano, included in the image
 /root> run hello.c         # compile and run it on the spot (cached from the second run)
 Hello, Monocs!
 /root> gpio readall        # the state of the 40-pin GPIO header
@@ -50,8 +50,8 @@ make sdimage     # build the SD card image build/sdcard.img
 Write `build/sdcard.img` or the released image to the SD card, then connect the inner micro-B port labelled "USB" on the Zero 2 W to your PC. The board is powered through the same port.
 The PC sees a USB serial port and a USB Ethernet interface. Monocs is 192.168.7.2, so give the PC side 192.168.7.1.
 
-The image also includes mi, a small terminal text editor of my own, for writing source on Monocs.
-Open a file with `mi FILE.c`. Save with Ctrl-S, quit with Ctrl-Q, and press Esc for the menu.
+The released image also includes GNU nano (as source in `/root/apps/nano`, GPLv3) for writing source on Monocs.
+Open a file with `nano FILE.c`. Save with Ctrl-O, quit with Ctrl-X. The first run compiles nano itself (about 20 seconds); after that it starts from the cache.
 
 The easiest way in is telnet. Over USB, no password or key is needed; you get the shell directly.
 

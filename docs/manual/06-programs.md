@@ -132,7 +132,7 @@ int main(int argc, char **argv)
 }
 ```
 
-Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a b` で動かします。Pi 5 で書いたものなら
+Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hello a b` で動かします。Pi 5 で書いたものなら
 `python3 tools/uart/nos.py run hello.c a b`（送って、作って、動かす）。
 
 ## 6.4 知っておくこと

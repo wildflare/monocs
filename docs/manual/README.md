@@ -36,7 +36,7 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 
 ```
 $ ssh monocs                      # Pi 5 から Wi-Fi で入る（第 3 章）
-/root> mi hello.c                 # エディタで C を書く
+/root> nano hello.c               # エディタで C を書く
 /root> run hello.c                # その場でコンパイルして動かす（第 6 章）
 Hello, Monocs!
 /root> gpio readall               # GPIO の様子（第 9 章）

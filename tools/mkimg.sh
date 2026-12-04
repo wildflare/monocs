@@ -65,7 +65,7 @@ if [ -f "$MI_SRC/Makefile" ] && [ -f "$MI_SRC/LICENSE" ]; then
     rm -f build/mi/test_*.c
     mcopy -s -i "$PART" build/mi ::/usr/bin/
 else
-    echo "mkimg: mi のソース（$MI_SRC）がないので、mi は入れません" >&2
+    echo "mkimg: mi のソースか LICENSE（$MI_SRC）がないので、mi は入れません" >&2
 fi
 mcopy -i "$PART" services/*.c ::/usr/sbin/
 for d in services/*/; do
@@ -90,7 +90,7 @@ if [ -n "$APPS" ]; then
     for d in "$APPS"/root/apps/*/; do
         mcopy -s -i "$PART" "${d%/}" ::/root/apps/
     done
-    mcopy -s -i "$PART" "$APPS"/root/.local ::/root/
+    [ -d "$APPS"/root/.local ] && mcopy -s -i "$PART" "$APPS"/root/.local ::/root/
 fi
 
 # 起動時に動かすプログラム（実機の確かめ用）

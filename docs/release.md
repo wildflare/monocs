@@ -1,47 +1,35 @@
 # Release の作り方
 
-GitHub の Releases に置く SD カードのイメージの作り方（2026-12-04 に決めた）。
+GitHub の Releases に置く SD カードのイメージの作り方（2026-12-04 にユーザーと決めた）。
 
 ## 置くもの
 
 | ファイル | 中身 |
 |---|---|
-| `monocs-YYYYMMDD-sdcard.img.xz` | `make sdimage` のイメージ（64MB） |
-| `monocs-YYYYMMDD-sdcard-apps.img.xz` | 上と同じ中身に、`/root/apps` の Linux のアプリ（ソースのまま）を足したもの（`make sdimage-apps`、256MB） |
-| それぞれの `.sha256` | `sha256sum` の形 |
+| `monocs-YYYYMMDD-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身に、エディタ GNU nano を足したもの |
+| `monocs-YYYYMMDD-sdcard.img.xz.sha256` | `sha256sum` の形 |
 
 タグは `vYYYY.MM.DD`、Release の名前は `Monocs YYYY-MM-DD`。
 
-## アプリ入りのイメージ
+## nano
 
-`tools/port/apps.sh` が作者の公開しているところから取ってきて、ハッシュ（Lua・vim・QuickJS は SHA-256、SQLite は
-SHA3-256）か署名（nano）を確かめ、`build/apps/root` に集める。リポジトリには入れない。
-
-| `/root/apps` | 版 | ライセンス |
-|---|---|---|
-| vim | 9.2.1373（runtime は `/root/.local/share/vim/vim92`） | Vim のライセンス |
-| nano | 9.3 | GPLv3 |
-| lua | 5.4.9（`make posix` の作り方を `.monocs-make` に） | MIT |
-| sqlite3 | 3.54.1 | パブリックドメイン |
-| qjs | QuickJS e585640f | MIT |
-
-- vim の configure は Pi 5 で cross として流す（`tools/port/monocs-cc`）。できた `auto/` からは Pi 5 のパス・ユーザー名・
-  機械の名前を消す（apps.sh が確かめる）。
-- fd・mi（作者の別のプロジェクト）は、フォルダに LICENSE があるときだけ入れる（apps.sh の `FD_SRC`・`MI_SRC`、
-  mkimg.sh の `MI_SRC`）。
-- 版を上げるときは apps.sh の URL とハッシュを直し、QEMU で全部のアプリが動くことを確かめる。初回はどれもコンパイルが
-  要る（QEMU で vim 約 80 秒、nano 約 40 秒、SQLite 約 40 秒）。
+- 初めての人がすぐに C を書けるように、エディタを 1 つ入れる。前は自作の mi を `/usr/bin/mi` に入れていたが、
+  mi のフォルダに LICENSE がないあいだは入らない（mkimg.sh の `MI_SRC`）ので、nano にした（README・入門・マニュアルも nano）。
+- 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
+  （実機で約 20 秒、QEMU で約 40 秒）。
+- 取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。
+- vim・Lua・SQLite・QuickJS も `APPS='vim lua sqlite3 qjs' sh tools/port/apps.sh DIR` で同じ形に集められる（作者の公開して
+  いるハッシュで確かめる。Release には入れないことにした、2026-12-04）。入れたイメージは
+  `SIZE_MB=256 APPS=DIR tools/mkimg.sh`（vim の runtime だけで約 30MB）。
 
 ## 手順
 
 1. 手元の main を push してから作る（イメージは push したコミットから作る）。
-2. `make sdimage-apps && make sdimage`（順はこのとおり: sdimage-apps は sdcard.img を作り直して移す）。
-3. QEMU で確かめる: アプリ入りのイメージの写しで `lua -v`、`sqlite3 -version`、`qjs -e …`、`nano --version`、
-   `vim --version`（`tools/test/qdrive.py`）。
+2. `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
+3. QEMU で確かめる: イメージの写しで `nano --version` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。
 4. イメージに Pi 5 のパス・家のネットワークの情報が入っていないかを調べる:
-   `grep -a -o -e '/home/[^" ]*' -e '192\.168\.3\.[0-9]*' build/sdcard*.img | sort | uniq -c`
-   （vim・SQLite の説明書の中の例 `/home/user/.bashrc` などは作者のもの）。
-5. `build/release` で名前を付けて `xz -T4 -9`、`sha256sum F > F.sha256`。
-6. `gh release create vYYYY.MM.DD --target main --title "Monocs YYYY-MM-DD" --notes-file NOTES.md 4 つのファイル`
-   （gh は `gh auth login` してあること）。説明は前の Release に合わせ、作ったコミット・アプリの一覧・初回の
+   `grep -a -o -e '/home/[^" ]*' -e '192\.168\.3\.[0-9]*' build/sdcard-release.img | sort | uniq -c`
+5. `build/release` に `monocs-YYYYMMDD-sdcard.img` の名前で写して `xz -T4 -9`、`sha256sum F > F.sha256`。
+6. `gh release create vYYYY.MM.DD --target main --title "Monocs YYYY-MM-DD" --notes-file NOTES.md F F.sha256`
+   （gh は `gh auth login` してあること）。説明は前の Release に合わせ、作ったコミット・主な変更・nano の初回の
    コンパイルの時間を書く。

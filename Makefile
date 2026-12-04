@@ -79,7 +79,7 @@ OBJS    := $(SRCS_S:%.S=$(BUILD)/%.o) $(SRCS_C:%.c=$(BUILD)/%.o)
 QEMU    := qemu-system-aarch64 -M raspi3b -kernel $(KSLIM)/kernel8.img -serial stdio -display none \
            -drive file=$(SDIMG),if=sd,format=raw
 
-.PHONY: all qemu debug clean distclean picolibc sdcard sdimage sdimage-apps sdimage-blink sdimage-self sdimage-self-auto sdimage-smp-auto picolibc-slimcc cc cc-test \
+.PHONY: all qemu debug clean distclean picolibc sdcard sdimage sdimage-release sdimage-blink sdimage-self sdimage-self-auto sdimage-smp-auto picolibc-slimcc cc cc-test \
         kernel-slimcc qemu-slimcc ld-test kernel-gcc qemu-gcc
 
 # 標準のカーネルは slimcc 版（build/kslim/kernel8.img。2026-11-16 から。Monocs の中で作り直せる、自作の
@@ -161,14 +161,14 @@ $(SDIMG): $(KSLIM_IMG) os/boot/config.txt tools/mksd.sh tools/mkimg.sh LICENSE T
 	tools/mksd.sh
 	tools/mkimg.sh
 
-# Release のアプリ入りのイメージ build/sdcard-apps.img（256MB）: sdimage と同じ中身に、/root/apps の vim・nano・
-# Lua・SQLite・QuickJS（ソースのまま。tools/port/apps.sh が取ってきて build/apps に集める）
-sdimage-apps: $(SDIMG)
-	sh tools/port/apps.sh $(BUILD)/apps
+# Release のイメージ build/sdcard-release.img: sdimage と同じ中身（64MB）に、エディタ GNU nano（ソースのまま
+# /root/apps/nano。tools/port/apps.sh が取ってきて署名を確かめ、build/apps に集める）。手順は docs/release.md
+sdimage-release: $(SDIMG)
+	APPS=nano sh tools/port/apps.sh $(BUILD)/apps
 	tools/mksd.sh
-	SIZE_MB=256 APPS=$(BUILD)/apps tools/mkimg.sh
-	mv $(SDIMG) $(BUILD)/sdcard-apps.img
-	@echo "$(BUILD)/sdcard-apps.img を作りました"
+	APPS=$(BUILD)/apps tools/mkimg.sh
+	mv $(SDIMG) $(BUILD)/sdcard-release.img
+	@echo "$(BUILD)/sdcard-release.img を作りました"
 
 # 実機確認用: samples/blink.c を起動時に自動で実行するイメージ（UART なしで slimcc-a64 の動作を LED で確かめる）
 sdimage-blink: $(KSLIM_IMG)

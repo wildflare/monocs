@@ -44,7 +44,7 @@ ls
 
 2 つのやり方があります。
 
-- **Monocs の上のエディタ `mi`**: `mi hello.c` で開き、Ctrl-S で保存、Ctrl-Q で終わります。
+- **Monocs の上のエディタ `nano`**: `nano hello.c` で開き、Ctrl-O で保存（Enter で決める）、Ctrl-X で終わります。初めて動かすときは nano 自身のコンパイルで約 20 秒待ちます。
 - **PC のエディタ**: PC で `sshfs` を使うと、Monocs のファイルを PC のフォルダのように開けます。
 
   ```sh

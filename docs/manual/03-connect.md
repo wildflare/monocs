@@ -85,7 +85,7 @@ wifi connect SSID パスワード    # 名前とパスワードを直接
 wifi disconnect                # 切る（この後は wifi connect まで自動ではつながない）
 ```
 
-ファイルを書くには、USB からつないで `mi /etc/wpa_supplicant.conf`（エディタ）か、Pi 5 から送ります
+ファイルを書くには、USB からつないで `nano /etc/wpa_supplicant.conf`（エディタ）か、Pi 5 から送ります
 （`python3 tools/uart/nos.py push wpa_supplicant.conf /etc/wpa_supplicant.conf`）。
 SD カードを PC に差して、`etc/wpa_supplicant.conf` を直接書いてもかまいません。
 

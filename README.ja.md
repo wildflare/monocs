@@ -6,7 +6,7 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 
 ```
 $ ssh monocs
-/root> mi hello.c          # ミニエディタ mi で書く
+/root> nano hello.c        # エディタ nano で書く
 /root> run hello.c         # その場でコンパイルして動かす。2 回目からはキャッシュを使う
 Hello, Monocs!
 /root> gpio readall        # 40 ピンの GPIO の様子
@@ -48,8 +48,8 @@ make sdimage     # SD カードのイメージ build/sdcard.img を作る
 `build/sdcard.img` か配っているイメージを SD カードに書き込み、Zero 2 W の「USB」と書かれた内側の端子を PC につなぎます。電源もこの端子から入ります。
 PC からは USB シリアルと USB イーサネットに見えます。Monocs のアドレスは 192.168.7.2 なので、PC の側には 192.168.7.1 を付けます。
 
-イメージには、自作のミニエディタ mi（mini editor）も入っています。端末で動く小さなテキストエディタで、Monocs の上でソースを書くのに使えます。
-`mi FILE.c` で開き、保存は Ctrl-S、終了は Ctrl-Q です。Esc でメニューが出ます。
+Release のイメージには、エディタ GNU nano も入っています（ソースのまま `/root/apps/nano`。GPLv3）。Monocs の上でソースを書くのに使えます。
+`nano FILE.c` で開き、保存は Ctrl-O、終了は Ctrl-X です。初めて動かすときは nano 自身のコンパイルで約 20 秒待ちます（2 回目からはキャッシュからすぐ動きます）。
 
 いちばん簡単な入り方は telnet です。USB からつないだときは、パスワードも鍵も要らず、そのままシェルになります。
 
