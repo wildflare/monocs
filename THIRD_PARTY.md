@@ -5,8 +5,10 @@ Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）
 BearSSL は SD カードの `/usr/lib/bearssl`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
-エディタ mi は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
-イメージを作るときに、Makefile の `MI_SRC` のフォルダから写します。リポジトリには入れていないので、そのフォルダがなければ mi の入らないイメージになります。
+エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
+イメージを作るときに、Makefile の `MI_SRC`・`tools/port/apps.sh` の `FD_SRC` のフォルダから写します。リポジトリには入れていないので、そのフォルダがなければ入らないイメージになります。
+
+Release のイメージ（`make sdimage-release`。`docs/release.md`）には、エディタ GNU nano 9.3 も入ります。nano は GPLv3 です。`/root/apps/nano` にソースのまま、ライセンスの文 `COPYING` と一緒に入れています（`tools/port/nano.sh` が gnu.org から取ってきて署名を確かめる。リポジトリには入れていない）。nano は別のプログラムとして並べて入れているだけで、Monocs 自身のライセンスは MIT のままです。
 
 | もの | 場所 | ライセンス | ライセンスの文 |
 |---|---|---|---|
@@ -20,4 +22,5 @@ SD カードのイメージには、それぞれのライセンスの文を `/us
 | The One True Awk（awk。上流の bsd-features 版 20250804 を FreeBSD の contrib/one-true-awk（b45a181a）から写した。上流の github.com/onetrue-awk/awk は 2026-11-27 に取れなかった） | `third_party/awk`（元のまま） | Lucent Technologies の許諾（MIT 相当） | `third_party/awk/LICENSE` |
 | Wi-Fi のファームウェア（CYW43436s） | `third_party/firmware` | Synaptics・Cypress のバイナリの再配布の許諾（変更・逆アセンブルは禁止） | `third_party/firmware/brcm/LICENCE.cypress`・`LICENCE.synaptics`、`third_party/firmware/README.md` |
 | Raspberry Pi のファームウェア・デバイスツリー | SD カードのルートと `/boot`（イメージを作る Pi 5 の `/boot/firmware` から写す。リポジトリには入れない） | Broadcom の再配布の許諾 | `/boot/LICENCE.broadcom` |
+| GNU nano（エディタ。9.3。Release のイメージだけ） | SD カードの `/root/apps/nano`（ソースのまま。`tools/port/nano.sh`。リポジトリには入れない） | GPLv3 | `/root/apps/nano/COPYING` |
 | 認証局の証明書 | SD カードの `/etc/ssl/certs/ca-certificates.crt`（イメージを作る機械のものを写す。リポジトリには入れない） | Mozilla の一覧（MPL 2.0） | Debian の ca-certificates |
