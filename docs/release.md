@@ -6,15 +6,17 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 
 | ファイル | 中身 |
 |---|---|
-| `monocs-YYYYMMDD-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身に、エディタ GNU nano を足したもの |
+| `monocs-YYYYMMDD-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
 | `monocs-YYYYMMDD-sdcard.img.xz.sha256` | `sha256sum` の形 |
 
 タグは `vYYYY.MM.DD`、Release の名前は `Monocs YYYY-MM-DD`。
 
-## nano
+## nano・mi・fd
 
 - 初めての人がすぐに C を書けるように、エディタを 1 つ入れる。前は自作の mi を `/usr/bin/mi` に入れていたが、
-  mi のフォルダに LICENSE がないあいだは入らない（mkimg.sh の `MI_SRC`）ので、nano にした（README・入門・マニュアルも nano）。
+  mi のフォルダに LICENSE がなく入らなかったので、nano にした（README・入門・マニュアルも nano）。2026-12-04 に mi・fd の
+  リポジトリに LICENSE（MIT）をコミットしたので、mi（mkimg.sh の `MI_SRC`、`/usr/bin/mi`）と fd（apps.sh の `FD_SRC`、
+  git が管理しているファイル、`/root/apps/fd`）も入る。fd の e は PATH の mi を呼ぶ。
 - 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
   （実機で約 20 秒、QEMU で約 40 秒）。
 - 取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。

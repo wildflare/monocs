@@ -10,7 +10,7 @@
 #   /root/apps/fd・mi 作者の別のプロジェクト（FD_SRC・MI_SRC。LICENSE があるときだけ入れる）
 # 取ってきたものは、作者が公開しているハッシュ・署名か、git の版のハッシュで確かめる（下の SHA256 は 2026-12-04 に
 # 公式のページ・GitHub の API と照らした値）。
-# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano own（fd・mi）
+# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano fd mi
 #   から選ぶ。既定は全部。Release のイメージは nano だけ: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
 set -e
 cd "$(dirname "$0")/../.."
@@ -111,22 +111,23 @@ app_nano() {
 sh tools/port/nano.sh "$A/nano" > /dev/null
 }
 
-# --- fd・mi（作者の別のプロジェクト）-----------------------------------------------------------------
-app_own() {
+# --- fd・mi（作者の別のプロジェクト。MIT）----------------------------------------------------------
+# git が管理しているファイル（.claude・CLAUDE.md は除く）。LICENSE がなければ入れない。
+# Release のイメージは fd だけ（mi は mkimg.sh が /usr/bin/mi に入れる）
 own() {   # own NAME DIR
-    if [ -f "$2/Makefile" ] && [ -f "$2/LICENSE" ]; then
+    if [ -f "$2/Makefile" ] && [ -f "$2/LICENSE" ] && git -C "$2" ls-files --error-unmatch LICENSE > /dev/null 2>&1; then
         mkdir -p "$A/$1"
-        (cd "$2" && git ls-files -z 2>/dev/null || find . -type f -print0) | (cd "$2" && xargs -0 cp --parents -t "$R/$A/$1")
+        (cd "$2" && git ls-files -z) | (cd "$2" && xargs -0 cp --parents -t "$R/$A/$1")
         rm -rf "$A/$1/.claude" "$A/$1/CLAUDE.md"
     else
-        echo "$0: $1 ($2) has no Makefile or LICENSE; not included" >&2
+        echo "$0: $1 ($2) has no Makefile or committed LICENSE; not included" >&2
     fi
 }
-own fd "${FD_SRC:-$HOME/dev/tools/file-dir-manager}"
-own mi "${MI_SRC:-$HOME/dev/tools/mini-editor}"
-}
+app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/file-dir-manager}"; }
+app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/mini-editor}"; }
+app_own() { app_fd; app_mi; }
 
-for app in ${APPS:-lua sqlite3 qjs vim nano own}; do app_$app; done
+for app in ${APPS:-lua sqlite3 qjs vim nano fd mi}; do app_$app; done
 
 echo "$OUT: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"
 ls "$A"
