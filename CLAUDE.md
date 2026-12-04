@@ -23,6 +23,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 - **まず `docs/resume.md`（再開の手引き）を読む**: 今できること、つなぎ方、よく使うコマンド、確かめ方、気をつけること、次の候補を 1 つにまとめてある。この CLAUDE.md は、経緯・測った数字・不具合の記録を含む詳しい版。
 
 - ブランチ（2026-11-21。GitHub に公開するため、ユーザーと合意）: 作業は **main**（履歴のないブランチから、2026-11-21 の中身を 1 つのコミットにして始めた。公開するのはこれだけ）。それまでの全部の履歴は手元のブランチ **archive**（と build/sd-backup/monocs-archive-20261121.bundle）に残す。**archive は push しない**（`git push --all` もしない）。コミットの作者のアドレスは GitHub の非公開のアドレス（このリポジトリの git config）。main のファイル・コミットのメッセージは公開されるので、家のネットワークの情報（ルーターの SSID、実機の MAC アドレス）などの個人の情報を書かない。
+- Release（SD カードのイメージ）の作り方は `docs/release.md`（2026-12-04。ふつうのイメージとアプリ入りのイメージの 2 つ。アプリは /root/apps、ユーザーと合意）。
 - 作業は main にすべてコミット済み。リモートは origin = git@github.com:wildflare/monocs.git（2026-11-21 から。Pi 5 の鍵 ~/.ssh/id_ed25519_github）。push するのは main だけ。実機（Zero 2 W）では標準の slimcc 版カーネル（2026-11-16 から。実機の上で作り直したものと同じ）が動き、SD カードに /root/apps/mi・fd・lua（自分のアプリのソース）、/usr/bin・/usr/sbin（付いてくるコマンドとサービスのソース）、/usr/src/kernel（セルフホストのビルドの材料。古いことがあるので、使う前に `nos.py pushdir build/selfsrc /usr/src/kernel`）がある。フォルダの構成は下の「フォルダの構成（2026-11-19）」。
 - つなぎ方: Zero 2 W の「USB」端子（内側）を Pi 5 に（電源もここから。PWR IN は空ける）。UART（GPIO14/15、`/dev/ttyAMA0`）もつないだまま。詳しくは docs/hardware-test.md の冒頭。Wi-Fi だけでも開発できる（2026-11-16。`export NOS_HOST=192.168.3.96` で nos.py が ssh を使う。docs/resume.md の 3、下の「Wi-Fi だけで開発する」）。
 - よく使うもの:
@@ -153,6 +154,7 @@ gcc --version   # GCC 14 以降なら -std=c23 が使える。13 以前なら -s
 | `make sdimage-self` | セルフホスト用のイメージ `build/sdcard-self.img`（/src にカーネルのソース一式、picolibc のソースとヘッダー、`libc.a`、ビルドスクリプト `build.c`・`buildlibc.c`） |
 | `make sdimage-self-auto` | 上に `/autorun.c`（`tools/selfhost/autorun.c`）を加え、起動時に自動でビルドして結果を LED で知らせるイメージ（実機の確認用） |
 | `make sdimage-smp-auto` | 起動時に 4 コアで計算し、結果を LED で知らせるイメージ `build/sdcard-smp-auto.img`（`tools/smp/autorun.c`。実機でのマルチコアの確認用） |
+| `make sdimage-apps` | Release のアプリ入りのイメージ `build/sdcard-apps.img`（256MB。`/root/apps` に vim・nano・Lua・SQLite・QuickJS をソースのまま。`tools/port/apps.sh`。手順は `docs/release.md`） |
 | `make sdimage-blink` | `samples/blink.c` を起動時に自動実行するイメージ `build/sdcard-blink.img`（UART なしで、実機での slimcc-a64 の動作を LED で確認する） |
 | `make cc` | slimcc-a64（`cc/slimcc`）をビルド |
 | `make cc-test` | slimcc-a64 のテスト（`cc/test-a64/run.sh`。型のレイアウト、ヘッダー、構文解析、test/ の実行、Cortex-A53 での実行、GCC との呼び出し規約の互換性、2・3 世代目の一致、内蔵アセンブラと ELF の .o が GNU as と一致） |

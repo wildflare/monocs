@@ -81,4 +81,7 @@ cat > "$OUT/compile_flags.txt" <<'F'
 -Isrc
 -I.
 F
+# 生成したファイルの注釈に、この機械のリポジトリのパスが入る（MKkey_defs.sh など）。SD カードのイメージで配るので消す
+grep -rlF "$R/" "$OUT" | while read -r f; do sed -i "s|$R/||g" "$f"; done
+if grep -rqF "$R" "$OUT"; then echo "$0: $R is left in $OUT" >&2; exit 1; fi
 echo "$OUT: $(find "$OUT/src" -name '*.c' | wc -l) .c files"

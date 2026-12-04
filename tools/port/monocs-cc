@@ -15,6 +15,10 @@ DEFINES = ["_POSIX_MONOTONIC_CLOCK=200112L", "_POSIX_THREADS=200809L", "_POSIX_P
            "_SC_NPROCESSORS_CONF=1000", "_SC_NPROCESSORS_ONLN=1001", "_SC_PHYS_PAGES=1002", "_SC_AVPHYS_PAGES=1003",
            "__L_tmpnam=20", '__P_tmpdir="/tmp"', "_setjmp=setjmp", "_longjmp=longjmp", "FD_SETSIZE=1024"]
 
+# Linux で C ライブラリの一部を別に分けている名前。Monocs ではどれも OS の関数表にある（Monocs の Makefile の読み方も
+# /usr/lib にない -l は読み捨てる）ので、何もつながずに通す
+SYSTEM_LIBS = {"c", "m", "pthread", "dl", "rt", "util", "termcap", "crypt", "resolv"}
+
 def api_names():
     s = open(os.path.join(ROOT, "os", "api", "api.def")).read()
     return set(re.findall(r"\bAPI\w*\(\s*(\w+)", s))
@@ -143,6 +147,8 @@ def main(argv):
             allobjs.append(o)
         ldef, lundef = set(), set()
         for l in libs:
+            if l in SYSTEM_LIBS and not os.path.isdir(os.path.join(LIBDIR, l)):
+                continue
             r = lib_symbols(l, base)
             if r is None:
                 sys.stderr.write("monocs-cc: cannot find -l%s\n" % l)

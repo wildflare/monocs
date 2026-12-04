@@ -5,12 +5,14 @@
 # 使い方: tools/mkimg.sh [AUTORUN.c]
 #   AUTORUN.c を指定すると、起動時に自動で実行される /autorun.c として入れる
 #
-# 構成: 64MB、MBR、1 MiB 目から FAT32 のパーティション 1 つ
+# 構成: 64MB（SIZE_MB）、MBR、1 MiB 目から FAT32 のパーティション 1 つ
 # （QEMU の SD カードは、容量が 2 のべき乗である必要がある）
+# APPS=DIR を付けると、DIR/root（tools/port/apps.sh が作る vim・nano など）も /root に入れる
 set -eu
 
 IMG=build/sdcard.img
-SIZE_MB=64
+SIZE_MB=${SIZE_MB:-64}
+APPS=${APPS:-}
 PART_START=2048     # セクタ（1 MiB）
 
 if [ ! -d build/sdcard ]; then
@@ -82,6 +84,14 @@ fi
 
 # サービス（裏で動くプログラム。os/kernel/svc.c）と、起動時に始めるものの一覧
 mcopy -i "$PART" services/services.txt ::/etc/services.txt
+
+# 付けて配る Linux のアプリ（ソースのまま /root/apps に。runtime などは /root/.local）
+if [ -n "$APPS" ]; then
+    for d in "$APPS"/root/apps/*/; do
+        mcopy -s -i "$PART" "${d%/}" ::/root/apps/
+    done
+    mcopy -s -i "$PART" "$APPS"/root/.local ::/root/
+fi
 
 # 起動時に動かすプログラム（実機の確かめ用）
 if [ $# -ge 1 ]; then
