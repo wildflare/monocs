@@ -1,0 +1,4 @@
+-std=gnu17
+-I.
+-Isrc
+-Icompat

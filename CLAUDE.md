@@ -106,7 +106,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   └── shell/       シェル（行の編集 lineedit.c、性能カウンタの perf.c、wifi コマンド wifi_cmd.c）
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。中間表現のコード生成は ir.inc（ターゲットに依存しない）と ir_a64.inc・ir_a64_emit.inc（AArch64）。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
-├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
+├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
 ├── samples/         SD カードの /samples に入れるサンプルプログラム
 ├── bin/             SD カードの /bin に入れる、Monocs に付いてくるアプリ（名前だけで動く。ls、cat、cp、mv、rm、mkdir、less、grep、host、passwd、curl、tar、gunzip、zcat、pinctrl、i2cdetect、i2cget、i2cset、spi、softuart、pwm など。フォルダのものは共有のライブラリを使う）
@@ -256,7 +256,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - マジックナンバーにはレジスタ名の定数を付け、出典（BCM2837 ペリフェラル資料の章など）をコメントに残す。
 - slimcc-a64 のテストは、Pi 5 でのネイティブ実行に加えて `qemu-aarch64 -cpu cortex-a53` でも実行し、A53 にない命令（LSE など）を出していないことを確認する。
 - Pi 5 の Raspberry Pi OS は 16KB ページのカーネルなので、ページサイズを 4KB と決め打ちしたテストを書かない。
-- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
+- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
 
 ## 注意事項
 
@@ -688,6 +688,10 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 変数: run -g の変数の表を広げた（cc/codegen.c の emit_dbg_table。型の文字列を「表示用の名前|型の形」にし、構造体の表（メンバーの名前・位置・型、ビットフィールド）を付けた。大域変数の表も（関数 0）。項目は名前・型・番地（.quad）・大きさ・種類）。print は変数・*・&・->・.・[]・+・-・数・$pc・$sp・$fp・$lr・$xN。行の表を順にたどる slimcc_line_entry（cc/memlink.c）。
   - 限り: 止まるのはコア 0 だけ（ほかのコアのスレッドは BRK を slot で通り過ぎる）、入れ子のアプリでは止まらない、ブロックの中の同じ名前を区別しない、関数の引数の表示（gdb の `f (n=3)`）はない、watch・条件付きのブレークポイント・変数への代入はない。
   - 確かめる: `sh tools/test/debug.sh`（QEMU。コマンドのファイルで出力を debug/*.expect と比べる、端末から Ctrl-C）。実機で同じ 5 つの出力が QEMU と同じ、primes 44ms・primes_mc 494ms（前と同じ）。make cc-test、verify.sh quick（一致）、shell.sh、linuxapi.sh。手引き・マニュアル 6 章・入門 2 章（2.4）に書いた。
+- libevent をソースのまま動かした（2026-12-04。ユーザーの `run sv1.c`（libevent の evhttp で書いた HTTP サーバー）が `event.h` で止まったことから。ユーザーと合意して、本物の libevent を third_party に）: `third_party/libevent`（サブモジュール、release-2.1.12-stable。BSD 3 条項。無改造）。`/usr/lib/event`（`-levent`。`-levent_core`・`-levent_extra`・`-levent_pthreads` は -levent を読むだけのフォルダ）に lib/event/files.txt のソース（Makefile.am の CORE_SRC から epoll などを除き poll・select、EXTRA_SRC、evthread_pthread.c）を src/、ヘッダーを上と event2/。設定 `lib/event/event2/event-config.h` は Pi 5 の cmake の結果から Monocs にないもの（epoll・eventfd・timerfd・sendfile・splice・AF_UNIX・getifaddrs・gethostbyname_r・getprotobynumber・in6_addr の配列）を外したもの。集めるのは tools/tls/mklib.sh。
+  - 足したもの: `getrandom`（`<sys/random.h>`）、`if_nametoindex`・`if_indextoname`・`if_nameindex`（`<net/if.h>`。口は usb0・wlan0 で番号は 1 から）、`syslog`・`openlog`・`vsyslog` など（`<syslog.h>`。dmesg に書く）（os/libc/linuxextra.c）、`socketpair`（AF_UNIX がないのでいつも失敗）、picolibc の `arc4random` などを表に。
+  - 直した不具合（前からのもの）: pthread のスレッド（コア 1〜3）の中の sleep・usleep・nanosleep が回り続けてコアを使い切っていた（cpu_idle はコア 0 でしか眠らない）。コア 1〜3 はタイマーのイベントストリームを入れて wfe で眠る（os/libc/posix.c の sleep_other_core。起きるたびに眠った時間を足す）。usleep は timer_delay_us ではなく nanosleep と同じ道（EINTR も）。sv1.c（sleep(3600) のスレッド）の time の user 3.0 → 0.5 秒（読み込みの分）。
+  - 確かめる: `sh tools/test/event/run.sh`（実機。tools/test/event/evtest.c の出力が Pi 5 の libevent と同じ（バッファ・ユーティリティ・タイマーと pipe・bufferevent の組・URI）、evhttp のサーバーに Pi 5 から GET・POST・404・200KB・8 本同時。compat_dev.sh の 9）。linuxapi.c に getrandom・if_nametoindex・syslog。実機の sv1.c: 200 回続けて 2.6 秒、8 本同時の 100 回すべて正しい。
 - `fsck.fat -a`（2026-12-04。電源を急に切ったときに残る、場所が無駄になるだけのものを直す。ユーザーと合意した B）: どのファイルにも属さないクラスタを空きに、大きさより長い鎖の余りを空きに、2 つ目の FAT を 1 つ目と同じに、FSInfo の空きの数（bin/fsck.fat.c の fix）。ほかの問題（フォルダが空きを指す、重なる、「.」「..」など）が 1 つでもあれば何も書かない（終了の値 4）。動いたまま直せる: OS の関数 `monocs_fs_repair_begin`・`end`（os/fs/vfs.c の vfs_repair_begin・end。VFS のロックを取ったまま、書き込みで開いているファイルを f_sync・遅らせている書き込みを書き出し、終わりに読み出しのキャッシュと FatFs の窓・空きの数を捨てる。ロックは同じコアなら重ねて取れるので、間は monocs_disk_read・write を使う）。
   - あわせて直した書き出しの順番（os/fs/diskio.c）: この書き出しで新しく使い始めたフォルダのクラスタ（mkdir・フォルダを伸ばした。C_DIRNEW）は、前からあるフォルダのセクタより先に書き、フォルダを伸ばすつなぎ（古い終わりの印 → 新しいクラスタ）は最後の FAT の段で書く。前は、つないだ後・新しいクラスタを書く前に切れると、フォルダの続きに前の中身（消したファイルの項目）が見え、dosfstools が「bad entries」と言った（fsck.fat -a の後を dosfstools で調べて見つけた）。
   - 確かめる: `sh tools/test/fsck/test.sh`（壊したイメージを -a で直して dosfstools と自分の -n が問題なし、直せない壊れ方ではイメージが変わらない。32 項目）、`REPAIR=1 sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]`（すべての切れ目のイメージを -a で直して、dosfstools が問題なし・中身が正しい。フォルダを作る・消す操作を足した。466・697 の切れ目ですべて）。実機: 164 クラスタを 4 秒で直し、その後のファイルの書き込み・削除の後も -n で問題なし。verify.sh quick（一致）。

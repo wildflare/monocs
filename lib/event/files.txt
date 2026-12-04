@@ -1,0 +1,27 @@
+# /usr/lib/event に入れる libevent 2.1.12 のソース（third_party/libevent。無改造）。tools/tls/mklib.sh が src/ に写す。
+# libevent の Makefile.am の CORE_SRC（epoll・kqueue・Windows などを除き、poll と select）と EXTRA_SRC（http・dns・rpc・
+# tagging）と libevent_pthreads（evthread_pthread.c）。arc4random.c は evutil_rand.c が読み込む（.runignore で除く）
+buffer.c
+bufferevent.c
+bufferevent_filter.c
+bufferevent_pair.c
+bufferevent_ratelim.c
+bufferevent_sock.c
+event.c
+evmap.c
+evthread.c
+evutil.c
+evutil_rand.c
+evutil_time.c
+listener.c
+log.c
+signal.c
+strlcpy.c
+select.c
+poll.c
+event_tagging.c
+http.c
+evdns.c
+evrpc.c
+evthread_pthread.c
+arc4random.c

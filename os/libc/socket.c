@@ -184,6 +184,15 @@ static int alloc_sock(int type)
     return -1;
 }
 
+// socketpair: AF_UNIX がないので作れない（libevent などは pipe を先に使う。2026-12-04）
+int socketpair(int domain, int type, int protocol, int sv[2])
+{
+    (void)type;
+    (void)protocol;
+    (void)sv;
+    return fail(domain == AF_UNIX ? EAFNOSUPPORT : EOPNOTSUPP);
+}
+
 int socket(int domain, int type, int protocol)
 {
     if (domain != AF_INET)

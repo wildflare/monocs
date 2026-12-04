@@ -10,6 +10,7 @@
 # 6. OpenMP（tools/test/openmp/omptest.c）と target の GPU（tools/test/openmp/target.c gpu: GPU の結果が CPU と合う）
 # 7. 同時に開ける fd（tools/test/fds/fdtest.c。ファイルとソケットで番号を分け合う）
 # 8. 名前で選ぶ GPIO・I2C・PWM（device/named.c。何もつないでいないとき）
+# 9. libevent（tools/test/event/run.sh: evtest.c が Linux と同じ、evhttp のサーバーに Pi 5 から curl）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -96,5 +97,7 @@ else echo "fds: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 $N push "$R/tools/test/device/named.c" /tmp/named.c > /dev/null || { echo "push failed"; fail=1; }
 if $N --timeout 300 cmd 'run -lgpio -li2c -lpwm /tmp/named.c' > "$T/named.txt" 2>&1; then echo "named gpio/i2c/pwm: ok"
 else echo "named gpio/i2c/pwm: NG"; grep -v "^ok" "$T/named.txt"; fail=1; fi
+# 9. libevent
+sh "$R/tools/test/event/run.sh" || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

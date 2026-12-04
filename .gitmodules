@@ -10,3 +10,6 @@
 [submodule "third_party/bearssl"]
 	path = third_party/bearssl
 	url = https://www.bearssl.org/git/BearSSL
+[submodule "third_party/libevent"]
+	path = third_party/libevent
+	url = https://github.com/libevent/libevent

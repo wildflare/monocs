@@ -48,7 +48,10 @@ mcopy -o -i "$PART" os/api/include/ncursesw/curses.h os/api/include/ncursesw/ncu
 # ソケット・poll（picolibc にないもの、使えないもの（poll.h・arpa/inet.h）を Linux と同じ形のもので置き換える）
 mmd -i "$PART" ::/usr/include/netinet 2>/dev/null || true
 mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/pthread.h os/api/include/omp.h os/api/include/dlfcn.h os/api/include/termcap.h os/api/include/utime.h os/api/include/ftw.h ::/usr/include/
-mcopy -o -i "$PART" os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
+mcopy -o -i "$PART" os/api/include/syslog.h ::/usr/include/
+mmd -i "$PART" ::/usr/include/net 2>/dev/null || true
+mcopy -o -i "$PART" os/api/include/net/if.h ::/usr/include/net/
+mcopy -o -i "$PART" os/api/include/sys/random.h os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
 mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h os/api/include/netinet/ip_icmp.h ::/usr/include/netinet/
 mcopy -o -i "$PART" os/api/include/arpa/inet.h ::/usr/include/arpa/
 
@@ -81,7 +84,7 @@ for d in services/*/; do
 done
 # 共有のライブラリ: TLS（/usr/lib/tls）と、その中身の BearSSL（/usr/lib/bearssl。tools/tls/mklib.sh が集める）
 sh tools/tls/mklib.sh > /dev/null
-mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/sandbox ::/usr/lib/
+mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/sandbox build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads ::/usr/lib/
 # TLS が相手を確かめるための認証局の証明書（Linux と同じ場所。このイメージを作る機械のものを写す。
 # Debian の ca-certificates（Mozilla の一覧）。なければ入れない: https は使えない）
 mmd -i "$PART" ::/etc 2>/dev/null || true

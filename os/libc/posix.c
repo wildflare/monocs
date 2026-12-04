@@ -970,19 +970,54 @@ int settimeofday(const struct timeval *tv, const struct timezone *tz)
 // 待つ間は眠る（timer_delay_us。Ctrl-C で止められる）。シグナルはないので途中で起きない
 // usleep（POSIX.1-2001 にあり、2008 で消えたが、Linux のプログラムでよく使う）。sleep は picolibc のもの
 // （nanosleep を呼ぶ）
+static int sleep_until_count(uint64_t end);
+
+// usleep: nanosleep と同じ道（コア 1〜3 でも眠る。シグナルの関数が呼ばれたら EINTR。Linux と同じ。2026-12-04。
+// 前は timer_delay_us で、スレッドの中では回り続けた）
 int usleep(useconds_t us)
 {
-    timer_delay_us(us);
+    uint64_t f = timer_freq();
+    uint64_t end = timer_count() + (uint64_t)us / 1000000 * f + (uint64_t)us % 1000000 * f / 1000000;
+    if (sleep_until_count(end)) {
+        errno = EINTR;
+        return -1;
+    }
     return 0;
 }
 
 // 時計の値 end（timer_count）まで待つ。0 か、シグナルの関数が呼ばれたら EINTR（Linux と同じ。os/libc/signal.c）。
 // 1 ティック（10ms）より長く残っていれば、次の割り込みまで眠る（cpu_idle がシグナルを渡す。コア 1〜3 では
 // 何もしないので回る）。残りは時計を見て回る（起きる時刻の精度のため。2026-12-03 から時計の刻みで。前はマイクロ秒）
+// コア 1〜3（pthread のスレッドなど）は割り込みが来ないので、cpu_idle では眠れない。タイマーのイベントストリーム
+// （約 0.85ms ごとに wfe を起こす）を入れて wfe で眠る（2026-12-04。前は回り続けて、sleep(3600) のスレッドが
+// コアを 1 つ使い続けた）。止める合図（メールボックスの割り込み）でも起きる。サービスのコアはもとから入っている
+static int sleep_other_core(uint64_t end)
+{
+    uint64_t kctl;
+    __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(kctl));
+    bool had = kctl & (1UL << 2);
+    if (!had)
+        cpu_event_stream(true);
+    __asm__ volatile("sevl\n\twfe" ::: "memory");     // 溜まったイベントを消す
+    for (uint64_t t0 = timer_count(); t0 + timer_freq() / 1000 < end;) {
+        __asm__ volatile("wfe" ::: "memory");
+        uint64_t t1 = timer_count();
+        cpu_idle_account(t1 - t0);      // 起きるたびに足す（眠ったまま止められても、それまでの分は top・time に出る）
+        t0 = t1;
+    }
+    if (!had)
+        cpu_event_stream(false);
+    while (timer_count() < end)
+        ;
+    return 0;
+}
+
 static int sleep_until_count(uint64_t end)
 {
     uint32_t sigs = signal_delivered();
     uint64_t tick = timer_freq() / TIMER_HZ;
+    if (cpu_id() != 0)
+        return sleep_other_core(end);
     for (;;) {
         uint64_t now = timer_count();
         if (now >= end)

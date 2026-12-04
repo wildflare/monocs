@@ -146,6 +146,8 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags);
 ssize_t recvmsg(int fd, struct msghdr *msg, int flags);
 int shutdown(int fd, int how);
+// AF_UNIX がないので、いつも -1（AF_UNIX は EAFNOSUPPORT、ほかは Linux と同じ EOPNOTSUPP。2026-12-04）
+int socketpair(int domain, int type, int protocol, int sv[2]);
 int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);
 int getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);
 int setsockopt(int fd, int level, int name, const void *val, socklen_t len);

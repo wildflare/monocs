@@ -3,6 +3,9 @@
 //   linuxapi -a -b x --long=y --flag file1 -- -file2
 // 出力が環境で変わるもの（日時、乱数、パス）は表示しない
 #define _GNU_SOURCE
+#include <sys/random.h>
+#include <net/if.h>
+#include <syslog.h>
 #include <ctype.h>
 #include <errno.h>
 #include <fnmatch.h>
@@ -571,6 +574,19 @@ int main(int argc, char **argv)
                r4 == EINVAL, r5);
         printf("sched max %d min %d other %d bad %d policy %d set %d bad %d pthread %d %d %d\n", prio, pmin, pother, pbad,
                pol, sp0, sp5, tp, tpol, tsp.sched_priority);
+    }
+    {   // getrandom・if_nametoindex・syslog（2026-12-04、libevent）
+        unsigned char rb[300];
+        ssize_t gr = getrandom(rb, sizeof rb, 0);
+        errno = 0;
+        unsigned ix = if_nametoindex("nosuch9");
+        int ie = errno == ENODEV;
+        char nm[IF_NAMESIZE];
+        openlog("linuxapi", LOG_PID, LOG_USER);
+        syslog(LOG_DEBUG, "linuxapi test %d", 1);
+        closelog();
+        printf("getrandom %zd if_nametoindex %u %d indextoname %d names %d\n", gr, ix, ie,
+               if_indextoname(9999, nm) == NULL, IF_NAMESIZE);
     }
     return 0;
 }
