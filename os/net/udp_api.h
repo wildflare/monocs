@@ -1,5 +1,6 @@
 // アプリ・サービスから使える UDP の API（os/net/udp_api.c。アプリからは monocs_udp_*）
 #pragma once
+#include <stdint.h>
 
 // port で受け取るソケットを開く（0 なら空いている番号）。ハンドル（0 以上）か -1
 int udp_api_open(int port);
@@ -10,6 +11,7 @@ int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len);
 int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout_ms);
 void udp_api_close(int h);
 int udp_api_open_addr(const char *ip, int port);    // ip のアドレスで受ける（NULL ならどこでも）
+uint32_t udp_api_events(int h);    // 届いたデータグラムの数（epoll の EPOLLET）
 int udp_api_ready(int h, bool *readable);           // 待たずに調べる（select・poll）。ハンドルが違えば -1
 int udp_api_local(int h, char *ip, int *port);      // 自分のアドレスとポート。0 で成功
 // owner（0 = アプリ、1〜 = サービス）が開いたままのソケットを閉じる

@@ -19,6 +19,7 @@
 #include "vfs.h"
 #include "../libc/socket_os.h"
 #include "../libc/pipe_os.h"
+#include "../libc/epoll_os.h"
 #include "../libc/heap.h"
 #include "../drivers/uart.h"
 #include "../kernel/lock.h"
@@ -483,6 +484,7 @@ int vfs_fd_take_socket(void)
 
 void vfs_fd_put_socket(int fd)
 {
+    epoll_forget(fd);       // 閉じた fd は、すべての epoll から外す（Linux と同じ。os/libc/epoll.c）
     FC_LOCK();
     if (fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES)
         fd_sock[fd] = false;
@@ -1053,7 +1055,10 @@ int fcntl(int fd, int cmd, ...)
     else
         arg = va_arg(ap, int);
     va_end(ap);
-    bool sock = socket_is_fd(fd), pip = pipe_is_fd(fd);
+    bool sock = socket_is_fd(fd), pip = pipe_is_fd(fd), ep = epoll_is_fd(fd);
+    if (ep && (cmd == F_GETFL || cmd == F_SETFL))
+        return cmd == F_GETFL ? epoll_get_flags(fd) : epoll_set_flags(fd, arg);     // epoll・timerfd
+    pip = pip || ep;
     if (!sock && !pip && !(fd >= 0 && fd < FD_CONSOLE_COUNT) && !vfs_fd_open(fd)) {
         errno = EBADF;
         return -1;
@@ -1235,6 +1240,8 @@ int close(int fd)
         return socket_close(fd);    // ソケット（os/libc/socket.c）
     if (pipe_is_fd(fd))
         return pipe_close(fd);      // pipe（os/libc/pipe.c）
+    if (epoll_is_fd(fd))
+        return epoll_fd_close(fd);  // epoll・timerfd（os/libc/epoll.c）
     if (fd < 0 || fd >= VFS_MAX_FILES) {
         errno = EBADF;
         return -1;
@@ -1258,6 +1265,8 @@ ssize_t read(int fd, void *buf, size_t count)
         return socket_read(fd, buf, count);
     if (pipe_is_fd(fd))
         return pipe_read(fd, buf, count);
+    if (epoll_is_fd(fd))
+        return epoll_fd_read(fd, buf, count);   // timerfd は満了の数、epoll は EINVAL
     if (null_fd(fd))
         return 0;
     refresh(fd);
@@ -1285,6 +1294,10 @@ ssize_t write(int fd, const void *buf, size_t count)
         return socket_write(fd, buf, count);
     if (pipe_is_fd(fd))
         return pipe_write(fd, buf, count);
+    if (epoll_is_fd(fd)) {
+        errno = EINVAL;
+        return -1;
+    }
     if (null_fd(fd))
         return (ssize_t)count;
     klock_acquire(&vfs_lock);
@@ -1297,7 +1310,7 @@ off_t lseek(int fd, off_t offset, int whence)
 {
     if (null_fd(fd))
         return 0;
-    if (socket_is_fd(fd) || pipe_is_fd(fd)) {
+    if (socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd)) {
         errno = ESPIPE;
         return -1;
     }
@@ -1319,6 +1332,10 @@ int fstat(int fd, struct stat *st)
     }
     if (pipe_is_fd(fd)) {
         pipe_fstat(fd, st);
+        return 0;
+    }
+    if (epoll_is_fd(fd)) {
+        epoll_fstat(fd, st);
         return 0;
     }
     if (null_fd(fd)) {

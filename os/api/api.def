@@ -139,7 +139,8 @@ API_EXT(wait) API_EXT(waitpid) API(umask) API_EXT(getgrgid) API_EXT(getgrnam) AP
 API_EXT(environ) API_AS(_exit, _Exit)
 // getrandom・口の名前と番号・syslog（os/libc/linuxextra.c。2026-12-04、libevent）
 API_EXT(getrandom) API_EXT(if_nametoindex) API_EXT(if_indextoname) API_EXT(if_nameindex) API_EXT(if_freenameindex)
-API_EXT(socketpair) API(arc4random) API(arc4random_buf) API(arc4random_uniform)
+API_EXT(socketpair) API_EXT(epoll_create) API_EXT(epoll_create1) API_EXT(epoll_ctl) API_EXT(epoll_wait) API_EXT(epoll_pwait)
+API_EXT(timerfd_create) API_EXT(timerfd_settime) API_EXT(timerfd_gettime) API(arc4random) API(arc4random_buf) API(arc4random_uniform)
 API_EXT(openlog) API_EXT(closelog) API_EXT(setlogmask) API_EXT(syslog) API_EXT(vsyslog)
 
 // termios.h、sys/ioctl.h（os/libc/termios.c。端末の設定。Linux と同じく、既定は 1 行ずつ・エコーあり）

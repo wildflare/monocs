@@ -30,6 +30,7 @@
 #include "qpu.h"
 #include "../libc/posix.h"
 #include "../libc/pipe_os.h"
+#include "../libc/epoll_os.h"
 #include "app.h"
 #include "../libc/socket_os.h"
 #include "../libc/heap.h"
@@ -245,6 +246,7 @@ static void free_service(int i)
     vfs_close_owner(i + 1);
     socket_close_owner(i + 1);
     pipe_close_owner(i + 1);
+    epoll_close_owner(i + 1);
     mman_close_owner(i + 1);
     qpu_close_owner(i + 1);
     tcp_api_close_owner(i + 1);

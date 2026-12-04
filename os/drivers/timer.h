@@ -16,6 +16,9 @@ uint64_t timer_now_us(void);
 void timer_delay_us(uint64_t us);
 // コア 0 を次の割り込みまで眠らせる（省電力。コア 1〜3 では何もしない）。眠っていた時間の合計
 void cpu_idle(void);
+// 待つ間に眠る（どのコアでも）: コア 0 は cpu_idle、コア 1〜3（pthread のスレッド）はイベントストリームと wfe
+// （約 0.85ms か sev まで）。select・poll・epoll・ソケット・pipe の待ち（2026-12-04）
+void cpu_wait(void);
 uint64_t timer_idle_us(void);
 void cpu_idle_account(uint64_t ticks);
 void cpu_event_stream(bool on);    // このコアの wfe を約 0.85ms ごとに起こす（タイマーのイベントストリーム）  // wfe などで眠った時間（cntpct のカウント）を、このコアの眠っていた時間に足す

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "pipe_os.h"
+#include "epoll_os.h"
 #include "../fs/vfs.h"
 #include "signal_os.h"
 #include "../drivers/timer.h"
@@ -35,6 +36,7 @@ typedef struct {
     unsigned char *buf;         // PIPE_SIZE（カーネル用のヒープ）
     size_t head, len;           // 読む位置、たまっている量
     int readers, writers;       // 開いている口の数
+    uint32_t events;            // 書いた・閉じた回数（epoll の EPOLLET）
 } Pipe;
 
 typedef struct {
@@ -44,6 +46,12 @@ typedef struct {
 } PipeFd;
 
 static Pipe pipes[PIPE_MAX];
+
+// 待っているほかのコア（cpu_wait の wfe）を起こす（2026-12-04）
+static void wake(void)
+{
+    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+}
 static PipeFd fds[VFS_MAX_FILES];
 static struct klock lock = KLOCK_INIT;
 
@@ -115,6 +123,7 @@ static unsigned char *close_locked(int fd)
         p->writers--;
     else
         p->readers--;
+    p->events++;
     *f = (PipeFd){0};
     if (p->readers == 0 && p->writers == 0) {
         unsigned char *buf = p->buf;
@@ -134,6 +143,7 @@ int pipe_close(int fd)
     }
     unsigned char *buf = close_locked(fd);
     klock_release(&lock);
+    wake();
     free(buf);
     vfs_fd_put_socket(fd);
     return 0;
@@ -142,7 +152,7 @@ int pipe_close(int fd)
 // 待つ（次の割り込みまで眠る）。SA_RESTART のないシグナルの関数が呼ばれたら EINTR
 static int wait_more(uint32_t sigs)
 {
-    cpu_idle();
+    cpu_wait();
     if (signal_delivered_norestart() != sigs)
         return EINTR;
     return 0;
@@ -150,6 +160,7 @@ static int wait_more(uint32_t sigs)
 
 ssize_t pipe_read(int fd, void *buf, size_t len)
 {
+    epoll_note_io(fd);
     uint32_t sigs = signal_delivered_norestart();
     for (;;) {
         klock_acquire(&lock);
@@ -170,6 +181,7 @@ ssize_t pipe_read(int fd, void *buf, size_t len)
             }
             p->len -= n;
             klock_release(&lock);
+            wake();
             return (ssize_t)n;
         }
         bool eof = p->writers == 0, nb = f->nonblock;
@@ -190,6 +202,7 @@ ssize_t pipe_read(int fd, void *buf, size_t len)
 
 ssize_t pipe_write(int fd, const void *buf, size_t len)
 {
+    epoll_note_io(fd);
     uint32_t sigs = signal_delivered_norestart();
     size_t done = 0;
     for (;;) {
@@ -221,9 +234,12 @@ ssize_t pipe_write(int fd, const void *buf, size_t len)
             }
             p->len += n;
             done += n;
+            p->events++;
         }
         bool nb = f->nonblock;
         klock_release(&lock);
+        if (n > 0)
+            wake();
         if (done == len)
             return (ssize_t)done;
         if (nb) {
@@ -275,6 +291,12 @@ int pipe_set_flags(int fd, int flags)
     PipeFd *f = get(fd);
     f->nonblock = (flags & O_NONBLOCK) != 0;
     return 0;
+}
+
+uint32_t pipe_events(int fd)
+{
+    PipeFd *f = get(fd);
+    return f ? __atomic_load_n(&pipes[f->pipe - 1].events, __ATOMIC_RELAXED) : 0;
 }
 
 size_t pipe_available(int fd)

@@ -11,6 +11,7 @@
 # 7. 同時に開ける fd（tools/test/fds/fdtest.c。ファイルとソケットで番号を分け合う）
 # 8. 名前で選ぶ GPIO・I2C・PWM（device/named.c。何もつないでいないとき）
 # 9. libevent（tools/test/event/run.sh: evtest.c が Linux と同じ、evhttp のサーバーに Pi 5 から curl）
+# 10. epoll・timerfd（tools/test/epoll/eptest.c が Linux と同じ、net.sh: SO_REUSEPORT の待ち受けを epoll で）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -99,5 +100,13 @@ if $N --timeout 300 cmd 'run -lgpio -li2c -lpwm /tmp/named.c' > "$T/named.txt" 2
 else echo "named gpio/i2c/pwm: NG"; grep -v "^ok" "$T/named.txt"; fail=1; fi
 # 9. libevent
 sh "$R/tools/test/event/run.sh" || fail=1
+# 10. epoll
+gcc -O1 -pthread -o "$T/eptest" "$R/tools/test/epoll/eptest.c" && "$T/eptest" > "$T/ep_linux.txt"
+$N push "$R/tools/test/epoll/eptest.c" /tmp/eptest.c > /dev/null || fail=1
+$N --timeout 300 cmd 'cd /tmp; cc -o eptest eptest.c && ./eptest > ep_out.txt' > /dev/null 2>&1
+$N cmd 'cat /tmp/ep_out.txt' > "$T/ep_out.txt"
+if diff "$T/ep_linux.txt" "$T/ep_out.txt" > "$T/d"; then echo "epoll: ok ($(wc -l < "$T/ep_out.txt") 行が Linux と同じ)"
+else echo "epoll: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+sh "$R/tools/test/epoll/net.sh" || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

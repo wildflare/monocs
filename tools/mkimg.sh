@@ -51,7 +51,7 @@ mcopy -o -i "$PART" os/api/include/poll.h os/api/include/netdb.h os/api/include/
 mcopy -o -i "$PART" os/api/include/syslog.h ::/usr/include/
 mmd -i "$PART" ::/usr/include/net 2>/dev/null || true
 mcopy -o -i "$PART" os/api/include/net/if.h ::/usr/include/net/
-mcopy -o -i "$PART" os/api/include/sys/random.h os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
+mcopy -o -i "$PART" os/api/include/sys/random.h os/api/include/sys/epoll.h os/api/include/sys/timerfd.h os/api/include/sys/uio.h os/api/include/sys/utsname.h os/api/include/sys/socket.h os/api/include/sys/poll.h os/api/include/sys/ioctl.h os/api/include/sys/sysinfo.h os/api/include/sys/resource.h os/api/include/sys/termios.h ::/usr/include/sys/
 mcopy -o -i "$PART" os/api/include/netinet/in.h os/api/include/netinet/tcp.h os/api/include/netinet/ip_icmp.h ::/usr/include/netinet/
 mcopy -o -i "$PART" os/api/include/arpa/inet.h ::/usr/include/arpa/
 

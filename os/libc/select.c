@@ -18,6 +18,7 @@
 #include <string.h>
 #include "socket_os.h"
 #include "pipe_os.h"
+#include "epoll_os.h"
 #include "signal_os.h"
 #include "termios_os.h"
 #include "../drivers/timer.h"
@@ -32,6 +33,8 @@ static Ready check(int fd)
 {
     Ready r = {0};
     if (socket_ready(fd, &r.rd, &r.wr, &r.err, &r.hup))
+        return r;
+    if (epoll_fd_ready(fd, &r.rd))      // epoll・timerfd（os/libc/epoll.c）。書けない
         return r;
     if (pipe_ready(fd, &r.rd, &r.wr, &r.hup)) {
         r.hup_only = !r.rd && r.hup;
@@ -69,7 +72,7 @@ static int wait_step(Deadline *d)
 {
     if (d->zero || (d->end && timer_now_us() >= d->end))
         return 1;
-    cpu_idle();
+    cpu_wait();
     return signal_delivered() != d->sigs ? -1 : 0;
 }
 
@@ -213,4 +216,25 @@ int poll(struct pollfd fds[], nfds_t n, int timeout_ms)
             return count;
         }
     }
+}
+
+// epoll（os/libc/epoll.c）から: fd の今の様子を poll の revents の形で（頼まれたものに関係なく全部）。
+// POLLRDHUP は、相手が送るのをやめた TCP（読むと 0 が返る）
+int fd_poll_events(int fd)
+{
+    Ready st = check(fd);
+    if (st.bad)
+        return POLLNVAL;
+    int ev = 0;
+    if (st.rd && !st.hup_only)
+        ev |= POLLIN | POLLRDNORM;
+    if (st.wr)
+        ev |= POLLOUT | POLLWRNORM;
+    if (st.err)
+        ev |= POLLERR;
+    if (st.hup)
+        ev |= POLLHUP;
+    if (socket_peer_closed(fd))
+        ev |= POLLRDHUP;
+    return ev;
 }

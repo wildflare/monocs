@@ -1,5 +1,6 @@
 // アプリから使える TCP の API（os/net/tcp_api.c。アプリからは monocs_tcp_*）
 #pragma once
+#include <stdint.h>
 
 // 待ち受けを始める。ハンドル（0 以上）か -1
 int tcp_api_listen(int port);
@@ -14,6 +15,9 @@ int tcp_api_connect_start(const char *ip, int port);
 int tcp_api_connect_state(int h);
 // 待たずに調べる（select・poll）: 読めるか・書けるか。ハンドルが違えば -1
 int tcp_api_ready(int h, bool *readable, bool *writable);
+// 相手が送るのをやめた（FIN）か、接続が切れた（epoll の EPOLLRDHUP。2026-12-04）
+bool tcp_api_peer_closed(int h);
+uint32_t tcp_api_events(int h);    // 届いたもの（データ・閉じた・接続）の数（epoll の EPOLLET）
 // 自分のアドレス（ip は 16 バイト以上。NULL 可）とポート（NULL 可）。0 で成功
 int tcp_api_local(int h, char *ip, int *port);
 bool tcp_api_refused(int h);        // エラーで終わった接続が、相手に断られた（RST）のか

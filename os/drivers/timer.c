@@ -65,6 +65,26 @@ void cpu_event_stream(bool on)
     __asm__ volatile("msr S3_0_C14_C1_0, %0\n\tisb" : : "r"(v));
 }
 
+void cpu_wait(void)
+{
+    if (cpu_id() == 0) {
+        cpu_idle();
+        return;
+    }
+    if (!running)
+        return;
+    uint64_t v;
+    __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(v));
+    bool had = (v & EVNT_BITS) == EVNT_ON;
+    if (!had)
+        cpu_event_stream(true);
+    uint64_t t0 = read_sysreg(cntpct_el0);
+    __asm__ volatile("wfe" ::: "memory");   // 起こすもの: イベントストリーム、ほかのコアの sev（受信など）
+    cpu_idle_account(read_sysreg(cntpct_el0) - t0);
+    if (!had)
+        cpu_event_stream(false);
+}
+
 // wfe などで眠った時間を、そのコアの眠っていた時間に足す（top。コア 0 は cpu_idle と同じもの、コア 1〜3 は smp.c）
 void cpu_idle_account(uint64_t ticks)
 {

@@ -36,6 +36,7 @@ typedef struct {
     // 待ち受け（C_LISTENING）: 受け付けたが、まだ accept で渡していない接続
     int backlog[BACKLOG];
     int nbacklog;
+    uint32_t events;                // 届いたもの（データ・閉じた・接続）の数（epoll の EPOLLET。2026-12-04）
 } Conn;
 
 static Conn conns[MAX_CONNS];
@@ -63,6 +64,12 @@ static int alloc_conn(int owner)
 
 // ---- lwIP のコールバック（net_lock の中） ----
 
+// 待っているほかのコア（pthread のスレッドの cpu_wait の wfe）を起こす（2026-12-04）
+static inline void wake_waiters(void)
+{
+    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+}
+
 static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
 {
     (void)pcb;
@@ -70,6 +77,8 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
     Conn *c = &conns[(int)(intptr_t)arg];
     if (!p) {
         c->peer_closed = true;
+        c->events++;
+        wake_waiters();
         return ERR_OK;
     }
     if (RX_SIZE - 1 - rx_used(c) < p->tot_len)
@@ -84,6 +93,8 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
         c->rx_head = (c->rx_head + q->len) % RX_SIZE;
     }
     pbuf_free(p);   // 窓は、アプリが読んだときに開ける
+    c->events++;
+    wake_waiters();
     return ERR_OK;
 }
 
@@ -94,6 +105,8 @@ static void on_err(void *arg, err_t err)
     c->pcb = nullptr;   // lwIP が接続を捨てた（pcb はもうない）
     c->error = true;
     c->peer_closed = true;
+    c->events++;
+    wake_waiters();
 }
 
 static void attach(int h, struct tcp_pcb *pcb)
@@ -120,6 +133,8 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
     attach(h, pcb);
     conns[h].netif = net_input_kind();  // 今処理しているパケット（ハンドシェイクの最後の ACK）が届いた口
     l->backlog[l->nbacklog++] = h;
+    l->events++;
+    wake_waiters();
     return ERR_OK;
 }
 
@@ -129,6 +144,8 @@ static err_t on_connected(void *arg, struct tcp_pcb *pcb, err_t err)
     Conn *c = &conns[(int)(intptr_t)arg];
     if (err == ERR_OK)
         c->state = C_CONNECTED;
+    c->events++;
+    wake_waiters();
     return ERR_OK;
 }
 
@@ -302,6 +319,21 @@ int tcp_api_ready(int h, bool *readable, bool *writable)
     default:
         r = -1;
     }
+    net_unlock(daif);
+    return r;
+}
+
+uint32_t tcp_api_events(int h)
+{
+    return h >= 0 && h < MAX_CONNS ? __atomic_load_n(&conns[h].events, __ATOMIC_RELAXED) : 0;
+}
+
+bool tcp_api_peer_closed(int h)
+{
+    if (h < 0 || h >= MAX_CONNS)
+        return false;
+    uint64_t daif = net_lock();
+    bool r = conns[h].state == C_CONNECTED && conns[h].peer_closed;
     net_unlock(daif);
     return r;
 }

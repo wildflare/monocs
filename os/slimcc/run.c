@@ -36,6 +36,7 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../drivers/uart.h"
 #include "../libc/posix.h"
 #include "../libc/pipe_os.h"
+#include "../libc/epoll_os.h"
 #include "../libc/socket_os.h"
 #include "../curses/curses_os.h"
 #include "report.h"
@@ -1924,6 +1925,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         klog_file_sync(true);   // アプリの例外などの記録を /var/log/dmesg に（os/kernel/klog_file.c）
     socket_close_owner(owner);  // ソケット（os/libc/socket.c）を先に（中の TCP・UDP のハンドルも閉じる）
     pipe_close_owner(owner);    // pipe（os/libc/pipe.c）
+    epoll_close_owner(owner);   // epoll・timerfd（os/libc/epoll.c）
     mman_close_owner(owner);    // mmap（os/libc/mman.c）
     qpu_close_owner(owner);     // GPU の QPU（os/kernel/qpu.c。電源を切り、動いたままのものも止める。ヒープを捨てる前に）
     tcp_api_close_owner(owner);

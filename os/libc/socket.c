@@ -35,6 +35,7 @@
 #include "../net/udp_api.h"
 #include "../net/icmp_api.h"
 #include "../api/include/sys/uio.h"
+#include "epoll_os.h"
 #include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
@@ -59,6 +60,7 @@ typedef struct {
     int so_error;           // SO_ERROR で返すもの（つながらなかったとき）
     bool shut_rd;
     int reuseaddr, keepalive, broadcast;    // 受け取って返すだけのオプション
+    int reuseport;          // SO_REUSEPORT: 同じアドレス・ポートの待ち受けを、ほかのソケットと分け合う
     int fd;
 } Sock;
 
@@ -130,7 +132,7 @@ static int wait_more(Wait *w)
         return EAGAIN;
     if (w->timeout_ms > 0 && timer_now_us() - w->start >= (uint64_t)w->timeout_ms * 1000)
         return EAGAIN;
-    cpu_idle();     // 次の割り込み（受信・タイマー）まで眠る。シグナルの関数もここで呼ばれる（signal_point）
+    cpu_wait();     // 次の割り込み（受信・タイマー）まで眠る（コア 1〜3 は約 0.85ms か sev まで）。シグナルの関数もここで呼ばれる（signal_point）
     if (signal_delivered_norestart() != w->sigs)
         return EINTR;
     return 0;
@@ -216,7 +218,16 @@ int socket_close(int fd)
     Sock *s = get(fd);
     if (!s)
         return -1;
-    if (s->h >= 0) {
+    bool shared = false;    // SO_REUSEPORT で分け合っている待ち受けは、最後のソケットが閉じるときに閉じる
+    if (s->state == S_LISTEN && s->h >= 0) {
+        lock_table();
+        for (int i = 0; i < SOCKET_MAX; i++)
+            if (socks[i].used && &socks[i] != s && socks[i].type == SOCK_STREAM && socks[i].state == S_LISTEN &&
+                socks[i].h == s->h)
+                shared = true;
+        unlock_table();
+    }
+    if (s->h >= 0 && !shared) {
         if (s->type == SOCK_STREAM)
             tcp_api_close(s->h);
         else if (s->icmp)
@@ -289,6 +300,22 @@ int listen(int fd, int backlog)
         return 0;
     if (s->state != S_NEW)
         return fail(EINVAL);
+    // SO_REUSEPORT: 同じアドレス・ポートを SO_REUSEPORT で待ち受けているソケット（同じ持ち主）があれば、その待ち受けを
+    // 分け合う（届いた接続は、先に accept したソケットが受け取る。Linux はカーネルが振り分ける。2026-12-04）
+    if (s->reuseport && s->bound && s->bind_port) {
+        lock_table();
+        for (int i = 0; i < SOCKET_MAX && s->h < 0; i++) {
+            Sock *o = &socks[i];
+            if (o->used && o != s && o->type == SOCK_STREAM && o->state == S_LISTEN && o->reuseport &&
+                o->owner == s->owner && o->bind_port == s->bind_port && !strcmp(o->bind_ip, s->bind_ip))
+                s->h = o->h;
+        }
+        unlock_table();
+        if (s->h >= 0) {
+            s->state = S_LISTEN;
+            return 0;
+        }
+    }
     s->h = tcp_api_listen_addr(s->bind_ip[0] ? s->bind_ip : nullptr, s->bound ? s->bind_port : 0);
     if (s->h < 0)
         return fail(EADDRINUSE);
@@ -303,6 +330,7 @@ int accept4(int fd, struct sockaddr *restrict addr, socklen_t *restrict len, int
         return -1;
     if (s->state != S_LISTEN)
         return fail(EINVAL);
+    epoll_note_io(fd);
     Wait w = wait_begin(wait_ms(s, 0, false));
     for (;;) {
         int h = tcp_api_accept(s->h, 0);
@@ -412,6 +440,7 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
 
 static ssize_t tcp_send(Sock *s, const void *buf, size_t len, int flags)
 {
+    epoll_note_io(s->fd);
     update_connecting(s);
     if (s->state == S_CONNECTING)
         return fail(EAGAIN);
@@ -449,6 +478,7 @@ static ssize_t tcp_send(Sock *s, const void *buf, size_t len, int flags)
 
 static ssize_t tcp_recv(Sock *s, void *buf, size_t len, int flags)
 {
+    epoll_note_io(s->fd);
     update_connecting(s);
     if (s->state != S_CONNECTED)
         return fail(s->state == S_CONNECTING ? EAGAIN : ENOTCONN);
@@ -540,6 +570,7 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
 static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen,
                           int *ttl)
 {
+    epoll_note_io(s->fd);
     if (!udp_open(s))
         return fail(ENOBUFS);
     if (flags & MSG_PEEK)
@@ -761,7 +792,8 @@ int setsockopt(int fd, int level, int name, const void *val, socklen_t len)
         case SO_REUSEADDR: s->reuseaddr = int_opt(val, len) != 0; return 0;    // いつも再利用できる
         case SO_KEEPALIVE: s->keepalive = int_opt(val, len) != 0; return 0;
         case SO_BROADCAST: s->broadcast = int_opt(val, len) != 0; return 0;
-        case SO_REUSEPORT: case SO_LINGER: case SO_RCVBUF: case SO_SNDBUF: case SO_DEBUG:
+        case SO_REUSEPORT: s->reuseport = int_opt(val, len) != 0; return 0;
+        case SO_LINGER: case SO_RCVBUF: case SO_SNDBUF: case SO_DEBUG:
         case SO_OOBINLINE: case SO_DONTROUTE: case SO_RCVLOWAT: case SO_SNDLOWAT:
             return 0;   // 受け取るだけ
         default:
@@ -819,6 +851,7 @@ int getsockopt(int fd, int level, int name, void *restrict val, socklen_t *restr
         case SO_TYPE: v = s->type; break;
         case SO_ACCEPTCONN: v = s->state == S_LISTEN; break;
         case SO_REUSEADDR: v = s->reuseaddr; break;
+        case SO_REUSEPORT: v = s->reuseport; break;
         case SO_KEEPALIVE: v = s->keepalive; break;
         case SO_BROADCAST: v = s->broadcast; break;
         case SO_RCVBUF: case SO_SNDBUF: v = 65536; break;
@@ -879,6 +912,24 @@ bool socket_ready(int fd, bool *readable, bool *writable, bool *error, bool *han
     }
     }
     return true;
+}
+
+uint32_t socket_events(int fd)
+{
+    if (!socket_is_fd(fd))
+        return 0;
+    Sock *s = sock_of(fd);
+    if (s->h < 0 || s->icmp)
+        return 0;
+    return s->type == SOCK_STREAM ? tcp_api_events(s->h) : udp_api_events(s->h);
+}
+
+bool socket_peer_closed(int fd)
+{
+    if (!socket_is_fd(fd))
+        return false;
+    Sock *s = sock_of(fd);
+    return s->type == SOCK_STREAM && s->state == S_CONNECTED && (s->shut_rd || tcp_api_peer_closed(s->h));
 }
 
 int socket_get_flags(int fd)

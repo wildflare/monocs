@@ -238,6 +238,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - [x] ソケット・select・poll・getaddrinfo
 - [x] pthread（2026-11-15。スレッド 1 つに空いたコアを 1 つ。スケジューラなし）
 - [x] OpenMP（2026-11-15。-fopenmp。slimcc が parallel を関数に切り出す。ランタイムは pthread の上）
+- epoll・timerfd（2026-12-04）
 - ないもの: fork・exec（設計と合わない）、dup・dup2、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6、ループバック、`<endian.h>` の be32toh など（slimcc に __builtin_bswap がない）
 
 ### 拡張（後回し・見送り）
@@ -692,6 +693,10 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 足したもの: `getrandom`（`<sys/random.h>`）、`if_nametoindex`・`if_indextoname`・`if_nameindex`（`<net/if.h>`。口は usb0・wlan0 で番号は 1 から）、`syslog`・`openlog`・`vsyslog` など（`<syslog.h>`。dmesg に書く）（os/libc/linuxextra.c）、`socketpair`（AF_UNIX がないのでいつも失敗）、picolibc の `arc4random` などを表に。
   - 直した不具合（前からのもの）: pthread のスレッド（コア 1〜3）の中の sleep・usleep・nanosleep が回り続けてコアを使い切っていた（cpu_idle はコア 0 でしか眠らない）。コア 1〜3 はタイマーのイベントストリームを入れて wfe で眠る（os/libc/posix.c の sleep_other_core。起きるたびに眠った時間を足す）。usleep は timer_delay_us ではなく nanosleep と同じ道（EINTR も）。sv1.c（sleep(3600) のスレッド）の time の user 3.0 → 0.5 秒（読み込みの分）。
   - 確かめる: `sh tools/test/event/run.sh`（実機。tools/test/event/evtest.c の出力が Pi 5 の libevent と同じ（バッファ・ユーティリティ・タイマーと pipe・bufferevent の組・URI）、evhttp のサーバーに Pi 5 から GET・POST・404・200KB・8 本同時。compat_dev.sh の 9）。linuxapi.c に getrandom・if_nametoindex・syslog。実機の sv1.c: 200 回続けて 2.6 秒、8 本同時の 100 回すべて正しい。
+- epoll・timerfd・SO_REUSEPORT（2026-12-04。ユーザーの sv3.c（epoll・timerfd・SO_REUSEPORT とコアの数のワーカーのスレッドで書いた HTTP サーバー）から。ユーザーと合意（案 A: Linux と同じ形で足す。スケジューラは入れない））: `os/libc/epoll.c`（`<sys/epoll.h>`・`<sys/timerfd.h>`。fd はソケットと同じ並び。epoll_wait は poll と同じ調べ方 fd_poll_events（select.c）を繰り返す。EPOLLET は「新しく届いたもの（tcp_api_events・udp_api_events・pipe_events・timerfd の満了）か、その fd を読み書きした（epoll_note_io）か、用意できていない状態を見た」ときだけ知らせ直す。EPOLLONESHOT、EPOLLRDHUP（tcp_api_peer_closed）、入れ子と輪の ELOOP、閉じた fd は vfs_fd_put_socket から epoll_forget で外す）、timerfd（時計の数で満了を数える。CLOCK_REALTIME の絶対時刻は設定したときに直す）、SO_REUSEPORT（socket.c。同じ持ち主・アドレス・ポートの待ち受けは tcp_api のハンドルを分け合い、最後のソケットが閉じるときに閉じる）。
+  - スレッドの中で待つ: cpu_wait（os/drivers/timer.c。コア 0 は cpu_idle、コア 1〜3 はイベントストリームと wfe）を select・poll・epoll・ソケット・pipe の待ちに。受信（tcp_api・udp_api のコールバック）と pipe の書き込みで sev。前はコア 1〜3 の待ちが回り続けていた。
+  - sv3.c は動かない（スレッドが 5 本要り、Monocs で作れるのは 2 本。ユーザーはコードを変えないことを選んだ）。
+  - 確かめる: `sh tools/test/epoll/run.sh`（QEMU。eptest.c の 47 行が Linux と同じ）、`tools/test/epoll/net.sh`（実機。SO_REUSEPORT の待ち受け 2 つを epoll で）、どちらも compat_dev.sh の 10。verify.sh quick（一致）、linuxapi・pthread・shell、実機の compat_dev.sh すべて ok、primes 44ms・primes_mc 494ms（同じ）。
 - `fsck.fat -a`（2026-12-04。電源を急に切ったときに残る、場所が無駄になるだけのものを直す。ユーザーと合意した B）: どのファイルにも属さないクラスタを空きに、大きさより長い鎖の余りを空きに、2 つ目の FAT を 1 つ目と同じに、FSInfo の空きの数（bin/fsck.fat.c の fix）。ほかの問題（フォルダが空きを指す、重なる、「.」「..」など）が 1 つでもあれば何も書かない（終了の値 4）。動いたまま直せる: OS の関数 `monocs_fs_repair_begin`・`end`（os/fs/vfs.c の vfs_repair_begin・end。VFS のロックを取ったまま、書き込みで開いているファイルを f_sync・遅らせている書き込みを書き出し、終わりに読み出しのキャッシュと FatFs の窓・空きの数を捨てる。ロックは同じコアなら重ねて取れるので、間は monocs_disk_read・write を使う）。
   - あわせて直した書き出しの順番（os/fs/diskio.c）: この書き出しで新しく使い始めたフォルダのクラスタ（mkdir・フォルダを伸ばした。C_DIRNEW）は、前からあるフォルダのセクタより先に書き、フォルダを伸ばすつなぎ（古い終わりの印 → 新しいクラスタ）は最後の FAT の段で書く。前は、つないだ後・新しいクラスタを書く前に切れると、フォルダの続きに前の中身（消したファイルの項目）が見え、dosfstools が「bad entries」と言った（fsck.fat -a の後を dosfstools で調べて見つけた）。
   - 確かめる: `sh tools/test/fsck/test.sh`（壊したイメージを -a で直して dosfstools と自分の -n が問題なし、直せない壊れ方ではイメージが変わらない。32 項目）、`REPAIR=1 sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]`（すべての切れ目のイメージを -a で直して、dosfstools が問題なし・中身が正しい。フォルダを作る・消す操作を足した。466・697 の切れ目ですべて）。実機: 164 クラスタを 4 秒で直し、その後のファイルの書き込み・削除の後も -n で問題なし。verify.sh quick（一致）。

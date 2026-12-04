@@ -34,6 +34,7 @@ typedef struct {
     Datagram slots[UDP_SLOTS];
     int head, count;                // 受け取って、まだ渡していないもの
     uint32_t dropped;
+    uint32_t events;                // 届いたデータグラムの数（epoll の EPOLLET）
 } Sock;
 
 static Sock socks[MAX_SOCKS];
@@ -58,7 +59,9 @@ static void on_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_add
     d->port = port;
     ip_addr_copy(d->from, *addr);
     s->count++;
+    s->events++;
     pbuf_free(p);
+    __asm__ volatile("dsb ish\n\tsev" ::: "memory");     // 待っているほかのコアを起こす（2026-12-04）
 }
 
 int udp_api_open(int port)
@@ -148,6 +151,11 @@ int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout
 }
 
 // 待たずに調べる（select・poll）: 受け取ったものがあるか。ハンドルが違えば -1
+uint32_t udp_api_events(int h)
+{
+    return valid(h) ? __atomic_load_n(&socks[h].events, __ATOMIC_RELAXED) : 0;
+}
+
 int udp_api_ready(int h, bool *readable)
 {
     uint64_t daif = net_lock();
