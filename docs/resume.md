@@ -169,6 +169,12 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 
 ## 9. 次の候補（どれも、始める前にユーザーと相談する）
 
+**次にやる（2026-12-04、ユーザーと決めた）: `dup`・`dup2` とループバック（`127.0.0.1`）**。Linux のプログラムで
+当たりやすく、基本設計を変えずに足せる。その後の候補（当たりやすい順）: アプリの `_Thread_local` 変数、`_Complex`、
+`<endian.h>` の `be32toh` など（`__builtin_bswap`）、`iconv`、IPv6・AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519、
+HDMI・音・Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの: fork・exec、ほかのプログラムへのパイプ、
+`&`、共有ライブラリ・dlopen。
+
 **slimcc の出すコードを良くする**（ユーザーの希望で、後で続ける。2026-11-16）: 標準のカーネル（slimcc 版）と
 GCC 版の差（今は約 1.5 倍）を縮める。今の位置・測り方（`tools/slimcc/devbench.sh`）・確かめ方
 （`tools/slimcc/cmp_s.sh`・`cmp_o.sh`、make cc-test の GCC と比べる試験）・候補・試して見送ったものは
