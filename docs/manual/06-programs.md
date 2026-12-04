@@ -157,6 +157,8 @@ Monocs のエディタ `mi` で書いて（`mi /root/apps/hello.c`）、`hello a
 | `-li2c`、`-lspi`、`-lsoftuart`、`-lpwm` | I2C、SPI、ソフトウェアの UART、PWM |
 | `-ltls` | TLS（HTTPS）でつなぐ（中身は BearSSL） |
 | `-linflate` | gzip・zlib の展開 |
+| `-levent` | libevent 2.1.12（[第 8 章](08-network.md) の 8.5） |
+| `-lqpu` | GPU（QPU）のアセンブラと実行（Zero 2 W のための関数。[第 9 章](09-hardware.md) の 9.7） |
 
 `-l名前` を付け忘れてライブラリのヘッダー（`monocs_pwm.h` など）を `#include` すると、「'monocs_pwm.h' file not found」の下に
 `note: monocs_pwm.h is in the library /usr/lib/pwm; add -lpwm …` と案内が出ます（勝手にはつなぎません。Linux の gcc と同じ動きにするため）。

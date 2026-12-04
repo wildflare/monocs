@@ -61,6 +61,17 @@ HTTP/2・TLS 1.3 はありません。
 受ける。`IP_RECVTTL` で TTL も）。
 `bind(INADDR_ANY)` は USB と Wi-Fi の両方から受けます。
 
+**epoll・timerfd**（`<sys/epoll.h>`・`<sys/timerfd.h>`。2026-12-04）も Linux と同じ形と値で使えます。epoll はソケット・パイプ・
+timerfd・ほかの epoll・端末を見張れ（ふつうのファイルは EPERM。Linux と同じ）、`EPOLLET`・`EPOLLONESHOT`・`EPOLLRDHUP` も使えます。
+**SO_REUSEPORT** で同じポートの待ち受けを何本も作れますが、届いた接続は先に `accept` したソケットが受け取ります（Linux のように
+カーネルが振り分けはしません）。「コアの数だけワーカーのスレッドを作り、それぞれが SO_REUSEPORT の待ち受けと epoll を持つ」
+Linux のサーバーも、そのまま動きます（スレッドがコアより多い分は交代で動く。[第 6 章](06-programs.md) の 6.6）。
+スレッドの中の epoll・poll・ソケットの待ちは、コアを眠らせて待ちます。
+
+**libevent**（2.1.12。`-levent`）も使えます。中身は本物の libevent をソースのまま入れたもので、`poll`・`select` で待ちます
+（epoll の作りは入れていません）。evhttp の HTTP サーバー・bufferevent・タイマーなどが Linux と同じに動きます。
+`-levent_core`・`-levent_extra`・`-levent_pthreads` も `-levent` と同じです。
+
 Monocs 独自の、待つ時間を引数で渡す簡単な API もあります（`#include <monocs.h>`）。
 
 ```c
