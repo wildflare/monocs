@@ -60,17 +60,26 @@ python3 "$R/tools/test/tnterm.py" 24 80 'wait:1' 'keys:\r' 'until:> :5' 'keys:cc
 if grep -q 'winch got 1 size 30x90' "$T/winch.txt"; then echo "sigwinch: ok"
 else echo "sigwinch: NG"; grep -a 'winch' "$T/winch.txt" | tail -3; fail=1; fi
 fi
-# 5. pthread（tools/test/pthread/pthtest.c。Linux と同じ出力、スレッドの exit・例外がアプリ全体を終わらせる、EAGAIN）
+# 5. pthread（tools/test/pthread/pthtest.c。Linux と同じ出力、スレッドの exit・例外がアプリ全体を終わらせる、コアより多く作れる。
+#    oversub.c: コアより多いスレッドが交代で動く（os/kernel/sched.c））
 gcc -std=gnu2x -O1 -pthread -o "$T/pthtest" "$R/tools/test/pthread/pthtest.c"
 "$T/pthtest" > "$T/pth_linux.txt"
 $N push "$R/tools/test/pthread/pthtest.c" /tmp/pthtest.c > /dev/null || { echo "push failed"; fail=1; }
 $N --timeout 300 cmd 'cd /tmp; cc -o pthtest pthtest.c && ./pthtest > pth_out.txt; cc -o pthtest pthtest.c && ./pthtest exit; echo exit $? > pth_s.txt; cc -o pthtest pthtest.c && ./pthtest crash; echo crash $? >> pth_s.txt; cc -o pthtest pthtest.c && ./pthtest many >> pth_s.txt; cd /' > /dev/null 2>&1
 $N cmd 'cat /tmp/pth_out.txt' > "$T/pth_out.txt"
 $N cmd 'cat /tmp/pth_s.txt' > "$T/pth_s.txt"
-printf 'exit 5\ncrash 139\nmade 2, then EAGAIN\nagain 0\n' > "$T/pth_want.txt"
+printf 'exit 5\ncrash 139\nmade 8, then no error\nagain 0\n' > "$T/pth_want.txt"
 if diff "$T/pth_linux.txt" "$T/pth_out.txt" > "$T/d" && diff "$T/pth_want.txt" "$T/pth_s.txt" >> "$T/d"; then
-    echo "pthread: ok ($(wc -l < "$T/pth_out.txt") 行が Linux と同じ、exit・例外・EAGAIN)"
+    echo "pthread: ok ($(wc -l < "$T/pth_out.txt") 行が Linux と同じ、exit・例外・コアより多く)"
 else echo "pthread: DIFF"; cat "$T/d"; fail=1; fi
+gcc -std=gnu2x -O1 -pthread -o "$T/oversub" "$R/tools/test/pthread/oversub.c"
+"$T/oversub" > "$T/ov_linux.txt"
+$N push "$R/tools/test/pthread/oversub.c" /tmp/oversub.c > /dev/null || { echo "push failed"; fail=1; }
+$N --timeout 300 cmd 'cd /tmp; cc -o oversub oversub.c && ./oversub > ov_out.txt; ./oversub exit; echo exit $? >> ov_out.txt; ./oversub crash; echo crash $? >> ov_out.txt; cd /' > /dev/null 2>&1
+$N cmd 'cat /tmp/ov_out.txt' > "$T/ov_out.txt"
+printf 'exit 7\ncrash 139\n' >> "$T/ov_linux.txt"
+if diff "$T/ov_linux.txt" "$T/ov_out.txt" > "$T/d"; then echo "pthread oversub: ok ($(wc -l < "$T/ov_out.txt") 行。コアより多いスレッド)"
+else echo "pthread oversub: DIFF"; cat "$T/d"; fail=1; fi
 # 6. OpenMP（tools/test/openmp/omptest.c。GCC の -fopenmp と同じ出力）
 gcc -O1 -fopenmp -o "$T/omptest" "$R/tools/test/openmp/omptest.c"
 (unset OMP_NUM_THREADS; "$T/omptest" > "$T/omp_gcc.txt")

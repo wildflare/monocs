@@ -193,7 +193,7 @@ GCC 版の差（今は約 1.5 倍）を縮める。今の位置・測り方（`t
 Linux のプログラムを動かす（2026-11-14 のユーザーの方針「Linux で作ったコードをそのまま動かす」の続き）:
 
 - **おすすめ**: 実際に使いたい Linux のプログラムを Monocs に置いて動かしてみて、足りないもの（`undefined symbol` など）が出たら足す
-- まだないもの: `fork`・`exec`（設計と合わない）、スレッドは pthread（空いたコアの数まで。スケジューラなし）、`dup`・`dup2`、IPv6、ループバック（127.0.0.1）、`setitimer`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、ncurses の `newwin`・スクロール、`mmap`・`dlopen`・`iconv`、system() の WIFSIGNALED
+- まだないもの: `fork`・`exec`（設計と合わない）、`dup`・`dup2`、IPv6、ループバック（127.0.0.1）、`setitimer`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、ncurses の `newwin`・スクロール、`mmap`・`dlopen`・`iconv`、system() の WIFSIGNALED
 
 そのほか:
 

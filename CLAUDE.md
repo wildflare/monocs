@@ -70,7 +70,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
   - シンプルに保つ（2026-11-30、ユーザーと合意）: 書き方が 2 つ並んで迷わないよう、手引きでは縛られない新しい形を「ふつうの書き方」として先に載せ、古い形は「Zero 2 W のための書き方」として後ろに回す。古い形はいつか外す前提にし、2 台目のハードウェアで動かすときに整理する。抽象化の層は先回りして作らない（使わない仕組みを先に作らない）: 今は、新しく足すものを縛られない形にするところまで。層は 2 台目が来たときに、要る分だけ作る。
 - **単一アドレス空間・単一特権**：OS とアプリはすべて EL1 で動く。MMU は恒等マップ（キャッシュを有効にするため）。
 - **シングルタスク**：同時に動くプログラムは 1 つ。マルチコアは、アプリがコア 1〜3 に関数を任せる形で使う（2026-11-06 から。下記「マルチコア」）。
-- **サービスはコア 3**：裏で動き続けるもの（HTTP サーバーなど）はカーネルの外のプログラム（サービス）にして、コア 3 で動かす。アプリ用のコアとサービス用のコアを分け、アプリはコアを独り占めでき、割り込まれない（非対称マルチプロセッシング。ユーザーと合意、2026-11-06。スレッドとスケジューラは入れない）。
+- **サービスはコア 3**：裏で動き続けるもの（HTTP サーバーなど）はカーネルの外のプログラム（サービス）にして、コア 3 で動かす。アプリ用のコアとサービス用のコアを分け、アプリはコアを独り占めでき、割り込まれない（非対称マルチプロセッシング。ユーザーと合意、2026-11-06。スレッドとスケジューラは入れない。2026-12-04 にユーザーと合意して変えた: アプリの pthread のスレッドがコアより多いときだけ、コア 1・2 の上で交代させる（下の「コアより多いスレッド」）。コア 0（main）とコア 3（サービス）は今までどおり）。
 - **OS API は関数表**：コンパイラに「名前 → 関数アドレス」の表を渡し、アプリから直接呼ばせる（RISC OS の SWI に相当）。
 - **Monocs の上でコンパイルして、実行ファイルで動かす**（2026-11-17 から。ユーザーの方針「Linux と同じ方が多くの人に理解されやすい。そうでないと初めて使う人は毎回このシステムのことを学習しないとならない」）：`cc -o`・`make` で実行ファイルを作り、`./prog`・PATH の名前で動かす（Linux と同じ）。外部のアセンブラ・リンカは使わない（コンパイラの中で機械語まで作る）。実行ファイルは Monocs 独自の形（つなぐ前のコンパイルの結果。動かすたびに OS の関数とつなぐので、カーネルを入れ替えても作り直さなくてよい）。2026-11-16 までの「実行ファイルを持たず、ソースのまま動かす（run とコンパイルのキャッシュ）」はやめた（下の「実行ファイル」）。
 - **異常時の復帰**：アプリで同期例外が起きたら、例外ハンドラで内容を表示してシェルに戻る。
@@ -238,6 +238,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - [x] ソケット・select・poll・getaddrinfo
 - [x] pthread（2026-11-15。スレッド 1 つに空いたコアを 1 つ。スケジューラなし）
 - [x] OpenMP（2026-11-15。-fopenmp。slimcc が parallel を関数に切り出す。ランタイムは pthread の上）
+- [x] コアより多いスレッド（2026-12-04。コア 1・2 の上で交代）
 - epoll・timerfd（2026-12-04）
 - ないもの: fork・exec（設計と合わない）、dup・dup2、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6、ループバック、`<endian.h>` の be32toh など（slimcc に __builtin_bswap がない）
 
@@ -386,7 +387,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - 確認: shell.sh（132 行が bash と同じ）、linuxapi.sh、verify.sh quick（一致）、hwcheck（GCC 版・slimcc 版。全部 ok。slimcc 版の互換の試験で一度だけ `nos.py: timed out`（HTTP で送るときの時間切れ）が出たが、流し直した 2 回は出なかった）。速さ（前のカーネルと交互に）: シェルの往復 7ms・primes 47ms・primes_mc 497ms でどちらも同じ。
   - 確認（2026-11-15）: shell.sh、linuxapi.sh、verify.sh quick（一致）、hwcheck（GCC 版・slimcc 版。全部 ok）。実機の dmesg に起動の表示・サービスの開始・USB の構成・Wi-Fi の接続とアドレスが時刻付きで残る。速さ（1000MHz）: primes 47ms、primes_mc 497ms。`ls /bin` の往復（シリアルだけ、nos.py の起動を除く）は前のカーネルと交互に測って、どちらも 7ms。
   - つまずいたこと: 新しい httpd（monocs_shell_status を使う）を送ったら、実機の /include/monocs.h が古く、コンパイルに失敗して httpd が動かなかった（何も記録されなかった）。**サービス・/bin のアプリが新しい OS API を使うときは、先に `nos.py push os/api/include/monocs.h /include/monocs.h`**。サービスを読み込めなかったことも記録するようにした（`svc: cannot load ...`）。
-- pthread（2026-11-15。ユーザーの「シングルユーザーでも余っているコアは使いたい」から。`&` はやめて、ユーザーと合意して pthread から。基本設計（同時に動くアプリは 1 つ、スケジューラなし）は変えない）:
+- pthread（2026-11-15。ユーザーの「シングルユーザーでも余っているコアは使いたい」から。`&` はやめて、ユーザーと合意して pthread から。基本設計（同時に動くアプリは 1 つ、スケジューラなし）は変えない。2026-12-04 から、コアより多いときはコア 1・2 で交代する: 下の「コアより多いスレッド」）:
   - `os/libc/pthread.c`・`os/api/include/pthread.h`（Monocs の型。ソースの互換だけ）: スレッド 1 つに空いたコア（サービスがあればコア 1・2）を 1 つまるごと渡す（smp_run_thread）。空きがなければ EAGAIN。記録（Thr、32 個）はコアとは別に持ち、終わって join されていないものの戻り値を残す。待つ関数は条件を調べては wfe（外す・知らせる・終わるたびに sev）。コア 0 は待つ間もタイマーの割り込みで起き、signal_point でシグナルの関数も呼ぶ。時間切れのある待ちは、コア 1〜3 では割り込みで起きないので yield で回る。
   - mutex（NORMAL・RECURSIVE・ERRORCHECK、持ち主はコアの番号 + 1）、条件変数（seq を増やして全部を起こす）、once、key（スレッドの終わりに destructor）、rwlock、barrier、spin、sched_yield、pthread_sigmask・pthread_kill（main に届ける）、attr。pthread_cancel は ENOSYS。
   - アプリ全体に広げるもの: スレッドの中の exit()（app_exit_with_handlers・app_exit がコア 0 以外なら app_request_abort(APP_EXITED) して smp_exit_job。atexit はコア 0 が呼ぶ）、例外（smp_fault が thread の印を見て app_request_abort(APP_FAULTED, 139)）。コア 0 は次のタイマー割り込みで止める（exception.c は止める理由を app_pending_reason で見る。Ctrl-C のときだけ「^C at」）。それまでは、ほかのコアで exit を呼ぶと、コア 0 の戻り先に longjmp していた（危なかった）。
@@ -693,9 +694,16 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 足したもの: `getrandom`（`<sys/random.h>`）、`if_nametoindex`・`if_indextoname`・`if_nameindex`（`<net/if.h>`。口は usb0・wlan0 で番号は 1 から）、`syslog`・`openlog`・`vsyslog` など（`<syslog.h>`。dmesg に書く）（os/libc/linuxextra.c）、`socketpair`（AF_UNIX がないのでいつも失敗）、picolibc の `arc4random` などを表に。
   - 直した不具合（前からのもの）: pthread のスレッド（コア 1〜3）の中の sleep・usleep・nanosleep が回り続けてコアを使い切っていた（cpu_idle はコア 0 でしか眠らない）。コア 1〜3 はタイマーのイベントストリームを入れて wfe で眠る（os/libc/posix.c の sleep_other_core。起きるたびに眠った時間を足す）。usleep は timer_delay_us ではなく nanosleep と同じ道（EINTR も）。sv1.c（sleep(3600) のスレッド）の time の user 3.0 → 0.5 秒（読み込みの分）。
   - 確かめる: `sh tools/test/event/run.sh`（実機。tools/test/event/evtest.c の出力が Pi 5 の libevent と同じ（バッファ・ユーティリティ・タイマーと pipe・bufferevent の組・URI）、evhttp のサーバーに Pi 5 から GET・POST・404・200KB・8 本同時。compat_dev.sh の 9）。linuxapi.c に getrandom・if_nametoindex・syslog。実機の sv1.c: 200 回続けて 2.6 秒、8 本同時の 100 回すべて正しい。
+- コアより多いスレッド（2026-12-04。ユーザーの sv3.c（epoll のサーバー。pull_cache・date_thread とコアの数のワーカーで 5 本）がスレッドを 2 本までしか作れず動かなかったことから。ユーザーの「main のコア以外ではスレッドを作れるとかはどうかな？」。ユーザーと合意: 1 本に 1 コアを基本に、足りないときだけコア 1・2 で時間で交代する。基本設計の「スケジューラは入れない」を、コア 1・2 のアプリのスレッドだけ変えた）: `os/kernel/sched.c`・`sched.h`・`sched_switch.S`。
+  - 空いたコアがあれば今までどおり（sched_start_host: コアのスタックで動き、交代しない。速さは同じ: primes_pthread 3 本 494ms、primes_omp 381ms）。なければスレッドの少ないコアに足す（sched_add: ヒープにスタック（attr の stacksize、既定 8MB、取れなければ半分ずつ 64KB まで）と TLS（tls_init_block。errno などのカーネルの _Thread_local がスレッドごと）を取り、同じコアの輪につなぐ。メールボックス 0 のビット 8（SCHED_MBOX_BIT）でそのコアに知らせる）。
+  - 交代（sched_switch: x19〜x30・sp・d8〜d15・FPCR・TPIDR_EL0（TLS）・TPIDR_EL1（スタックのあふれの基準））: 同じコアに 2 本以上のときだけ、そのコアのタイマー（CNTP、10ms。CORE_TIMER_IRQCNTL の CNTPNSIRQ をそのコアに）の割り込みで（smp_handle_irq → sched_handle_irq）、と待つところ（cpu_wait・pthread の wait_change・コア 1〜3 の sleep。sched_yield_wait。全員が待っていれば false で眠る）、sched_yield。OS のロックを持っている間（lock_depth）と短いスピンロックの間（sched_nopreempt_begin: pthread の表・ソケットの表）は交代しない。mutex の持ち主はスレッドごと（self_tag。前はコアの番号）。
+  - 終わり: 足したスレッドは輪から外れて次へ（スタックは sched_reap がふつうの文脈で返す）。コアを持つ最初のスレッドが先に終わったら、残りが終わるまで交代を続ける。アプリの終わり・例外は今までどおり smp の abort_return（sched_core_reset がそのコアのスレッドを捨て、コアの TLS・スタックの基準に戻す。スタックはアプリのヒープと一緒に捨てられる）。MAX_THREADS 32 → 64。
+  - 直したもの: 待つところの wfe を `sevl; wfe; wfe` に（cpu_wait・コア 1〜3 の sleep。A53 ではアトミック操作の後の wfe がすぐ戻る。交代を試すときのロックの後もそう。最初は sv3.c が何もしないのに 10 秒で user 19 秒だった → 0.14 秒）。listen の SO_REUSEPORT で、探してから待ち受けを作るまでを 1 つのロックに（スレッドが同時に listen すると 2 つ目が EADDRINUSE だった）。
+  - 気をつけること: 交代で動くスレッドは最大 10ms 止まる。回って待つスレッドは、相手が同じコアにいるとタイマーまで進まない。
+  - 確かめる: `tools/test/pthread/oversub.c`（12 本で計算・回って待つ・mutex・眠る・errno・深い再帰・条件変数・バリア、50 本を 4 回、交代で動くスレッドの exit・例外、回り続けるスレッドを残して main が終わる。Linux と同じ出力。pthread.sh（QEMU）と compat_dev.sh（実機））。実機で sv3.c がコードを変えずに動いた（3 ワーカー、200 回続けて 2.5 秒、8 本同時の 400 回すべて 200、何もしない 40 秒で user 0.43 秒）。primes 44ms・primes_mc 494ms は同じ。
 - epoll・timerfd・SO_REUSEPORT（2026-12-04。ユーザーの sv3.c（epoll・timerfd・SO_REUSEPORT とコアの数のワーカーのスレッドで書いた HTTP サーバー）から。ユーザーと合意（案 A: Linux と同じ形で足す。スケジューラは入れない））: `os/libc/epoll.c`（`<sys/epoll.h>`・`<sys/timerfd.h>`。fd はソケットと同じ並び。epoll_wait は poll と同じ調べ方 fd_poll_events（select.c）を繰り返す。EPOLLET は「新しく届いたもの（tcp_api_events・udp_api_events・pipe_events・timerfd の満了）か、その fd を読み書きした（epoll_note_io）か、用意できていない状態を見た」ときだけ知らせ直す。EPOLLONESHOT、EPOLLRDHUP（tcp_api_peer_closed）、入れ子と輪の ELOOP、閉じた fd は vfs_fd_put_socket から epoll_forget で外す）、timerfd（時計の数で満了を数える。CLOCK_REALTIME の絶対時刻は設定したときに直す）、SO_REUSEPORT（socket.c。同じ持ち主・アドレス・ポートの待ち受けは tcp_api のハンドルを分け合い、最後のソケットが閉じるときに閉じる）。
   - スレッドの中で待つ: cpu_wait（os/drivers/timer.c。コア 0 は cpu_idle、コア 1〜3 はイベントストリームと wfe）を select・poll・epoll・ソケット・pipe の待ちに。受信（tcp_api・udp_api のコールバック）と pipe の書き込みで sev。前はコア 1〜3 の待ちが回り続けていた。
-  - sv3.c は動かない（スレッドが 5 本要り、Monocs で作れるのは 2 本。ユーザーはコードを変えないことを選んだ）。
+  - sv3.c は、このときは動かなかった（スレッドが 5 本要り、作れるのは 2 本だった。ユーザーはコードを変えないことを選んだ）。同じ日に、コアより多いスレッドを作れるようにして動いた（上）。
   - 確かめる: `sh tools/test/epoll/run.sh`（QEMU。eptest.c の 47 行が Linux と同じ）、`tools/test/epoll/net.sh`（実機。SO_REUSEPORT の待ち受け 2 つを epoll で）、どちらも compat_dev.sh の 10。verify.sh quick（一致）、linuxapi・pthread・shell、実機の compat_dev.sh すべて ok、primes 44ms・primes_mc 494ms（同じ）。
 - `fsck.fat -a`（2026-12-04。電源を急に切ったときに残る、場所が無駄になるだけのものを直す。ユーザーと合意した B）: どのファイルにも属さないクラスタを空きに、大きさより長い鎖の余りを空きに、2 つ目の FAT を 1 つ目と同じに、FSInfo の空きの数（bin/fsck.fat.c の fix）。ほかの問題（フォルダが空きを指す、重なる、「.」「..」など）が 1 つでもあれば何も書かない（終了の値 4）。動いたまま直せる: OS の関数 `monocs_fs_repair_begin`・`end`（os/fs/vfs.c の vfs_repair_begin・end。VFS のロックを取ったまま、書き込みで開いているファイルを f_sync・遅らせている書き込みを書き出し、終わりに読み出しのキャッシュと FatFs の窓・空きの数を捨てる。ロックは同じコアなら重ねて取れるので、間は monocs_disk_read・write を使う）。
   - あわせて直した書き出しの順番（os/fs/diskio.c）: この書き出しで新しく使い始めたフォルダのクラスタ（mkdir・フォルダを伸ばした。C_DIRNEW）は、前からあるフォルダのセクタより先に書き、フォルダを伸ばすつなぎ（古い終わりの印 → 新しいクラスタ）は最後の FAT の段で書く。前は、つないだ後・新しいクラスタを書く前に切れると、フォルダの続きに前の中身（消したファイルの項目）が見え、dosfstools が「bad entries」と言った（fsck.fat -a の後を dosfstools で調べて見つけた）。

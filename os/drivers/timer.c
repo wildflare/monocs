@@ -6,6 +6,7 @@
 #include "../kernel/tryboot.h"
 #include "../kernel/watchdog.h"
 #include "../kernel/svc.h"
+#include "../kernel/sched.h"
 #include "led.h"
 #include "uart.h"
 #include "../kernel/sysreg.h"
@@ -73,13 +74,17 @@ void cpu_wait(void)
     }
     if (!running)
         return;
+    if (sched_yield_wait())
+        return;     // 同じコアのほかのスレッドに交代した（os/kernel/sched.c）
     uint64_t v;
     __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(v));
     bool had = (v & EVNT_BITS) == EVNT_ON;
     if (!had)
         cpu_event_stream(true);
     uint64_t t0 = read_sysreg(cntpct_el0);
-    __asm__ volatile("wfe" ::: "memory");   // 起こすもの: イベントストリーム、ほかのコアの sev（受信など）
+    // 起こすもの: イベントストリーム、ほかのコアの sev（受信など）。先に溜まったイベントを消す（A53 では、アトミック操作
+    // の後の wfe がすぐ戻る。交代を試すときのロック（sched_yield_wait）の後もそう）
+    __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory");
     cpu_idle_account(read_sysreg(cntpct_el0) - t0);
     if (!had)
         cpu_event_stream(false);

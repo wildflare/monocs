@@ -27,6 +27,8 @@
 #include "../api/include/netinet/in.h"
 #include "../api/include/netinet/tcp.h"
 #include "socket_os.h"
+#include "../kernel/sched.h"
+#include "../kernel/lock.h"
 #include "../fs/vfs.h"
 #include "signal_os.h"
 #include "../drivers/timer.h"
@@ -68,8 +70,11 @@ static Sock socks[SOCKET_MAX];
 static int8_t sock_at[VFS_MAX_FILES];   // fd → socks の番号 + 1（0 = ソケットでない）
 static atomic_flag table_lock = ATOMIC_FLAG_INIT;
 
+static struct klock listen_lock = KLOCK_INIT;  // listen の SO_REUSEPORT の探しと作る（下）
+
 static void lock_table(void)
 {
+    sched_nopreempt_begin();    // 持っている間は交代しない（os/kernel/sched.c）
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
         __asm__ volatile("yield");
 }
@@ -77,6 +82,7 @@ static void lock_table(void)
 static void unlock_table(void)
 {
     atomic_flag_clear_explicit(&table_lock, memory_order_release);
+    sched_nopreempt_end();
 }
 
 bool socket_is_fd(int fd)
@@ -302,6 +308,9 @@ int listen(int fd, int backlog)
         return fail(EINVAL);
     // SO_REUSEPORT: 同じアドレス・ポートを SO_REUSEPORT で待ち受けているソケット（同じ持ち主）があれば、その待ち受けを
     // 分け合う（届いた接続は、先に accept したソケットが受け取る。Linux はカーネルが振り分ける。2026-12-04）
+    // 探してから待ち受けを作るまでを 1 つのロックの中で（スレッドが同時に listen すると、どちらも「ない」と見て
+    // 2 つ目が EADDRINUSE になった。sv3.c）
+    klock_acquire(&listen_lock);
     if (s->reuseport && s->bound && s->bind_port) {
         lock_table();
         for (int i = 0; i < SOCKET_MAX && s->h < 0; i++) {
@@ -313,13 +322,16 @@ int listen(int fd, int backlog)
         unlock_table();
         if (s->h >= 0) {
             s->state = S_LISTEN;
+            klock_release(&listen_lock);
             return 0;
         }
     }
     s->h = tcp_api_listen_addr(s->bind_ip[0] ? s->bind_ip : nullptr, s->bound ? s->bind_port : 0);
+    if (s->h >= 0)
+        s->state = S_LISTEN;
+    klock_release(&listen_lock);
     if (s->h < 0)
         return fail(EADDRINUSE);
-    s->state = S_LISTEN;
     return 0;
 }
 

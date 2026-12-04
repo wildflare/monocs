@@ -3,7 +3,7 @@
 //   pthtest           ふつうの試験
 //   pthtest exit      スレッドの中の exit(5) でアプリ全体が終わる（終了の値 5。after は出ない）
 //   pthtest crash     スレッドの中の NULL への書き込みでアプリ全体が止まる（Linux は SIGSEGV、Monocs は 139）
-//   pthtest many      空いたコアより多く作る（Monocs は EAGAIN。Linux は作れる）
+//   pthtest many      空いたコアより多く作る（2026-12-04 から Monocs も作れる。Linux と同じ）
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>

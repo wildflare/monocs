@@ -34,6 +34,7 @@
 #include "../drivers/timer.h"
 #include "../kernel/sysreg.h"
 #include "../kernel/smp.h"
+#include "../kernel/sched.h"
 #include "../fs/vfs.h"
 #include <malloc.h>
 // アプリ用のヘッダー（Linux と同じ形。picolibc のものを置き換える）を、カーネルも同じものを読むようにパスで
@@ -1000,7 +1001,11 @@ static int sleep_other_core(uint64_t end)
         cpu_event_stream(true);
     __asm__ volatile("sevl\n\twfe" ::: "memory");     // 溜まったイベントを消す
     for (uint64_t t0 = timer_count(); t0 + timer_freq() / 1000 < end;) {
-        __asm__ volatile("wfe" ::: "memory");
+        if (sched_yield_wait()) {       // 同じコアのほかのスレッドに交代した（os/kernel/sched.c）
+            t0 = timer_count();
+            continue;
+        }
+        __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory");
         uint64_t t1 = timer_count();
         cpu_idle_account(t1 - t0);      // 起きるたびに足す（眠ったまま止められても、それまでの分は top・time に出る）
         t0 = t1;

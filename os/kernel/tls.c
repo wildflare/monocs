@@ -48,3 +48,24 @@ void tls_init(int core)
     tls_core = core;
 }
 
+
+size_t tls_block_size(void)
+{
+    uintptr_t end = (uintptr_t)__tbss_end > (uintptr_t)__tdata_end ? (uintptr_t)__tbss_end : (uintptr_t)__tdata_end;
+    return tcb_size() + (end - (uintptr_t)__tdata_start);
+}
+
+void *tls_init_block(void *mem, int core)
+{
+    char *tp = mem;
+    char *block = tp + tcb_size();
+    size_t init_size = __tdata_end - __tdata_start;
+    size_t total = tls_block_size() - tcb_size();
+    memset(tp, 0, tcb_size());
+    memcpy(block, __tdata_start, init_size);
+    memset(block + init_size, 0, total - init_size);
+    // tls_core（このコアの番号）: 今のコアの TLS での位置と同じ位置に
+    size_t off = (size_t)((char *)&tls_core - (char *)read_sysreg(tpidr_el0));
+    *(int *)(tp + off) = core;
+    return tp;
+}

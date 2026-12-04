@@ -22,6 +22,7 @@
 #include "sysreg.h"
 #include "tls.h"
 #include "svc.h"
+#include "sched.h"
 #include "../drivers/bcm2837.h"
 #include "../drivers/mmio.h"
 #include "../drivers/timer.h"
@@ -93,6 +94,8 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
     tls_init(core);
     // このコアのメールボックス 0 の割り込みを許可する（中断の知らせ）
     mmio_write32(CORE0_MBOX_IRQCNTL + 4 * core, 1);
+    // このコアのタイマー（CNTPNS）の割り込みも、このコアに（スレッドを時間で交代するとき。os/kernel/sched.c）
+    mmio_write32(CORE0_TIMER_IRQCNTL + 4 * core, 1U << 1);
     cores[core].state = CORE_IDLE;
     sev();
 
@@ -259,6 +262,7 @@ static int abort_result[SMP_MAX_CORES];
     int core = cpu_id();
     irq_disable();
     lock_release_all(core); // 同期例外のときは、ロックを持ったまま止まっていることがある
+    sched_core_reset(core); // 交代で動かしていたスレッドを捨て、コアの TLS・スタックの基準に戻す
     pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/kernel/pmu.c）
     dmb();
     cores[core].state = abort_result[core];
@@ -290,7 +294,16 @@ void smp_handle_irq(uint64_t *elr)
         if (cores[core].abort && cores[core].state == CORE_RUNNING && lock_depth(core) == 0) {
             abort_result[core] = CORE_FAILED;
             *elr = (uint64_t)abort_return;
+            return;
         }
+        if (bits & SCHED_MBOX_BIT)
+            sched_handle_irq(core, false, true);
+    }
+    if (src & (1U << 1)) {      // CNTPNS: スレッドを時間で交代（os/kernel/sched.c）
+        if (cores[core].abort && cores[core].state == CORE_RUNNING)
+            write_sysreg(cntp_ctl_el0, 0);
+        else
+            sched_handle_irq(core, true, false);
     }
 }
 

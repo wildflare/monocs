@@ -20,10 +20,11 @@
 #include "signal_os.h"
 #include "../kernel/app.h"
 #include "../kernel/smp.h"
+#include "../kernel/sched.h"
 #include "../kernel/sysreg.h"
 #include "../drivers/timer.h"
 
-#define MAX_THREADS 32
+#define MAX_THREADS 64
 
 enum { T_FREE, T_RUNNING, T_DONE };
 
@@ -43,7 +44,6 @@ typedef struct {
 } Thr;
 
 static Thr thr[MAX_THREADS];
-static Thr *volatile on_core[SMP_MAX_CORES];    // そのコアで動いているスレッド（コア 0 は NULL = main）
 static void *main_keys[PTHREAD_KEYS_MAX];       // main のスレッドの pthread_setspecific
 static int main_policy, main_prio;              // main のスレッドの sched_setscheduler など
 static atomic_flag table_lock;
@@ -79,6 +79,8 @@ static unsigned wake_mark(void)
 // コア 0 なら、届いたシグナルの関数も呼ぶ
 static void wait_change(unsigned mark)
 {
+    if (cpu_id() != 0 && sched_yield_wait())
+        return;     // 同じコアのほかのスレッドに交代した（戻ったら呼んだ側が条件を見直す。os/kernel/sched.c）
     unsigned v;
     __asm__ volatile("sevl\n\twfe\n\tldaxr %w0, [%1]" : "=&r"(v) : "r"(&wake_gen) : "memory");
     if (v == mark) {
@@ -94,6 +96,7 @@ static void wait_change(unsigned mark)
 
 static void table_take(void)
 {
+    sched_nopreempt_begin();    // 持っている間は交代しない（同じコアのスレッドが回って待たないように）
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
         __asm__ volatile("yield");
 }
@@ -101,6 +104,7 @@ static void table_take(void)
 static void table_give(void)
 {
     atomic_flag_clear_explicit(&table_lock, memory_order_release);
+    sched_nopreempt_end();
 }
 
 static Thr *find(pthread_t id)
@@ -113,13 +117,13 @@ static Thr *find(pthread_t id)
 
 static Thr *self_thr(void)
 {
-    int c = cpu_id();
-    return c == 0 ? nullptr : on_core[c];
+    return cpu_id() == 0 ? nullptr : sched_self();     // そのコアで今動いているスレッド（os/kernel/sched.c）
 }
 
 static int self_tag(void)
 {
-    return cpu_id() + 1;    // mutex の持ち主（スレッドはコアと 1 対 1）
+    Thr *t = self_thr();
+    return t ? (int)(t - thr) + 2 : 1;  // mutex の持ち主（main は 1。同じコアに何本もありうる）
 }
 
 // 時刻 abstime（clock）を過ぎたか
@@ -172,7 +176,6 @@ static void trampoline(void *arg)
         t->ret = t->start(t->arg);
     run_destructors(t);
     table_take();
-    on_core[t->core] = nullptr;
     if (t->detached)
         t->state = T_FREE;
     else
@@ -202,32 +205,42 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
     t->detached = attr && attr->detachstate == PTHREAD_CREATE_DETACHED;
     t->start = start;
     t->arg = arg;
-    // 空いたコアを探す。スレッドが終わった直後のコアは、仕事を終えるまで少し待つ
-    int core = -1;
-    for (int pass = 0; pass < 2 && core < 0; pass++) {
-        for (int c = 1; c < SMP_MAX_CORES && core < 0; c++) {
-            if (on_core[c])
+    if (thread)
+        *thread = t->id;
+    table_give();
+    sched_reap();   // 終わったスレッドのスタックを返す
+    // 1. 空いたコアがあれば、そのコアを丸ごと（コアのスタックで、交代しない）。終わった直後のコアは少し待つ
+    // 2. なければ、スレッドの少ないコアに足して交代で動かす（os/kernel/sched.c。2026-12-04）
+    size_t stack = attr && attr->stacksize ? attr->stacksize : 8u << 20;
+    if (stack < 64u << 10)
+        stack = 64u << 10;
+    for (int pass = 0; pass < 3; pass++) {
+        for (int c = 1; c < SMP_MAX_CORES; c++) {
+            if (sched_count(c) > 0)
                 continue;
             if (pass == 1)
                 for (int k = 0; k < 100000 && smp_busy(c); k++)
                     __asm__ volatile("yield");
-            on_core[c] = t;
             t->core = c;
-            if (smp_run_thread(c, trampoline, t))
-                core = c;
-            else
-                on_core[c] = nullptr;
+            if (sched_start_host(c, trampoline, t))
+                return 0;
+        }
+        int best = -1;
+        for (int c = 1; c < SMP_MAX_CORES; c++)
+            if (sched_count(c) > 0 && (best < 0 || sched_count(c) < sched_count(best)))
+                best = c;
+        if (best > 0) {
+            t->core = best;
+            // スタックが取れなければ小さくしてみる（Linux の既定 8MB は、何十本も作るとヒープに入らない）
+            for (size_t s = stack; s >= 64u << 10; s /= 2)
+                if (sched_add(best, trampoline, t, s))
+                    return 0;
         }
     }
-    if (core < 0) {
-        t->state = T_FREE;
-        table_give();
-        return EAGAIN;  // 空いたコアがない（スレッドは、コアの数までしか同時に動かせない）
-    }
-    if (thread)
-        *thread = t->id;
+    table_take();
+    t->state = T_FREE;
     table_give();
-    return 0;
+    return EAGAIN;
 }
 
 int pthread_join(pthread_t id, void **retval)
@@ -252,6 +265,7 @@ int pthread_join(pthread_t id, void **retval)
         *retval = t->ret;
     t->state = T_FREE;
     table_give();
+    sched_reap();
     return 0;
 }
 
@@ -820,6 +834,7 @@ int pthread_spin_unlock(pthread_spinlock_t *s)
 
 int sched_yield(void)
 {
+    sched_yield_now();      // 同じコアにほかのスレッドがあれば交代する
     __asm__ volatile("yield");
     return 0;
 }
@@ -830,11 +845,10 @@ int sched_yield(void)
 // smp_abort_level で止めてある）
 void pthread_app_end(int level)
 {
+    sched_reap();   // 終わったスレッドのスタックを、アプリのヒープを捨てる前に返す
     table_take();
     for (int i = 0; i < MAX_THREADS; i++) {
         if (thr[i].state != T_FREE && thr[i].level >= level) {
-            if (thr[i].core > 0 && on_core[thr[i].core] == &thr[i])
-                on_core[thr[i].core] = nullptr;
             thr[i].state = T_FREE;
         }
     }
