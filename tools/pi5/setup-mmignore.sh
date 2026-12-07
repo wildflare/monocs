@@ -5,7 +5,9 @@
 #
 # ModemManager は USB シリアルがつながるとモデムかどうか調べるためにポートを開く。開いた直後の
 # Linux の端末はエコーが入っているので、Monocs のシェルの出力がそのまま入力として返り、
-# 化けた行がシェルに打ち込まれ、履歴に残っていた（2026-12-07）。
+# 化けた行がシェルに打ち込まれうる。
+# 2026-12-07 に化けた行が打ち込まれた件の原因は UART の線だった（これを入れても続き、UART を外したら
+# 止まった）。これは念のために残す。
 # Monocs の USB の機器は 1d6b:0104（os/drivers/usb.c。Linux の g_multi と同じ ID）。
 set -eu
 RULE=/etc/udev/rules.d/90-monocs-mm-ignore.rules
