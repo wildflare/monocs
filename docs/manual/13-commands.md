@@ -46,7 +46,7 @@
 | `dmesg [-c\|-C]` | カーネルの記録 |
 | `mem [-r]` | メモリ、ファイルのキャッシュ、SD カードの読み書き |
 | `clock` | CPU のクロック、温度、電圧 |
-| `uptime` | 起動からの時間 |
+| `uptime` | 起動からの時間、コア 0 が眠っていた割合、要因のなかった割り込みの数 |
 | `date [-s @秒\|-s 年-月-日 時:分[:秒]] [-z +0900]` | 日時・タイムゾーン |
 | `usb` | USB とネットワークの様子 |
 | `wifi [start\|scan\|connect [SSID PASS]\|disconnect\|status\|log\|events\|perf [reset]\|pm [0\|1\|2]]` | 内蔵 Wi-Fi（perf: 時間の内訳、pm: 省電力） |
