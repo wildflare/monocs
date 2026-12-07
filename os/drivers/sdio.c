@@ -447,6 +447,7 @@ void sdio_card_irq_signal(bool on)
 void sdio_card_irq_gate(bool on)
 {
     mmio_write32(on ? IRQ_ENABLE_2 : IRQ_DISABLE_2, IRQ_EMMC);
+    __asm__ volatile("dsb sy" ::: "memory");    // 割り込みの中で止めたとき、戻る前に線を下げる
 }
 
 // 割り込みコントローラでも止める（上がり続けて止まらないときの最後の手）

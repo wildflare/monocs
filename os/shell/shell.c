@@ -24,6 +24,7 @@
 #include "../libc/env.h"
 #include "../drivers/bcm2837.h"
 #include "../drivers/mmio.h"
+#include "../drivers/irq.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
 #include "../drivers/mailbox.h"
@@ -1036,9 +1037,14 @@ static int cmd_uptime(int, char **)
 {
     uint64_t now = timer_now_us(), s = now / 1000000;
     // idle: コア 0 が入力などを待って眠っていた（cpu_idle）時間の割合
-    printf("%llu:%02llu:%02llu, core 0 idle %llu%%\n", (unsigned long long)(s / 3600),
+    printf("%llu:%02llu:%02llu, core 0 idle %llu%%", (unsigned long long)(s / 3600),
            (unsigned long long)(s / 60 % 60), (unsigned long long)(s % 60),
            (unsigned long long)(now ? timer_idle_us() * 100 / now : 0));
+    // 要因のなかった割り込み（os/drivers/irq.c。Wi-Fi の受信をサービスのコアでするときに、まれに起きる）
+    unsigned long sp = irq_spurious();
+    if (sp)
+        printf(", spurious irqs %lu", sp);
+    printf("\n");
     return 0;
 }
 

@@ -33,12 +33,30 @@ void irq_wake_core0(void)
     mmio_write32(CORE0_MBOX0_SET, 1);
 }
 
+// 要因のない割り込み（source 0）の数（uptime）
+static unsigned long spurious;
+
+unsigned long irq_spurious(void)
+{
+    return spurious;
+}
+
 void irq_dispatch(void)
 {
     uint32_t source = mmio_read32(CORE0_IRQ_SOURCE);
 
+    // 要因が 0: 割り込みを受けてから要因を読むまでに、線が下がった（2026-12-07）。Wi-Fi の受信をサービスのコアで
+    // するようになって（os/drivers/wifi.c の offload）、コア 3 がバスを取るときに EMMC の割り込みを下げる
+    // （bus_taken）・コア 0 が割り込みコントローラで EMMC を止める・メールボックスを消す、の書き込みと、コア 0 が
+    // 割り込みを受けるのが重なると起きる。線はもう下がっているので、何もせずに戻る（害はない）
+    if (source == 0) {
+        spurious++;
+        return;
+    }
+
     if (source & IRQ_SOURCE_MBOX0) {
         mmio_write32(CORE0_MBOX0_CLR, 0xFFFFFFFF);  // 起こされただけ（戻ったところで待っていたものを見直す）
+        __asm__ volatile("dsb sy" ::: "memory");     // 戻る前に線を下げる（下がる前に戻ると、もう一度受ける）
         if (!(source & (TIMER_CNTPNSIRQ | IRQ_SOURCE_GPU | IRQ_SOURCE_PMU)))
             return;
     }
@@ -64,6 +82,7 @@ void irq_dispatch(void)
         return;
     }
 
+    spurious++;     // ほかの要因（使っていない）
     uart_puts("\n*** unknown IRQ source ");
     uart_puthex(source);
     uart_puts("\n");

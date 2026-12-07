@@ -751,6 +751,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 受け取ったら、コア 0 をメールボックス 0 の割り込みで起こす（os/drivers/irq.c の irq_wake_core0。コア 0 は wfi で眠り sev では起きない。起こさないと、アプリの ping の往復が 1 → 10ms になった）。
   - するのはアプリが動いている間だけ（os/slimcc/run.c がいちばん外側のアプリの始めと終わりに wifi_offload_for_app）。いつもサービスのコアですると、sshd の暗号と取り合い、Monocs へ送る速さが scp で 2.0 → 0.6MB/s（/dev/null でも 4.3 → 2.1MB/s）になったため。コア 3 が速くなる・SD カードと SDIO を DMA にするなどで足りるようになったら、その 2 か所を外していつもサービスのコアで。
   - シェルの `wifi offload [on|off]`（比べる用。既定 on）、`wifi events` に今どちらのコアか。サービスのコアが例外で止まったら、バスを持ったままなら外して、コア 0 に戻す。
+  - 要因のない割り込み（2026-12-07。ユーザーが fd から mi を開いたとき、コンパイルの間に「*** unknown IRQ source 0x0」が何度も出た）: offload で、コア 3 がバスを取るときに EMMC の割り込みを下げる（bus_taken）・コア 0 が割り込みコントローラで EMMC を止める・メールボックスを消すのと、コア 0 が割り込みを受けるのが重なり、要因を読む前に線が下がっていた。害はないので、要因 0 は表示せずに数えるだけ（os/drivers/irq.c の irq_spurious、`uptime` の「spurious irqs N」）。消す・止める書き込みの後に dsb sy（戻る前に線を下げる）。実機で、アプリの中の system() で mi を作り直し・Pi 5 から ping を流して 1 回数え、表示は出ない。
   - 実機: 負荷の中の main の遅れ 最大 7.6ms → 0.73〜1.72µs（スレッドは 0.1〜0.3µs のまま）。シェルが待っているときの scp は前と同じ（送る 1.8〜3.0・受ける 1.8〜3.0MB/s。電波で揺れる）。アプリの ping の往復はどちらのコアでも約 1.0〜1.4ms。compat_dev.sh すべて ok、verify.sh quick（一致）、shell.sh。
 - 起きる時刻の精度を測る（2026-12-03。ユーザーと合意（2026-11-29）: Monocs の強みを「C で動かす小さな制御用のコンピューター」として、同じ Zero 2 W の Linux（Raspberry Pi OS Lite と cyclictest）と比べる。外の測定器はなし）:
   - `tools/timing/latency.c`: cyclictest と同じ考え方（決まった間隔の時刻まで clock_nanosleep(TIMER_ABSTIME) で眠り、起きた時刻とのずれ）。POSIX の関数だけで、Linux でもそのまま動く（-a の CPU の固定だけ __linux__）。`-i US`・`-l N`・`-D SEC`・`-t N`（スレッド）・`-p PRIO`・`-m`・`-b`（回って待つ）・`-H`・`-h`（分布）。
