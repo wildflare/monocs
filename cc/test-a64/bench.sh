@@ -9,7 +9,7 @@ mkdir -p "$TMP"
 # 2 世代目はヘッダーを自分の場所から探すので、cc/ に置く
 S2=./slimcc-bench2
 trap 'rm -rf "$TMP" "$S2"' EXIT
-srcs="alloc assembler bitint codegen hashmap main options parse platform preprocess strings tokenize type unicode"
+srcs="alloc assembler bitint codegen hashmap main options parse platform preprocess qpu_asm strings tokenize type unicode"
 for f in $srcs; do ./slimcc -O2 -c -o "$TMP/$f.o" "$f.c"; done
 ./slimcc -o "$S2" $TMP/*.o -lm
 text=$(size -A "$S2" | awk '$1 == ".text" {print $2}')

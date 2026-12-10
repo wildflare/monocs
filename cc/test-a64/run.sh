@@ -182,6 +182,36 @@ for f in test-a64/gccmatch/*.c; do
     fi
 done
 
+echo "8g. _Complex（test-a64/complex/）: 実行時の関数が libgcc と同じ、GCC との呼び合い、<complex.h>"
+X=test-a64/complex
+if gcc -O2 -ffp-contract=off -c -o "$TMP/cx_rt_g.o" '-DCX_NAME(x)=my___##x' rt/complex.c &&
+   $CC -std=gnu17 -c -o "$TMP/cx_rt_s.o" '-DCX_NAME(x)=my___##x' rt/complex.c &&
+   gcc -O2 -ffp-contract=off -o "$TMP/cx_rt_g" $X/rt_test.c "$TMP/cx_rt_g.o" -lm &&
+   gcc -O2 -ffp-contract=off -o "$TMP/cx_rt_s" $X/rt_test.c "$TMP/cx_rt_s.o" -lm &&
+   "$TMP/cx_rt_g" 300000 >/dev/null && "$TMP/cx_rt_s" 300000 >/dev/null; then
+    ok "cc/rt/complex.c の掛け算・割り算が libgcc と一致（GCC・slimcc でコンパイル、30 万回 × 6 関数）"
+else
+    ng "cc/rt/complex.c が libgcc と違う"
+fi
+if gcc -c -o "$TMP/cx_lib_g.o" $X/abi_lib.c && $CC -c -o "$TMP/cx_lib_s.o" $X/abi_lib.c &&
+   gcc -c -o "$TMP/cx_main_g.o" $X/abi_main.c && $CC -c -o "$TMP/cx_main_s.o" $X/abi_main.c; then
+    cx_ok=1
+    for m in g s; do for l in g s; do
+        gcc -o "$TMP/cx_abi" "$TMP/cx_main_$m.o" "$TMP/cx_lib_$l.o" && "$TMP/cx_abi" >"$TMP/cx_abi_$m$l.out" || cx_ok=0
+    done; done
+    for c in gs sg ss; do cmp -s "$TMP/cx_abi_gg.out" "$TMP/cx_abi_$c.out" || cx_ok=0; done
+    if [ $cx_ok = 1 ]; then ok "引数・戻り値・可変長引数・構造体の中を GCC と呼び合う"; else ng "GCC との呼び合い"; fi
+else
+    ng "test-a64/complex/abi_*.c をコンパイルできない"
+fi
+if gcc -o "$TMP/cx_math_g" $X/math.c -lm && "$TMP/cx_math_g" >"$TMP/cx_math_g.out" &&
+   $CC -o "$TMP/cx_math_s" $X/math.c -lm && "$TMP/cx_math_s" >"$TMP/cx_math_s.out" &&
+   cmp -s "$TMP/cx_math_g.out" "$TMP/cx_math_s.out"; then
+    ok "<complex.h> の関数（glibc）: $(wc -l < "$TMP/cx_math_g.out") 行が GCC と同じ"
+else
+    ng "<complex.h> の関数"
+fi
+
 echo "9. 自分自身のコンパイル（2 世代目と 3 世代目の一致）"
 srcs="alloc assembler bitint codegen hashmap main options parse platform preprocess qpu_asm strings tokenize type unicode"
 mkdir -p "$TMP/s2" "$TMP/s3"

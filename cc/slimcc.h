@@ -192,6 +192,7 @@ typedef struct Relocation Relocation;
 typedef struct LocalLabel LocalLabel;
 typedef struct EnumVal EnumVal;
 typedef union FPVal FPVal;
+typedef struct CxVal CxVal;
 typedef struct AsmContext AsmContext;
 typedef struct FuncObj FuncObj;
 typedef struct SlashDelta SlashDelta;
@@ -398,6 +399,7 @@ typedef enum {
   TK_Noreturn,
   TK_BitInt,
   TK_int128,
+  TK_Complex,
   TK_auto_type,
   TK_alignas,
   TK_bool,
@@ -495,6 +497,9 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end);
 void tokenize_reset(void);
 void set_memory_file(const char *name, const char *text);
 void convert_pp_number(Token *tok, Node *node);
+// 虚数の定数（1.0i・2.0fi。GNU の拡張）: convert_pp_imag_ok が真のときだけ読み、読んだら convert_pp_imag を真にする
+extern TLS bool convert_pp_imag_ok, convert_pp_imag;
+bool is_pp_number_imag(Token *tok);
 bool is_pp_token_int(Token *tok);
 TokenKind ident_keyword(Token *tok);
 void convert_ucn_ident(Token *tok);
@@ -771,6 +776,7 @@ struct Node {
   bool is_nonlval : 1;
   Type *ty;
   Token *tok; // Representative token
+  CxVal *cx;  // 複素数の演算を書き換えた節の実部・虚部（cc/complex.inc）
 
   DeferStmt *dfr_from;
   DeferStmt *dfr_dest;
@@ -1006,6 +1012,7 @@ struct Type {
   bool is_enum;
   bool is_int_enum;
   bool is_fixed_enum;
+  bool is_complex;   // _Complex（members->ty が要素の型。中は実部・虚部の 2 つのメンバーの構造体。cc/complex.inc）
   QualMask qual;
   Type *origin;
   Type *decl_next; // forward declarations
@@ -1112,6 +1119,11 @@ int64_t bitint_buffer_size(Type *ty);
 int32_t bitfield_footprint(Member *mem);
 void init_ty_lp64(void);
 Type *copy_type(Type *ty);
+// _Complex（2026-12-11。cc/complex.inc）
+Type *complex_type(Type *elem, Token *tok);
+bool cx_lower(Node *node);              // add_type から: 複素数の演算を実部・虚部の式に書き換えたら true
+bool cx_involved(Type *ty);
+Type *cx_common_type(Type *t1, Type *t2);
 Type *pointer_to(Type *base);
 Type *ptr_decay(Type *ty);
 void ptr_convert(Node **node);

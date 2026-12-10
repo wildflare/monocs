@@ -16,7 +16,7 @@ slimcc: $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
 
 $(OBJS): slimcc.h
-parse.o parse.lib.o parse.stage2.o parse.san.o: omp.inc omp_qpu.inc
+parse.o parse.lib.o parse.stage2.o parse.san.o: omp.inc omp_qpu.inc complex.inc
 # qpu_asm.c は lib/qpu/qpu_asm.c（/usr/lib/qpu と共有するアセンブラ）を取り込む
 qpu_asm.o qpu_asm.lib.o qpu_asm.stage2.o qpu_asm.san.o: ../lib/qpu/qpu_asm.c ../lib/qpu/monocs_qpu.h
 

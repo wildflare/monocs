@@ -560,6 +560,9 @@ TokenKind ident_keyword(Token *tok) {
     hashmap_put(&map, "_Noreturn", (void *)TK_Noreturn);
     hashmap_put(&map, "_BitInt", (void *)TK_BitInt);
     hashmap_put(&map, "__int128", (void *)TK_int128);
+    hashmap_put(&map, "_Complex", (void *)TK_Complex);
+    hashmap_put(&map, "__complex__", (void *)TK_Complex);
+    hashmap_put(&map, "__complex", (void *)TK_Complex);
 
     hashmap_put(&map, "__auto_type", (void *)TK_auto_type);
 
@@ -1125,7 +1128,22 @@ bool is_pp_token_int(Token *tok) {
   return convert_pp_int(p, len, NULL);
 }
 
+TLS bool convert_pp_imag_ok, convert_pp_imag;
+
+// 数の字句が虚数の定数（1.0i など）か（16 進の数には i・j がない。p の指数の後ろでも同じ）
+bool is_pp_number_imag(Token *tok) {
+  if (tok->kind != TK_PP_NUM && tok->kind != TK_PP_NUM_PPEV)
+    return false;
+  for (int i = 0; i < tok->len; i++) {
+    char c = tok->loc[i];
+    if (c == 'i' || c == 'I' || c == 'j' || c == 'J')
+      return true;
+  }
+  return false;
+}
+
 void convert_pp_number(Token *tok, Node *node) {
+  convert_pp_imag = false;
   if (tok->kind == TK_CHAR_LIT) {
     if ((uint64_t)tok->ival >> tok->ty->size * 8)
       error_tok(tok, "character too large for literal type");
@@ -1144,6 +1162,11 @@ void convert_pp_number(Token *tok, Node *node) {
   char *end;
   long_double_t val = strtod(p, &end);
   Type *ty;
+  // 虚数の定数（GNU の拡張）: i・I・j・J が f・l の前か後に 1 つ（convert_pp_imag_ok のときだけ）
+  if (*end == 'i' || *end == 'I' || *end == 'j' || *end == 'J') {
+    convert_pp_imag = true;
+    end++;
+  }
   if (*end == 'f' || *end == 'F') {
     val = strtof(p, NULL);
     ty = ty_float;
@@ -1158,8 +1181,14 @@ void convert_pp_number(Token *tok, Node *node) {
     ty = ty_double;
   }
 
+  if (!convert_pp_imag && (*end == 'i' || *end == 'I' || *end == 'j' || *end == 'J')) {
+    convert_pp_imag = true;
+    end++;
+  }
   if (&p[len] != end)
     error_tok(tok, "invalid numeric constant");
+  if (convert_pp_imag && !convert_pp_imag_ok)
+    error_tok(tok, "imaginary constants are not supported here");
 
   node->num.fval = val;
   node->ty = ty;

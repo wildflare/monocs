@@ -18,8 +18,8 @@ cp cc/*.c cc/*.h cc/*.inc "$OUT/cc/"
 mkdir -p "$OUT/lib/qpu"
 cp lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h "$OUT/lib/qpu/"
 cp cc/platform/monocs.c "$OUT/cc/platform/"
-# libgcc の代わり（long double の演算、__clear_cache）
-cp cc/rt/softfp128.c cc/rt/clear_cache.c "$OUT/cc/rt/"
+# libgcc の代わり（long double の演算、複素数の掛け算・割り算、__clear_cache）
+cp cc/rt/softfp128.c cc/rt/complex.c cc/rt/clear_cache.c "$OUT/cc/rt/"
 # FatFs（パッチを当てたもの）
 cp build/fatfs/*.c build/fatfs/*.h "$OUT/build/fatfs/"
 # lwIP（ソースとヘッダー。設定 os/net/port は os と一緒に入る）

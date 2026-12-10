@@ -40,7 +40,8 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
   - （済み、2026-12-10）要因のない割り込み（unknown IRQ source 0）を根本から直した（下の「Wi-Fi の受信をアプリの間はサービスのコアで」）。
   - （済み、2026-12-11）`dup`・`dup2` とループバック（`127.0.0.1`）（下の「dup・dup2 とループバック」）。次は決めていない（下の候補から相談する）。
   - （済み、2026-12-11）アプリの `_Thread_local` 変数（下の「アプリの _Thread_local 変数」。サービスはまだ）。
-  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: `_Complex`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、`iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
+  - （済み、2026-12-11）`_Complex`（下の「_Complex（複素数）」）。
+  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: `<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、`iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
   - （おすすめ。2026-11-14）Linux のプログラムを動かす続き: 実際に使いたい Linux のプログラムを Monocs に置いて動かし、足りないものが出たら足す（ユーザーの方針「Linux で作ったコードをそのまま動かす」。今あるもの・ないものは docs/resume.md の 9 と、下のロードマップの「Linux との互換」）
   - （済み、2026-11-13: 内蔵 Wi-Fi と curl で、HTTP・HTTPS とも取れる。下の案はやめた）インターネットから取る: Pi 5 を中継役（HTTPS を代わりに取る小さなプロキシ）にする案がおすすめ（2026-11-11 に相談。Monocs に TLS を入れるのは大きい）
   - 常駐型のドライバの仕組み（/drivers。下の「ドライバ」。最初の常駐型（音かディスプレイ）を作るときに。センサー・GPIO の部品は /lib のライブラリで作れる）
@@ -248,6 +249,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - [x] 本物の ncurses（2026-12-04。-lncursesw）と GNU nano
 - epoll・timerfd（2026-12-04）
 - [x] dup・dup2・ループバック（2026-12-11）
+- [x] _Complex（2026-12-11）
 - ないもの: fork・exec（設計と合わない）、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6、`<endian.h>` の be32toh など（slimcc に __builtin_bswap がない）
 
 ### 拡張（後回し・見送り）
@@ -758,6 +760,15 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 原因を確かめた（2026-12-10、案 B）: source 0 のときに、コア 3 が EMMC の割り込みを下げうる書き込み（バスを取ったときの sdio_card_irq_signal(false)、外すときの検出の入れ直し）をした最後の時刻との差を数える（wifi.c の wifi_note_spurious、`wifi events` の spurious の行）。実機でアプリの実行中に Pi 5 から ping -i 0.001 を流して 5 回起き、5 回とも offload の間・コア 3 がバスを持っていた・コア 3 が下げてから 1µs 以内（最短 156ns）。仮説どおり: EMMC の線が上がってコア 0 が受け始めたところで、コア 3 が（10ms ごとか送信のために）バスを取って線を下げている。直し方（案 A など）はユーザーに聞く。
   - 直した（2026-12-10、ユーザーと合意（案 A））: offload の間は割り込みコントローラで EMMC を止めたまま（コア 0 に送らない。offload_update）、サービスのコアが回るたびにコントローラの CARD の印を読むだけで見る（sdio_card_irq_raised。wifi_core_poll）。線をコアどうしで取り合わない。代わりに、受信に気づくのはサービスのコアが起きたとき（イベントストリームで約 0.85ms ごと、コア 0 の割り込みの sev）。実機: アプリの実行中に ping -i 0.001 を 100 秒流して spurious 0（前は 120 秒で 5 回）。アプリの実行中の ping の往復の平均は offload off（コア 0 の割り込みで読む）より 0.3〜0.7ms 長い（on 3.1・2.8ms、off 2.3・2.6ms。交互に 25 秒ずつ）。scp で送り続けている間の main の遅れ 最大 0.47µs（前は 0.73〜1.72µs）。
   - 実機: 負荷の中の main の遅れ 最大 7.6ms → 0.73〜1.72µs（スレッドは 0.1〜0.3µs のまま）。シェルが待っているときの scp は前と同じ（送る 1.8〜3.0・受ける 1.8〜3.0MB/s。電波で揺れる）。アプリの ping の往復はどちらのコアでも約 1.0〜1.4ms。compat_dev.sh すべて ok、verify.sh quick（一致）、shell.sh。
+- _Complex（複素数。2026-12-11。ユーザーと合意:「その案でお願いします」）:
+  - コンパイラ（`cc/complex.inc`、parse.c の終わりで取り込む）: `float`・`double`・`long double` の `_Complex`（`__complex__` も。`_Complex` だけは double）を、中では「要素の型の 2 つのメンバー（実部・虚部）の構造体」（type.c の complex_type。Type の is_complex。base は使わない: base はポインタ・配列の印）として持つ。AAPCS64 の HFA と同じ形なので、引数・戻り値・可変長引数・構造体の中の置き方がそのまま GCC と同じ（コード生成は複素数を知らない。中間表現にも手を入れていない）。
+  - 演算は型を決めるとき（type.c の _add_type → cx_lower）に実部・虚部の式に書き換える: `+ - * / == !=`、単項の `- + ~`（`~` は共役。GNU の拡張）。書き換えた節は CxVal（前に動かす式・実部・虚部）を Node の cx に覚え、外側の演算はそれを直接使う（内側の結果の一時変数は局所変数の並びから外す。cx_drop_res）。コード生成には `({ 前の式; r.re = 実部; r.im = 虚部; r; })`。変数でない複素数の式は一時変数に 1 回だけ入れる（副作用は 1 回）。変換（new_cast → cx_convert: 実数・整数・bool との間、精度の違う複素数どうし）、代入（assign_cast）、`?:` の型合わせ（usual_arith_conv → cx_common_type）、複合代入（arith_assign → cx_arith_assign: `p = &左辺; *p = *p 演算 右辺`）、`__real__`・`__imag__`（左辺値なら構造体のメンバー。`__real__ z = 1` が書ける）、`__builtin_complex`（picolibc の CMPLX）、虚数の定数（`2.0i`・`1.5fi`・`1.0iL`。tokenize.c の convert_pp_number が convert_pp_imag_ok のときだけ読む: `#if` などでは誤り）。`__STDC_NO_COMPLEX__` は定義しない。整数の複素数（`_Complex int`）・`_Imaginary`・`z++` はない（`++` は規格でも実数だけ）。
+  - 掛け算・割り算は GCC と同じく、両方が複素数（と実数 ÷ 複素数）なら `__mulsc3`・`__muldc3`・`__multc3`・`__divsc3`・`__divdc3`・`__divtc3`（附属書 G の inf・NaN の扱い）、片方が実数なら成分ごと。関数の外（大域・静的な変数の初期化子）は一時変数を作れないので式だけを覚え、cx_write_const が計算する（複素数どうしの `*`・`/` は long double で計算して丸めるので、GCC（MPC で正しく丸める）と最後の 1 ビットが違いうる）。
+  - 実行時の関数（`cc/rt/complex.c`。slimcc 版のカーネル・セルフホストの RT_SRCS。GCC 版は libgcc）: libgcc（GCC 14）の機械語を逆アセンブルして、手順・定数・積和（fma）の使いどころを合わせた（掛け算は積を別々に丸める、double の割り算は GCC 12 からのずらす手順と積和、float の割り算は double で積和、long double は積和なし）。
+  - picolibc の libm/complex（72 ファイル）も slimcc でコンパイルする（tools/picolibc/build.py の EXCLUDE を空に。third_party は無改造）。OS の表に 69 の関数（`clog10` は GNU の拡張なので API_EXT）と 6 つの実行時の関数。カーネルは GCC 版 1,608 → 1,650KB、slimcc 版 1,835 → 1,915KB。
+  - あわせて直したもの（前からのもの）: 内蔵アセンブラが `.quad -9223372036854775808`（-0.0 の double）で INT64_MIN を符号反転していた（検査付きのコンパイラで見つけた）、tools/slimcc/cmp_s.sh と cc/test-a64/bench.sh が qpu_asm を足した後から動いていなかった。
+  - 確かめる: make cc-test の 8c（gccmatch/complex.c: 81 行が GCC とビットまで同じ。中間表現あり・なし、検査付き）と 8g（cc/test-a64/complex/: rt_test.c で cc/rt/complex.c（GCC・slimcc でコンパイル）が libgcc と 30 万回 × 6 関数で同じ、abi_*.c で GCC と slimcc の呼び合い 4 通り、math.c で glibc の `<complex.h>`）、`sh tools/test/complex/run.sh [KERNEL|hw]`（QEMU・実機。compat_dev.sh の 14: 上の 81 行、cxops.c（* / 20 万回の結果の指紋）、呼び合い、cmath.c（picolibc の関数が glibc と 10 桁で同じ。37 行））。複素数を使わないコードの出力は変わらない（cmp_s.sh）。
+  - 確認（2026-12-11）: make cc-test、verify.sh（全部。セルフホストの一致、gen2、libctest）、QEMU で complex/run.sh（標準・GCC 版）。
 - アプリの _Thread_local 変数（2026-12-11。ユーザーと合意: 「その案でお願いします」。サービスは対象外（要るときに足す））:
   - 置き場所: 各スレッドの TLS（TP からの領域。カーネルの分は os/kernel/tls.c）の、カーネルの分の後ろ。TP からの位置はつなぐとき（cc/memlink.c。`slimcc_link_tls_base(base)` で次の 1 回だけ。負なら前と同じく誤り）に決めて命令に埋め込む（local-exec の :tprel_hi12:・:tprel_lo12_nc: と、ほかのファイルの変数の initial-exec（gottprel）を movz・movk に。GNU ld と同じ）。命令は変わらないので速さは errno と同じ。.tdata（初期値）は配置したメモリの終わりにひな形として置く（中の再配置もそこで解決。つないだ結果の覚え（img cache）の写しにも入る）、.tbss はその後ろの 0。`slimcc_image_tls` で取り出す。境界は 64 バイトまで。
   - カーネル（os/kernel/apptls.c）: `apptls_cur`（カーネルの _Thread_local。そのスレッドが動かしているアプリの TLS）。`apptls_next_base` は今のアプリの終わり（なければカーネルの TLS の大きさ）で、system() の子は親の後ろに積む（写し直さない。TLS を持たない子は親のものを残す）。初期値を写すのは、run.c の run_image（コア 0。終わったら前に戻す）、smp.c の仕事の始め（pthread のスレッド・monocs_core_start。頼んだスレッドの apptls_cur を受け継ぐ）、sched.c の sched_add（交代するスレッドの TLS をアプリの分まで大きく取り、apptls_setup_block）。上限はコアの TLS の領域（1MB）。
@@ -923,7 +934,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - アプリから呼んだコンパイル・リンク（`monocs_cc`・`monocs_ld`）の間は、Ctrl-C とほかのコアの中断を、その 1 回の終わりまで後回しにする（`abort_defer_begin`・`end`、`os/kernel/lock.c`。ロックと同じ深さ）。途中で止めると、コンパイラの状態が壊れて次のコンパイルで例外になった（2026-11-12 に見つけた。前からあった。セルフホストのビルドを Ctrl-C で止めた後、次のビルドでほかのコアが例外・カーネルが停止）。どこで止めても戻るように後始末をそろえるのは確かめきれないので、止めない形にした。Ctrl-C から止まるまで、実機で 0.5〜1.7 秒（QEMU で約 8 秒）。
     - あわせて、コンパイルの入口で前のコンパイルが途中で抜けていたら（コンパイラの中の例外）状態を捨てる（`compile_busy`、`cc/libslimcc.c`）、`codegen_reset` で中間表現の確保も捨てる（`ir_free_all`）。
 - picolibc の slimcc でのビルド（2026-11-05、`make picolibc-slimcc`）: meson が GCC で設定した `build/picolibc` の `compile_commands.json` を読み、コンパイラを `cc/slimcc-monocs` に置き換えてコンパイルし、GCC 版と同じメンバー・同じ順の `libc.a` を作る（`tools/picolibc/build.py`。設定 `picolibc.h` などは GCC のときのもの）。
-  - 複素数の関数（libm/complex の 72 本）は除く（slimcc が `_Complex` に対応していない）。
+  - 複素数の関数（libm/complex の 72 本）は 2026-12-11 まで除いていた（slimcc が `_Complex` に対応していなかった）。今は全部入る。
   - `memcpy`・`memset`・`strlen` などは picolibc のアセンブリ版（NEON を使う .S）を使う。そのため picolibc のビルドにだけ `-D__ARM_NEON=1 -D__ARM_FEATURE_UNALIGNED=1` を渡す（slimcc は `arm_neon.h` の組み込み関数に対応していないので、アプリには定義しない）。QEMU で memcpy は C 版の約 2.2 倍、memset は約 3 倍速く、GCC 版と同じ速さ。
   - 内蔵アセンブラの SIMD: add・sub・addp・cmeq（0 との比較も）・cmhs・cmhi・cmgt・cmge・umaxp・uminp・umax・umin・bsl・bit・bif・shrn・rshrn・dup・ld1・st1（ほかに既存の and・orr・eor・bic・mov・fmov・ldr/str/ldp/stp の q レジスタ）。ccmp・ccmn、マクロのキーワード引数（`name=value`）も足した。GNU as と一致（`cc/test-a64/asm/neon.asm`）。
   - 確認: `tools/picolibc/libctest.c`（printf・strtod・数学関数・文字列・qsort・malloc など 2133 行の出力）が、GCC 版と slimcc 版の picolibc で一致する。

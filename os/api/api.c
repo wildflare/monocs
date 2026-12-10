@@ -4,6 +4,7 @@
 #define _DEFAULT_SOURCE 1
 
 #include <assert.h>
+#include <complex.h>
 #include <ctype.h>
 #include <inttypes.h>
 #include <dirent.h>

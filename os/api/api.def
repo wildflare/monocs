@@ -60,6 +60,12 @@ API(__isnanf) API(__isnand) API(__isnanl) API(__isinff) API(__isinfd) API(__isin
 API(__finitef) API(__finite) API(__finitel)
 API(__fpclassifyf) API(__fpclassifyd) API(__fpclassifyl) API(__signbitf) API(__signbitd)
 API(__issignalingf) API(__issignaling) API(__issignalingl)
+// complex.h（2026-12-11。picolibc の libm/complex。clog10 は picolibc の拡張）
+API(cabs) API(cacos) API(cacosh) API(carg) API(casin) API(casinh) API(catan) API(catanh) API(ccos) API(ccosh) API(cexp) API(cimag) API(clog) API_EXT(clog10) API(conj) API(cpow) API(cproj) API(creal) API(csin) API(csinh) API(csqrt) API(ctan) API(ctanh)
+API(cabsf) API(cacosf) API(cacoshf) API(cargf) API(casinf) API(casinhf) API(catanf) API(catanhf) API(ccosf) API(ccoshf) API(cexpf) API(cimagf) API(clogf) API_EXT(clog10f) API(conjf) API(cpowf) API(cprojf) API(crealf) API(csinf) API(csinhf) API(csqrtf) API(ctanf) API(ctanhf)
+API(cabsl) API(cacosl) API(cacoshl) API(cargl) API(casinl) API(casinhl) API(catanl) API(catanhl) API(ccosl) API(ccoshl) API(cexpl) API(cimagl) API(clogl) API_EXT(clog10l) API(conjl) API(cpowl) API(cprojl) API(creall) API(csinl) API(csinhl) API(csqrtl) API(ctanl) API(ctanhl)
+// 複素数の掛け算・割り算（slimcc・GCC が呼ぶ。slimcc 版のカーネルは cc/rt/complex.c、GCC 版は libgcc）
+API_EXT(__mulsc3) API_EXT(__muldc3) API_EXT(__multc3) API_EXT(__divsc3) API_EXT(__divdc3) API_EXT(__divtc3)
 
 // time.h、sys/time.h
 API(time) API(clock) API(difftime) API_AS(localtime, app_localtime) API_AS(gmtime, app_gmtime) API_AS(mktime, app_mktime)

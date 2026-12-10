@@ -101,8 +101,44 @@ void init_ty_lp64(void) {
 // void * の型（cc1_arena にあるので、type_reset で作り直す）
 TLS static Type *vp;
 
+// _Complex の型（要素の型ごとに 1 つ。2026-12-11）: 実部・虚部の 2 つのメンバーの構造体。
+// AAPCS64 の HFA と同じ形なので、引数・戻り値・可変長引数が GCC と同じになる
+static TLS Type *cx_types[3];
+
+Type *complex_type(Type *elem, Token *tok) {
+  elem = unqual(elem);
+  int k;
+  switch (elem->kind) {
+  case TY_FLOAT:   k = 0; break;
+  case TY_DOUBLE:  k = 1; break;
+  case TY_LDOUBLE: k = 2; break;
+  default:
+    if (tok)
+      error_tok(tok, "_Complex is supported only for float, double and long double");
+    internal_error();
+  }
+  if (cx_types[k])
+    return cx_types[k];
+  Type *ty = new_type(TY_STRUCT, elem->size * 2, elem->align);
+  Member *re = arena_calloc(&cc1_arena, sizeof(Member));
+  Member *im = arena_calloc(&cc1_arena, sizeof(Member));
+  re->ty = elem;
+  im->ty = elem;
+  im->offset = elem->size;
+  im->idx = 1;
+  re->next = im;
+  ty->members = re;   // base は使わない（base はポインタ・配列の印）
+  ty->is_complex = true;
+  return cx_types[k] = ty;
+}
+
+bool cx_involved(Type *ty) {
+  return ty && ty->is_complex;
+}
+
 void type_reset(void) {
   vp = NULL;
+  cx_types[0] = cx_types[1] = cx_types[2] = NULL;
 #ifdef SLIMCC_LIBRARY
 #define X(name, ...) name##_obj = (Type){__VA_ARGS__}, name = &name##_obj;
   BUILTIN_TYPES
@@ -674,8 +710,11 @@ Node *assign_cast(Type *to_ty, Node *expr) {
   } else if (is_compatible(to_ty, expr->ty)) {
     if (to_ty->kind != TY_VOID && to_ty->size >= 0)
       return expr;
-  } else if (is_numeric(to_ty)) {
+  } else if (is_numeric(to_ty) && !cx_involved(expr->ty)) {
     return new_cast(expr, to_ty);
+  } else if ((is_numeric(to_ty) || to_ty->kind == TY_BOOL || to_ty->is_complex) &&
+             (is_numeric(expr->ty) || cx_involved(expr->ty))) {
+    return new_cast(expr, to_ty);   // _Complex との代入（実部だけ・虚部 0）
   }
   error_tok(expr->tok, "invalid assignment");
 }
@@ -863,7 +902,32 @@ static Type *unenum(Type *ty) {
   return ty;
 }
 
+// 片方が _Complex のときの共通の型（要素は大きいほうの浮動小数点の型。整数は要素の型へ）
+Type *cx_common_type(Type *t1, Type *t2) {
+  Type *e1 = t1->is_complex ? t1->members->ty : t1;
+  Type *e2 = t2->is_complex ? t2->members->ty : t2;
+  Type *e;
+  if (!is_flonum(e1))
+    e = e2;
+  else if (!is_flonum(e2))
+    e = e1;
+  else
+    e = e1->size >= e2->size ? e1 : e2;
+  return complex_type(e, NULL);
+}
+
 static Type *usual_arith_conv(Node **lhs, Node **rhs) {
+  add_type(*lhs);
+  add_type(*rhs);
+  if (cx_involved((*lhs)->ty) || cx_involved((*rhs)->ty)) {
+    if (!(cx_involved((*lhs)->ty) || is_numeric((*lhs)->ty)) ||
+        !(cx_involved((*rhs)->ty) || is_numeric((*rhs)->ty)))
+      error_tok((*lhs)->tok, "invalid operands");
+    Type *cty = cx_common_type((*lhs)->ty, (*rhs)->ty);
+    *lhs = new_cast(*lhs, cty);
+    *rhs = new_cast(*rhs, cty);
+    return cty;
+  }
   Type *ty = unenum(unqual(get_common_type(lhs, rhs)));
   cast_if_not(ty, lhs);
   cast_if_not(ty, rhs);
@@ -884,6 +948,8 @@ void _add_type(Node *node) {
   case ND_SUB: {
     add_type(node->m.lhs);
     add_type(node->m.rhs);
+    if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
+      return;
     Node *ptr = node->m.lhs->ty->base ? node->m.lhs
                                       : (node->m.rhs->ty->base ? node->m.rhs : NULL);
     if (ptr)
@@ -896,6 +962,8 @@ void _add_type(Node *node) {
   case ND_DIV:
     add_type(node->m.lhs);
     add_type(node->m.rhs);
+    if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
+      return;
     node->ty = usual_arith_conv(&node->m.lhs, &node->m.rhs);
     return;
   case ND_REM:
@@ -909,6 +977,8 @@ void _add_type(Node *node) {
   case ND_POS:
   case ND_NEG:
     add_type(node->m.lhs);
+    if (cx_involved(node->m.lhs->ty) && cx_lower(node))
+      return;
     if (!is_numeric(node->m.lhs->ty))
       error_tok(node->m.lhs->tok, "invalid operand");
     if (is_integer(node->m.lhs->ty))
@@ -927,6 +997,10 @@ void _add_type(Node *node) {
   case ND_LE:
   case ND_GT:
   case ND_GE:
+    add_type(node->m.lhs);
+    add_type(node->m.rhs);
+    if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
+      return;
     node->ty = ty_eval_int;
     ptr_convert(&node->m.lhs);
     ptr_convert(&node->m.rhs);
@@ -947,6 +1021,9 @@ void _add_type(Node *node) {
     node->ty = ty_eval_int;
     return;
   case ND_BITNOT:
+    add_type(node->m.lhs);
+    if (cx_involved(node->m.lhs->ty) && cx_lower(node))
+      return;
     add_int_type(node->m.lhs);
     int_promotion(&node->m.lhs);
     node->ty = unenum(unqual(node->m.lhs->ty));

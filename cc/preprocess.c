@@ -1863,7 +1863,6 @@ void init_macros(void) {
   define_macro("__STDC_HOSTED__", "1");
   define_macro("__STDC__", "1");
 
-  define_macro("__STDC_NO_COMPLEX__", "1");
 
   define_macro("__C99_MACRO_WITH_VA_ARGS", "1");
   define_macro("__USER_LABEL_PREFIX__", "");

@@ -213,14 +213,14 @@ cc:
 KSLIM          := $(BUILD)/kslim
 KSLIM_CC       := cc/slimcc-monocs
 KSLIM_INC      := -nostdinc -isystem $(SLIMCC)/slimcc_headers/include -isystem $(PICOLIBC)/include
-# libgcc の代わり（long double の演算、__clear_cache。cc/rt/）
-RT_SRCS        := softfp128 clear_cache
+# libgcc の代わり（long double の演算、複素数の掛け算・割り算、__clear_cache。cc/rt/）
+RT_SRCS        := softfp128 complex clear_cache
 KSLIM_OBJS     := $(SRCS_S:%.S=$(KSLIM)/%.o) $(SRCS_C:%.c=$(KSLIM)/%.o) \
                   $(KSLIM)/fatfs/ff.o $(KSLIM)/fatfs/ffunicode.o $(LWIP_SRCS:%=$(KSLIM)/lwip/%.o) \
                   $(SLIMCC_SRCS:%=$(KSLIM)/slimcc/%.o) $(RT_SRCS:%=$(KSLIM)/rt/%.o)
 KSLIM_IMG      := $(KSLIM)/kernel8.img
 SLIMLD         := cc/slimld
-# slimcc でビルドした picolibc（tools/picolibc/build.py。複素数の関数は除く）
+# slimcc でビルドした picolibc（tools/picolibc/build.py）
 KSLIM_LIBC     := $(BUILD)/picolibc-slimcc/libc.a
 
 kernel-slimcc: $(KSLIM_IMG)

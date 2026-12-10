@@ -188,7 +188,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 4.2 使えない・違うもの
 
-- **`_Complex`（複素数）**: 使えない。
+- **`_Complex`（複素数）**: 使える（2026-12-11 から）。`float`・`double`・`long double` の `_Complex`、`<complex.h>`（`I`、`CMPLX`、`cexp`・`csqrt`・`cpow` など 69 の関数。picolibc）、`__real__`・`__imag__`（左辺値にもなる）、`~z`（共役。GNU の拡張）、虚数の定数（`2.0i`・`1.5fi`）。引数・戻り値・可変長引数（`va_arg(ap, double complex)`）の渡し方も、両方が複素数の `*`・`/` の結果（附属書 G の inf・NaN の扱い）も GCC と同じ。整数の複素数（`_Complex int`）と `_Imaginary` はない。大域・静的な変数の初期化子の中の複素数どうしの `*`・`/` は、コンパイラが計算するので、最後の 1 ビットが GCC と違うことがある。
 - **`_Thread_local`**: アプリでは使える（2026-12-11 から。Linux と同じく、どのスレッドも初期値から始まる。pthread・OpenMP・`monocs_core_start` のコアも）。ほかのファイルの変数を `extern _Thread_local` で使うのもよい。1 つのスレッドの TLS は、system() の入れ子の合計で約 900KB まで。境界は 64 バイトまで。**サービス**では使えない（`thread-local variables are not supported here`）。
 - **NEON の組み込み関数（`arm_neon.h`）**: 使えない。インラインアセンブリなら NEON の命令も書ける。
 - **`__int128`**: `_BitInt(128)` として扱う（使えるが、`__SIZEOF_INT128__` は定義されない）。

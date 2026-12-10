@@ -519,7 +519,7 @@ static Expr parse_primary(const char **rest, const char *p) {
     Expr e = parse_primary(rest, p + 1);
     if (e.sym)
       asm_error("cannot negate a symbol");
-    e.val = -e.val;
+    e.val = (int64_t)(0 - (uint64_t)e.val);   // INT64_MIN でも未定義動作にしない
     return e;
   }
   if (*p == '+')

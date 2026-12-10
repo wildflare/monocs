@@ -4,7 +4,7 @@
 # meson が GCC で設定したビルド（build/picolibc）の compile_commands.json を読み、
 # コンパイラを cc/slimcc-monocs に置き換えて、同じソースを同じ設定（picolibc.h など）でコンパイルする。
 # 結果は build/picolibc-slimcc/ に置き、GCC 版の libc.a と同じメンバー・同じ順で libc.a を作る。
-# ただし複素数の関数（libm/complex）は除く（slimcc が _Complex に対応していないため）。
+# 複素数の関数（libm/complex）も含む（2026-12-11 から。slimcc が _Complex に対応した）。
 #
 #   python3 tools/picolibc/build.py [-j N] [-k]
 #     -k: 失敗しても続ける（最後に失敗したファイルの一覧を出す）
@@ -21,8 +21,8 @@ OUT = os.path.join(ROOT, "build/picolibc-slimcc")
 CC = os.path.join(ROOT, "cc/slimcc-monocs")
 GCC_LIB = os.path.join(ROOT, "build/picolibc-install/lib/libc.a")
 
-# 対象外のソース（slimcc が _Complex に対応していない）
-EXCLUDE = ("/libm/complex/",)
+# 対象外のソース（今はない。2026-12-11 までは slimcc が _Complex に対応していない libm/complex）
+EXCLUDE = ()
 
 # picolibc のアセンブリ版（memcpy.S など。NEON を使う）を選ばせるためのマクロ。
 # GCC は Cortex-A53 で定義するが、slimcc は NEON の組み込み関数（arm_neon.h）に対応していないので、

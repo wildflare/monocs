@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 REF=${1:-HEAD}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-git archive "$REF" cc | tar -x -C "$T"
+git archive "$REF" cc lib/qpu | tar -x -C "$T"   # cc/qpu_asm.c が lib/qpu を読む
 make -s -C "$T/cc" slimcc > /dev/null 2>&1 || { echo "cmp_s: $REF の slimcc を作れません"; exit 1; }
 # 組み込みのヘッダーを探すので、cc/ に置いて動かす
 cp "$T/cc/slimcc" cc/.slimcc_ref

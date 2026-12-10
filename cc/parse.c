@@ -240,6 +240,13 @@ static Type *union_decl(Type *ty, int alt_align, int pack_align);
 static Node *postfix(Node *node, Token **rest, Token *tok);
 static Node *funcall(Token **rest, Token *tok, Node *node);
 static Node *unary(Token **rest, Token *tok);
+// _Complex（complex.inc）
+static Node *cx_convert(Node *expr, Type *ty);
+static Node *cx_imag_literal(Node *num);
+static Node *cx_real_imag(Node *e, bool im, Token *tok);
+static Node *cx_builtin_complex(Token **rest, Token *tok);
+static Node *cx_arith_assign(NodeKind kind, Node *lhs, Node *rhs, Token *tok);
+static void cx_write_const(Node *node, char *buf, Type *ty);
 static Node *primary(Token **rest, Token *tok);
 static Node *compound_literal(Token **rest, Token *tok);
 static Node *parse_typedef(Token **rest, Token *tok, Type *basety, VarAttr *attr);
@@ -632,6 +639,9 @@ static bool invalid_cast(Node *node, Type *to) {
 Node *new_cast(Node *expr, Type *ty) {
   add_type(expr);
   ty = unqual(ty);
+
+  if (ty->kind != TY_VOID && (ty->is_complex || cx_involved(expr->ty)))
+    return cx_convert(expr, ty);
 
   if (invalid_cast(expr, ty))
     error_tok(expr->tok, "invalid cast");
@@ -1308,6 +1318,8 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx)
   Type *ty = NULL;
   int32_t counter = 0;
   QualMask qual = 0;
+  bool is_complex = false;
+  Token *complex_tok = NULL;
 
   if (tok->attr_next)
     tyspec_attr(tok, attr, TK_BATTR);
@@ -1395,6 +1407,12 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx)
     case TK_double:   counter += DOUBLE; break;
     case TK_signed:   counter += SIGNED; break;
     case TK_unsigned: counter += UNSIGNED; break;
+    case TK_Complex:
+      if (is_complex)
+        error_tok(tok, "duplicate _Complex");
+      is_complex = true;
+      complex_tok = tok;
+      continue;
     case TK_BitInt:
       counter += BITINT;
       ty = new_bitint(const_expr(&tok, skip_tk(tok, TK_LPAREN)), tok);
@@ -1449,6 +1467,8 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx)
     }
   }
   *rest = tok;
+  if (is_complex && !ty)
+    ty = ty_double;   // _Complex だけは double _Complex（GCC と同じ）
 
   if (chk_storage_class(attr->strg, ctx)) {
     if ((attr->strg & SC_INLINE) > (ctx & SC_INLINE))
@@ -1471,6 +1491,9 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx)
   if (ty->kind == TY_AUTO)
     if (tok->kind != TK_IDENT || tok->next->kind != TK_EQ)
       error_tok(tok, "unsupported form for type inference");
+
+  if (is_complex)
+    ty = complex_type(ty, complex_tok);
 
   return add_qual(qual, ty, tok);
 }
@@ -2571,7 +2594,7 @@ static void initializer3(Token **rest, Token *tok, Initializer *init, Node *expr
     return;
   }
 
-  if (init->ty->kind == TY_STRUCT || init->ty->kind == TY_UNION) {
+  if ((init->ty->kind == TY_STRUCT && !init->ty->is_complex) || init->ty->kind == TY_UNION) {
     if (has_brace) {
       set_init(init, INIT_NONE);
     } else {
@@ -2595,6 +2618,7 @@ static void initializer3(Token **rest, Token *tok, Initializer *init, Node *expr
 
   if (!expr &&
       (tok->kind == TK_PP_NUM || tok->kind == TK_CHAR_LIT) &&
+      !is_pp_number_imag(tok) &&
       (tok->next->kind == TK_COMMA ||
        tok->next->kind == TK_RCURLY ||
        tok->next->kind == TK_SEMI)) {
@@ -2913,6 +2937,11 @@ static void write_gvar_data(Relocation **cur, Initializer *init, char *buf, int 
         }
         return;
       }
+    }
+
+    if (init->ty->is_complex) {
+      cx_write_const(node, buf + offset, init->ty);
+      return;
     }
 
     if (is_integer(init->ty) || init->ty->kind == TY_PTR || init->ty->kind == TY_NULLPTR) {
@@ -4637,6 +4666,10 @@ static Node *atomic_builtin_op(Token **rest, Token *tok, bool return_old) {
 }
 
 static Node *arith_assign(NodeKind kind, Node *lhs, Node *rhs, Token *tok) {
+  add_type(lhs);
+  add_type(rhs);
+  if (cx_involved(lhs->ty) || cx_involved(rhs->ty))
+    return cx_arith_assign(kind, lhs, rhs, tok);
   if (lhs->ty->qual & Q_ATOMIC) {
     Node *node = atomic_op(kind, lhs, rhs, tok, false);
     node->is_nonlval = true;
@@ -4956,6 +4989,10 @@ static bool addsub_overload(Node **lhs, Node **rhs) {
   ptr_convert(lhs);
   ptr_convert(rhs);
 
+  if ((cx_involved((*lhs)->ty) || is_numeric((*lhs)->ty)) &&
+      (cx_involved((*rhs)->ty) || is_numeric((*rhs)->ty)))
+    return true;
+
   if (is_numeric((*lhs)->ty) && is_numeric((*rhs)->ty))
     return true;
 
@@ -5012,6 +5049,10 @@ static Type *sizeof_arg(Token **rest, Token *tok, Node **expr) {
 }
 
 static Node *unary(Token **rest, Token *tok) {
+  if (tok->kind == TK_IDENT && (equal(tok, "__real__") || equal(tok, "__imag__") ||
+                                equal(tok, "__real") || equal(tok, "__imag")))
+    return cx_real_imag(unary(rest, tok->next), tok->loc[2] == 'i', tok);
+
   if (tok->kind == TK_ADD)
     return new_unary(ND_POS, unary(rest, tok->next), tok);
 
@@ -5776,6 +5817,9 @@ static Node *compound_literal(Token **rest, Token *tok) {
 }
 
 static Node *builtin_functions(Token **rest, Token *tok) {
+  if (equal(tok, "__builtin_complex"))
+    return cx_builtin_complex(rest, tok);
+
   if (equal(tok, "__builtin_alloca")) {
     Node *node = assign(&tok, skip_tk(tok->next, TK_LPAREN));
     node = new_unary(ND_ALLOCA, node, tok);
@@ -6092,8 +6136,12 @@ static Node *primary(Token **rest, Token *tok) {
 
   if (tok->kind == TK_PP_NUM || tok->kind == TK_CHAR_LIT) {
     Node *node = new_node(ND_NUM, tok);
+    convert_pp_imag_ok = true;
     convert_pp_number(tok, node);
+    convert_pp_imag_ok = false;
     *rest = tok->next;
+    if (convert_pp_imag)
+      return cx_imag_literal(node);
     return node;
   }
 
@@ -6697,3 +6745,4 @@ Obj *parse(Token *tok) {
 }
 
 #include "omp.inc"
+#include "complex.inc"
