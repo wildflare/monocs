@@ -114,8 +114,8 @@ bool svc_redirect(uint64_t *elr, int why)
     if (cpu_id() != SVC_CORE || !runner_on || !guard_on)
         return false;
     uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
-    if (why == SVC_STUCK && read_sysreg(cntpct_el0) - guard_since < limit)
-        return false;
+    if (why == SVC_STUCK && (svc_lock_busy() || read_sysreg(cntpct_el0) - guard_since < limit))
+        return false;   // ロックを待っている・持っている間は止めない（知らせが届く前に取りに行ったとき）
     guard_why = why;
     guard_pc = *elr;
     *elr = (uint64_t)svc_abort_return;
@@ -133,7 +133,7 @@ void svc_guard_exclude(uint64_t ticks)
 // 知らせる。ロックを持っていて後回しになったときのため、戻るまで毎回知らせる
 void svc_tick(void)
 {
-    if (!runner_on || !guard_on || lock_depth(SVC_CORE) > 0)
+    if (!runner_on || !guard_on || svc_lock_busy())
         return;     // ロックの中の時間は数えない（外したときに時計が進められる）
     uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
     if (read_sysreg(cntpct_el0) - guard_since >= limit)
@@ -145,6 +145,7 @@ static int call_guarded(int i, int kind)
 {
     if (setjmp(guard_jmp)) {
         guard_on = false;
+        svc_lock_forget();
         __asm__ volatile("msr daifclr, #2" ::: "memory");   // 割り込みを止めたところで例外になっていても戻す
         malloc_kernel_reset();      // malloc_kernel_begin の中で止めたときのため、深さを戻す
         malloc_kernel_begin();

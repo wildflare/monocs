@@ -38,18 +38,37 @@ static struct {
 // サービスのコア（コア 3）が OS のロックを待つ・持っていた時間は、サービスの見張り（os/kernel/svc.c）の時計から
 // 外す。SD カードへの書き出しのような重い仕事は、どれだけ長くても止めない（2026-12-04。sftp の書き込みで
 // sshd の 1 回の poll が 3.7 秒になった）。サービスのコアのときだけ測る（コア 0〜2 のロックの速さは変えない）
+// 待っている間も（depth はまだ 0）、見張りは数えない（svc_lock_busy。2026-12-11: コア 0 が SD カードへの書き出しで
+// VFS のロックを 5 秒以上持ち、それを待っていた sshd が止められた）
 static uint64_t svc_lock_since;
+static volatile bool svc_in_lock;
 
 static inline void svc_lock_enter(int me)
 {
-    if (me == SVC_CORE && depth(me) == 0)
+    if (me == SVC_CORE && depth(me) == 0) {
         svc_lock_since = read_sysreg(cntpct_el0);
+        svc_in_lock = true;
+    }
 }
 
 static inline void svc_lock_leave(int me)
 {
-    if (me == SVC_CORE)
+    if (me == SVC_CORE) {
         svc_guard_exclude(read_sysreg(cntpct_el0) - svc_lock_since);
+        svc_in_lock = false;
+    }
+}
+
+// サービスのコアが OS のロックを待っている・持っている（svc.c の見張りが数えない）
+bool svc_lock_busy(void)
+{
+    return svc_in_lock || depth(SVC_CORE) > 0;
+}
+
+// サービスの関数を途中で止めたとき（svc.c。ロックはその前に外してある）
+void svc_lock_forget(void)
+{
+    svc_in_lock = false;
 }
 
 static uint64_t irq_save(void)

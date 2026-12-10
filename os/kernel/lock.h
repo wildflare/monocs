@@ -36,6 +36,8 @@ void abort_defer_end(void);
 
 // このコアが持っているロックの数（重ねて取った分も数える）。0 でなければ中断を待たせる
 int lock_depth(int core);
+bool svc_lock_busy(void);
+void svc_lock_forget(void);
 
 // コア core が持っているロックをすべて外す（同期例外・中断の後始末）
 void lock_release_all(int core);
