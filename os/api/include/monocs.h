@@ -37,9 +37,11 @@ int monocs_tcp_send(int h, const void *buf, int len, int timeout_ms); // 送れ�
 int monocs_tcp_recv(int h, void *buf, int len, int timeout_ms);     // バイト数、0 = 相手が閉じた、-1 = 時間切れ、-2 = エラー
 void monocs_tcp_close(int h);
 // 受け付けた接続が届いた口。USB（ケーブルの先の Pi 5）は信用し、Wi-Fi からのものはパスワードを確かめる、という
-// 使い分けに（services/httpd.c・telnetd.c、monocs_auth.h）。ハンドルが違えば -1
+// 使い分けに（services/httpd.c・telnetd.c、monocs_auth.h）。ハンドルが違えば -1。
+// ループバック（127.0.0.1 と、自分のアドレスあて。この機械の中のプログラムから）は MONOCS_NETIF_USB と同じく信用する
 #define MONOCS_NETIF_USB  0
 #define MONOCS_NETIF_WIFI 1
+#define MONOCS_NETIF_LOOPBACK 2     // monocs_netif_list の lo だけ（monocs_tcp_netif は USB を返す）
 int monocs_tcp_netif(int h);
 int monocs_tcp_peer(int h, char *ip, int *port);   // 相手のアドレス（ip は 16 バイト以上。NULL 可）とポート（NULL 可）。0 で成功
 

@@ -1865,6 +1865,9 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         wifi_offload_for_app(true); // アプリの間は Wi-Fi の受信をサービスのコアで（os/drivers/wifi.c）
     }
     int my_depth = app_depth() + 1;
+    // アプリの dup2 で向けた 0〜2 は、終わったら戻す（Linux で、子のプロセスの dup2 が親に残らないのと同じ。os/fs/vfs.c）
+    int16_t fdmap[3];
+    vfs_fd_console_save(fdmap);
     fault_clear();
     bool debugging = debug_next;
     debug_next = false;
@@ -1879,6 +1882,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     if (debugging)
         debug_session_end(status, result == APP_FAULTED);
     pthread_app_end(my_depth);  // このアプリのスレッドの記録を消す（コアは app_call が止めた）
+    vfs_fd_console_restore(fdmap);
     if (!nested) {
         pmu_app_end();
         wifi_offload_for_app(false);

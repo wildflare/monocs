@@ -57,6 +57,7 @@ static struct klock lock = KLOCK_INIT;
 
 static PipeFd *get(int fd)
 {
+    fd = vfs_fd_slot(fd);   // dup した番号（os/fs/vfs.h）
     if (fd < 0 || fd >= VFS_MAX_FILES || !fds[fd].pipe)
         return nullptr;
     return &fds[fd];

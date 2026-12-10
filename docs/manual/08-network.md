@@ -6,15 +6,17 @@
 |---|---|---|---|
 | USB イーサネット（CDC-ECM、usb0） | 192.168.7.2（固定） | Pi 5 の 192.168.7.1 | 開発（パスワードなし） |
 | 内蔵 Wi-Fi（wlan0） | DHCP（今は 192.168.3.96） | 家の LAN とインターネット | 線なしで使う、外へ出る |
+| ループバック（lo） | 127.0.0.1/8 | Monocs 自身 | 同じ機械の中のプログラムどうし |
 
-- IPv4 だけです（IPv6 はありません）。ループバック（127.0.0.1）もありません。
+- IPv4 だけです（IPv6 はありません）。
+- 127.0.0.1（`localhost`）と、自分のアドレスあては Monocs の中で折り返します（Linux と同じ。2026-12-11 から）。アプリから自分のサービス（`curl http://127.0.0.1/` で httpd など）や、同じアプリのスレッドどうしでつなげます。折り返したものは Monocs の中のプログラムからなので、USB と同じくパスワードを聞きません。
 - 両方つながっているときは、外（インターネット）へは Wi-Fi を使います。
 - 中身は lwIP（TCP/IP の部品）です。状態は `usb`（USB 側と、TCP の接続の一覧）と `wifi status` で見られます。
 - 口・アドレス・経路は `ip addr`・`ip link`・`ip route`（Linux の iproute2 と同じ形。`-br` で短く、`-s` で数も）、
   相手に届くかは `ping HOST`（Linux の iputils と同じ。`-c`・`-i`・`-W`・`-w`・`-s`・`-t`・`-q`。Ctrl-C で止めると数を出す）。
 
 ```sh
-ip -br a                 # usb0  UP  192.168.7.2/24 / wlan0  UP  192.168.3.96/24
+ip -br a                 # lo  UNKNOWN  127.0.0.1/8 / usb0  UP  192.168.7.2/24 / wlan0  UP  192.168.3.96/24
 ip route                 # default via 192.168.3.1 dev wlan0 proto dhcp src 192.168.3.96
 ping -c 3 example.com
 ```
@@ -59,7 +61,7 @@ HTTP/2・TLS 1.3 はありません。
 `sendmsg`・`recvmsg`・`select`・`poll`・`getaddrinfo`・`setsockopt`（`SO_RCVTIMEO` など）・`fcntl(O_NONBLOCK)`。TCP と UDP
 （AF_INET）と、ping のソケット（`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく ICMP の echo を送って応答を
 受ける。`IP_RECVTTL` で TTL も）。
-`bind(INADDR_ANY)` は USB と Wi-Fi の両方から受けます。
+`bind(INADDR_ANY)` は USB・Wi-Fi・ループバック（127.0.0.1）のどれからも受けます。
 
 **epoll・timerfd**（`<sys/epoll.h>`・`<sys/timerfd.h>`。2026-12-04）も Linux と同じ形と値で使えます。epoll はソケット・パイプ・
 timerfd・ほかの epoll・端末を見張れ（ふつうのファイルは EPERM。Linux と同じ）、`EPOLLET`・`EPOLLONESHOT`・`EPOLLRDHUP` も使えます。

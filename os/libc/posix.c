@@ -622,8 +622,8 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
 
 // ---- プロセス（2026-11-20、vim）----
 // Monocs にはプロセスがない（同時に動くアプリは 1 つ。別のプログラムは system()・popen で、アプリの中で入れ子に動く）。
-// fork・exec・dup・wait は、Linux のプログラムがつながるように同じ名前で置き、いつも失敗する（ENOSYS）。pipe は
-// 同じプログラムの中のもの（os/libc/pipe.c）。
+// fork・exec・wait は、Linux のプログラムがつながるように同じ名前で置き、いつも失敗する（ENOSYS）。pipe は
+// 同じプログラムの中のもの（os/libc/pipe.c）。dup・dup2 は os/fs/vfs.c（2026-12-11）。
 // picolibc をプロセスのない機械で使うときの代わりの関数と同じ考え
 pid_t fork(void) { errno = ENOSYS; return -1; }
 pid_t vfork(void) { errno = ENOSYS; return -1; }
@@ -640,8 +640,6 @@ int execve(const char *path, char *const argv[], char *const envp[])
 int execl(const char *path, const char *arg, ...) { (void)path; (void)arg; errno = ENOSYS; return -1; }
 int execlp(const char *file, const char *arg, ...) { (void)file; (void)arg; errno = ENOSYS; return -1; }
 int execle(const char *path, const char *arg, ...) { (void)path; (void)arg; errno = ENOSYS; return -1; }
-int dup(int fd) { (void)fd; errno = ENOSYS; return -1; }
-int dup2(int fd, int fd2) { (void)fd; (void)fd2; errno = ENOSYS; return -1; }
 pid_t wait(int *status) { (void)status; errno = ECHILD; return -1; }   // 子のプロセスはない（Linux と同じ ECHILD）
 pid_t waitpid(pid_t pid, int *status, int options)
 {

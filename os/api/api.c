@@ -42,6 +42,7 @@ char *app_setlocale(int category, const char *name);
 extern char **__argv;       // プログラムの argv（os/libc/posix.c）
 int app_fflush(FILE *f);
 int app_fileno(FILE *f);
+int app_open(const char *path, int flags, ...);
 char *app_nl_langinfo(nl_item item);      // CODESET は glibc と同じ（os/libc/posix.c）    // 標準入力・出力・エラーは 0・1・2（os/libc/posix.c）
     // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
 void app_error(int status, int errnum, const char *format, ...);   // error（os/libc/linuxextra.c）

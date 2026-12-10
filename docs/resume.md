@@ -169,8 +169,8 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 
 ## 9. 次の候補（どれも、始める前にユーザーと相談する）
 
-**次にやる（2026-12-04、ユーザーと決めた）: `dup`・`dup2` とループバック（`127.0.0.1`）**。Linux のプログラムで
-当たりやすく、基本設計を変えずに足せる。その後の候補（当たりやすい順）: アプリの `_Thread_local` 変数、`_Complex`、
+`dup`・`dup2` とループバック（`127.0.0.1`）は 2026-12-11 に済んだ（CLAUDE.md の「dup・dup2 とループバック」）。
+次は決めていない。候補（Linux のプログラムで当たりやすい順）: アプリの `_Thread_local` 変数、`_Complex`、
 `<endian.h>` の `be32toh` など（`__builtin_bswap`）、`iconv`、IPv6・AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519、
 HDMI・音・Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの: fork・exec、ほかのプログラムへのパイプ、
 `&`、共有ライブラリ・dlopen。
@@ -199,7 +199,7 @@ GCC 版の差（今は約 1.5 倍）を縮める。今の位置・測り方（`t
 Linux のプログラムを動かす（2026-11-14 のユーザーの方針「Linux で作ったコードをそのまま動かす」の続き）:
 
 - **おすすめ**: 実際に使いたい Linux のプログラムを Monocs に置いて動かしてみて、足りないもの（`undefined symbol` など）が出たら足す
-- まだないもの: `fork`・`exec`（設計と合わない）、`dup`・`dup2`、IPv6、ループバック（127.0.0.1）、`setitimer`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、ncurses の `newwin`・スクロール、`mmap`・`dlopen`・`iconv`、system() の WIFSIGNALED
+- まだないもの: `fork`・`exec`（設計と合わない）、IPv6、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、ncurses の `newwin`・スクロール、`dlopen`・`iconv`、system() の WIFSIGNALED
 
 そのほか:
 

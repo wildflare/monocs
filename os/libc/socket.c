@@ -12,7 +12,7 @@
 //   - ping のソケット（SOCK_DGRAM の IPPROTO_ICMP。Linux と同じ。2026-11-27）: 中身は os/net/icmp_api.c。bind の
 //     sin_port が ICMP の識別子。送るのは ICMP の頭と中身（識別子とチェックサムはこちらで入れる）
 //   - sendmsg・recvmsg（2026-11-27）: iov を集める・配る。制御の情報は IP_RECVTTL のときの IP_TTL だけ
-// ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト、dup。127.0.0.1（ループバック）もない
+// ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト。ループバック（127.0.0.1）は 2026-12-11 から（os/net/net.c）
 
 #define _DEFAULT_SOURCE
 #include <errno.h>
@@ -85,13 +85,16 @@ static void unlock_table(void)
     sched_nopreempt_end();
 }
 
+// fd は dup した番号でもよい（中身の枠に引く。os/fs/vfs.h の vfs_fd_slot）
 bool socket_is_fd(int fd)
 {
+    fd = vfs_fd_slot(fd);
     return fd >= 0 && fd < VFS_MAX_FILES && sock_at[fd] && socks[sock_at[fd] - 1].used;
 }
 
 static Sock *sock_of(int fd)
 {
+    fd = vfs_fd_slot(fd) & (VFS_MAX_FILES - 1);     // socket_is_fd で確かめた後（範囲の中）
     return &socks[sock_at[fd] - 1];
 }
 
@@ -100,7 +103,8 @@ static Sock *get(int fd)
 {
     if (socket_is_fd(fd))
         return sock_of(fd);
-    errno = (fd >= 0 && fd < 3) || vfs_fd_open(fd) ? ENOTSOCK : EBADF;
+    int t = vfs_fd_slot(fd);
+    errno = (t >= 0 && t < 3) || vfs_fd_open(t) ? ENOTSOCK : EBADF;
     return nullptr;
 }
 
@@ -423,13 +427,15 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
     int port;
     if (!get_in(addr, len, ip, &port))
         return fail(addr && addr->sa_family != AF_INET ? EAFNOSUPPORT : EINVAL);
-    if (!strcmp(ip, "127.0.0.1"))
-        return fail(ECONNREFUSED);  // ループバックはない
     s->h = tcp_api_connect_start(ip, port);
     if (s->h < 0)
         return fail(ENETUNREACH);
     s->state = S_CONNECTING;
     s->so_error = 0;
+    // 待たない形は、いつも「つないでいる途中」（Linux と同じ。ループバックはこの時点でつながっているか断られているが、
+    // 結果は poll・SO_ERROR で知らせる）
+    if (s->nonblock)
+        return fail(EINPROGRESS);
     Wait w = wait_begin(wait_ms(s, 0, true));
     for (;;) {
         update_connecting(s);

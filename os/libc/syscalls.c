@@ -42,6 +42,7 @@ static bool out_null, in_null, err_null, err_to_out;   // /dev/null（捨てる�
 static bool out_rexec, in_rexec, err_rexec;             // ssh の exec の輪（os/kernel/rexec.c。行の土台だけが立てる）
 static char out_buf[REDIR_BUF];
 static int out_len;
+static int out_buf_fd = -1;     // out_buf の中身を書く先（out_fd か、dup2(fd, 1) の fd）
 static char in_buf[REDIR_BUF];
 static int in_len, in_pos;
 // アプリは複数のコアから printf することがある。カーネルのロック（持っている間は Ctrl-C・timeout で止めるのを後回しに
@@ -53,9 +54,42 @@ static struct klock out_lock = KLOCK_INIT;
 
 static void out_flush_locked(void)
 {
-    if (out_len > 0 && out_fd >= 0)
-        write(out_fd, out_buf, (size_t)out_len);
+    int fd = out_buf_fd;
+    int n = out_len;
     out_len = 0;
+    if (n > 0 && fd >= 0)
+        write(fd, out_buf, (size_t)n);
+}
+
+// out_buf にまとめて fd へ書く（OUT_LOCK の中で）
+static void out_buffer_locked(int fd, char c)
+{
+    if (out_len > 0 && out_buf_fd != fd)
+        out_flush_locked();
+    out_buf_fd = fd;
+    out_buf[out_len++] = c;
+    if (out_len == REDIR_BUF)
+        out_flush_locked();
+}
+
+void console_flush_for(int fd)
+{
+    if (out_len == 0 || out_buf_fd != fd)
+        return;
+    OUT_LOCK();
+    if (out_buf_fd == fd)
+        out_flush_locked();
+    OUT_UNLOCK();
+}
+
+void console_fd_changing(int fd)
+{
+    (void)fd;
+    fflush(stdout);
+    fflush(stderr);
+    OUT_LOCK();
+    out_flush_locked();
+    OUT_UNLOCK();
 }
 
 static bool redirected_here(int fd)
@@ -77,9 +111,9 @@ static int screen_putc(char c)
     return (unsigned char)c;
 }
 
-static int stdout_putc(char c, FILE *file)
+// stdout の既定の向け先（シェルのリダイレクト・ssh の exec・画面）
+static int out_default_putc(char c)
 {
-    (void)file;
     if (out_null && svc_owner() <= 0)
         return (unsigned char)c;
     if (!redirected_here(out_fd)) {
@@ -90,19 +124,62 @@ static int stdout_putc(char c, FILE *file)
         return screen_putc(c);
     }
     OUT_LOCK();
-    out_buf[out_len++] = c;
-    if (out_len == REDIR_BUF)
-        out_flush_locked();
+    out_buffer_locked(out_fd, c);
     OUT_UNLOCK();
     return (unsigned char)c;
+}
+
+static int stdout_putc(char c, FILE *file);
+static int err_default_putc(char c);
+
+// dup2 で 0〜2 を向けたとき（os/fs/vfs.c の vfs_fd_map）: 中身 t（0〜2 は既定の向け先、3〜 は枠）へ 1 文字。
+// buffered なら out_buf にまとめる（stdout）
+static int route_putc(int t, char c, bool buffered)
+{
+    if (t == 1)
+        return out_default_putc(c);
+    if (t == 2)
+        return err_default_putc(c);
+    if (t == 0) {
+        if (!console_in_is_file())  // 端末の stdin は書ける（Linux の端末も O_RDWR）
+            return screen_putc(c);
+        return (unsigned char)c;
+    }
+    if (t < 0)
+        return (unsigned char)c;    // 閉じた（Linux なら EBADF。捨てる）
+    if (buffered) {
+        OUT_LOCK();
+        out_buffer_locked(t, c);
+        OUT_UNLOCK();
+    } else {
+        console_flush_for(t);
+        write(t, &c, 1);
+    }
+    return (unsigned char)c;
+}
+
+static int stdout_putc(char c, FILE *file)
+{
+    (void)file;
+    if (vfs_fd_map[1] && svc_owner() <= 0)
+        return route_putc(vfs_fd_slot(1), c, true);
+    return out_default_putc(c);
 }
 
 static int stderr_putc(char c, FILE *file)
 {
     (void)file;
+    if (vfs_fd_map[2] && svc_owner() <= 0)
+        return route_putc(vfs_fd_slot(2), c, false);
+    return err_default_putc(c);
+}
+
+// stderr の既定の向け先
+static int err_default_putc(char c)
+{
     if (svc_owner() <= 0) {
         if (err_to_out)
-            return stdout_putc(c, file);
+            return out_default_putc(c);     // 2>&1 は、そのときの stdout の既定の向け先（後の dup2(f, 1) に従わない）
         if (err_null)
             return (unsigned char)c;
         if (err_fd >= 0) {
@@ -119,21 +196,11 @@ static int stderr_putc(char c, FILE *file)
 
 // 終わりは _FDEV_EOF（picolibc の stdio。EOF（-1）は _FDEV_ERR と同じ値で、読み出しの誤りになる: feof が偽で
 // ferror が真になり、Lua の「lua - < FILE」が「cannot read stdin」で止まった。2026-11-20）
-static int stdin_getc(FILE *file)
+// in_buf を fd から満たして 1 文字
+static int buffered_getc(int fd)
 {
-    (void)file;
-    if (in_null && svc_owner() <= 0)
-        return _FDEV_EOF;
-    if (!redirected_here(in_fd)) {
-        if (in_rexec && svc_owner() <= 0) {
-            int c = rexec_getc();
-            return c < 0 ? _FDEV_EOF : c;
-        }
-        int c = term_getc();    // 端末: termios の行の扱い（既定は 1 行ずつ、エコーあり。os/libc/termios.c）
-        return c < 0 ? _FDEV_EOF : c;
-    }
     if (in_pos == in_len) {
-        ssize_t n = read(in_fd, in_buf, sizeof(in_buf));
+        ssize_t n = read(fd, in_buf, sizeof(in_buf));
         if (n < 0)
             return _FDEV_ERR;
         if (n == 0)
@@ -144,19 +211,65 @@ static int stdin_getc(FILE *file)
     return (unsigned char)in_buf[in_pos++];
 }
 
+static int in_default_getc(void);
+
+static int stdin_getc(FILE *file)
+{
+    (void)file;
+    if (vfs_fd_map[0] && svc_owner() <= 0) {
+        // dup2 で 0 を向けた（os/fs/vfs.c の vfs_fd_map）
+        int t = vfs_fd_slot(0);
+        if (t == 0)
+            return in_default_getc();
+        if (t == 1 || t == 2) {
+            // stdout・stderr の既定の向け先が端末なら、端末から読む（vim の「close(0); dup(2)」）
+            if (t == 1 ? console_out_is_file() : console_err_is_file())
+                return _FDEV_ERR;
+            int c = term_getc();
+            return c < 0 ? _FDEV_EOF : c;
+        }
+        return t < 0 ? _FDEV_ERR : buffered_getc(t);
+    }
+    return in_default_getc();
+}
+
+// stdin の既定の向け先
+static int in_default_getc(void)
+{
+    if (in_null && svc_owner() <= 0)
+        return _FDEV_EOF;
+    if (!redirected_here(in_fd)) {
+        if (in_rexec && svc_owner() <= 0) {
+            int c = rexec_getc();
+            return c < 0 ? _FDEV_EOF : c;
+        }
+        int c = term_getc();    // 端末: termios の行の扱い（既定は 1 行ずつ、エコーあり。os/libc/termios.c）
+        return c < 0 ? _FDEV_EOF : c;
+    }
+    return buffered_getc(in_fd);
+}
+
+// fd は 0〜2 の既定の向け先（os/fs/vfs.c が dup2 の向け先を引いた後。dup2 で向けた枠には来ない）
 int console_write(int fd, const void *buf, size_t count)
 {
     const char *p = buf;
     for (size_t i = 0; i < count; i++)
-        (fd == 1 ? stdout_putc : stderr_putc)(p[i], nullptr);
+        route_putc(fd, p[i], true);
     return (int)count;
 }
 
 int console_read(int fd, void *buf, size_t count)
 {
-    (void)fd;
     if (count == 0)
         return 0;
+    if (fd == 1 || fd == 2) {
+        // stdout・stderr の番号から読む（dup(2) など）: 既定の向け先が端末なら端末から
+        if (fd == 1 ? console_out_is_file() : console_err_is_file()) {
+            errno = EBADF;
+            return -1;
+        }
+        return term_read(buf, (int)(count < 65536 ? count : 65536));
+    }
     if (!(in_null && svc_owner() <= 0) && !redirected_here(in_fd) && in_rexec && svc_owner() <= 0) {
         int c = rexec_getc();       // 届くまで待ち、届いている分をまとめて
         if (c < 0)
@@ -167,7 +280,7 @@ int console_read(int fd, void *buf, size_t count)
     }
     if (!(in_null && svc_owner() <= 0) && !redirected_here(in_fd))
         return term_read(buf, (int)(count < 65536 ? count : 65536));   // 端末: 1 行（ICANON）まとめて
-    int c = stdin_getc(nullptr);
+    int c = in_default_getc();
     if (c == _FDEV_ERR)
         return -1;
     if (c < 0)
@@ -189,6 +302,7 @@ bool console_redirect_out(const char *path, bool append)
     OUT_LOCK();
     out_flush_locked();
     OUT_UNLOCK();
+    vfs_fd_console_clear(1);    // シェルのリダイレクトは、外のアプリの dup2(f, 1) より勝つ（console_redirect_end で戻る）
     if (is_dev_null(path)) {
         out_null = true;
         return true;
@@ -205,6 +319,7 @@ bool console_redirect_out(const char *path, bool append)
 
 bool console_redirect_in(const char *path)
 {
+    vfs_fd_console_clear(0);
     if (is_dev_null(path)) {
         in_null = true;
         return true;
@@ -225,6 +340,7 @@ bool console_redirect_err(const char *path, bool append)
     // 外側（土台。system() を呼んだアプリの 2>&1 など）より、このリダイレクトが勝つ（bash と同じく内側が勝つ）。
     // stderr_putc は err_to_out・err_null・err_fd の順に見るので、前のものを外す（2026-11-20、Lua の main.lua:
     // 2>&1 で動かした lua の中の os.execute の「2> FILE」が、外の 2>&1 に負けて FILE が空だった）
+    vfs_fd_console_clear(2);
     if (!path) {
         err_to_out = true;  // 2>&1
         err_null = false;
@@ -254,6 +370,7 @@ typedef struct {
     bool out_rexec, in_rexec, err_rexec;
     char in_buf[REDIR_BUF];     // 外側が読み込んで、まだ渡していない分
     int in_len, in_pos;
+    int16_t fdmap[3];           // アプリの dup2 で向けた 0〜2（os/fs/vfs.c の vfs_fd_map）
 } Redirect;
 
 #define REDIR_NEST_MAX 8
@@ -276,8 +393,9 @@ bool console_redirect_push(void)
     OUT_UNLOCK();
     Redirect *b = &bases[nbases++];
     *b = (Redirect){out_fd, in_fd, err_fd, out_null, in_null, err_null, err_to_out, out_rexec, in_rexec, err_rexec, {},
-                    in_len, in_pos};
+                    in_len, in_pos, {}};
     memcpy(b->in_buf, in_buf, (size_t)in_len);
+    vfs_fd_console_save(b->fdmap);
     return true;
 }
 
@@ -309,6 +427,7 @@ void console_redirect_end(void)
         memcpy(in_buf, b->in_buf, (size_t)in_len);
     }
     clearerr(stdin);
+    vfs_fd_console_restore(b->fdmap);   // リダイレクトで外した外のアプリの dup2 に戻す
 }
 
 void console_redirect_pop(void)

@@ -27,3 +27,7 @@ bool console_err_is_file(void);
 // fd 0〜2 の read・write（os/fs/vfs.c。stdout・stdin の向け先に従う）
 int console_write(int fd, const void *buf, size_t count);
 int console_read(int fd, void *buf, size_t count);
+// 0〜2 の向け先が変わる前に（dup2・close。os/fs/vfs.c）: まとめていた出力を書き出す
+void console_fd_changing(int fd);
+// fd に直接書く前に（os/fs/vfs.c の write）: その fd へまとめていた出力があれば先に書き出す（順が入れ替わらないように）
+void console_flush_for(int fd);

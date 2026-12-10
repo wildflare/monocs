@@ -54,9 +54,10 @@ void kernel_main(uint64_t boot_el)
            (unsigned long long)timer_freq(), TIMER_HZ);
 
     if (usb_init()) {
-        net_init();
+        net_init(true);
         printf("usb: console (CDC-ACM) and ethernet (CDC-ECM, 192.168.7.2)\n");
     } else {
+        net_init(false);    // ループバック（127.0.0.1）だけ
         printf("usb: not available\n");
     }
 

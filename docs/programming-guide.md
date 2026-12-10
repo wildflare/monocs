@@ -247,7 +247,8 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **文字（UTF-8）**: `wcwidth`、`mbrtowc` `mbrlen` `mbtowc` `mblen` `wcrtomb` `wctomb` `mbstowcs` `wcstombs` `mbsinit`、`MB_CUR_MAX`（4）。Linux の UTF-8 のロケールと同じ（RFC 3629。U+10FFFF より大きいものは誤り）
 - **その他**: `setjmp` `longjmp`、`errno`、`assert`、`strcasestr`、`basename` `dirname`
 - **端末の型（termcap。2026-11-20）**: `tgetent` `tgetflag` `tgetnum` `tgetstr` `tgoto` `tputs` `tparm` `tiparm`（`<termcap.h>`）。端末はどれも xterm と同じに扱い、どの名前でも xterm-256color の値（Pi 5 の ncurses と同じ。文字列は terminfo の形）。環境変数 `TERM` の既定は `xterm-256color`
-- **プロセスの関数（形だけ）**: `fork` `vfork` `execv` `execvp` `execve` `dup` `dup2` はいつも -1（ENOSYS）、`wait` `waitpid` は -1（ECHILD）。Linux のプログラムがつながるように置いてある。別のプログラムは `system`・`popen` で
+- **プロセスの関数（形だけ）**: `fork` `vfork` `execv` `execvp` `execve` はいつも -1（ENOSYS）、`wait` `waitpid` は -1（ECHILD）。Linux のプログラムがつながるように置いてある。別のプログラムは `system`・`popen` で
+- **dup（2026-12-11）**: `dup` `dup2` `dup3`、`fcntl` の `F_DUPFD` `F_DUPFD_CLOEXEC` `F_GETFD` `F_SETFD`。Linux と同じく、dup した fd は読み書きの位置・`O_NONBLOCK` を分け合い、最後の fd を閉じたときに閉じる（ファイル・ソケット・pipe・epoll・timerfd・/dev/null）。`dup2(fd, 1)` で printf も含めて標準出力を向けられ、`saved = dup(1); … dup2(saved, 1)` で戻せる（0・2 も同じ。`close(0); dup(fd)`・`close(0); open(…)` は 0 を返す）。0〜2 の付け替えはアプリの間だけ（Linux で子のプロセスの dup2 が親に残らないのと同じく、終わったらシェルの向け先に戻る。アプリの中の `system()` の子は引き継ぐ）。FD_CLOEXEC は覚えるだけ（exec がない）。Linux と違うところ: dup が残っている間、閉じた元の番号は次の open に使われない（Linux は使う）、その番号への `dup2` は EBUSY、カーネルの中の `fopen` などは 0〜2 を返さない。確かめ: `sh tools/test/dup/run.sh`
 - **pipe（2026-11-21）**: `pipe` `pipe2` は同じプログラムの中の pipe（自分自身・pthread のスレッドの間。poll で待つ間に自分を起こす self-pipe など）。64KB、待つ・`O_NONBLOCK`、書く口がなくなれば読む側は 0（poll は `POLLHUP` だけ）、読む口がなくなれば `EPIPE` と `SIGPIPE`、`fstat` は `S_IFIFO`、`FIONREAD`。ほかのプログラムへはつながらない（プロセスがない。→ 6.4）。128 個まで
 - **fd の数（2026-11-21）**: ファイル・ソケット・pipe で fd 3〜255 を分け合う（`sysconf(_SC_OPEN_MAX)`・`RLIMIT_NOFILE` は 256）。`select` の `fd_set` は Linux と同じ `FD_SETSIZE` 1024（Monocs がアプリに `-DFD_SETSIZE=1024` を渡す。picolibc の既定は 64）
 - **struct tm の `tm_gmtoff`・`tm_zone`（2026-11-21）**: glibc と同じ（`localtime`・`gmtime`・`mktime`・`timegm` が埋める。`gmtime` は 0 と "GMT"）
@@ -274,7 +275,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、`fork` `exec*` `dup` `dup2`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv`、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`・`dup`（形だけ。→ 5.1）、IPv6・Unix ドメインのソケット（→ 11.1）。
+`ualarm`、`fork` `exec*`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv`、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`（形だけ。→ 5.1）、IPv6・Unix ドメインのソケット（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 
@@ -595,13 +596,14 @@ if (h >= 0) {
 - 使えるもの: `socket`（`AF_INET` の `SOCK_STREAM`・`SOCK_DGRAM`、`SOCK_NONBLOCK`）、`bind`・`listen`・`accept`・`accept4`・`connect`・`send`・`recv`・`sendto`・`recvfrom`・`sendmsg`・`recvmsg`（iov を集める・配る。制御の情報は `IP_RECVTTL` の `IP_TTL` だけ）・`shutdown`・`close`、`read`・`write`・`readv`・`writev`、`getsockname`・`getpeername`、`setsockopt`・`getsockopt`（`SO_RCVTIMEO`・`SO_SNDTIMEO` は効く。`SO_ERROR`・`SO_TYPE` を返す。`SO_REUSEADDR`・`TCP_NODELAY` などは受け取るだけ）、`fcntl(F_SETFL, O_NONBLOCK)`・`ioctl(FIONBIO / FIONREAD)`。
 - 名前とアドレス: `getaddrinfo`・`freeaddrinfo`・`gai_strerror`（`ai_socktype` が 0 なら TCP・UDP・RAW の 3 つ。glibc と同じ）、`getnameinfo`（逆引きはせず数字を返す）、`gethostbyname`、`getservbyname`（よく使うサービスだけ）、`inet_pton`・`inet_ntop`・`inet_aton`・`inet_addr`・`inet_ntoa`、`htons` など、`gethostname`（"monocs"）。
 - まとめて待つ: `select`・`pselect`・`poll`。キー入力（fd 0）・ソケット・ファイルをまとめて待てる（待つ間は眠る）。fd 0 は、termios の行の入力（ICANON）でも 1 文字届けば「読める」とする（Linux は行が終わるまで読めない）。
-- ソケットの fd は 16 から（ファイルは 3〜15）。アプリが閉じ忘れたものは、アプリの終わりに閉じる。
-- `bind(INADDR_ANY)` は USB と Wi-Fi のどちらからも受ける（Linux と同じ）。**Wi-Fi の LAN に守りなしで開く**ので、USB からだけ受けたいサーバーは `192.168.7.2` に bind する。
-- 待つ操作は、待たない形（`O_NONBLOCK`・`MSG_DONTWAIT`）なら EAGAIN（connect は EINPROGRESS）。待つ間に SA_RESTART のないシグナルの関数が呼ばれたら EINTR。つながっていない TCP に送ると EPIPE と SIGPIPE（`MSG_NOSIGNAL` がなければ。Linux と同じ）。
+- ソケットの fd はファイルと同じ番号の並び（3〜255。空いているいちばん小さい番号から）。アプリが閉じ忘れたものは、アプリの終わりに閉じる。
+- ループバック（2026-12-11）: `127.0.0.1`（`localhost`）と、自分のアドレス（192.168.7.2・Wi-Fi のアドレス）あては Monocs の中で折り返す（口 `lo`。Linux と同じ）。同じアプリのスレッドどうし、アプリとサービス（`curl http://127.0.0.1/` で httpd など）でつなげる。折り返したもの（この機械の中のプログラムから）は USB と同じく信用する（`monocs_tcp_netif` は `MONOCS_NETIF_USB`。httpd・telnet・ssh はパスワードを聞かない）。QEMU でも使える（USB の機器がないので、口は lo だけ）。確かめ: `sh tools/test/loopback/run.sh`
+- `bind(INADDR_ANY)` は USB と Wi-Fi（とループバック）のどちらからも受ける（Linux と同じ）。**Wi-Fi の LAN に守りなしで開く**ので、USB からだけ受けたいサーバーは `192.168.7.2` に bind する。
+- 待つ操作は、待たない形（`O_NONBLOCK`・`MSG_DONTWAIT`）なら EAGAIN（connect はいつも EINPROGRESS。ループバックでも Linux と同じく、結果は poll と `SO_ERROR` で）。待つ間に SA_RESTART のないシグナルの関数が呼ばれたら EINTR。つながっていない TCP に送ると EPIPE と SIGPIPE（`MSG_NOSIGNAL` がなければ。Linux と同じ）。
 - `alarm` も使える（SIGALRM。ほかのシグナルと同じく、アプリが待っているところで届く）。
 - `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release "0.1"（仮の版）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
 - ping のソケット（2026-11-27）: `socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく、ICMP の頭（`<netinet/ip_icmp.h>` の `struct icmphdr`。type は `ICMP_ECHO` だけ、ほかは EINVAL）と中身を `sendto` で送り、識別子（`bind` の `sin_port`。なければ空いている番号。`getsockname` で見られる）の合う echo の応答を `recvfrom`・`recvmsg` で受け取る（IP の頭は除く）。識別子とチェックサムはソケットが入れる。`IP_TTL` で送る TTL、`IP_RECVTTL` で受けた TTL（`recvmsg` の制御の情報）。例: `/usr/bin/ping.c`。同時に 4 つまで。
-- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、Unix ドメインのソケット、`SOCK_RAW`、マルチキャスト、`dup`・`dup2`、127.0.0.1（ループバック。つなぐと ECONNREFUSED）。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
+- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、Unix ドメインのソケット、`SOCK_RAW`、マルチキャスト。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
 - Monocs のコンパイラ（slimcc）は `__builtin_bswap32` などを知らないので、`<endian.h>` の `be32toh` などは使えない（`htonl` などは Monocs のヘッダーが自分で書いているので使える）。
 - 確かめ方: `sh tools/test/netapi.sh`（相手のいらないもの。実機で Linux と出力を比べる）、`python3 tools/test/sockets/run.py example.com`（Pi 5 を相手に TCP・UDP・select のサーバー・DNS と HTTP）。
 - 使われているポート: 80（HTTP のサービス）、23（telnet のサービス）、22（SSH のサービス。`ssh ユーザー名@アドレス`。USB からはパスワードなし、Wi-Fi からは `passwd` のパスワードか `/root/.ssh/authorized_keys` の公開鍵（ECDSA・RSA））、7（カーネルの TCP エコー）。123（SNTP）は問い合わせる側。

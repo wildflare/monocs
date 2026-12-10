@@ -12,6 +12,8 @@
 # 8. 名前で選ぶ GPIO・I2C・PWM（device/named.c。何もつないでいないとき）
 # 9. libevent（tools/test/event/run.sh: evtest.c が Linux と同じ、evhttp のサーバーに Pi 5 から curl）
 # 10. epoll・timerfd（tools/test/epoll/eptest.c が Linux と同じ、net.sh: SO_REUSEPORT の待ち受けを epoll で）
+# 11. dup・dup2（tools/test/dup/duptest.c が Linux と同じ）
+# 12. ループバック（tools/test/loopback/lotest.c が Linux と同じ。127.0.0.1 の TCP・UDP）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -117,5 +119,14 @@ $N cmd 'cat /tmp/ep_out.txt' > "$T/ep_out.txt"
 if diff "$T/ep_linux.txt" "$T/ep_out.txt" > "$T/d"; then echo "epoll: ok ($(wc -l < "$T/ep_out.txt") 行が Linux と同じ)"
 else echo "epoll: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 sh "$R/tools/test/epoll/net.sh" || fail=1
+# 11. dup（標準入力は /dev/null。出力はリダイレクトせずに受け取る。dup2 で fd 1 を付け替える試験があるため）
+gcc -std=c2x -O1 -o "$T/duptest" "$R/tools/test/dup/duptest.c" && "$T/duptest" < /dev/null > "$T/dup_linux.txt"
+$N push "$R/tools/test/dup/duptest.c" /tmp/duptest.c > /dev/null || fail=1
+$N --timeout 300 cmd 'cd /tmp; cc -o duptest duptest.c && ./duptest < /dev/null > dup_out.txt' > /dev/null 2>&1
+$N cmd 'cat /tmp/dup_out.txt' | tr -d '\r' > "$T/dup_out.txt"
+if diff "$T/dup_linux.txt" "$T/dup_out.txt" > "$T/d"; then echo "dup: ok ($(wc -l < "$T/dup_out.txt") 行が Linux と同じ)"
+else echo "dup: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 12. ループバック
+sh "$R/tools/test/loopback/run.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

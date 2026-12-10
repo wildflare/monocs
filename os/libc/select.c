@@ -32,6 +32,14 @@ typedef struct {
 static Ready check(int fd)
 {
     Ready r = {0};
+    fd = vfs_fd_slot(fd);   // dup した番号は中身の枠に（0〜2 はコンソールの既定の向け先。os/fs/vfs.h）
+    if (fd >= 0 && fd < 3) {
+        if (fd == 0)
+            r.rd = term_input_ready();
+        else
+            r.wr = true;
+        return r;
+    }
     if (socket_ready(fd, &r.rd, &r.wr, &r.err, &r.hup))
         return r;
     if (epoll_fd_ready(fd, &r.rd))      // epoll・timerfd（os/libc/epoll.c）。書けない

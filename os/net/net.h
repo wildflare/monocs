@@ -8,8 +8,8 @@
 #define NET_NETMASK     255, 255, 255, 0
 #define NET_MAC_ADDR    { 0x02, 0x6E, 0x65, 0x77, 0x6F, 0x02 }
 
-// lwIP を初期化する（起動時にコア 0 で 1 回）
-void net_init(void);
+// lwIP を初期化する（起動時にコア 0 で 1 回）。usb が偽なら、口はループバック（lo）だけ
+void net_init(bool usb);
 // 受け取ったイーサネットのフレームを処理する（USB の割り込みから。USB のロックの外）
 void net_input(const uint8_t *frame, uint32_t len);
 // lwIP のタイマーを進める（タイマー割り込みから）

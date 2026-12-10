@@ -6,8 +6,8 @@
 #define MONOCS_NETIF_MAX  4
 
 typedef struct {
-    char name[16];              // Linux と同じ名前: "usb0"（USB イーサネット）、"wlan0"（内蔵 Wi-Fi）
-    int kind;                   // MONOCS_NETIF_USB・MONOCS_NETIF_WIFI（monocs.h）
+    char name[16];              // Linux と同じ名前: "lo"（ループバック）、"usb0"（USB イーサネット）、"wlan0"（内蔵 Wi-Fi）
+    int kind;                   // MONOCS_NETIF_LOOPBACK・MONOCS_NETIF_USB・MONOCS_NETIF_WIFI（monocs.h）
     uint8_t mac[6];
     int mtu;
     bool up;                    // 使える（管理の上で UP）

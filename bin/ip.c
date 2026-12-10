@@ -1,7 +1,8 @@
 // ip: ネットワークの口・アドレス・経路を見る（Linux の iproute2 の ip と同じ書き方と出力の形。2026-11-27）
 //   ip [-s] [-br] [-4] addr|link|route [show] [dev NAME]
-// 口は usb0（USB イーサネット。192.168.7.2）と wlan0（内蔵 Wi-Fi。DHCP）。中身は OS の monocs_netif_list。
-// Linux と違うところ: lo（ループバック）はない（Monocs には 127.0.0.1 がない）、マルチキャストを使わないので MULTICAST の
+// 口は lo（ループバック。127.0.0.1。2026-12-11）、usb0（USB イーサネット。192.168.7.2）と wlan0（内蔵 Wi-Fi。DHCP）。
+// 中身は OS の monocs_netif_list。
+// Linux と違うところ: マルチキャストを使わないので MULTICAST の
 // 印はない、qdisc・group・qlen と DHCP の残り時間（valid_lft）は出さない、IPv6 はない。アドレス・経路を変える
 // （add・del・set）ことはできない
 #include <monocs.h>
@@ -30,8 +31,17 @@ static const char *ip_str(uint32_t a, char *buf)
     return inet_ntop(AF_INET, &in, buf, 16);
 }
 
+static bool is_lo(const monocs_netif *f)
+{
+    return f->kind == MONOCS_NETIF_LOOPBACK;
+}
+
 static const char *flags_str(const monocs_netif *f, char *buf, size_t size)
 {
+    if (is_lo(f)) {
+        snprintf(buf, size, "<LOOPBACK%s>", f->up ? ",UP,LOWER_UP" : "");
+        return buf;
+    }
     snprintf(buf, size, "<%sBROADCAST%s%s>", f->up && !f->link ? "NO-CARRIER," : "", f->up ? ",UP" : "",
              f->up && f->link ? ",LOWER_UP" : "");
     return buf;
@@ -39,6 +49,8 @@ static const char *flags_str(const monocs_netif *f, char *buf, size_t size)
 
 static const char *state_str(const monocs_netif *f)
 {
+    if (is_lo(f))
+        return "UNKNOWN";   // Linux の lo と同じ
     return f->up && f->link ? "UP" : "DOWN";
 }
 
@@ -75,7 +87,10 @@ static void show_link_line(int idx, const monocs_netif *f)
         return;
     }
     printf("%d: %s: %s mtu %d state %s\n", idx, f->name, flags_str(f, fl, sizeof fl), f->mtu, state_str(f));
-    printf("    link/ether %s brd ff:ff:ff:ff:ff:ff\n", mac);
+    if (is_lo(f))
+        printf("    link/loopback %s brd 00:00:00:00:00:00\n", mac);
+    else
+        printf("    link/ether %s brd ff:ff:ff:ff:ff:ff\n", mac);
 }
 
 static void show_stats(const monocs_netif *f)
@@ -121,7 +136,9 @@ static int cmd_addr(const char *dev)
             continue;
         }
         show_link_line(i + 1, f);
-        if (f->addr) {
+        if (f->addr && is_lo(f)) {
+            printf("    inet %s/%d scope host %s\n", ip_str(f->addr, a), plen, f->name);
+        } else if (f->addr) {
             uint32_t brd = f->addr | ~f->netmask;
             printf("    inet %s/%d brd %s scope global %s%s\n", ip_str(f->addr, a), plen, ip_str(brd, b),
                    f->dhcp ? "dynamic " : "", f->name);
@@ -143,8 +160,8 @@ static int cmd_route(const char *dev)
     }
     for (int i = 0; i < nifs; i++) {
         const monocs_netif *f = &ifs[i];
-        if (!match(f, dev) || !f->addr || !f->up || !f->link)
-            continue;
+        if (!match(f, dev) || !f->addr || !f->up || !f->link || is_lo(f))
+            continue;   // lo の経路は Linux でも main の表に出ない
         printf("%s/%d dev %s proto kernel scope link src %s \n", ip_str(f->addr & f->netmask, a),
                prefix_len(f->netmask), f->name, ip_str(f->addr, b));
     }
@@ -156,7 +173,7 @@ static void usage(FILE *out)
     fprintf(out, "Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\n"
                  "where  OBJECT := { address | link | route }\n"
                  "       OPTIONS := { -s[tatistics] | -br[ief] | -4 }\n"
-                 "(Monocs: show only; the interfaces are usb0 and wlan0)\n");
+                 "(Monocs: show only; the interfaces are lo, usb0 and wlan0)\n");
 }
 
 // iproute2 と同じく、短く書いてもよい（a・addr・l・r・ro など）

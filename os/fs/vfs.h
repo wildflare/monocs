@@ -17,6 +17,27 @@ int vfs_fd_take_socket(void);
 void vfs_fd_put_socket(int fd);
 bool vfs_fd_open(int fd);   // 開いているファイルの fd か（select・poll）
 
+// dup・dup2（2026-12-11）: fd の番号と中身（開いたファイルの記述。Linux の open file description）を分ける。
+// 中身はそれを作った番号の枠（files[]・socket・pipe・epoll の表の番号）に置いたままにし、dup した番号は
+// vfs_fd_map でその枠を指す。番号 n の値: 0 = 自分の枠（n）、-1 = 閉じた（0〜2 だけ）、t + 1 = 中身 t
+// （0〜2 はコンソールの既定の向け先、3〜 はほかの番号の枠）。枠に中身がある番号は vfs_fd_map が 0 なので、
+// 中身の枠の番号を引き直しても同じ枠になる（各モジュールの「fd から中身を引く関数」が vfs_fd_slot で引く）。
+// 0〜2 の dup2 は、アプリの間だけ（終わったら戻す）。サービス（コア 3）の 0〜2 はいつもコンソール
+extern int16_t vfs_fd_map[VFS_MAX_FILES];
+int vfs_fd_slot_slow(int fd);
+// 番号 fd の中身の枠（0〜2 はコンソールの既定の向け先）。閉じた番号は -1。範囲の外はそのまま
+static inline int vfs_fd_slot(int fd)
+{
+    if ((unsigned)fd >= VFS_MAX_FILES || !vfs_fd_map[fd])
+        return fd;
+    return vfs_fd_slot_slow(fd);
+}
+// アプリの始め・終わり、シェルのリダイレクトの入れ子（os/slimcc/run.c、os/libc/syscalls.c）: 0〜2 の向け先を
+// 覚える・戻す。clear はシェルのリダイレクトが 0〜2 の dup2 より勝つとき（覚えたほうが中身を持つので、数を減らさない）
+void vfs_fd_console_save(int16_t saved[3]);
+void vfs_fd_console_restore(const int16_t saved[3]);
+void vfs_fd_console_clear(int fd);
+
 // SD カードの FAT ボリュームをマウントする。成功すると true
 bool vfs_init(void);
 

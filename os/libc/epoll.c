@@ -76,8 +76,16 @@ static int fail(int e)
     return -1;
 }
 
+// io_gen の番号（dup した番号は中身の枠。os/fs/vfs.h）
+static int gen_ix(int fd)
+{
+    fd = vfs_fd_slot(fd);
+    return fd >= 0 && fd < VFS_MAX_FILES ? fd : 0;
+}
+
 static Obj *obj_locked(int fd)
 {
+    fd = vfs_fd_slot(fd);
     if (fd < 0 || fd >= VFS_MAX_FILES || !obj_at[fd])
         return nullptr;
     Obj *o = &objs[obj_at[fd] - 1];
@@ -86,11 +94,13 @@ static Obj *obj_locked(int fd)
 
 bool epoll_is_fd(int fd)
 {
+    fd = vfs_fd_slot(fd);
     return fd >= 0 && fd < VFS_MAX_FILES && obj_at[fd] && objs[obj_at[fd] - 1].kind;
 }
 
 void epoll_note_io(int fd)
 {
+    fd = vfs_fd_slot(fd);
     if (fd >= 0 && fd < VFS_MAX_FILES)
         io_gen[fd]++;
 }
@@ -319,12 +329,12 @@ ssize_t epoll_fd_read(int fd, void *buf, size_t len)
             o->expired = 0;
             klock_release(&lock);
             memcpy(buf, &v, sizeof v);
-            io_gen[fd]++;
+            io_gen[gen_ix(fd)]++;
             return sizeof v;
         }
         bool nb = o->nonblock;
         klock_release(&lock);
-        io_gen[fd]++;
+        io_gen[gen_ix(fd)]++;
         if (nb)
             return fail(EAGAIN);
         cpu_wait();
@@ -369,7 +379,8 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
     if (op != EPOLL_CTL_DEL && !ev)
         return fail(EFAULT);
     // 見張れる fd か（ふつうのファイルは EPERM。Linux と同じ）
-    bool special = socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || (fd >= 0 && fd < 3);
+    int t = vfs_fd_slot(fd);
+    bool special = socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || (t >= 0 && t < 3);
     if (!special)
         return fail(fd >= 0 && fd < VFS_MAX_FILES && vfs_fd_open(fd) ? EPERM : EBADF);
     klock_acquire(&lock);
@@ -415,7 +426,7 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
             o->items = n;
             o->cap = ncap;
         }
-        o->items[o->n++] = (Item){.fd = fd, .events = ev->events, .data = ev->data, .gen = io_gen[fd] - 1};
+        o->items[o->n++] = (Item){.fd = fd, .events = ev->events, .data = ev->data, .gen = io_gen[gen_ix(fd)] - 1};
         break;
     }
     case EPOLL_CTL_MOD:
@@ -423,7 +434,7 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
             r = ENOENT;
             break;
         }
-        o->items[at] = (Item){.fd = fd, .events = ev->events, .data = ev->data, .gen = io_gen[fd] - 1};
+        o->items[at] = (Item){.fd = fd, .events = ev->events, .data = ev->data, .gen = io_gen[gen_ix(fd)] - 1};
         break;
     case EPOLL_CTL_DEL:
         if (at < 0) {
@@ -502,7 +513,7 @@ static int collect(Obj *o, struct epoll_event *events, int max)
         uint32_t arr = 0;
         if (it->events & EPOLLET) {
             arr = arrivals(it->fd);
-            if (io_gen[it->fd] == it->gen && arr == it->arr)
+            if (io_gen[gen_ix(it->fd)] == it->gen && arr == it->arr)
                 give = now & ~it->last;     // 何も届かず読み書きもしていなければ、新しく用意できたものだけ
             it->last = now;
         }
@@ -510,7 +521,7 @@ static int collect(Obj *o, struct epoll_event *events, int max)
             continue;
         if (it->events & EPOLLET) {
             give = now;                     // 知らせるときは、今の様子を全部（Linux と同じ）
-            it->gen = io_gen[it->fd];
+            it->gen = io_gen[gen_ix(it->fd)];
             it->arr = arr;
         }
         events[got].events = give;

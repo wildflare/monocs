@@ -41,6 +41,10 @@
 #define IP_FRAG                 1
 #define LWIP_SINGLE_NETIF       0       // USB イーサネットと内蔵 Wi-Fi
 #define SO_REUSE                1       // 待ち受けを SOF_REUSEADDR にする（TIME_WAIT の接続があっても同じポートで）
+// ループバック（2026-12-11）: 口 lo（127.0.0.1/8）と、自分のアドレス（192.168.7.2・Wi-Fi）あてを自分の中で折り返す。
+// 折り返すパケットは待ち行列に入り、os/net/net.c の net_unlock がいちばん外のロックを外す前に渡す（netif_poll）。
+// LWIP_HAVE_LOOPIF は LWIP_NETIF_LOOPBACK && !LWIP_SINGLE_NETIF で 1 になる
+#define LWIP_NETIF_LOOPBACK     1
 
 // TCP（USB の上なので、窓と送信バッファを大きめにする）
 #define TCP_MSS                 1460

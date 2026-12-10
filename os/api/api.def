@@ -66,7 +66,7 @@ API(time) API(clock) API(difftime) API_AS(localtime, app_localtime) API_AS(gmtim
 API(strftime) API(gettimeofday) API_AS(localtime_r, app_localtime_r) API_AS(gmtime_r, app_gmtime_r)
 
 // unistd.h、fcntl.h、sys/stat.h、dirent.h（VFS）
-API(open) API(close) API(read) API(write) API(lseek) API(unlink) API(rmdir)
+API_AS(open, app_open) API(close) API(read) API(write) API(lseek) API(unlink) API(rmdir)
 API(mkdir) API(chdir) API(fchdir) API(getcwd) API(stat) API(fstat) API(isatty)
 API(opendir) API(readdir) API(closedir) API(rewinddir) API(telldir) API(seekdir)
 
@@ -137,7 +137,7 @@ API_EXT(mmap) API_EXT(munmap) API_EXT(msync) API_EXT(mprotect) API_EXT(madvise) 
 API_EXT(tgetent) API_EXT(tgetflag) API_EXT(tgetnum) API_EXT(tgetstr) API_EXT(tgoto) API_EXT(tputs) API_EXT(tparm)
 API_EXT(tiparm) API_EXT(PC) API_EXT(UP) API_EXT(BC) API_EXT(ospeed)
 // プロセス（いつも失敗。os/libc/posix.c）、umask・グループ・setitimer（os/libc/signal.c）、environ（2026-11-20、vim）
-API(fork) API(vfork) API(execv) API(execvp) API(execve) API(pipe) API_EXT(pipe2) API(dup) API(dup2)
+API(fork) API(vfork) API(execv) API(execvp) API(execve) API(pipe) API_EXT(pipe2) API(dup) API(dup2) API_EXT(dup3)
 API_EXT(wait) API_EXT(waitpid) API(umask) API_EXT(getgrgid) API_EXT(getgrnam) API(setitimer) API(getitimer)
 API_EXT(environ) API_AS(_exit, _Exit)
 // getrandom・口の名前と番号・syslog（os/libc/linuxextra.c。2026-12-04、libevent）

@@ -29,10 +29,10 @@
 
 | 分野 | ないもの |
 |---|---|
-| プロセス | `fork`・`exec`・`dup`・`dup2`（関数はあるが ENOSYS を返す）、`&`、ほかのプログラムとのパイプの同時実行 |
+| プロセス | `fork`・`exec`（関数はあるが ENOSYS を返す）、`&`、ほかのプログラムとのパイプの同時実行 |
 | 言語 | C++、`long double` の一部、複素数（`_Complex`）、アプリで定義する `_Thread_local` の変数、`__builtin_bswap`（`<endian.h>` の `be32toh` など） |
 | ライブラリ | `dlopen`（いつも NULL）、`iconv`、ncurses の panel・menu・form（ncurses 本体は `-lncursesw`） |
-| ネットワーク | IPv6、ループバック、マルチキャスト、TLS 1.3・HTTP/2、mDNS |
+| ネットワーク | IPv6、マルチキャスト、TLS 1.3・HTTP/2、mDNS |
 | SSH | Ed25519 の鍵、ポートの転送 |
 | 機械 | HDMI の画面、USB キーボード、Bluetooth、音、GPIO の割り込み |
 | ファイル | シンボリックリンク、パーミッション、ext4 など FAT32 以外 |
