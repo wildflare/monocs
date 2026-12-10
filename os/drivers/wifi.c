@@ -675,11 +675,17 @@ static void flush_tx(void);
 // 受信の仕事をサービスのコア（コア 3）でする（2026-12-03。ユーザーと合意）。コア 0 はアプリの main と割り込みを
 // 受け持つので、チップからの読み出し（SDIO）と lwIP の処理を割り込みの中でしていると、通信が多いときに main が
 // 数 ms 止まった（tools/timing/latency.c で、Pi 5 から scp で送り続けると最大 7.6ms）。offload の間は:
-//   - コア 0 の Wi-Fi の割り込みは、割り込みコントローラで EMMC を止めて rx_kick を立てるだけ（irq.c が sev する）
+//   - EMMC の割り込みはコア 0 に送らない（割り込みコントローラで止めたまま）。サービスのコアが回るたびに
+//     コントローラの CARD の印を見て気づく（2026-12-10、ユーザーと合意（案 A））。前はコア 0 の割り込みが EMMC を
+//     止めて rx_kick を立てていたが、コア 0 が受け始めたところでサービスのコアがバスを取って線を下げると、要因の
+//     ない割り込み（irq.c の source 0）になった（実機で、起きた 5 回とも、コア 3 が下げてから 1µs 以内）。
+//     気づくのは、サービスのコアが起きたとき（タイマーのイベントストリームで約 0.85ms ごと、コア 0 の割り込みの
+//     sev）なので、受信に気づくのが最大 約 0.85ms 遅れうる
 //   - コア 0 の 10ms ごとのタイマー（wifi_net_poll）は何もしない
 //   - lwIP からの送信（wifi_send_eth）は待ち行列に入れて sev するだけ（コア 0 の割り込みの中の TCP の再送などで
 //     SDIO を使わないように）。ほかのコアのシェルのコマンド（wifi_ioctl など）は今までどおり自分で使う
-//   - サービスのコアが、rx_kick・10ms ごと・送る待ちがあるときに読み・送り、EMMC の割り込みを入れ直す
+//   - サービスのコアが、CARD の印・rx_kick（offload に切り替わる前に届いた割り込み）・10ms ごと・送る待ちが
+//     あるときに読み・送る
 // サービスがない（コア 3 がアプリに渡されている）ときは、今までどおりコア 0 でする
 static atomic_bool offload;
 static atomic_bool offload_allowed = true;  // wifi offload on・off（シェル。比べる用）
@@ -1685,7 +1691,8 @@ void wifi_handle_irq(void)
         return;
     }
     if (atomic_load_explicit(&offload, memory_order_relaxed)) {
-        sdio_card_irq_gate(false);      // サービスのコアが読んで入れ直す（wifi_core_poll）
+        // offload に切り替わる直前に上がったもの（offload の間はコア 0 に送らない）。サービスのコアが読む
+        sdio_card_irq_gate(false);
         atomic_store_explicit(&rx_kick, true, memory_order_release);
         return;                         // 起こすのは irq.c の sev
     }
@@ -1720,8 +1727,8 @@ static void offload_update(void)
         atomic_store_explicit(&bus_owner, -1, memory_order_release);
         klog_printf("wifi: the service core stopped while using the bus; released it");
     }
-    if (!on && info.running && info.irq_mode)
-        sdio_card_irq_gate(true);   // 止めたまま返さない（この後はコア 0 の割り込みが読む）
+    if (info.running && info.irq_mode)
+        sdio_card_irq_gate(!on);    // offload の間はコア 0 に送らない（サービスのコアが CARD の印を見る）
 }
 
 void wifi_set_offload(bool on)
@@ -1763,7 +1770,8 @@ bool wifi_core_poll(void)
     if (!info.running || !atomic_load_explicit(&offload, memory_order_relaxed))
         return false;
     uint64_t now = timer_count();
-    bool kick = atomic_load_explicit(&rx_kick, memory_order_acquire);
+    bool kick = atomic_load_explicit(&rx_kick, memory_order_acquire) ||
+                (info.irq_mode && sdio_card_irq_raised());
     bool due = now >= core_next_poll;
     bool tx = atomic_load(&txq_tail) != atomic_load(&txq_head);
     if (!kick && !due && !tx)
@@ -1792,9 +1800,7 @@ bool wifi_core_poll(void)
             sdio_card_irq_off();
         }
     }
-    bus_unlock();   // 届いていれば読み、コントローラに割り込みを上げさせる（bus_release）
-    if (info.irq_mode)
-        sdio_card_irq_gate(true);
+    bus_unlock();   // 届いていれば読み、コントローラに CARD の印を立てさせる（bus_release）
     if (info.rx_frames != before) {
         irq_wake_core0();   // 届いたものを待っているアプリ（コア 0 は wfi で眠っている）を起こす
         work = true;

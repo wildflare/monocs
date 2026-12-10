@@ -21,6 +21,7 @@ bool sdio_card_irq_setup(void);         // チップの側（CCCR）で、機能
 void sdio_card_irq_signal(bool on);     // コントローラが割り込みを上げるか（EMMC の IRPT_EN の CARD）
 void sdio_card_irq_off(void);            // 割り込みコントローラでも止める（上がり続けるとき）
 void sdio_card_irq_gate(bool on);        // 割り込みコントローラの EMMC だけを止める・入れる
+bool sdio_card_irq_raised(void);        // コントローラの CARD の印を読むだけ（offload の間の見回り）
 bool sdio_card_irq_pending(void);       // 今、チップが割り込みを上げているか（EMMC の INTERRUPT の CARD）
 
 // 時間の内訳（2026-11-22。Wi-Fi を速くするために測る。シェルの wifi perf）。時間は timer_count（CNTPCT）のカウント

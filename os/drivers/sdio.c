@@ -467,6 +467,14 @@ bool sdio_card_irq_pending(void)
     return (mmio_read32(EMMC_INTERRUPT) & INT_CARD) != 0;
 }
 
+// チップが割り込みを上げていると、コントローラが印を立てているか（読むだけ。検出を入れ直さない）。受信の仕事を
+// サービスのコアでする間（os/drivers/wifi.c の offload）は、割り込みコントローラで EMMC を止めたまま、これを見て
+// 気づく（2026-12-10）
+bool sdio_card_irq_raised(void)
+{
+    return (mmio_read32(EMMC_INTERRUPT) & INT_CARD) != 0;
+}
+
 const char *sdio_error(void)
 {
     return init_error;
