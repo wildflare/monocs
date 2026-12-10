@@ -17,7 +17,7 @@ Monocs（Raspberry Pi Zero 2 W の、C で書いたシンプルなベアメタ�
 7. **Ctrl-C でアプリは止まり、シェルに戻る**（curses の `raw()` の間と、termios で `ISIG` を外した間は、Ctrl-C はキーとして届き、Ctrl-\ で止まる。`signal(SIGINT, 関数)` を登録すると、Ctrl-C で止まらずにその関数が呼ばれる（→ 6.5）。Ctrl-\ はいつも止める）。Ctrl-C で止まったときは、`atexit` で登録した関数は呼ばれない。
 8. **アプリが終わると、OS が後始末をする**: 開いたファイル・TCP/UDP の接続は閉じ、malloc したメモリ（free しなかった分も）はまとめて捨てる。static の変数は、次に動かすときは初期値から始まる。
 9. **static・グローバルの変数は `-fno-common`**。`int x;` を 2 つのファイルに書くと、リンクでエラーになる（GCC 10 以降と同じ）。
-10. **アプリは `_Thread_local` の変数を定義できない**（リンクでエラー）。errno などの C ライブラリの状態は、OS がコアごとに持っている。
+10. **`_Thread_local`（`thread_local`・`__thread`）の変数は、アプリなら使える**（2026-12-11 から。スレッドごとに別の値、初期値から）。サービスでは使えない（つなぐときに誤り）。errno などの C ライブラリの状態は、OS がスレッドごとに持っている。
 11. **ファイルシステムは FAT32**（SD カード）。大文字と小文字を区別しない、パーミッションも所有者もない、同時に開けるファイルは、ソケット・パイプと合わせて 253 個（fd 3〜255）。書き込みは最大約 1 秒遅れて SD カードに書かれる（その間に電源が切れると失われる）。
 12. **時計（RTC）がない**。日時は Pi 5 から合わせてもらう（SNTP のサービス、または nos.py がつなぐたびに送る）。合うまでは「起動を 2026-01-01 00:00 UTC」として数える。
 13. **ネットワークは USB でつないだ Pi 5（192.168.7.1）と、内蔵 Wi-Fi の先（インターネット）**と話せる（Monocs は USB では 192.168.7.2、Wi-Fi は DHCP）。IPv4 だけ。Wi-Fi がつながっていれば名前（DNS）も、HTTPS（`curl`、ライブラリ `-ltls`。11 章）も使える。Linux と同じソケット（`socket`・`connect`・`select`・`getaddrinfo` など。2026-11-14 から）と、Monocs 独自の待つ形の API（`monocs_tcp_*`・`monocs_udp_*`）のどちらも使える。
@@ -189,7 +189,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 ### 4.2 使えない・違うもの
 
 - **`_Complex`（複素数）**: 使えない。
-- **アプリの `_Thread_local`**: リンクでエラー（`thread-local variables are not supported`）。
+- **`_Thread_local`**: アプリでは使える（2026-12-11 から。Linux と同じく、どのスレッドも初期値から始まる。pthread・OpenMP・`monocs_core_start` のコアも）。ほかのファイルの変数を `extern _Thread_local` で使うのもよい。1 つのスレッドの TLS は、system() の入れ子の合計で約 900KB まで。境界は 64 バイトまで。**サービス**では使えない（`thread-local variables are not supported here`）。
 - **NEON の組み込み関数（`arm_neon.h`）**: 使えない。インラインアセンブリなら NEON の命令も書ける。
 - **`__int128`**: `_BitInt(128)` として扱う（使えるが、`__SIZEOF_INT128__` は定義されない）。
 - **宣言のない関数の呼び出し**: エラー（`implicit declaration of function 'NAME'`。よく使う標準の関数なら、足りない `#include` を案内する）。
@@ -538,7 +538,7 @@ Linux と同じ書き方で、空いたコアを使える。**空いたコアが
 - 足したスレッドは、ヒープにスタックを取る（`pthread_attr_setstacksize` の大きさ、既定 8MB。取れなければ半分ずつ小さくして 64KB まで）。コアを丸ごと持つスレッドは、今までどおりコアのスタック（8MB）。
 - 交代で動くスレッドは、ほかのスレッドが動く間（最大 10ms）止まる。周期の正確さ（tutorial の 5 章）が要るスレッドは、空いたコアの数までに。`sysconf(_SC_NPROCESSORS_ONLN)`・`get_nprocs()`（`<sys/sysinfo.h>`）はコア 0 を含むコアの数（3）なので、「コアの数 − 1 本のスレッド + main」で分けるとちょうど埋まる（例: `samples/primes_pthread.c`。実機で 3 スレッド 494ms、`primes_mc.c` と同じ）。
 - 回って待つ（アトミックな変数を読み続ける）スレッドは、待つ相手が同じコアにいると、タイマーで交代するまで（10ms）進まない。待つなら mutex・条件変数を使うか、ループの中で `sched_yield()` を呼ぶ。
-- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）、アプリが定義する `_Thread_local`・`__thread` の変数（→ 4.2）。
+- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。
 - 待つ関数（mutex・条件変数・join など）は、コアを wfe で眠らせて待つ。条件変数の signal は、待っているもの全部を起こす（POSIX が認める「余分に起きる」）。
 - スレッドの中の `exit()`・例外（NULL への書き込みなど）は、アプリ全体を終わらせる（Linux と同じ。例外なら `$?` は 139）。main から戻ると、動いているスレッドは止まる。シグナル（Ctrl-C など）は main のスレッドに届く。
 - スレッドの中では system()・popen・curses・`monocs_core_start` は使えない（コア 0 のもの）。サービスからはスレッドを作れない。
@@ -746,7 +746,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 - [ ] POSIX の関数の宣言が見えない → `-D_DEFAULT_SOURCE` を `compile_flags.txt` に。
 - [ ] `atexit` に後始末を任せている → Ctrl-C・例外で止まったときは呼ばれない（`main` から戻る・`exit` のときは呼ばれる）。
 - [ ] 大きな配列を局所変数にしている（64KB 超） → malloc か static に。
-- [ ] `_Thread_local` を使っている → 使えない。コアごとの配列（`data[4]` を `cpu` で引く）などにする。
+- [ ] サービスで `_Thread_local` を使っている → サービスでは使えない（アプリなら使える）。
 - [ ] `char` を符号つきだと思っている → 符号なし。必要なら `signed char`。
 - [ ] 2 つのファイルに同じグローバル（`int x;`）がある → `multiple definition`。片方を `extern` に。
 - [ ] テスト用の main が同じフォルダにある → Makefile があればそれに従う。なければ `.runignore` に書く。

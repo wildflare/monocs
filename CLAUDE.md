@@ -39,7 +39,8 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 - 次の候補（ユーザーと決めていないもの。始める前に相談する）:
   - （済み、2026-12-10）要因のない割り込み（unknown IRQ source 0）を根本から直した（下の「Wi-Fi の受信をアプリの間はサービスのコアで」）。
   - （済み、2026-12-11）`dup`・`dup2` とループバック（`127.0.0.1`）（下の「dup・dup2 とループバック」）。次は決めていない（下の候補から相談する）。
-  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: アプリの `_Thread_local` 変数、`_Complex`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、`iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
+  - （済み、2026-12-11）アプリの `_Thread_local` 変数（下の「アプリの _Thread_local 変数」。サービスはまだ）。
+  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: `_Complex`、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、`iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
   - （おすすめ。2026-11-14）Linux のプログラムを動かす続き: 実際に使いたい Linux のプログラムを Monocs に置いて動かし、足りないものが出たら足す（ユーザーの方針「Linux で作ったコードをそのまま動かす」。今あるもの・ないものは docs/resume.md の 9 と、下のロードマップの「Linux との互換」）
   - （済み、2026-11-13: 内蔵 Wi-Fi と curl で、HTTP・HTTPS とも取れる。下の案はやめた）インターネットから取る: Pi 5 を中継役（HTTPS を代わりに取る小さなプロキシ）にする案がおすすめ（2026-11-11 に相談。Monocs に TLS を入れるのは大きい）
   - 常駐型のドライバの仕組み（/drivers。下の「ドライバ」。最初の常駐型（音かディスプレイ）を作るときに。センサー・GPIO の部品は /lib のライブラリで作れる）
@@ -757,6 +758,11 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 原因を確かめた（2026-12-10、案 B）: source 0 のときに、コア 3 が EMMC の割り込みを下げうる書き込み（バスを取ったときの sdio_card_irq_signal(false)、外すときの検出の入れ直し）をした最後の時刻との差を数える（wifi.c の wifi_note_spurious、`wifi events` の spurious の行）。実機でアプリの実行中に Pi 5 から ping -i 0.001 を流して 5 回起き、5 回とも offload の間・コア 3 がバスを持っていた・コア 3 が下げてから 1µs 以内（最短 156ns）。仮説どおり: EMMC の線が上がってコア 0 が受け始めたところで、コア 3 が（10ms ごとか送信のために）バスを取って線を下げている。直し方（案 A など）はユーザーに聞く。
   - 直した（2026-12-10、ユーザーと合意（案 A））: offload の間は割り込みコントローラで EMMC を止めたまま（コア 0 に送らない。offload_update）、サービスのコアが回るたびにコントローラの CARD の印を読むだけで見る（sdio_card_irq_raised。wifi_core_poll）。線をコアどうしで取り合わない。代わりに、受信に気づくのはサービスのコアが起きたとき（イベントストリームで約 0.85ms ごと、コア 0 の割り込みの sev）。実機: アプリの実行中に ping -i 0.001 を 100 秒流して spurious 0（前は 120 秒で 5 回）。アプリの実行中の ping の往復の平均は offload off（コア 0 の割り込みで読む）より 0.3〜0.7ms 長い（on 3.1・2.8ms、off 2.3・2.6ms。交互に 25 秒ずつ）。scp で送り続けている間の main の遅れ 最大 0.47µs（前は 0.73〜1.72µs）。
   - 実機: 負荷の中の main の遅れ 最大 7.6ms → 0.73〜1.72µs（スレッドは 0.1〜0.3µs のまま）。シェルが待っているときの scp は前と同じ（送る 1.8〜3.0・受ける 1.8〜3.0MB/s。電波で揺れる）。アプリの ping の往復はどちらのコアでも約 1.0〜1.4ms。compat_dev.sh すべて ok、verify.sh quick（一致）、shell.sh。
+- アプリの _Thread_local 変数（2026-12-11。ユーザーと合意: 「その案でお願いします」。サービスは対象外（要るときに足す））:
+  - 置き場所: 各スレッドの TLS（TP からの領域。カーネルの分は os/kernel/tls.c）の、カーネルの分の後ろ。TP からの位置はつなぐとき（cc/memlink.c。`slimcc_link_tls_base(base)` で次の 1 回だけ。負なら前と同じく誤り）に決めて命令に埋め込む（local-exec の :tprel_hi12:・:tprel_lo12_nc: と、ほかのファイルの変数の initial-exec（gottprel）を movz・movk に。GNU ld と同じ）。命令は変わらないので速さは errno と同じ。.tdata（初期値）は配置したメモリの終わりにひな形として置く（中の再配置もそこで解決。つないだ結果の覚え（img cache）の写しにも入る）、.tbss はその後ろの 0。`slimcc_image_tls` で取り出す。境界は 64 バイトまで。
+  - カーネル（os/kernel/apptls.c）: `apptls_cur`（カーネルの _Thread_local。そのスレッドが動かしているアプリの TLS）。`apptls_next_base` は今のアプリの終わり（なければカーネルの TLS の大きさ）で、system() の子は親の後ろに積む（写し直さない。TLS を持たない子は親のものを残す）。初期値を写すのは、run.c の run_image（コア 0。終わったら前に戻す）、smp.c の仕事の始め（pthread のスレッド・monocs_core_start。頼んだスレッドの apptls_cur を受け継ぐ）、sched.c の sched_add（交代するスレッドの TLS をアプリの分まで大きく取り、apptls_setup_block）。上限はコアの TLS の領域（1MB）。
+  - つなぐ道: run・名前・cc -o・make・./prog はアプリ（link_objs の app）。サービス（svc.c の `slimcc_load_program(path, true)`）は `thread-local variables are not supported here`。
+  - 確かめる: `sh tools/test/tls/run.sh [KERNEL|hw]`（tlstest.c・tlsother.c が Linux と同じ 16 行: 初期値・.tbss・static・C23 の thread_local・__thread・初期値に番地・構造体・alignas(32)・64KB の配列・ほかのファイルの extern・関数の中の static・8 本のスレッド（コアより多く、交代するスレッドも）・system() の子（tlschild.c、自分の TLS とスレッド）の後も親のものが残る。`run tlschild.c` 2 回（覚えた結果の写しから）。サービスは誤り）。QEMU で monocs_core_start のコアも初期値、`make`・`run -g` も動く。
 - dup・dup2 とループバック（2026-12-11。2026-12-04 にユーザーと決めた次の仕事。作り方はユーザーと合意:「その案でお願いします」）:
   - dup（os/fs/vfs.c）: fd の番号と中身（ファイル・ソケット・pipe・epoll・timerfd・/dev/null の枠）を分けた。`vfs_fd_map[番号]` が 0 なら自分の枠、t+1 なら枠 t（0〜2 はコンソールの既定の向け先）、-1 は閉じた 0〜2。枠ごとの参照の数（fd_refs）、元の番号を閉じても dup が残っていれば枠を隠して残す（fd_hidden）。各部品の「fd → 中身」は `vfs_fd_slot()` で枠に直してから引く（socket.c・pipe.c・epoll.c・select.c・vfs.c の read・write など）。`dup`・`dup2`・`dup3`、fcntl の F_DUPFD・F_DUPFD_CLOEXEC・F_GETFD・F_SETFD（FD_CLOEXEC は覚えるだけ）。読み書きの位置・O_NONBLOCK は分け合い、最後の番号を閉じたときに閉じる。
   - 0〜2: `dup2(fd, 1)` で printf も向く（syscalls.c の route_putc。標準出力のまとめ書きは向け先の番号を覚え、ほかの番号への直接の write の前と、0〜2 を付け替える前に書き出す）。付け替えはアプリの間だけ（run.c がアプリの始めに控え、終わりに戻す。Linux で子のプロセスの dup2 が親に残らないのと同じ）。シェルのリダイレクトの控え（Redirect）にも入れる。シェルのリダイレクトはその番号の付け替えを外す。サービス（svc_owner > 0）はいつもコンソール。アプリの `open`（OS の表の app_open）は閉じた 0〜2 のいちばん小さい番号を返す（`close(0); open(…)` が 0。Linux と同じ）。中身の枠は表の上から取る。カーネルの中の open はいつも 3 から（シェルのリダイレクトが 0〜2 を取らないように）。
@@ -949,7 +955,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 段階 3（2026-11-06）: TLS（_Thread_local）とコアごとの slimcc。
     - TLS: `linker.ld` に `.tdata`・`.tbss`・`.tls_space`（コアごとに 1MB）。`os/kernel/tls.c` が各コアの TLS を初期値で用意し、TPIDR_EL0 を設定する（コア 0 は `mmu_init` の直後、コア 1〜3 は `secondary_main`）。TP からのオフセットは「.tdata からの位置 + align_up(16, TLS の境界)」（AAELF64、GNU ld と同じ）。
     - slimld: TLS の配置（GNU ld と同じく、.tdata の境界を .tbss の境界まで上げ、.tbss はアドレスを使わない）と、local-exec のリロケーション、initial-exec の local-exec への書き換え（`adrp`・`ldr` → `movz`・`movk`）。`make ld-test` で GNU ld と一致。内蔵アセンブラは、TLS のリロケーションで参照したシンボルを STT_TLS にする（GNU as と同じ）。
-    - picolibc は `-Dthread-local-storage=true`（errno・strtok・rand などがコアごと）。アプリの errno は、memlink が resolve に "tls:errno" で TP からのオフセットを問い合わせ、`movz`・`movk` に書き換える（OS API 表の `API_TLS`）。アプリが定義する _Thread_local の変数は未対応。
+    - picolibc は `-Dthread-local-storage=true`（errno・strtok・rand などがコアごと）。アプリの errno は、memlink が resolve に "tls:errno" で TP からのオフセットを問い合わせ、`movz`・`movk` に書き換える（OS API 表の `API_TLS`）。アプリが定義する _Thread_local の変数は 2026-12-11 から（下の「アプリの _Thread_local 変数」）。
     - slimcc（`SLIMCC_LIBRARY` のとき）: 書き換えるファイルスコープ・関数内の静的な変数に `TLS`（`cc/slimcc.h`、`cc/ld.c`。Linux 用のビルドでは空）。組み込みの型（`ty_int` など）もコアごとに持ち、`type_reset` で初期値に戻す。`os/libc/ldtoa.c` の作業領域もコアごと。
     - 確かめ方: GCC 版の `build/slimcc/*.o` で、書き込める .data・.bss が空であること（readelf）。漏れがあると、別のコアのコンパイルと壊し合う。
     - `tools/selfhost/build.c` は使えるコアすべてでコンパイルを分担する（大きいファイルから。リンクはコア 0）。結果は 1 コアのときと同じ（Linux 上のビルドと一致）。
@@ -1174,12 +1180,12 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - 確認: `slimcc -dump-internal-as file.s` と `test-a64/objdump.py`（GNU as の .o を同じ形式にする）の出力を `test-a64/asm_compare.sh` で比べる。網羅テストは `test-a64/asm_gen.py`（ビットマスク即値の全パターンなど）。
     - 未対応: `-g` の行番号情報（.loc は読み飛ばす）、`.cfi_*`（読み飛ばす）、マッピングシンボル（$x、$d）。
   - ELF の .o の書き出し（`asm_write_elf`）。内蔵アセンブラが既定で、`-fno-integrated-as` か `-g` のときだけ外部の as を使う。リンクは今も外部の ld。
-  - セルフホスト: 外部の as を使わずに、2 世代目と 3 世代目の実行ファイルが一致する（PATH に失敗するだけの as を置いて確認、2026-11-04）。
+    - アプリが定義する TLS の変数は、Monocs がつなぐとき（slimcc_link_tls_base）だけ扱う（2026-12-11。Linux の slimcc-jit は扱わないので `test/tls.c`、`tls2.c` は対象外）。カーネルの TLS の変数（errno）への参照は扱う（マルチコアの段階 3）。
   - libslimcc（メモリ上でのコンパイルとリンク。API は `cc/libslimcc.h`）: `slimcc_compile`（ソース → `AsmObj`）、`slimcc_link`（メモリ上に配置し、リロケーションを解決。範囲外の分岐はスタブ、定義していない変数は GOT 経由）、`slimcc_symbol`。
     - `-DSLIMCC_LIBRARY` でビルドする（`cc/Makefile` の `*.lib.o`、カーネルは `build/slimcc/`）。エラーは `cleanup_exit` から longjmp で戻り、NULL を返す。
     - slimcc は解放しないメモリが多いので、コンパイル中の確保をゾーン（`cc/zone.c`）から行い、終わったらまとめて捨てる。各ファイルの静的な状態は `*_reset` で初期化し直す。ゾーンの外（open_memstream など libc 内部の確保）に置くものは個別に解放する。
     - Monocs 用のプラットフォームは `cc/platform/monocs.c`（picolibc 用に GCC の型マクロを定義）。
-    - アプリが定義する TLS の変数は扱わない（`test/tls.c`、`tls2.c` は対象外）。カーネルの TLS の変数（errno）への参照は扱う（マルチコアの段階 3）。
+    - アプリが定義する TLS の変数は、Monocs がつなぐとき（slimcc_link_tls_base）だけ扱う（2026-12-11。Linux の slimcc-jit は扱わないので `test/tls.c`、`tls2.c` は対象外）。カーネルの TLS の変数（errno）への参照は扱う（マルチコアの段階 3）。
     - 確認: `make cc-test` の 12（Linux の `slimcc-jit` で test/ をメモリ上で実行、100 回コンパイルしてもメモリが増えない）。
   - セルフホストの段階 1（2026-11-04）: カーネル全体（OS、FatFs、組み込みの libslimcc、`.S`）を slimcc-a64 でコンパイルできる（`make kernel-slimcc`）。QEMU で起動し、組み込みの slimcc でアプリをコンパイル・実行できる。リンクは GNU ld。最適化がないので kernel8.img は約 1MB（GCC 版は約 470KB）。
     - 内蔵アセンブラに `.macro`/`.endm`、`ldr Rt, =式`（リテラルプール。`.ltorg`）、SYS 命令の別名（`tlbi`、`ic`、`dc`、`at`）を足した。GNU as と同じ結果（`cc/test-a64/asm/*.asm`、`make cc-test` の 10）。

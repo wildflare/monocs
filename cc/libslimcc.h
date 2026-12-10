@@ -100,3 +100,9 @@ bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size)
 void slimcc_free_image(SlimccImage *img);
 // 配置したメモリ（コード・データ・BSS がひと続き）の場所と大きさ（Monocs がつないだ結果を覚えて使い回すため）
 void slimcc_image_range(SlimccImage *img, void **mem, size_t *size);
+// アプリの TLS の変数（_Thread_local。2026-12-11）: 次に（呼んだコアで）つなぐプログラムの TLS の変数を、TP から
+// base バイト先から置く（境界にそろえる）。負なら置かない（つなぐときの誤り。前からの振る舞い）
+void slimcc_link_tls_base(long long base);
+// つないだプログラムの TLS: TP からの位置 *off から *size バイト。初めの *init_size バイトは *init の写し、残りは 0。
+// TLS の変数がなければ false。*init は配置したメモリの中（slimcc_image_range の範囲）
+bool slimcc_image_tls(SlimccImage *img, const void **init, size_t *init_size, size_t *size, size_t *off);

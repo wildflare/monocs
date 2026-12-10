@@ -19,6 +19,7 @@
 #include "lock.h"
 #include "sysreg.h"
 #include "tls.h"
+#include "apptls.h"
 #include "mmu.h"
 #include "exception.h"
 #include "../drivers/bcm2837.h"
@@ -191,7 +192,10 @@ bool sched_add(int core, void (*fn)(void *), void *arg, size_t stack)
 {
     if (core < 1 || core >= SMP_MAX_CORES)
         return false;
+    const AppTls *at = apptls_cur;      // 作ったスレッドのアプリの TLS の変数も、新しいスレッドに（os/kernel/apptls.c）
     size_t tls = tls_block_size();
+    if (at && at->off + at->size > tls)
+        tls = at->off + at->size;
     stack = (stack + REDZONE + 15) & ~(size_t)15;
     size_t head = (sizeof(SchedThread) + 63) & ~(size_t)63;
     char *mem = malloc(head + tls + 64 + stack);
@@ -206,6 +210,7 @@ bool sched_add(int core, void (*fn)(void *), void *arg, size_t stack)
     char *tlsmem = (char *)(((uintptr_t)mem + head + 63) & ~(uintptr_t)63);
     char *sbase = (char *)(((uintptr_t)tlsmem + tls + 15) & ~(uintptr_t)15);
     t->ctx.tpidr_el0 = (uint64_t)tls_init_block(tlsmem, core);
+    apptls_setup_block((char *)t->ctx.tpidr_el0, at);
     t->ctx.tpidr_el1 = (uint64_t)sbase;
     t->ctx.sp = ((uint64_t)sbase + stack) & ~(uint64_t)15;
     t->ctx.x19_x30[0] = (uint64_t)t;

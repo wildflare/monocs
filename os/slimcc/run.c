@@ -48,6 +48,7 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../kernel/exception.h"
 #include "../drivers/timer.h"
 #include "debug.h"
+#include "../kernel/apptls.h"
 
 #define CODE_ALIGN 4096
 
@@ -810,8 +811,10 @@ static SlimccObj **compile_program(const char *path, const char *src, const char
     return objs;
 }
 
-static SlimccImage *link_objs(SlimccObj **objs, int n)
+// app: アプリとしてつなぐ（TLS の変数を、今のアプリの TLS の後ろに置ける。os/kernel/apptls.c）。サービスは false
+static SlimccImage *link_objs(SlimccObj **objs, int n, bool app)
 {
+    slimcc_link_tls_base(app ? apptls_next_base() : -1);
     if (n == 1)
         return slimcc_link(objs[0], resolve, nullptr, alloc_code, free_code);
     return slimcc_link_many(objs, n, resolve, nullptr, alloc_code, free_code);
@@ -910,7 +913,7 @@ static char *read_whole(const char *path, size_t *len)
     return buf;
 }
 
-static SlimccImage *load_executable(const char *path)
+static SlimccImage *load_executable(const char *path, bool app)
 {
     size_t size = 0;
     char *buf = read_whole(path, &size);
@@ -952,7 +955,7 @@ static SlimccImage *load_executable(const char *path)
                 atomic_store(&job.failed, true);
         ok = !atomic_load(&job.failed);
         if (ok)
-            img = link_objs(objs, (int)cnt);
+            img = link_objs(objs, (int)cnt, app);
     }
     if (!ok)
         fprintf(stderr, "%s: broken executable\n", path);
@@ -971,7 +974,7 @@ bool slimcc_make_executable(const char *path, const char *const *flags, const ch
     if (!objs)
         return false;
     // つながるか（足りない関数がないか）を先に確かめる（Linux の ld の undefined reference と同じ時に知らせる）
-    SlimccImage *img = link_objs(objs, n);
+    SlimccImage *img = link_objs(objs, n, true);
     bool ok = img && write_executable(out, objs, n);
     if (img)
         slimcc_free_image(img);
@@ -1001,7 +1004,7 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
     free_libs(&ls);
     if (!objs)
         return false;
-    SlimccImage *img = link_objs(objs, n);
+    SlimccImage *img = link_objs(objs, n, true);
     ok = img && write_executable(out, objs, n);
     if (img)
         slimcc_free_image(img);
@@ -1011,15 +1014,15 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
 
 // プログラムを読み込んで、OS の関数とつなぐ（実行はしない。サービス、os/kernel/svc.c）: 実行ファイルならそれを、
 // ソース（.c・フォルダ）ならコンパイルして（キャッシュあり）
-SlimccImage *slimcc_load_program(const char *path)
+SlimccImage *slimcc_load_program(const char *path, bool service)
 {
     if (slimcc_is_executable(path))
-        return load_executable(path);
+        return load_executable(path, !service);
     int n;
     SlimccObj **objs = compile_program(path, nullptr, nullptr, true, &n);
     if (!objs)
         return nullptr;
-    SlimccImage *img = link_objs(objs, n);
+    SlimccImage *img = link_objs(objs, n, !service);
     free_objs(objs, n);
     return img;
 }
@@ -1759,7 +1762,7 @@ int slimcc_run_program(const char *path, int argc, char **argv)
     }
     AppMark start;
     app_mark(&start);
-    SlimccImage *img = load_executable(path);
+    SlimccImage *img = load_executable(path, true);
     app_slow_log("start", path, &start);
     if (!img)
         return -1;
@@ -1797,7 +1800,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
             atomic_store(&prog.done, n);
             progress_write("linking");
         }
-        img = objs ? link_objs(objs, n) : nullptr;
+        img = objs ? link_objs(objs, n, true) : nullptr;
         if (shown)
             fputs("\r\033[K", stderr);
         uint64_t t2 = timer_now_us();
@@ -1825,6 +1828,14 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     app_main_t entry = (app_main_t)slimcc_symbol(img, "main");
     if (!entry) {
         fprintf(stderr, "slimcc: main() がありません\n");
+        img_release(img);
+        return -1;
+    }
+    // TLS の変数（_Thread_local。os/kernel/apptls.c）: つないだときの位置が今のアプリの後ろで、コアの TLS に入ること
+    AppTls tls_desc;
+    bool has_tls = slimcc_image_tls(img, &tls_desc.init, &tls_desc.init_size, &tls_desc.size, &tls_desc.off);
+    if (has_tls && ((int64_t)tls_desc.off < apptls_next_base() || tls_desc.off + tls_desc.size > apptls_limit())) {
+        fprintf(stderr, "%s: thread-local variables are too large (%zu bytes)\n", path, tls_desc.size);
         img_release(img);
         return -1;
     }
@@ -1877,7 +1888,11 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         status = 0;
         debugging = false;
     } else {
+        const AppTls *outer_tls = apptls_cur;
+        if (has_tls)
+            apptls_enter(&tls_desc);    // TLS の変数を持たないアプリは、親のものを残す（その子が親の後ろに積むように）
         result = app_call(entry, argc, argv, &status);
+        apptls_cur = outer_tls;
     }
     if (debugging)
         debug_session_end(status, result == APP_FAULTED);

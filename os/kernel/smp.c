@@ -21,6 +21,7 @@
 #include "mmu.h"
 #include "sysreg.h"
 #include "tls.h"
+#include "apptls.h"
 #include "svc.h"
 #include "sched.h"
 #include "../drivers/bcm2837.h"
@@ -40,6 +41,7 @@ static struct {
     void *arg;
     int level;                  // 仕事を始めたアプリの入れ子の深さ（app_depth。smp_abort_level で使う）
     bool thread;                // pthread のスレッド（例外でアプリ全体を止める）
+    const AppTls *apptls;       // 仕事を頼んだスレッドのアプリの TLS（os/kernel/apptls.c）
     jmp_buf idle;  // 仕事を中断したときに戻る場所（そのコアの secondary_main）
 } cores[SMP_MAX_CORES];
 
@@ -113,8 +115,10 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
         irq_enable(); // 仕事中だけ、中断の割り込みを受ける
         malloc_kernel_reset();  // 前の仕事が malloc_kernel_begin の中で止められていても戻す
         pmu_job_begin();
+        apptls_enter(cores[core].apptls);   // アプリの TLS の変数を初期値に（なければ外すだけ）
         cores[core].fn(cores[core].arg);
         irq_disable();
+        apptls_cur = nullptr;
         pmu_job_end();
         dmb();
         cores[core].state = CORE_DONE;
@@ -198,6 +202,7 @@ static bool run_on(int core, smp_fn fn, void *arg, bool thread)
     cores[core].arg = arg;
     cores[core].level = app_depth();
     cores[core].thread = thread;
+    cores[core].apptls = apptls_cur;
     cores[core].abort = false;
     dmb();
     cores[core].state = CORE_RUNNING;

@@ -49,6 +49,11 @@ void tls_init(int core)
 }
 
 
+size_t tls_area_size(void)
+{
+    return TLS_BLOCK_SIZE;
+}
+
 size_t tls_block_size(void)
 {
     uintptr_t end = (uintptr_t)__tbss_end > (uintptr_t)__tdata_end ? (uintptr_t)__tbss_end : (uintptr_t)__tdata_end;

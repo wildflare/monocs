@@ -11,7 +11,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
 // プログラム（実行ファイルか、ソースの .c・フォルダ）を読み込んで、OS の関数とつなぐ（実行はしない。サービスの
 // 読み込み、os/kernel/svc.c）。ソースはコンパイルする（キャッシュあり）。失敗したら NULL。解放は slimcc_free_image
 typedef struct SlimccImage SlimccImage;
-SlimccImage *slimcc_load_program(const char *path);
+SlimccImage *slimcc_load_program(const char *path, bool service);  // service: サービス（TLS の変数を置かない）
 // 実行ファイル（make・cc -o が作る。Linux と同じく ./prog で動かす）: path（.c かフォルダ）をコンパイルして out に書く
 bool slimcc_make_executable(const char *path, const char *const *flags, const char *out);
 // cc -o OUT FILE.c...: いくつかの .c をコンパイルして 1 つの実行ファイルにする（flags は run と同じ）

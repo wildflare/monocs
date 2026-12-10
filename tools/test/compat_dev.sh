@@ -14,6 +14,7 @@
 # 10. epoll・timerfd（tools/test/epoll/eptest.c が Linux と同じ、net.sh: SO_REUSEPORT の待ち受けを epoll で）
 # 11. dup・dup2（tools/test/dup/duptest.c が Linux と同じ）
 # 12. ループバック（tools/test/loopback/lotest.c が Linux と同じ。127.0.0.1 の TCP・UDP）
+# 13. アプリの _Thread_local 変数（tools/test/tls/run.sh）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -128,5 +129,7 @@ if diff "$T/dup_linux.txt" "$T/dup_out.txt" > "$T/d"; then echo "dup: ok ($(wc -
 else echo "dup: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 # 12. ループバック
 sh "$R/tools/test/loopback/run.sh" hw || fail=1
+# 13. _Thread_local
+sh "$R/tools/test/tls/run.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

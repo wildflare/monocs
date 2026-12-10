@@ -3,9 +3,14 @@
 // 出典: ELF for the Arm 64-bit Architecture（AAELF64）5.7 節（リロケーションの計算式）、
 //       Procedure Call Standard for the Arm 64-bit Architecture（AAPCS64）6.4 節（IP0 と中継コード）
 //
-// - 配置するのは SHF_ALLOC のセクションだけ。TLS のセクション（アプリが定義する _Thread_local の変数）は
-//   扱わない。外部の TLS の変数（errno など）への initial-exec の参照は、resolve に "tls:名前" で
-//   TP からのオフセットを問い合わせ、GNU ld と同じく local-exec（movz・movk）に書き換える
+// - 配置するのは SHF_ALLOC のセクションだけ。TLS のセクション（アプリが定義する _Thread_local の変数）は、
+//   slimcc_link_tls_base で置き場所（TP からの位置）をもらったときだけ置く（2026-12-11。なければ誤り）。
+//   .tdata（初期値）は配置したメモリの終わりにひな形として置き（中の再配置もそこで解決する）、.tbss はその後ろの 0。
+//   Monocs がスレッドを始めるときに、TP + 位置へひな形を写す（os/kernel/apptls.c）。変数への参照は
+//   local-exec（:tprel_hi12:・:tprel_lo12_nc:）と、ほかのファイルの変数への initial-exec（gottprel）を
+//   movz・movk に書き換える（GNU ld と同じ）
+// - 外部の TLS の変数（errno など）への initial-exec の参照は、resolve に "tls:名前" で
+//   TP からのオフセットを問い合わせ、同じく movz・movk に書き換える
 // - コモンシンボルは、配置したメモリの最後に置く
 // - 外部のシンボルは resolve で探す（Monocs では OS API 表、Linux では dlsym）
 // - bl/b が届かない（±128MB を超える）ときは、x16 を使う 16 バイトの中継コードを置く
@@ -39,6 +44,8 @@
 #define R_LD64_GOT_LO12_NC 312
 #define R_TLSIE_ADR_GOTTPREL_PAGE21 541
 #define R_TLSIE_LD64_GOTTPREL_LO12_NC 542
+#define R_TLSLE_ADD_TPREL_HI12 549
+#define R_TLSLE_ADD_TPREL_LO12_NC 551
 
 #define STUB_SIZE 16
 
@@ -58,6 +65,10 @@ struct SlimccImage {
   const uint8_t **dv_start;
   size_t *dv_size;
   int ndv;
+  // TLS の変数（slimcc_image_tls）
+  bool has_tls;
+  const uint8_t *tls_init;
+  size_t tls_init_size, tls_size, tls_off;
 };
 
 typedef struct ImgLine {
@@ -183,6 +194,26 @@ bool slimcc_line_entry(SlimccImage *img, int i, const void **addr, const char **
 void __clear_cache(void *begin, void *end);
 
 TLS static bool link_failed;
+TLS static int64_t tls_base_next = -1;   // slimcc_link_tls_base（次の 1 回だけ）
+
+void slimcc_link_tls_base(long long base) {
+  tls_base_next = base;
+}
+
+bool slimcc_image_tls(SlimccImage *img, const void **init, size_t *init_size, size_t *size, size_t *off) {
+  if (!img->has_tls)
+    return false;
+  *init = img->tls_init;
+  *init_size = img->tls_init_size;
+  *size = img->tls_size;
+  *off = img->tls_off;
+  return true;
+}
+
+static bool is_tls_reloc(int t) {
+  return t == R_TLSLE_ADD_TPREL_HI12 || t == R_TLSLE_ADD_TPREL_LO12_NC ||
+         t == R_TLSIE_ADR_GOTTPREL_PAGE21 || t == R_TLSIE_LD64_GOTTPREL_LO12_NC;
+}
 
 FMTCHK(1, 2)
 static void link_error(const char *fmt, ...) {
@@ -233,25 +264,61 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
                               SlimccAlloc *alloc, SlimccFree *free_mem) {
   AsmObj *const *objs = (AsmObj *const *)sobjs;
   link_failed = false;
+  int64_t tls_base = tls_base_next;
+  tls_base_next = -1;
 
   // 1. 大きさを数える（セクション、コモンシンボル、中継コード、GOT）
   int64_t **sect_ofs = calloc(nobj, sizeof(int64_t *));
+  int64_t **tls_pos = calloc(nobj, sizeof(int64_t *));   // TLS のセクションの、TLS の先頭からの位置
   int64_t size = 0;
+  bool any_tls = false;
+  int64_t tls_align = 1;
   for (int k = 0; k < nobj; k++) {
     AsmObj *obj = objs[k];
     sect_ofs[k] = calloc(obj->nsect ? obj->nsect : 1, sizeof(int64_t));
+    tls_pos[k] = calloc(obj->nsect ? obj->nsect : 1, sizeof(int64_t));
     for (int i = 0; i < obj->nsect; i++) {
       AsmSection *sec = obj->sects[i];
       if (!(sec->flags & ASM_SHF_ALLOC) || !sec->size)
         continue;
       if (sec->flags & ASM_SHF_TLS) {
-        link_error("thread-local variables are not supported");
+        if (tls_base < 0)
+          link_error("thread-local variables are not supported here");
+        any_tls = true;
+        tls_align = MAX(tls_align, MAX(sec->align, 1));
         continue;
       }
       size = align_to(size, MAX(sec->align, 1));
       sect_ofs[k][i] = size;
       size += sec->size;
     }
+  }
+  // TLS: .tdata（初期値のあるもの）を先に、.tbss を後に。.tdata はひな形として配置したメモリに置く
+  int64_t tls_mem = 0, tls_init_size = 0, tls_size = 0, tls_off = 0;
+  if (any_tls && tls_base >= 0) {
+    if (tls_align > 64)
+      link_error("thread-local variables aligned to more than 64 bytes are not supported");
+    tls_off = align_to(tls_base, MAX(tls_align, 16));
+    size = align_to(size, tls_align);
+    tls_mem = size;
+    int64_t pos = 0;
+    for (int nobits = 0; nobits < 2; nobits++) {
+      for (int k = 0; k < nobj; k++)
+        for (int i = 0; i < objs[k]->nsect; i++) {
+          AsmSection *sec = objs[k]->sects[i];
+          if (!(sec->flags & ASM_SHF_ALLOC) || !sec->size || !(sec->flags & ASM_SHF_TLS) ||
+              (sec->type == ASM_SHT_NOBITS) != nobits)
+            continue;
+          pos = align_to(pos, MAX(sec->align, 1));
+          tls_pos[k][i] = pos;
+          sect_ofs[k][i] = tls_mem + pos;
+          pos += sec->size;
+        }
+      if (!nobits)
+        tls_init_size = pos;
+    }
+    tls_size = pos;
+    size += tls_init_size;
   }
 
   // グローバルな定義（コモン以外）: 名前 → (オブジェクト, シンボル)
@@ -318,20 +385,23 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   uint8_t *mem = alloc(size ? size : 1);
   if (!mem) {
     fprintf(stderr, "link error: out of memory (%" PRIi64 " bytes)\n", size);
-    for (int k = 0; k < nobj; k++)
+    for (int k = 0; k < nobj; k++) {
       free(sect_ofs[k]);
+      free(tls_pos[k]);
+    }
     free(sect_ofs);
+    free(tls_pos);
     free(gdef.buckets);
     free(common.buckets);
     return NULL;
   }
   memset(mem, 0, size);
 
-  // 2. セクションの中身を置く
+  // 2. セクションの中身を置く（TLS の .tdata はひな形の場所へ）
   for (int k = 0; k < nobj; k++)
     for (int i = 0; i < objs[k]->nsect; i++) {
       AsmSection *sec = objs[k]->sects[i];
-      if (!(sec->flags & ASM_SHF_ALLOC) || !sec->size || (sec->flags & ASM_SHF_TLS))
+      if (!(sec->flags & ASM_SHF_ALLOC) || !sec->size)
         continue;
       if (sec->type != ASM_SHT_NOBITS)
         memcpy(mem + sect_ofs[k][i], sec->data, sec->size);
@@ -342,6 +412,16 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   img->mem = mem;
   img->size = size;
   img->free_mem = free_mem;
+  if (any_tls && tls_base >= 0) {
+    img->has_tls = true;
+    img->tls_init = mem + tls_mem;
+    img->tls_init_size = tls_init_size;
+    img->tls_size = tls_size;
+    img->tls_off = tls_off;
+  }
+  // TLS の変数: 名前 → TP からの位置（グローバルは tls_syms、ローカルは tls_locals[k]）
+  HashMap tls_syms = {0};
+  HashMap *tls_locals = calloc(nobj, sizeof(HashMap));
   HashMap *locals = calloc(nobj, sizeof(HashMap));
   HashMap *sect_addr = calloc(nobj, sizeof(HashMap));
   for (int k = 0; k < nobj; k++)
@@ -357,6 +437,15 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
         if (hashmap_get(&gdef, s->name))
           continue;
         addr = mem + (int64_t)(intptr_t)hashmap_get(&common, s->name) - 1;
+      } else if (s->defined && s->sect && (s->sect->flags & ASM_SHF_TLS)) {
+        if (tls_base < 0)
+          continue;
+        void *tp = (void *)(intptr_t)(tls_off + tls_pos[k][s->sect->index] + s->value);
+        if (s->bind == ASM_STB_LOCAL)
+          hashmap_put(&tls_locals[k], s->name, tp);
+        else if (hashmap_get(&gdef, s->name) == s)
+          hashmap_put(&tls_syms, s->name, tp);
+        continue;
       } else if (s->defined && s->sect) {
         addr = mem + sect_ofs[k][s->sect->index] + s->value;
       } else if (s->defined) {
@@ -387,7 +476,7 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
     AsmObj *obj = objs[k];
     for (int i = 0; i < obj->nsect; i++) {
       AsmSection *sec = obj->sects[i];
-      if (!(sec->flags & ASM_SHF_ALLOC) || (sec->flags & ASM_SHF_TLS))
+      if (!(sec->flags & ASM_SHF_ALLOC) || ((sec->flags & ASM_SHF_TLS) && (tls_base < 0 || sec->type == ASM_SHT_NOBITS)))
         continue;
       uint8_t *base = mem + sect_ofs[k][i];
 
@@ -399,14 +488,48 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
         // 外部の TLS の変数（initial-exec）:
         //   adrp xd, :gottprel:sym → movz xd, #(オフセット >> 16), lsl #16
         //   ldr xd, [xn, :gottprel_lo12:sym] → movk xd, #(オフセット & 0xFFFF)
-        if (r->type == R_TLSIE_ADR_GOTTPREL_PAGE21 || r->type == R_TLSIE_LD64_GOTTPREL_LO12_NC) {
-          if (r->is_section || hashmap_get(&locals[k], r->sym) || hashmap_get(&img->syms, r->sym)) {
-            link_error("thread-local variables are not supported ('%s')", r->sym);
+        // プログラムの中の TLS の変数（local-exec と initial-exec）
+        void *tl = NULL;
+        if (!r->is_section) {
+          tl = hashmap_get(&tls_locals[k], r->sym);
+          if (!tl)
+            tl = hashmap_get(&tls_syms, r->sym);
+        } else if (tls_base >= 0) {
+          for (int m = 0; m < obj->nsect; m++)
+            if ((obj->sects[m]->flags & ASM_SHF_TLS) && !strcmp(obj->sects[m]->name, r->sym))
+              tl = (void *)(intptr_t)(tls_off + tls_pos[k][m]);
+        }
+        if (tl && !is_tls_reloc(r->type)) {
+          link_error("bad reference to the thread-local variable '%s'", r->sym);
+          continue;
+        }
+        if (r->type == R_TLSLE_ADD_TPREL_HI12 || r->type == R_TLSLE_ADD_TPREL_LO12_NC) {
+          if (!tl) {
+            link_error("undefined thread-local symbol '%s'", r->sym);
             continue;
           }
-          char name[256];
-          snprintf(name, sizeof(name), "tls:%s", r->sym);
-          void *a = resolve ? resolve(name, ctx) : NULL;
+          uint64_t ofs = (uint64_t)(uintptr_t)tl + r->addend;
+          if (ofs >= (1u << 24)) {
+            link_error("thread-local offset out of range for '%s'", r->sym);
+            continue;
+          }
+          if (r->type == R_TLSLE_ADD_TPREL_HI12)
+            patch(P, 0xFFF << 10, (uint32_t)((ofs >> 12) & 0xFFF) << 10);
+          else
+            patch(P, 0xFFF << 10, (uint32_t)(ofs & 0xFFF) << 10);
+          continue;
+        }
+        if (r->type == R_TLSIE_ADR_GOTTPREL_PAGE21 || r->type == R_TLSIE_LD64_GOTTPREL_LO12_NC) {
+          void *a = tl;
+          if (!a) {
+            if (r->is_section || hashmap_get(&locals[k], r->sym) || hashmap_get(&img->syms, r->sym)) {
+              link_error("'%s' is not a thread-local variable", r->sym);
+              continue;
+            }
+            char name[256];
+            snprintf(name, sizeof(name), "tls:%s", r->sym);
+            a = resolve ? resolve(name, ctx) : NULL;
+          }
           if (!a) {
             link_error("undefined thread-local symbol '%s'", r->sym);
             continue;
@@ -569,11 +692,16 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   for (int k = 0; k < nobj; k++) {
     free(sect_addr[k].buckets);
     free(locals[k].buckets);
+    free(tls_locals[k].buckets);
     free(sect_ofs[k]);
+    free(tls_pos[k]);
   }
   free(sect_addr);
   free(locals);
+  free(tls_locals);
+  free(tls_syms.buckets);
   free(sect_ofs);
+  free(tls_pos);
   free(gdef.buckets);
   free(common.buckets);
 

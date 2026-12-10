@@ -194,7 +194,7 @@ static void make_restore(const char *path, char *old)
 static int make_build(const char *name, const char *src, int nsrcs)
 {
     printf("make: compiling '%s' (%d file%s)\n", name, nsrcs, nsrcs == 1 ? "" : "s");
-    SlimccImage *img = slimcc_load_program(src);
+    SlimccImage *img = slimcc_load_program(src, false);
     if (!img) {
         fprintf(stderr, "make: *** [%s] Error 1\n", name);
         return 2;

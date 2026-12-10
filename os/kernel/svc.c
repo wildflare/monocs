@@ -409,7 +409,7 @@ int svc_start(const char *path, int argc, char **argv)
         printf("svc: too many services\n");
         return -1;
     }
-    SlimccImage *img = slimcc_load_program(path);  // ソース（キャッシュあり）か実行ファイル
+    SlimccImage *img = slimcc_load_program(path, true);  // ソース（キャッシュあり）か実行ファイル
     if (!img) {
         klog_printed("svc: cannot load %s (compile error or no such file)", path);
         return -1;
