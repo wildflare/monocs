@@ -44,6 +44,15 @@ struct wifi_bss {
     bool privacy, wpa, wpa2;
 };
 
+// 要因のない割り込みの調べ（2026-12-10）
+struct wifi_spurious {
+    uint64_t n, offload, owner3;    // 数、そのとき offload だった、コア 3 がバスを持っていた
+    uint64_t near[4];               // コア 3 が EMMC の割り込みを下げてから 1・5・20・100µs の内
+    int64_t min_ns;                 // いちばん近かった差（なければ -1）
+};
+void wifi_note_spurious(void);
+void wifi_spurious_stats(struct wifi_spurious *out);
+
 bool wifi_probe(void);      // チップをリセットし直して SDIO でつなぎ、番号を読む
 const struct wifi_info *wifi_get_info(void);
 // ファームウェアと nvram（SD カードのファイル）をチップに読み込ませて動かし、機能 2 が使えるまで待つ

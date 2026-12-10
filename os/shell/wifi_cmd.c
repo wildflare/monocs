@@ -239,6 +239,13 @@ static int cmd_events(int, char **)
                w->storm_intstatus, w->storm_hostintmask, w->storm_cccr_pending, w->storm_cccr_ien);
     printf("wifi: rx gaps while sending %llu, waits for the chip to accept frames %llu\n",
            (unsigned long long)w->rx_gaps, (unsigned long long)w->credit_waits);
+    struct wifi_spurious sp;
+    wifi_spurious_stats(&sp);
+    printf("wifi: spurious irqs %llu (offload %llu, core %d had the bus %llu); core %d lowered EMMC within "
+           "1/5/20/100 us: %llu/%llu/%llu/%llu, nearest %lld ns\n",
+           (unsigned long long)sp.n, (unsigned long long)sp.offload, SVC_CORE, (unsigned long long)sp.owner3,
+           SVC_CORE, (unsigned long long)sp.near[0], (unsigned long long)sp.near[1],
+           (unsigned long long)sp.near[2], (unsigned long long)sp.near[3], (long long)sp.min_ns);
     printf("wifi: events by type:");
     for (int t = 0; t < WIFI_EVENT_TYPES; t++)
         if (w->event_counts[t])

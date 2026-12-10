@@ -688,11 +688,55 @@ static atomic_bool app_on;                  // コア 0 でアプリが動いて
 static atomic_bool rx_kick;
 static uint64_t core_next_poll;     // 次に、知らせがなくても読みに行く時刻（timer_count）
 
+// 要因のない割り込み（irq.c の source 0）の原因を確かめる（2026-12-10）。コアごとに、EMMC の割り込みを下げうる
+// 書き込み（バスを取ったときの sdio_card_irq_signal(false)、外すときの検出の入れ直し）をした最後の時刻を覚え、
+// source 0 のときに、いちばん近いものとの差を数える（wifi events）
+static volatile uint64_t lower_at[4];
+static uint64_t spur_n, spur_offload, spur_owner3, spur_near[4];    // 1・5・20・100µs の内
+static int64_t spur_min = -1;   // いちばん近かった差（カウント）
+
+static inline void note_lower(void)
+{
+    lower_at[cpu_id() & 3] = timer_count();
+}
+
+void wifi_note_spurious(void)
+{
+    uint64_t now = timer_count();
+    spur_n++;
+    if (atomic_load_explicit(&offload, memory_order_relaxed))
+        spur_offload++;
+    if (atomic_load_explicit(&bus_owner, memory_order_relaxed) == SVC_CORE)
+        spur_owner3++;
+    uint64_t t = lower_at[SVC_CORE];
+    if (!t || t > now)
+        return;
+    uint64_t d = now - t, us = timer_freq() / 1000000;
+    if ((int64_t)d < spur_min || spur_min < 0)
+        spur_min = (int64_t)d;
+    static const unsigned lim[4] = {1, 5, 20, 100};
+    for (int i = 0; i < 4; i++)
+        if (d <= lim[i] * us)
+            spur_near[i]++;
+}
+
+void wifi_spurious_stats(struct wifi_spurious *out)
+{
+    out->n = spur_n;
+    out->offload = spur_offload;
+    out->owner3 = spur_owner3;
+    for (int i = 0; i < 4; i++)
+        out->near[i] = spur_near[i];
+    out->min_ns = spur_min < 0 ? -1 : (int64_t)((uint64_t)spur_min * 1000000000ULL / timer_freq());
+}
+
 static void bus_taken(void)
 {
     bus_depth = 1;
-    if (info.irq_mode)
+    if (info.irq_mode) {
+        note_lower();
         sdio_card_irq_signal(false);
+    }
 }
 
 static void bus_lock(void)
@@ -731,6 +775,8 @@ static void bus_release(bool read_pending)
         return;
     }
     if (info.irq_mode && info.running) {
+        if (read_pending)
+            note_lower();   // sdio_card_irq_pending が検出を入れ直す
         // 読むとチップは割り込みを下げる。続けて届く間は 8 回まで
         for (int i = 0; read_pending && i < 8 && sdio_card_irq_pending(); i++) {
             poll_rx();
