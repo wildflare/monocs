@@ -237,7 +237,7 @@ sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方
 | 定数の割り算を掛け算に（`umulh`・`smulh`） | `/ 10` などを掛け算とずらしで | 割り算の多い計算（A53 の割り算は w で約 11、x で約 19 サイクル） |
 | ビットの取り出し（`ubfx`・`sbfx`・`bfi`・`bfxil`） | 今までのコード生成（codegen.c）だけが使い、中間表現は使っていない | ビットフィールド |
 | `tbz`・`tbnz` | 1 ビットを見て飛ぶ | フラグの判定 |
-| `clz`・`rbit`・`rev`・`cnt` | 先頭の 0 の数、ビット・バイトを逆に、1 の数 | `__builtin_clz` など。`__builtin_bswap` は slimcc にない（`<endian.h>` の be32toh などがアプリで使えない理由） |
+| `clz`・`rbit`・`rev`・`cnt` | 先頭の 0 の数、ビット・バイトを逆に、1 の数 | `__builtin_clz` など。`__builtin_bswap16・32・64` は rev・rev16（2026-12-11。中間表現の IR_BSWAP） |
 | `frintm`・`frintp`・`frintz`・`frinta` | `floor`・`ceil`・`trunc`・`round` を命令で | 浮動小数点の丸め |
 
 この CPU にないもの: LSE のアトミック命令（ARMv8.1 から）、暗号の命令（Zero 2 W の Cortex-A53 にはない）。

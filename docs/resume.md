@@ -171,7 +171,7 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 
 `dup`・`dup2` とループバック（`127.0.0.1`）は 2026-12-11 に済んだ（CLAUDE.md の「dup・dup2 とループバック」）。
 アプリの `_Thread_local` 変数と `_Complex`（複素数）は 2026-12-11 に済んだ（サービスの `_Thread_local` はまだ）。次は決めていない。候補（Linux のプログラムで当たりやすい順）:
-`<endian.h>` の `be32toh` など（`__builtin_bswap`）、`iconv`、IPv6・AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519、
+`iconv`、IPv6・AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519、
 HDMI・音・Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの: fork・exec、ほかのプログラムへのパイプ、
 `&`、共有ライブラリ・dlopen。
 
@@ -199,7 +199,7 @@ GCC 版の差（今は約 1.5 倍）を縮める。今の位置・測り方（`t
 Linux のプログラムを動かす（2026-11-14 のユーザーの方針「Linux で作ったコードをそのまま動かす」の続き）:
 
 - **おすすめ**: 実際に使いたい Linux のプログラムを Monocs に置いて動かしてみて、足りないもの（`undefined symbol` など）が出たら足す
-- まだないもの: `fork`・`exec`（設計と合わない）、IPv6、`<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、ncurses の `newwin`・スクロール、`dlopen`・`iconv`、system() の WIFSIGNALED
+- まだないもの: `fork`・`exec`（設計と合わない）、IPv6、ncurses の `newwin`・スクロール、`dlopen`・`iconv`、system() の WIFSIGNALED
 
 そのほか:
 

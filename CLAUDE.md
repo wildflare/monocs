@@ -41,7 +41,8 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
   - （済み、2026-12-11）`dup`・`dup2` とループバック（`127.0.0.1`）（下の「dup・dup2 とループバック」）。次は決めていない（下の候補から相談する）。
   - （済み、2026-12-11）アプリの `_Thread_local` 変数（下の「アプリの _Thread_local 変数」。サービスはまだ）。
   - （済み、2026-12-11）`_Complex`（下の「_Complex（複素数）」）。
-  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: `<endian.h>` の `be32toh` など（slimcc に `__builtin_bswap` がない）、`iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
+  - （済み、2026-12-11）`<endian.h>`・`<byteswap.h>`: slimcc の `__builtin_bswap16・32・64`（cc/parse.c。定数なら畳む（static の初期化子・case に書ける）、ほかは ND_BSWAP → 中間表現の IR_BSWAP → rev・rev16。今までのコード生成も rev。`__has_builtin` も）。picolibc のヘッダーはそのまま。試験 gccmatch/bswap.c、linuxapi.c。あわせて slimcc の出すコードの改良（誘導変数の強度の削減など。docs/slimcc-codegen.md の 27）と、測る道具 tools/slimcc/appcount.sh・appbench.sh。
+  - その後の候補（当たりやすい順。2026-12-04 に洗い出した）: `iconv`。ネットワーク: IPv6、AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519 の鍵、C の Web の https。ハードウェア: HDMI、音、Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの（決めてやめた）: fork・exec、ほかのプログラムへのパイプ、`&`、共有ライブラリ・dlopen
   - （おすすめ。2026-11-14）Linux のプログラムを動かす続き: 実際に使いたい Linux のプログラムを Monocs に置いて動かし、足りないものが出たら足す（ユーザーの方針「Linux で作ったコードをそのまま動かす」。今あるもの・ないものは docs/resume.md の 9 と、下のロードマップの「Linux との互換」）
   - （済み、2026-11-13: 内蔵 Wi-Fi と curl で、HTTP・HTTPS とも取れる。下の案はやめた）インターネットから取る: Pi 5 を中継役（HTTPS を代わりに取る小さなプロキシ）にする案がおすすめ（2026-11-11 に相談。Monocs に TLS を入れるのは大きい）
   - 常駐型のドライバの仕組み（/drivers。下の「ドライバ」。最初の常駐型（音かディスプレイ）を作るときに。センサー・GPIO の部品は /lib のライブラリで作れる）
@@ -250,7 +251,8 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - epoll・timerfd（2026-12-04）
 - [x] dup・dup2・ループバック（2026-12-11）
 - [x] _Complex（2026-12-11）
-- ないもの: fork・exec（設計と合わない）、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6、`<endian.h>` の be32toh など（slimcc に __builtin_bswap がない）
+- ないもの: fork・exec（設計と合わない）、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6
+- [x] `<endian.h>`・`<byteswap.h>`（2026-12-11。slimcc の `__builtin_bswap16・32・64`）
 
 ### 拡張（後回し・見送り）
 - HDMI での画面出力（ユーザーと合意して最後に回している）
@@ -358,7 +360,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - `os/libc/netdb.c`: getaddrinfo（glibc と同じく ai_socktype 0 で TCP・UDP・RAW。サービスを名前で指定したら RAW を除く。数字のサービスは範囲を調べず下の 16 ビット）・freeaddrinfo・gai_strerror（glibc と同じ文字列）・getnameinfo（数字だけ）・gethostbyname・getservbyname（よく使うものの表）・hstrerror・inet_pton・inet_ntop・inet_aton（glibc と同じく a、a.b、8 進・16 進も）・inet_addr・inet_ntoa・gethostname（"monocs"）。名前は dns_api_resolve（10 秒）。
   - `os/libc/select.c`: select（残りの時間を書く）・pselect・poll。fd 0 は termios.c の term_input_ready（ICANON でも 1 文字で読める）。待つ間は cpu_idle、シグナルの関数が呼ばれたら EINTR。
   - alarm（signal.c）: 時刻を覚え、signal_point で来ていたら SIGALRM を届ける。アプリごとに控える。
-  - ヘッダー（`os/api/include`。mkimg.sh が /include に入れる）: sys/socket.h・netinet/in.h・netinet/tcp.h・arpa/inet.h・netdb.h（Linux の glibc 2.41 と同じ形と値。Pi 5 の glibc で値を拾った）。picolibc の poll.h は __size_t を宣言せずに使っていて単独で読めない（picolibc の不具合）ので、poll.h・sys/poll.h も置き換えた。picolibc の arpa/inet.h（htonl などだけ）も置き換え。htons などは自前のインライン関数（picolibc の endian.h の __bswap32 は __builtin_bswap32 を使い、slimcc にない。`<endian.h>` の be32toh などはアプリで使えないまま）。
+  - ヘッダー（`os/api/include`。mkimg.sh が /include に入れる）: sys/socket.h・netinet/in.h・netinet/tcp.h・arpa/inet.h・netdb.h（Linux の glibc 2.41 と同じ形と値。Pi 5 の glibc で値を拾った）。picolibc の poll.h は __size_t を宣言せずに使っていて単独で読めない（picolibc の不具合）ので、poll.h・sys/poll.h も置き換えた。picolibc の arpa/inet.h（htonl などだけ）も置き換え。htons などは自前のインライン関数（2026-12-11 から `<endian.h>` の be32toh なども使える: slimcc の __builtin_bswap）。
   - 確かめる: `sh tools/test/netapi.sh`（相手のいらないもの 50 行。Linux と実機で比べる。QEMU は USB の機器がなく lwIP が動かないので実機で）、`python3 tools/test/sockets/run.py example.com`（Pi 5 が TCP・UDP のエコー、Monocs の client.c が 1MB のエコー（0.06 秒）・待たない connect と poll・SO_ERROR・ECONNREFUSED・shutdown・UDP と SO_RCVTIMEO の時間切れ・DNS と HTTP、Monocs の server.c（select で複数の接続）に Pi 5 から 3 つ同時に 300KB ずつ）。
   - ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト、setitimer（sendmsg・recvmsg は 2026-11-27 に足した。dup・dup2・ループバックは 2026-12-11 に足した）。
   - hwcheck に Linux との互換の試験を入れた（2026-11-14。ユーザーと合意。`tools/test/compat_dev.sh`: linuxapi と入れ子・netapi・sockets/run.py・SIGWINCH。カーネルごとに約 2 分）。あわせて、確かめていなかったもの（pselect、accept4 の SOCK_NONBLOCK、SA_RESTART のない SIGALRM で accept が EINTR、MSG_PEEK、telnet の大きさの変更で SIGWINCH）を試験に足した。そのとき見つけたもの: picolibc の sys/ioctl.h に struct winsize がなく、Linux のように `<sys/ioctl.h>` だけでは画面の大きさを取れなかった → `os/api/include/sys/ioctl.h` で置き換え（struct winsize は picolibc の sys/termios.h、ioctl は Linux と同じく可変長の引数）。tnterm.py の until が、キーを送った直後に届いた応答を見逃していた（qterm.py と同じく、最後にキーを送り始めたところから探す形に）。

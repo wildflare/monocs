@@ -1809,6 +1809,9 @@ static Token *has_builtin_macro(Token *start) {
   Token *tok = skip_tk(start->next, TK_LPAREN);
 
   bool has_it = equal(tok, "__builtin_alloca") ||
+                equal(tok, "__builtin_bswap16") ||
+                equal(tok, "__builtin_bswap32") ||
+                equal(tok, "__builtin_bswap64") ||
                 equal(tok, "__builtin_constant_p") ||
                 equal(tok, "__builtin_expect") ||
                 equal(tok, "__builtin_expect_with_probability") ||

@@ -49,6 +49,7 @@ typedef enum {
   IR_ADD, IR_SUB, IR_MUL, IR_SDIV, IR_UDIV, IR_SREM, IR_UREM,
   IR_AND, IR_OR, IR_XOR, IR_SHL, IR_SHR, IR_SAR,
   IR_NEG, IR_NOT,       // -a、~a
+  IR_BSWAP,             // バイトの並びの入れ替え（size 2・4・8。上位は 0）
   IR_EXT,               // a を size バイトに切り詰め、sign なら符号拡張（size 8 は何もしない）
   IR_BOOL,              // a != 0
   IR_CMP,               // cond（CC_*）で a と b を比べた 0/1
@@ -931,7 +932,7 @@ static void ir_scan_addr(Node *node, IrSet *pinned) {
     ir_scan_addr(node->m.lhs, pinned);
     ir_scan_addr(node->m.rhs, pinned);
     return;
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
   case ND_EXPR_STMT: case ND_RETURN:
     ir_scan_addr(node->m.lhs, pinned);
     return;
@@ -1963,6 +1964,11 @@ static IrInst *ir_expr(Node *node) {
     if (node->ty->size == 4 && !ir_is_signed(node->ty))
       not->wform = true;
     return ir_normalize(not, node->ty);
+  case ND_BSWAP: {
+    IrInst *r = ir_un(IR_BSWAP, ir_expr(node->m.lhs));
+    r->size = node->ty->size;
+    return r;   // 上位は 0（rev16・rev w は上位を 0 にする）
+  }
   case ND_NOT: {
     if (ir_fp_ty(node->m.lhs->ty))
       return ir_fcmp(ir_expr(node->m.lhs), ir_fzero(node->m.lhs->ty->size), CC_EQ);
@@ -2456,7 +2462,7 @@ static bool ir_dup_ok(Node *n, int *count) {
   case ND_ASSIGN: case ND_ARITH_ASSIGN: case ND_POST_INCDEC: case ND_COMMA:
   case ND_LOGAND: case ND_LOGOR:
     return ir_dup_ok(n->m.lhs, count) && ir_dup_ok(n->m.rhs, count);
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_NOT: case ND_CAST: case ND_ADDR:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_ADDR:
     return ir_dup_ok(n->m.lhs, count);
   case ND_COND:
     return ir_dup_ok(n->ctrl.cond, count) && ir_dup_ok(n->ctrl.then, count) &&
@@ -2520,7 +2526,7 @@ static bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
   case ND_COMMA: case ND_LOGAND: case ND_LOGOR: case ND_CHAIN:
     return ir_unroll_body_ok(n->m.lhs, u, count) && ir_unroll_body_ok(n->m.rhs, u, count);
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
   case ND_MEMBER: case ND_ADDR: case ND_EXPR_STMT: case ND_RETURN:
     return ir_unroll_body_ok(n->m.lhs, u, count);
   case ND_COND: case ND_IF:
@@ -3045,6 +3051,8 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
   case IR_CALL:
   case IR_XCHG:
     return v->size > 0 && v->size < 8 && ir_known_fits(v->size * 8, v->sign, bits, sign);
+  case IR_BSWAP:     // size の幅でゼロ拡張された値
+    return v->size < 8 && ir_known_fits(v->size * 8, false, bits, sign);
   case IR_CAS:
   case IR_CMP:
   case IR_FCMP:
@@ -3194,6 +3202,14 @@ static IrInst *ir_simplify(IrInst *in) {
       return ir_const_before(in, a->imm != 0);
     if (ir_fits(a, 1, false))
       return a;
+    return NULL;
+  case IR_BSWAP:
+    if (a->op == IR_CONST) {
+      uint64_t u = a->imm, r = 0;
+      for (int i = 0; i < in->size; i++)
+        r = (r << 8) | ((u >> (8 * i)) & 0xff);
+      return ir_const_before(in, (int64_t)r);
+    }
     return NULL;
   case IR_NEG:
   case IR_NOT:
@@ -3433,7 +3449,7 @@ static bool ir_cse_candidate(IrInst *in) {
   switch (in->op) {
   case IR_CONST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV:
   case IR_SREM: case IR_UREM: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR:
-  case IR_SAR: case IR_NEG: case IR_NOT: case IR_EXT: case IR_BOOL: case IR_CMP:
+  case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL: case IR_CMP:
   case IR_LADDR: case IR_GADDR: case IR_TP: case IR_TLSADDR: // TLS のアドレスは関数の中では変わらない
   case IR_FCONST: // 浮動小数点の演算は除く（fesetround で丸めモードを変えるコードがあるため）
     return true;
@@ -4229,7 +4245,8 @@ static bool ir_ifcvt_ok(IrInst *in) {
     return false;
   switch (in->op) {
   case IR_CONST: case IR_ADD: case IR_SUB: case IR_AND: case IR_OR: case IR_XOR:
-  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_EXT: case IR_BOOL: case IR_CMP:
+  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL:
+  case IR_CMP:
     return true;
   default:
     return false;
@@ -4500,7 +4517,7 @@ static bool ir_licm_op(IrInst *in) {
     return true;
   case IR_CONST: case IR_GADDR: case IR_LADDR: case IR_TP: case IR_TLSADDR:
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_AND: case IR_OR: case IR_XOR:
-  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_EXT:
+  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT:
     return !in->fp;
   default:
     return false;

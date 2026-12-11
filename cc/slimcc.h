@@ -710,6 +710,7 @@ typedef enum {
   ND_DEREF,     // unary *
   ND_NOT,       // !
   ND_BITNOT,    // ~
+  ND_BSWAP,     // __builtin_bswap16・32・64（バイトの並びの入れ替え。型の大きさで）
   ND_LOGAND,    // &&
   ND_LOGOR,     // ||
   ND_RETURN,    // "return"

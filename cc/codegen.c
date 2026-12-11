@@ -2071,6 +2071,7 @@ static bool is_int_arith(Node *node) {
   case ND_REM:
   case ND_NEG:
   case ND_BITNOT:
+  case ND_BSWAP:
   case ND_BITAND:
   case ND_BITOR:
   case ND_BITXOR:
@@ -2502,6 +2503,15 @@ static void gen_gp_arith(Node *node) {
   case ND_BITNOT:
     gen_expr(node->m.lhs);
     Printstn("mvn x0, x0");
+    return;
+  case ND_BSWAP:   // 上位は 0（size 2 の入力は上位が 0）
+    gen_expr(node->m.lhs);
+    if (node->ty->size == 8)
+      Printstn("rev x0, x0");
+    else if (node->ty->size == 4)
+      Printstn("rev w0, w0");
+    else
+      Printstn("rev16 w0, w0");
     return;
   }
 
@@ -3122,6 +3132,7 @@ static bool gen_void_expr2(Node *node) {
   case ND_DEREF:
   case ND_NOT:
   case ND_BITNOT:
+  case ND_BSWAP:
   case ND_CAST:
     gen_void_expr(node->m.lhs);
     return true;

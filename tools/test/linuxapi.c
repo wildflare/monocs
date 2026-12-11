@@ -38,6 +38,9 @@
 #include <error.h>
 #include <uchar.h>
 #include <langinfo.h>
+#include <stdint.h>
+#include <endian.h>
+#include <byteswap.h>
 
 static volatile sig_atomic_t got;
 static void on_sig(int sig) { got = sig; }
@@ -666,6 +669,16 @@ int main(int argc, char **argv)
         error_at_line(0, 0, "file.c", 12, "at line");
         fflush(stderr);
         printf("error count %u codeset %s\n", error_message_count, nl_langinfo(CODESET));
+    }
+    {
+        // <endian.h>・<byteswap.h>（slimcc の __builtin_bswap は 2026-12-11 から）
+        volatile uint32_t v32 = 0x11223344;
+        volatile uint16_t v16 = 0xa1b2;
+        volatile uint64_t v64 = 0x0102030405060708ULL;
+        printf("endian %d %08x %08x %04x %04x %016llx %016llx bswap %08x %04x %016llx\n",
+               BYTE_ORDER == LITTLE_ENDIAN, htobe32(v32), be32toh(v32), htobe16(v16), le16toh(v16),
+               (unsigned long long)htobe64(v64), (unsigned long long)be64toh(v64), bswap_32(v32), bswap_16(v16),
+               (unsigned long long)bswap_64(v64));
     }
     return 0;
 }

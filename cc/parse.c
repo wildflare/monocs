@@ -4009,6 +4009,12 @@ static int64_t eval2(Node *node, EvalContext *ctx) {
   }
   case ND_NOT:    return !eval(lhs);
   case ND_BITNOT: return eval_sign_extend(ty, ~eval(lhs));
+  case ND_BSWAP: {
+    uint64_t u = eval(lhs), r = 0;
+    for (int i = 0; i < ty->size; i++)
+      r = (r << 8) | ((u >> (8 * i)) & 0xff);
+    return (int64_t)r;
+  }
   case ND_LOGAND: {
     int64_t lval = eval(lhs);
     if (!lval) {
@@ -5872,6 +5878,30 @@ static Node *builtin_functions(Token **rest, Token *tok) {
     Node *node = new_node(ND_THREAD_FENCE, tok);
     tok = skip_tk(tok->next, TK_LPAREN);
     *rest = skip_tk(tok, TK_RPAREN);
+    return node;
+  }
+
+  // バイトの並びの入れ替え（<endian.h> の be32toh など。2026-12-11）。定数なら定数に畳む（GCC と同じく static の
+  // 初期化子・case に書ける）。ほかは ND_BSWAP（rev・rev16）
+  if (equal(tok, "__builtin_bswap16") || equal(tok, "__builtin_bswap32") || equal(tok, "__builtin_bswap64")) {
+    Token *start = tok;
+    int bytes = equal(tok, "__builtin_bswap16") ? 2 : equal(tok, "__builtin_bswap32") ? 4 : 8;
+    Type *ty = bytes == 2 ? ty_ushort : bytes == 4 ? ty_uint : ty_ulong;
+    tok = skip_tk(tok->next, TK_LPAREN);
+    Node *x = new_cast(assign(&tok, tok), ty);
+    add_type(x);
+    *rest = skip_tk(tok, TK_RPAREN);
+    int64_t v;
+    if (is_const_expr(x, &v)) {
+      uint64_t u = v, r = 0;
+      for (int i = 0; i < bytes; i++)
+        r = (r << 8) | ((u >> (8 * i)) & 0xff);
+      Node *n = new_num((int64_t)r, start);
+      n->ty = ty;
+      return n;
+    }
+    Node *node = new_unary(ND_BSWAP, x, start);
+    node->ty = ty;
     return node;
   }
 

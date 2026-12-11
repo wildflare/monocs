@@ -30,7 +30,7 @@
 | 分野 | ないもの |
 |---|---|
 | プロセス | `fork`・`exec`（関数はあるが ENOSYS を返す）、`&`、ほかのプログラムとのパイプの同時実行 |
-| 言語 | C++、`long double` の一部、整数の複素数（`_Complex int`）・`_Imaginary`、サービスで定義する `_Thread_local` の変数、`__builtin_bswap`（`<endian.h>` の `be32toh` など） |
+| 言語 | C++、`long double` の一部、整数の複素数（`_Complex int`）・`_Imaginary`、サービスで定義する `_Thread_local` の変数 |
 | ライブラリ | `dlopen`（いつも NULL）、`iconv`、ncurses の panel・menu・form（ncurses 本体は `-lncursesw`） |
 | ネットワーク | IPv6、マルチキャスト、TLS 1.3・HTTP/2、mDNS |
 | SSH | Ed25519 の鍵、ポートの転送 |

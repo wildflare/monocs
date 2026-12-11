@@ -1020,6 +1020,9 @@ void _add_type(Node *node) {
     add_type(node->m.rhs);
     node->ty = ty_eval_int;
     return;
+  case ND_BSWAP:
+    add_type(node->m.lhs);
+    return;   // 型は作ったときに決めてある（引数の型と同じ大きさの符号なし）
   case ND_BITNOT:
     add_type(node->m.lhs);
     if (cx_involved(node->m.lhs->ty) && cx_lower(node))

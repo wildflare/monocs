@@ -604,7 +604,7 @@ if (h >= 0) {
 - `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release "0.1"（仮の版）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
 - ping のソケット（2026-11-27）: `socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく、ICMP の頭（`<netinet/ip_icmp.h>` の `struct icmphdr`。type は `ICMP_ECHO` だけ、ほかは EINVAL）と中身を `sendto` で送り、識別子（`bind` の `sin_port`。なければ空いている番号。`getsockname` で見られる）の合う echo の応答を `recvfrom`・`recvmsg` で受け取る（IP の頭は除く）。識別子とチェックサムはソケットが入れる。`IP_TTL` で送る TTL、`IP_RECVTTL` で受けた TTL（`recvmsg` の制御の情報）。例: `/usr/bin/ping.c`。同時に 4 つまで。
 - ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、Unix ドメインのソケット、`SOCK_RAW`、マルチキャスト。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
-- Monocs のコンパイラ（slimcc）は `__builtin_bswap32` などを知らないので、`<endian.h>` の `be32toh` などは使えない（`htonl` などは Monocs のヘッダーが自分で書いているので使える）。
+- `<endian.h>` の `be32toh`・`htobe16` など、`<byteswap.h>` の `bswap_32` などは Linux と同じに使える（2026-12-11 から。slimcc の `__builtin_bswap16・32・64`。定数を渡せば定数の式になり、`static` の初期化子や `case` にも書ける）。
 - 確かめ方: `sh tools/test/netapi.sh`（相手のいらないもの。実機で Linux と出力を比べる）、`python3 tools/test/sockets/run.py example.com`（Pi 5 を相手に TCP・UDP・select のサーバー・DNS と HTTP）。
 - 使われているポート: 80（HTTP のサービス）、23（telnet のサービス）、22（SSH のサービス。`ssh ユーザー名@アドレス`。USB からはパスワードなし、Wi-Fi からは `passwd` のパスワードか `/root/.ssh/authorized_keys` の公開鍵（ECDSA・RSA））、7（カーネルの TCP エコー）。123（SNTP）は問い合わせる側。
 - アプリが終わると、開いたままの接続は閉じる。

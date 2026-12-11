@@ -1088,6 +1088,15 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_finish_dstA(in);
     return;
   }
+  case IR_BSWAP: {
+    AOp d = ir_dstA(in), a = ir_srcA(in->a, aX(16));
+    if (in->size == 8)
+      E2("rev", d, a);
+    else
+      E2(in->size == 4 ? "rev" : "rev16", aWof(d), aWof(a));   // 上位は 0（size 2 の入力は上位が 0）
+    ir_finish_dstA(in);
+    return;
+  }
   case IR_NEG:
   case IR_NOT: {
     AOp d = ir_dstA(in), a = ir_srcA(in->a, aX(16));
