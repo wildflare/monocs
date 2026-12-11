@@ -17,12 +17,12 @@ The manual and the other documents are in Japanese.
 | Feature | What it means |
 |---|---|
 | **Runs from source** | A C compiler (slimcc-a64) and linker live inside the OS; programs are compiled in memory and run |
-| **Self-hosting** | Rebuilds its own kernel and C library, byte-for-byte identical to the Linux build |
+| **Self-hosting** | Rebuilds its own kernel and C library |
 | **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s |
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets, epoll, pthreads and OpenMP, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano and QuickJS run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs), telnet, HTTP/HTTPS |
-| **Electronics** | GPIO, I2C, SPI, PWM and a software UART, chosen by name (`gpio_open("GPIO17", …)`) |
+| **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/qpu.md](docs/qpu.md)) |
 | **Experiments** | `sandbox` to try other people's C safely, and `cweb`, a web whose pages are C programs ([docs/cweb.md](docs/cweb.md)) |
 
@@ -108,7 +108,6 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/tutorial/](docs/tutorial/README.md) | A tutorial, from your first C program to LEDs, sensors, cores and the GPU |
 | [docs/programming-guide.md](docs/programming-guide.md) | A guide to writing programs |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development |
-| [docs/todo.md](docs/todo.md) | What is left to do |
 | [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records |
 
 ## License

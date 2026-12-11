@@ -15,12 +15,12 @@ Hello, Monocs!
 | 特徴 | 中身 |
 |---|---|
 | **ソースのまま動かす** | C のコンパイラ（slimcc-a64）とリンカが OS の中にあり、メモリの上でコンパイルして動かす |
-| **セルフホスト** | Monocs の上でカーネルと C ライブラリを作り直せる（Linux 上のビルドと 1 バイトも違わない） |
+| **セルフホスト** | Monocs の上でカーネルと C ライブラリを作り直せる |
 | **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル |
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット・epoll・pthread・OpenMP、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS がソースのまま動く |
 | **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs）、telnet、HTTP・HTTPS |
-| **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART。ピンは名前で選ぶ（`gpio_open("GPIO17", …)`） |
+| **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
 | **実験** | ほかの人の C を安全に試す `sandbox`、C のプログラムがページになる Web `cweb`（[docs/cweb.md](docs/cweb.md)） |
 
@@ -106,7 +106,6 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/tutorial/](docs/tutorial/README.md) | 入門（はじめての C から LED・センサー・コア・GPU まで） |
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |
-| [docs/todo.md](docs/todo.md) | 次にやることリスト（残っていること） |
 | [CLAUDE.md](CLAUDE.md) | 開発の経緯・測った数字・不具合の記録 |
 
 ## ライセンス
