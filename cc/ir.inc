@@ -106,47 +106,39 @@ static const char *const cc_name[] = {"eq", "ne", "lt", "le", "gt", "ge", "lo", 
 static const int cc_inverse[] = {CC_NE, CC_EQ, CC_GE, CC_GT, CC_LE, CC_LT, CC_HS, CC_HI, CC_LS, CC_LO,
                                  CC_PL, CC_HI, CC_LE, CC_LT, CC_FLT};
 
+// 命令。欄はよく読む順に並べる（2026-12-11）: 最初の 64 バイト（キャッシュライン 1 本）はどの段も読む欄、次の 64 バイトは
+// 多くの段が読む欄、その次はレジスタの割り当て、残りは限られた段だけが読む欄。各段は関数の命令を何回もたどるので、
+// たどるたびに触るキャッシュラインを減らす（命令は 1 つ約 300 バイト。並べ方は出力に関係しない）
 struct IrInst {
+  // ---- どの段も読む
   IrOp op;
   int id;           // 値の番号（仮想レジスタ）
   IrInst *a, *b;
-  IrInst **args;
-  int nargs, capargs;
-  int64_t imm;
-  int size;         // EXT・LOAD・STORE・CALL の幅（バイト）
-  bool sign;
-  bool vol;         // volatile なメモリの読み書き
-  bool acq;         // _Atomic の変数の読み出し（ldar。vol も立てる。アドレッシングモードに畳み込まない）
-  int cond;
-  Obj *sym;
-  IrBlock *bb;
-  IrInst *next, *prev;
-  IrInst *repl;     // 置き換えた先（自明な phi、最適化で同じ値になったもの）
-  int uses;
-  int visit;        // 走査の印
-  int fits_key;     // ir_fits で調べている途中の幅と符号
   // LOAD・STORE のアドレス: [a + c << shift + imm]（c がなければ [a + imm]）。fp_base なら a の代わりに x29
   IrInst *c;
-  int shift;
-  bool fp_base;
-  // LOAD・STORE が構造体のメンバーの読み書きなら、その構造体の型とメンバーの位置（ir_may_alias で、
-  // 同じ構造体の重ならない別のメンバーは重ならないとみなす。C の型の規則による。共用体には付けない）
-  Type *mem_struct;
-  int mem_off;
-  // FSQRT の引数が負にならない（二乗の和など。ir_mark_sqrt）: errno のために sqrt を呼ぶことがないので、
-  // 確かめずに fsqrt だけにし、呼び出しとしても扱わない
-  bool sqrt_nonneg;
-  // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
-  bool rbool;
+  IrInst *next, *prev;
+  IrInst **args;
+  int nargs;
+  int uses;
+  // ---- 多くの段が読む
+  int64_t imm;
+  IrInst *repl;     // 置き換えた先（自明な phi、最適化で同じ値になったもの）
+  IrBlock *bb;
+  Obj *sym;
+  int size;         // EXT・LOAD・STORE・CALL の幅（バイト）
+  int cond;
+  int visit;        // 走査の印
+  int fits_key;     // ir_fits で調べている途中の幅と符号
   // CMP の c があれば ccmp（ir_ccmp_chain）: c（すぐ前の比較）の後、条件 ccond が成り立つときだけ a と b を比べ、
   // 成り立たなければ自分の条件 cond が偽になるフラグにする
   int ccond;
-  // LOAD・STORE の型の組（ir_tbaa。0 は何とでも重なりうる）。組の違う読み書きは重ならない（C の型の規則。
-  // -fno-strict-aliasing ではいつも 0）
-  uint8_t tbaa;
+  uint8_t shift;
+  uint8_t fsz;
+  bool sign;
+  bool vol;         // volatile なメモリの読み書き
+  bool acq;         // _Atomic の変数の読み出し（ldar。vol も立てる。アドレッシングモードに畳み込まない）
   // 浮動小数点の値（fsz は 4 か 8）。LOAD・STORE・CALL・PARAM・PHI・COPY・UNDEF にも付く
   bool fp;
-  int fsz;
   // 32 ビットの整数演算: wform なら w レジスタの命令で計算する（結果はゼロ拡張）。
   // nsw なら符号つきのあふれがない（C では未定義動作）ので、結果は符号拡張した 32 ビットの値のまま
   bool wform;
@@ -154,27 +146,42 @@ struct IrInst {
   // 下位 32 ビットだけが使われる（ir_mark_low32）。low32 の nsw の演算は w レジスタの命令で計算し、
   // 符号拡張しない（上位 32 ビットは 0 になりうる。使う側は下位 32 ビットだけを読む）
   bool low32;
-  int *swtab;       // IR_SWTAB: 値 → 後続の番号
-  int nswtab;
-  int *argregs;     // CALL の引数を置くレジスタの番号（x か v）。負ならスタック: -1 - そのオフセット（sp から）
-  int stkargs;      // CALL: スタックで渡す引数の量（16 の倍数。呼ぶ直前に sp を下げ、戻ったら上げる）
-  Type **argtys;    // CALL の引数の型（構造体はアドレスを値にして、レジスタに読み込んで渡す）
-  Type *ty;         // 構造体の戻り値（CALL・RET）、構造体の引数（PARAM_STRUCT）
-  int rtn_slot;     // CALL: 構造体の戻り値の一時領域（x29 からのオフセット。0 はなし）
-  Node *asm_node;   // IR_ASM の ND_ASM
-  // レジスタ割り当て
-  int pos;          // 線形化した命令の位置
-  int start, end;   // 生存区間
+  bool fp_base;
+  // LOAD・STORE の型の組（ir_tbaa。0 は何とでも重なりうる）。組の違う読み書きは重ならない（C の型の規則。
+  // -fno-strict-aliasing ではいつも 0）
+  uint8_t tbaa;
+  // ---- レジスタ割り当て
   int reg;          // 割り当てたレジスタ（0 はなし）
   int spill;        // 逃がした先（x29 からの負のオフセット。0 はなし）
-  bool cross_call;  // 生存区間が関数呼び出しをまたぐ
-  int *rng;         // 生存区間の並び（半開区間 [rng[2i], rng[2i+1])、昇順）
-  int nrng, caprng;
+  int pos;          // 線形化した命令の位置
+  int start, end;   // 生存区間
   int rcur;         // ir_linear_scan: 終わった区間の数（調べる位置は進む一方なので、前の区間は飛ばす）
+  int nrng, caprng;
+  int *rng;         // 生存区間の並び（半開区間 [rng[2i], rng[2i+1])、昇順）
   IrInst *hint;     // 同じレジスタにしたい値（コピーの相手）
+  // ---- 限られた段だけが読む
+  int capargs;
+  // LOAD・STORE が構造体のメンバーの読み書きなら、その構造体の型とメンバーの位置（ir_may_alias で、
+  // 同じ構造体の重ならない別のメンバーは重ならないとみなす。C の型の規則による。共用体には付けない）
+  int mem_off;
+  int nswtab;
+  int stkargs;      // CALL: スタックで渡す引数の量（16 の倍数。呼ぶ直前に sp を下げ、戻ったら上げる）
+  int rtn_slot;     // CALL: 構造体の戻り値の一時領域（x29 からのオフセット。0 はなし）
   // ソースの位置（opt_line_info のとき。作ったときの ir_line_cur。2026-12-03）
   int line;
   int file;
+  bool cross_call;  // 生存区間が関数呼び出しをまたぐ
+  // FSQRT の引数が負にならない（二乗の和など。ir_mark_sqrt）: errno のために sqrt を呼ぶことがないので、
+  // 確かめずに fsqrt だけにし、呼び出しとしても扱わない
+  bool sqrt_nonneg;
+  // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
+  bool rbool;
+  Type *mem_struct;
+  int *swtab;       // IR_SWTAB: 値 → 後続の番号
+  int *argregs;     // CALL の引数を置くレジスタの番号（x か v）。負ならスタック: -1 - そのオフセット（sp から）
+  Type **argtys;    // CALL の引数の型（構造体はアドレスを値にして、レジスタに読み込んで渡す）
+  Type *ty;         // 構造体の戻り値（CALL・RET）、構造体の引数（PARAM_STRUCT）
+  Node *asm_node;   // IR_ASM の ND_ASM
 };
 
 typedef struct {
@@ -328,6 +335,9 @@ TLS static int ir_ndup, ir_capdup;
 // 塊は 8KB から倍々に大きくする（小さな関数で大きな塊をゼロにしないため）
 TLS static char *ir_bump, *ir_bump_end;
 TLS static size_t ir_chunk_size;
+// 命令（IrInst）だけは別に、キャッシュラインの境界にそろえて続けて置く（ir_new_mem。2026-12-11）: どの段も読む欄が
+// ちょうど 1 本のキャッシュラインに入り、続けて作った命令が並ぶ
+TLS static char *ir_ibump, *ir_ibump_end;
 
 static void *ir_alloc_raw(size_t sz) {
   void *p = calloc(1, sz);
@@ -454,6 +464,7 @@ static void ir_free_all(void) {
   ir_allocs = NULL;
   ir_nallocs = ir_capallocs = 0;
   ir_bump = ir_bump_end = NULL;
+  ir_ibump = ir_ibump_end = NULL;
   ir_pool_next = 0;           // 塊は次の関数で使い回す
   ir_ssa_vars = (IrSet){0};
 }
@@ -491,8 +502,24 @@ static void ir_set_loc(Node *node) {
   }
 }
 
+_Static_assert(sizeof(IrInst) % 64 == 0, "IrInst should be a whole number of cache lines");
+
+static IrInst *ir_new_mem(void) {
+  if (ir_ibump == ir_ibump_end) {
+    // 塊の切り出し（ir_alloc_nz）から取る。4096 バイトより小さくして、関数をまたいで使い回す塊から切り出させる
+    enum { N = (4096 - 64) / sizeof(IrInst) };
+    char *p = ir_alloc_nz(N * sizeof(IrInst) + 48);
+    ir_ibump = (char *)(((uintptr_t)p + 63) & ~(uintptr_t)63);
+    ir_ibump_end = ir_ibump + N * sizeof(IrInst);
+  }
+  IrInst *in = (IrInst *)ir_ibump;
+  ir_ibump += sizeof(IrInst);
+  memset(in, 0, sizeof(IrInst));
+  return in;
+}
+
 static IrInst *ir_new(IrOp op) {
-  IrInst *in = ir_alloc(sizeof(IrInst));
+  IrInst *in = ir_new_mem();
   in->op = op;
   in->id = ir_nvals++;
   in->line = ir_line_cur;
