@@ -490,6 +490,7 @@ static IrBlock *ir_new_block(void) {
 // 片付けていない置き換え（repl）があるか（2026-11-27。ir_fixup・ir_cleanup が片付けて消す。簡約と CSE の後は、
 // これがあるときだけ ir_fixup で関数全体をたどる）
 TLS static bool ir_repl_pending;
+TLS static bool ir_sr_changed;   // ir_strength_reduce が置き換えた
 
 static IrInst *ir_resolve(IrInst *v) {
   while (v && v->repl)
@@ -3163,6 +3164,31 @@ static IrInst *ir_simplify(IrInst *in) {
       return NULL;
     }
     return NULL;
+  case IR_I2F:
+    // 整数の定数の変換は、正確に表せるとき（double は 2^53、float は 2^24 まで）だけ畳む（丸めがないので、丸めモードに
+    // よらない。2026-12-11。前は 2.0 * x の 2 を毎回 scvtf で作っていた）
+    if (a->op == IR_CONST) {
+      uint64_t lim = in->fsz == 8 ? 1ULL << 53 : 1ULL << 24;
+      bool neg = in->sign && a->imm < 0;
+      uint64_t mag = neg ? -(uint64_t)a->imm : (uint64_t)a->imm;
+      if (mag <= lim) {
+        IrInst *k = ir_new(IR_FCONST);
+        k->fp = true;
+        k->fsz = in->fsz;
+        if (in->fsz == 8) {
+          double d = neg ? -(double)mag : (double)mag;
+          memcpy(&k->imm, &d, 8);
+        } else {
+          float f = neg ? -(float)mag : (float)mag;
+          uint32_t u;
+          memcpy(&u, &f, 4);
+          k->imm = u;
+        }
+        ir_insert_before(in, k);
+        return k;
+      }
+    }
+    return NULL;
   case IR_BOOL:
     if (a->op == IR_CONST)
       return ir_const_before(in, a->imm != 0);
@@ -4428,7 +4454,10 @@ static void ir_optimize(void) {
   ir_fold_addresses();
   ir_load_elim();
   ir_dce();
+  ir_sr_changed = false;
   ir_licm();   // 命令を動かすだけで、作りも消しもせず、使われる数も変えない（ので、この後の ir_dce は要らない。2026-11-27）
+  if (ir_sr_changed)   // 強度の削減で使われなくなった掛け算
+    ir_dce();
   if (ir_ccmp_chain()) {    // a && b の比べを ccmp で続ける（2026-11-27）
     ir_dominators();
     ir_dce();
@@ -4450,11 +4479,13 @@ static void ir_optimize(void) {
 // （即値に入る定数は数えない）。実機で、配列の和のループが 2 倍速くなった（大域の配列の番地の計算が
 // ループの中で毎回くり返されていた）。
 
-#define IR_LICM_MAX 6
+#define IR_LICM_MAX 12
 
 static bool ir_licm_op(IrInst *in) {
   switch (in->op) {
-  case IR_CONST: case IR_FCONST: case IR_GADDR: case IR_LADDR: case IR_TP: case IR_TLSADDR:
+  case IR_FCONST:   // 浮動小数点の定数は丸めがないので動かしてよい（2026-12-11）
+    return true;
+  case IR_CONST: case IR_GADDR: case IR_LADDR: case IR_TP: case IR_TLSADDR:
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_AND: case IR_OR: case IR_XOR:
   case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_EXT:
     return !in->fp;
@@ -4493,6 +4524,145 @@ static bool ir_licm_load(IrInst *ld, IrLoopInfo *L, IrBlock *bb, IrInst **stores
     if (!ir_dominates(bb, exits[i]))
       return false;
   return nexit > 0;
+}
+
+// 誘導変数の強度の削減（2026-12-11）: ループの頭の phi P が 1 回ごとに定数 s を足す変数（64 ビットか、あふれない
+// 符号つき int）のとき、ループの中の P * K と (P + c) * K（K はループの外で決まる値）を、新しい phi Q（初めは
+// P の初めの値 * K、1 回ごとに s * K を足す）と Q + c * K に置き換える（掛け算をループの中から除く。2 次元配列の
+// 行の番地 a[k][j] の k * 行の大きさ など）。符号なしの 32 ビット（wform）は 2^32 で回るので扱わない。
+// 置き換えるのはループの中の使い道だけ（外の使い道は元の掛け算のまま。使われなければ ir_dce が除く）
+#define IR_SR_MAX 4
+
+// 1 回ごとに定数を足す（あふれない）値か
+static bool ir_sr_add_ok(IrInst *v) {
+  return v->op == IR_ADD && !v->fp && !v->wform;
+}
+
+static IrInst *ir_sr_after(IrInst *pos, IrInst *in) {
+  ir_insert_before(pos->next, in);
+  return in;
+}
+
+static void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
+  IrBlock *h = L->head;
+  if (h->npreds != 2)
+    return;
+  int ip = h->preds[0] == pre ? 0 : h->preds[1] == pre ? 1 : -1;
+  if (ip < 0 || !L->in[h->preds[1 - ip]->id])
+    return;
+  int il = 1 - ip;
+  // 作ったもの（同じ P と K の Q は使い回す）
+  IrInst *qp[IR_SR_MAX], *qk[IR_SR_MAX], *qq[IR_SR_MAX];
+  int nq = 0;
+  for (int i = 0; i < ir_nrpo && nq < IR_SR_MAX; i++) {
+    IrBlock *bb = ir_rpo[i];
+    if (!L->in[bb->id])
+      continue;
+    for (IrInst *m = bb->first; m && nq <= IR_SR_MAX; m = m->next) {
+      if (m->op != IR_MUL || m->fp || m->wform || m->repl)
+        continue;
+      // m = T * K（どちらの順でも）、T は P か P + c
+      for (int side = 0; side < 2; side++) {
+        IrInst *t = side ? m->b : m->a, *k = side ? m->a : m->b;
+        if (!ir_licm_outside(k, L->in))
+          continue;
+        IrInst *phi = t;
+        int64_t c = 0;
+        if (t->op == IR_ADD && ir_sr_add_ok(t) && t->b->op == IR_CONST && t->a->op == IR_PHI) {
+          phi = t->a;
+          c = t->b->imm;
+        }
+        if (phi->op != IR_PHI || phi->bb != h || phi->fp || phi->nargs != 2)
+          continue;
+        IrInst *inc = phi->args[il];
+        if (!ir_sr_add_ok(inc) || inc->a != phi || inc->b->op != IR_CONST || !L->in[inc->bb->id])
+          continue;
+        // 64 ビットか、あふれない int（nsw）のどちらかで、P・P + c・P * K がそろっていること
+        bool nsw = inc->nsw;
+        if ((t != phi && t->nsw != nsw) || (m->nsw && !nsw))
+          continue;
+        int64_t step = inc->b->imm;
+        // Q を探すか作る
+        IrInst *q = NULL;
+        for (int j = 0; j < nq; j++)
+          if (qp[j] == phi && qk[j] == k)
+            q = qq[j];
+        if (!q) {
+          if (nq == IR_SR_MAX)
+            break;
+          IrInst *init = phi->args[ip];
+          IrInst *qinit, *qstep;
+          if (k->op == IR_CONST) {
+            if (init->op == IR_CONST)
+              qinit = ir_const_before(pre->last, (int64_t)((uint64_t)init->imm * (uint64_t)k->imm));
+            else {
+              qinit = ir_new(IR_MUL);
+              qinit->a = init;
+              qinit->b = k;
+              ir_insert_before(pre->last, qinit);
+            }
+            qstep = ir_const_before(pre->last, (int64_t)((uint64_t)step * (uint64_t)k->imm));
+          } else {
+            qinit = ir_new(IR_MUL);
+            qinit->a = init;
+            qinit->b = k;
+            ir_insert_before(pre->last, qinit);
+            qstep = ir_new(IR_MUL);
+            qstep->a = ir_const_before(pre->last, step);
+            qstep->b = k;
+            ir_insert_before(pre->last, qstep);
+          }
+          q = ir_new(IR_PHI);
+          ir_prepend(h, q);
+          q->args = ir_alloc(sizeof(IrInst *) * 2);
+          q->nargs = q->capargs = 2;
+          IrInst *qn = ir_new(IR_ADD);
+          qn->a = q;
+          qn->b = qstep;
+          ir_sr_after(inc, qn);
+          q->args[ip] = qinit;
+          q->args[il] = qn;
+          qp[nq] = phi;
+          qk[nq] = k;
+          qq[nq++] = q;
+        }
+        IrInst *r = q;
+        if (c) {
+          IrInst *ck;
+          if (k->op == IR_CONST)
+            ck = ir_const_before(m, (int64_t)((uint64_t)c * (uint64_t)k->imm));
+          else {
+            ck = ir_new(IR_MUL);
+            ck->a = ir_const_before(m, c);
+            ck->b = k;
+            ir_insert_before(m, ck);
+          }
+          r = ir_new(IR_ADD);
+          r->a = q;
+          r->b = ck;
+          ir_insert_before(m, r);
+        }
+        // ループの中の使い道を置き換える
+        for (int j = 0; j < ir_nrpo; j++) {
+          IrBlock *ub = ir_rpo[j];
+          if (!L->in[ub->id])
+            continue;
+          for (IrInst *u = ub->first; u; u = u->next) {
+            if (u == r)
+              continue;
+            if (u->a == m) u->a = r;
+            if (u->b == m) u->b = r;
+            if (u->c == m) u->c = r;
+            for (int a = 0; a < u->nargs; a++)
+              if (u->args[a] == m)
+                u->args[a] = r;
+          }
+        }
+        ir_sr_changed = true;
+        break;
+      }
+    }
+  }
 }
 
 static void ir_licm(void) {
@@ -4647,6 +4817,7 @@ static void ir_licm(void) {
           moved++;
       }
     }
+    ir_strength_reduce(L, pre);
   }
 }
 
@@ -5320,6 +5491,70 @@ static bool *ir_hot_blocks(void) {
 static bool ir_gen_fn_body(Obj *fn);
 static void ir_rec_abort(void);
 
+// SSA を抜けるときに分けた辺のブロック（写しと分岐だけ）を、前任の条件分岐の前に寄せる（2026-12-11）: 前任が
+// 比べの結果（フラグ）で分岐し、写しの書く先のレジスタがもう一方の後続（ループの出口など）の入口で生きている値に
+// 使われていなければ、写しを分岐の前で動かしても、もう一方の道では誰も読まない。分岐はブロックの先へ直接飛び、
+// ブロックは届かなくなって出さない（ループの戻りが「b.cond で抜ける → mov → b で戻る」から「mov → b.cond で
+// 戻る」になる）。ループの戻りの辺（行き先が前任を支配する）だけ。レジスタの割り当ての後なので、割り当ては変わらない
+#define IR_HOIST_COPIES_MAX 4
+static void ir_hoist_edge_copies(void) {
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i];
+    IrInst *br = bb->last;
+    if (!br || br->op != IR_CBR || bb->nsucc != 2)
+      continue;
+    IrInst *c = br->a;
+    if (!ir_fused[c->id] || (c->op != IR_CMP && c->op != IR_FCMP))
+      continue;
+    for (int k = 0; k < 2; k++) {
+      IrBlock *m = bb->succ[k], *f = bb->succ[1 - k];
+      if (m == f || m->npreds != 1 || !m->last || m->last->op != IR_BR || m->succ[0] == m)
+        continue;
+      // ループの戻りの辺だけ（ほかの辺では、たまにしか通らない側の写しを毎回動かすことになる）
+      IrBlock *h0 = m->succ[0];
+      if (!h0->idom || !bb->idom || !ir_dominates(h0, bb))
+        continue;
+      int n = 0;
+      bool ok = true;
+      for (IrInst *in = m->first; in != m->last && ok; in = in->next) {
+        if (in->op != IR_COPY) {
+          ok = ir_emits_nothing(in);
+          continue;
+        }
+        if (ir_emits_nothing(in))
+          continue;
+        IrInst *dst = in->b ? in->b : in;
+        if (!dst->reg || dst->spill || ++n > IR_HOIST_COPIES_MAX) {
+          ok = false;
+          break;
+        }
+        // もう一方の後続の入口で、同じレジスタの値が生きていないか
+        for (int w = 0; w < IR_SET_WORDS(ir_nlive) && ok; w++)
+          for (uint64_t bits = f->live_in[w]; bits && ok; bits &= bits - 1) {
+            IrInst *v = ir_vals[ir_live_ids[w * 64 + ir_ctz(bits)]];
+            if (v && v->reg == dst->reg && v->fp == dst->fp)
+              ok = false;
+          }
+      }
+      if (!ok || n == 0)
+        continue;
+      // 写しを分岐の前へ（比べと分岐の間。写しはフラグを変えない）
+      for (IrInst *in = m->first, *next; in != m->last; in = next) {
+        next = in->next;
+        ir_remove(in);
+        ir_insert_before(br, in);
+      }
+      IrBlock *h = m->succ[0];
+      bb->succ[k] = h;
+      for (int q = 0; q < h->npreds; q++)
+        if (h->preds[q] == m)
+          h->preds[q] = bb;
+      m->npreds = 0;
+      break;
+    }
+  }
+}
+
 static bool ir_gen_fn(Obj *fn) {
   ir_cur_fn = fn->name;
   if (!opt_ir || opt_g || fn->is_naked || fn->ty->is_variadic || fn->dealloc_vla)
@@ -5541,6 +5776,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_liveness();
   ir_intervals();
   ir_linear_scan();
+  ir_hoist_edge_copies();
 
   // インライン展開してよいか、大きさ（最適化した後の命令の数。ループの反転・展開で 2 か所目以降に出した
   // ものは数えない（ir_is_dup））
