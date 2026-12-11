@@ -169,46 +169,7 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 
 ## 9. 次の候補（どれも、始める前にユーザーと相談する）
 
-`dup`・`dup2` とループバック（`127.0.0.1`）は 2026-12-11 に済んだ（CLAUDE.md の「dup・dup2 とループバック」）。
-アプリの `_Thread_local` 変数と `_Complex`（複素数）は 2026-12-11 に済んだ（サービスの `_Thread_local` はまだ）。次は決めていない。候補（Linux のプログラムで当たりやすい順）:
-`iconv`、IPv6・AF_UNIX、TLS 1.3・HTTP/2、ssh の Ed25519、
-HDMI・音・Bluetooth、SPI・softuart の名前で選ぶ関数。設計の上でないもの: fork・exec、ほかのプログラムへのパイプ、
-`&`、共有ライブラリ・dlopen。
-
-**slimcc の出すコードを良くする**（ユーザーの希望で、後で続ける。2026-11-16）: 標準のカーネル（slimcc 版）と
-GCC 版の差（今は約 1.5 倍）を縮める。今の位置・測り方（`tools/slimcc/devbench.sh`）・確かめ方
-（`tools/slimcc/cmp_s.sh`・`cmp_o.sh`、make cc-test の GCC と比べる試験）・候補・試して見送ったものは
-`docs/slimcc-codegen.md` にまとめてある。
-
-**C の Web**（中身が C のソースの WWW。2026-11-22 の構想、2026-11-26 に作った）: ブラウザ `cweb URL`、リンク（cweb_go・cweb_back）、目録 cweb.txt のフォルダのページ、例 `/usr/share/samples/cweb/index.c`。使い方と次の候補（https は保留）は `docs/cweb.md`。
-
-**サンドボックス**（ほかの人が作った C のコードを安全に動かす。2026-11-22 に設計を決め、2026-11-26 に作った）: `sandbox FILE.c|URL`（EL0 で動かす。システムコールは画面・キー・時刻・眠る・乱数とページの移動だけ。中の C ライブラリと curses は /usr/lib/sandbox）、`sandbox http://…`（HTTP で取ってきて SHA-256 で確かめる）、`cc --report`。設計と作ったものは `docs/sandbox.md`、確かめ方は `sbtest`。
-
-**Wi-Fi を速くする**（2026-11-22 に 1・2 と TCP の窓をした。CLAUDE.md の「Wi-Fi を速くする（2026-11-22）」）: 測り方は
-`python3 tools/perf/wifibench.py recv|send MB`（Monocs で tools/perf/wifibench.c を /root/work に置いて動かす）と `wifi perf`。
-今は受ける 3.6〜5MB/s・送る 2.3〜3MB/s で、転送の間 Monocs は半分〜8 割の時間何もしていない（電波・往復の時間で頭打ち）。
-1 枠あたりのコマンドを減らす・glom・DMA は、Monocs の処理を減らすだけで速さには効かない見込みなので見送り中
-
-つないで使うのを便利にするもの（おすすめの順）:
-
-1. **名前でつながる（mDNS。`monocs.local`）**: Wi-Fi のアドレスは DHCP で変わりうる。小さな作業
-2. **sftp・scp**: PC のエディタ（VS Code、WinSCP）から Monocs のファイルを直接開ける。中くらい
-3. **`ssh ホスト コマンド`**: PC のスクリプトから Monocs でビルド・実行。中くらい
-4. SSH の Ed25519 の鍵（署名の検証を自作する）
-
-Linux のプログラムを動かす（2026-11-14 のユーザーの方針「Linux で作ったコードをそのまま動かす」の続き）:
-
-- **おすすめ**: 実際に使いたい Linux のプログラムを Monocs に置いて動かしてみて、足りないもの（`undefined symbol` など）が出たら足す
-- まだないもの: `fork`・`exec`（設計と合わない）、IPv6、ncurses の `newwin`・スクロール、`dlopen`・`iconv`、system() の WIFSIGNALED
-
-そのほか:
-
-- ハードウェアの実験台として使う: GPIO・I2C・SPI・UART（ソフトウェア）・PWM のライブラリ（/usr/lib/gpio・i2c・spi・softuart・pwm）はある。実際の機器（センサーなど）をつないで使う。I2C のリピーテッドスタートは機器で確かめていない
-- 速さを詰める: Wi-Fi の受信（枠ごとの SDIO のコマンドの数、25MHz）、コンパイラのコード生成、ビルドのロックの待ち
-- わかっていること・残っていること:
-  - 家のルーターでは、つないでしばらくの間、最初の ARP の要求に応答が来ないことがある（1 秒以内の再送で通る。iPhone のテザリングでは起きない）
-  - ターミナルの大きさの変更は、USB シリアル・UART には伝わらない（telnet・ssh は伝わる）
-  - サービスが定義する `_Thread_local` の変数、`long double` の中間表現、整数の複素数（`_Complex int`）は未対応
+残っていることは `docs/todo.md`（次にやることリスト）にまとめてある（2026-12-11）。後回しにしたもの、足りない機能、速さ、原因がわかっていないもの、部品が届いたら確かめるもの、ほかのハードウェアへの移植、使い道を広げるもの。
 
 ## 10. 最近の大きな流れ（2026-11-13〜14）
 
