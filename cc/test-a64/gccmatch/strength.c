@@ -69,6 +69,28 @@ __attribute__((noinline)) static long f_char(void) {
   return s;
 }
 
+// 番地を 1 回ごとに進めるポインタにする形（[B + T*K + c<<s]、[B + (T*K)<<s]）
+typedef struct { double x, y, z; int id; } Pt;
+static Pt pts[40];
+static int grid[30][17];
+__attribute__((noinline)) static double f_addr(int jj, long off) {
+  double s = 0;
+  for (int k = 0; k < 30; k++)                 // grid[k][jj]: B + k*68 + jj*4
+    s += grid[k][jj] + grid[k][16 - jj];
+  for (int k = 29; k >= 1; k -= 3)             // 負の歩幅、(k-1) の行
+    s += grid[k - 1][jj] * 0.5;
+  for (int i = 0; i < 39; i++) {               // 構造体の配列: B + i*32 + メンバー
+    pts[i].y += pts[i + 1].x * 2;
+    pts[i].id ^= i;
+  }
+  for (long i = off; i < off + 20; i++)        // 64 ビットの変数と、書き込み
+    grid[i % 30][(i * 3) % 17] += (int)i;
+  int *p = &grid[0][0];
+  for (int k = 0; k < 30; k++)                 // ポインタ + k*17 + jj
+    s += p[k * 17 + jj];
+  return s + pts[7].y + pts[11].id;
+}
+
 int main(void) {
   for (int i = 0; i < 50; i++)
     for (int j = 0; j < 37; j++) {
@@ -85,5 +107,11 @@ int main(void) {
   printf("%.6f\n", f_matrix(50, 37));
   printf("%ld %ld\n", f_index(1000, 7), f_index(333, 13));
   printf("%ld\n", f_char());
+  for (int i = 0; i < 30; i++)
+    for (int j = 0; j < 17; j++)
+      grid[i][j] = i * 31 - j * 7;
+  for (int i = 0; i < 40; i++)
+    pts[i] = (Pt){i, -i, i * 0.5, i * 3};
+  printf("%.3f %.3f\n", f_addr(3, 0), f_addr(16, 1000));
   return 0;
 }
