@@ -23,14 +23,14 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 | 核 | 4 コア（アプリ 3 + サービス 1）、メモリの保護（カーネルのコード、スタックのあふれ）、例外からの復帰、アプリ用のヒープ、アプリからほかのプログラムを動かす `system()`（入れ子のアプリ） |
 | ファイル | SD カード（SDHOST）の FAT32、読み出しのキャッシュ、書き込みのまとめ、`/dev/null` |
 | シェル | 行の編集・履歴・補完、パイプ、リダイレクト、`&&`・`\|\|`・`;`、bash と同じ書き方（`if`・`for`・`while`・`until`・`case`・関数・`( )`・`{ }`・ヒアドキュメント、`test`・`[`、展開 `$NAME`・`${NAME:-x}`・`${NAME/a/b}` など・`$(...)`・`$((式))`・ファイル名の `*`・`{a,b}`・`~`、値の分け直し、`NAME=値 コマンド`、`sh FILE`・`source`。閉じていない行は `> ` で続きを読む。`&` はない）、PATH、`exit`、`unset`・`true`・`false`、`timeout`（SIGTERM・`-k`）、`dmesg`（カーネルの記録） |
-| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df clear less grep head tail wc host passwd fatattr curl tar gunzip zcat pinctrl i2cdetect i2cget i2cset spi softuart pwm top |
-| 言語 | slimcc-a64（C23、SSA の中間表現、インライン展開、命令の並べ替え）、内蔵アセンブラ、リンカ slimld、picolibc、curses |
+| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df du free find xargs sed awk diff cmp sort uniq cut tr tee seq printf sleep basename dirname realpath uname hostname xxd sha256sum less grep head tail wc watch top host ping ip nc ss curl tar gunzip zcat passwd fatattr fsck.fat gpio pinctrl i2cdetect i2cget i2cset spi softuart pwm。エディタは /root/apps の GNU nano |
+| 言語 | slimcc-a64（C23、`_Complex`、`_Thread_local`、`__builtin_bswap`（`<endian.h>`）、OpenMP、SSA の中間表現、インライン展開、命令の並べ替え、ループの最適化）、内蔵アセンブラ、リンカ slimld、picolibc、curses と本物の ncurses（`-lncursesw`）、デバッガー `run -d` |
 | ネットワーク | USB イーサネット（192.168.7.2）と内蔵 Wi-Fi（WPA2、DHCP、起動時に自動でつなぐ）、lwIP、DNS。アプリからは Linux と同じソケットか、Monocs の `monocs_tcp_*`・`monocs_udp_*` |
 | サービス（コア 3） | httpd（HTTP）、telnetd、sshd（SSH）、wifid（Wi-Fi の自動の接続）、sntp（時刻合わせ） |
 | 外へ | `curl`（HTTP・HTTPS、圧縮）、TLS のライブラリ（/usr/lib/tls、中身は BearSSL）、展開（/usr/lib/inflate） |
-| ハードウェア | GPIO のライブラリ（/usr/lib/gpio、`-lgpio`。機能・プル・読み書き・エッジの待ち）、`pinctrl`。I2C のライブラリ（/usr/lib/i2c、`-li2c`）、`i2cdetect`・`i2cget`・`i2cset`。SPI のライブラリ（/usr/lib/spi、`-lspi`）、`spi`。ソフトウェアの UART（/usr/lib/softuart、`-lsoftuart`。好きな GPIO で 115200bps まで）、`softuart`。PWM（/usr/lib/pwm、`-lpwm`。GPIO12・13・18・19）、`pwm` |
+| ハードウェア | GPIO のライブラリ（/usr/lib/gpio、`-lgpio`。機能・プル・読み書き・エッジの待ち）、`pinctrl`。I2C のライブラリ（/usr/lib/i2c、`-li2c`）、`i2cdetect`・`i2cget`・`i2cset`。SPI のライブラリ（/usr/lib/spi、`-lspi`）、`spi`。ソフトウェアの UART（/usr/lib/softuart、`-lsoftuart`。好きな GPIO で 115200bps まで）、`softuart`。PWM（/usr/lib/pwm、`-lpwm`。GPIO12・13・18・19）、`pwm`。GPIO・I2C・PWM はピン・バスを名前で選べる。GPU（QPU。/usr/lib/qpu、`-lqpu`） |
 | 守り | USB からはパスワードなし、Wi-Fi からはパスワード（`passwd`）か公開鍵。HTTP はダイジェスト認証 |
-| Linux との互換 | Linux 用のソースと Makefile をそのまま置いて動かす（シェルの `make` が Makefile を読んで実行ファイルを作る。`./prog` で動かす）。`system()`・`popen`、getopt・setenv・glob・正規表現・ワイド文字・ロケール（printf の `%ls`）、シグナル（Ctrl-C で SIGINT の関数、alarm）、ソケット・select・poll・getaddrinfo、pthread（スレッド 1 つに空いたコアを 1 つ）、OpenMP（`-fopenmp`）。ユーザーの fd（ファイルマネージャー）と mi（エディタ）がソースのまま動く |
+| Linux との互換 | Linux 用のソースと Makefile をそのまま置いて動かす（シェルの `make` が Makefile を読んで実行ファイルを作る。`./prog` で動かす）。`system()`・`popen`、getopt・setenv・glob・正規表現・ワイド文字・ロケール（printf の `%ls`）、シグナル（Ctrl-C で SIGINT の関数、alarm）、ソケット・select・poll・epoll・timerfd・getaddrinfo・ループバック（127.0.0.1）、dup・dup2、同じプログラムの中の pipe、pthread（空いたコアがあれば 1 つずつ、多ければコア 1・2 で交代）、OpenMP（`-fopenmp`。`target` のループは GPU にも）、libevent。ユーザーの fd（ファイルマネージャー）と mi（エディタ）がソースのまま動く |
 | 道具 | `top`（コアごとの忙しさ・割り込み、メモリ、サービスごとの CPU。`top -b -n 2` は ssh・nos.py から）、`perf`・`perf record`（性能カウンタ）、`mem`、`clock`、`wifi`、`poweroff`、Pi 5 からの更新（`tools/uart/nos.py`） |
 
 ## 3. つなぎ方

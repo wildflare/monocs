@@ -9,6 +9,8 @@ GCC 版より遅い分は、slimcc の出すコードを良くして縮める。
 
 ## 0. 再開するとき（2026-11-27 時点。まずここを読む）
 
+**2026-12-11 の追記**: アプリの速さ（出すコードの良さ）の続きは下の 27 から（誘導変数の強度の削減・`asr w`・`__builtin_bswap` など。実機で blur -28%、nbody・matmul -6%）。アプリの速さは `tools/slimcc/appcount.sh`（Pi 5 の命令の数）と `tools/slimcc/appbench.sh`（実機のサイクル。分岐の多いコードは `-p 4` 以上で置き場所をずらして比べる）で測る。コンパイルの速さの続きは `docs/slimcc-compile-speed.md`。残っている候補は `docs/todo.md` の 3 にもまとめた。下の数字は 2026-11-27 のもの。
+
 ### 今の位置
 
 実機（Zero 2 W、1000MHz）のカーネルの中のコンパイラ（`sh tools/slimcc/devbench.sh`、`cc -c -o /dev/null`、3 回の最小）:

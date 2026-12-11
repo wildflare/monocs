@@ -9,7 +9,7 @@
 | `sh tools/test/verify.sh` | QEMU だけで検証一式（cc-test、picolibc、ld-test、セルフホストの一致、2 世代目、libctest、ベンチマーク） | 約 20 分 |
 | `sh tools/test/verify.sh quick` | 上からライブラリのビルドと libctest・ベンチマークを除いたもの（カーネルだけを変えたとき） | 約 5 分 |
 | `sh tools/test/hwcheck.sh [KERNEL...]` | 実機に送って確かめる（シェル、telnet、HTTP、USB イーサネット、アプリの TCP、4 コア、セルフホストのビルド、mi、USB シリアルの読み手が途中で止まった後に戻るか（`device/flood.c`）、Linux との互換（下の `compat_dev.sh`）） | 1 つ約 4 分 |
-| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて: linuxapi（と入れ子）を Linux の出力と比べる、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`）。hwcheck がカーネルごとに呼ぶ | 約 2 分 |
+| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（14 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
 
 実機にカーネルを送る `nos.py kernel` と `hwcheck.sh` は、Claude Code の許可のルールを `.claude/settings.local.json`（コミットしない）に足してある（2026-11-14、ユーザーの許可）。
 | `sh tools/apps/push.sh [-c] DIR [NAME]` | Pi 5 のプログラムのフォルダ（Linux 用のソースと Makefile のまま）を実機の /root/apps/名前 に送る（名前は Makefile のプログラムの名前） | 数秒 |
@@ -27,12 +27,15 @@
 | `sh tools/libc/test_glob.sh` | `glob`（`os/libc/glob.c`）を glibc と 404 通りで比べる（検査付きでも） |
 | `sh tools/libc/test_wctype.sh` | ワイド文字の分類・大文字小文字（`os/libc/wctype.c`）を、すべての文字で glibc と比べる |
 | `gcc -std=c23 -O2 -o /tmp/tm tools/picolibc/test_malloc.c && /tmp/tm` | malloc（入れ子のアプリのヒープを含む） |
+| `sh tools/test/fsck/test.sh` | `/usr/bin/fsck.fat`（`bin/fsck.fat.c`）を dosfstools と比べる。`-a` で直したイメージを dosfstools が問題なしと言うか、直せない壊れ方ではイメージが変わらないか |
+| `sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]` | 電源断の模擬: FatFs と `os/fs/diskio.c` をそのまま使い、すべての書き込みの切れ目で切ったイメージを fsck.fat と中身で調べる（`REPAIR=1` で `fsck.fat -a` の後も） |
+| `sh tools/slimcc/appcount.sh [SLIMCC...]` | slimcc の出すコードの命令の数を GCC -O2 と比べる（Pi 5。出力も確かめる。速さの本当の比べは実機の `appbench.sh`。docs/slimcc-codegen.md の 27） |
 
 Linux のプログラムとの互換（同じソースを Linux と Monocs で動かして、出力を比べる）:
 
 | コマンド | 内容 | 動かす場所 |
 |---|---|---|
-| `sh tools/test/linuxapi.sh` | `linuxapi.c`: getopt・環境変数・文字列・書式・正規表現・glob・ワイド文字・ロケールと `%ls`・シグナル・popen。`linuxapi_nest.c`: system() の子の変更が親に残らない | QEMU（先に `make sdimage`） |
+| `sh tools/test/linuxapi.sh` | `linuxapi.c`: getopt・環境変数・文字列・書式・正規表現・glob・ワイド文字・ロケールと `%ls`・シグナル・popen・ファイルの関数・mmap・時計・`<endian.h>` など。`linuxapi_nest.c`: system() の子の変更が親に残らない | QEMU（先に `make sdimage`） |
 | `sh tools/test/shell.sh` | `shell/lines.sh` の 132 行（case・関数・local・return・shift・set --・`( )`・`{ }`・`{a,b}`・`~`・`${V/a/b}`・`${V:0:5}`・ヒアドキュメント・`sh script.sh`（タブで字下げした関数・`<<-` などのスクリプトのファイル）も。変数の展開・`$?`・値の分け直し・代入・シェルの変数と export・`$(...)`・`${…}` の形・`$((式))`・if・for・while・until・break・continue・test・`[`・複数の行・ファイル名の展開・注釈）を bash と比べる（1 行ずつ打つので、続きの行を読むところも試す）。timeout（終わらないアプリ、system() の中、外の timeout が入れ子をまとめて止める）、例外・Ctrl-C の `$?`（139・130）、timeout のシグナル（TERM を関数で受ける・無視して -k・-s KILL・--preserve-status）、組み込みのコマンドだけの while を Ctrl-C で止める、dmesg（起動の表示・サービス・例外・時刻の形） | QEMU（先に `make sdimage`） |
 | `sh tools/test/openmp.sh` | `openmp/omptest.c`（parallel・for・reduction・schedule・private・firstprivate・critical・atomic・single・master・barrier・nowait・num_threads・if・入れ子・omp_lock）を GCC の -fopenmp と比べる。Linux の slimcc（+ os/libc/omp.c）でスレッド 1・2・3・既定、QEMU の Monocs | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/gpio.sh` | `gpio/gpiotest.c`（/usr/lib/gpio の機能・出力・値・まとめての読み書き・使えないピンを断る）と `pinctrl` の get・set・lev・funcs・-p。プルとエッジは実機で `nos.py push tools/test/gpio/gpiotest.c /tmp/gpiotest.c; nos.py cmd 'run -lgpio /tmp/gpiotest.c hw'`（GPIO5・6 を使う。何もつないでいないこと） | QEMU（先に `make sdimage`） |
@@ -41,7 +44,16 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/softuart.sh` | `softuart/sutest.c`（/usr/lib/softuart）と `softuart` コマンドの使い方（引数の誤り、ブレーク、時間切れ、空いたコアがないとき）。QEMU は 2 つのコアの時間が合わないので、受けたものの正しさは見ない。実機は `run -lsoftuart -lgpio /tmp/sutest.c hw`（線なし。TX と RX を同じ GPIO5 にして、9600・38400・115200bps で 256 種類の値を送って受け、送る時間も確かめる） | QEMU（先に `make sdimage`） |
 | `sh tools/test/pwm.sh` | `pwm/pwmtest.c`（/usr/lib/pwm）と `pwm` コマンドの引数・ピン・クロックマネージャーの設定（QEMU は PWM そのものを真似ていない。CPRMAN は真似ている）。実機は `run -lpwm -lgpio /tmp/pwmtest.c hw`（何もつながない。割り込みを止めてピンの値を読み続け、周波数・High の割合・サーボのパルス・極性・同じチャンネルの 2 本・duty 0 と 1 を測る） | QEMU（先に `make sdimage`） |
 | `sh tools/test/debug.sh` | `run -d` のデバッガー: `debug/*.c` を `debug/*.cmd` のコマンド（標準入力）で動かし、出力を `debug/*.expect` と比べる（番地は 0xADDR に。break・run・next・step・finish・print・bt・up・list・tbreak・quit・落ちたとき・スレッドのブレークポイント）。端末から Ctrl-C（ループの中・usleep の中）。`UPDATE=1` で期待する出力を作り直す | QEMU（先に `make sdimage`。古いイメージだと kernel8.sym が合わず、落ちたときの表示が変わる） |
-| `sh tools/test/pthread.sh` | `pthread/pthtest.c`（戻り値・mutex・条件変数・once・key・バリア・rwlock・時間切れ・detach など）を Linux（gcc -pthread）と比べる。スレッドの exit(5)・例外 139・空いたコアより多く作ると EAGAIN | QEMU（先に `make sdimage`） |
+| `sh tools/test/pthread.sh` | `pthread/pthtest.c`（戻り値・mutex・条件変数・once・key・バリア・rwlock・時間切れ・detach など）と `pthread/oversub.c`（コアより多いスレッドが交代で動く）を Linux（gcc -pthread）と比べる。スレッドの exit(5)・例外 139 | QEMU（先に `make sdimage`） |
+| `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
+| `sh tools/test/epoll/run.sh` | `epoll/eptest.c`（epoll・timerfd、pipe・入れ子・EPOLLET・EPOLLONESHOT）を Linux と比べる。SO_REUSEPORT とソケットは実機で `epoll/net.sh` | QEMU（先に `make sdimage`） |
+| `sh tools/test/dup/run.sh` | `dup/duptest.c`（dup・dup2・dup3・F_DUPFD、0〜2 の付け替え）を Linux と比べる。終わった後のシェルの出力が戻るか | QEMU（先に `make sdimage`） |
+| `sh tools/test/loopback/run.sh [KERNEL\|hw]` | `loopback/lotest.c`（127.0.0.1 の TCP・UDP、ECONNREFUSED、待たない connect）を Linux と比べる | QEMU か実機 |
+| `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |
+| `sh tools/test/complex/run.sh [KERNEL\|hw]` | `_Complex`（演算・inf と NaN・変換・* / の結果の指紋・GCC との呼び合い・`<complex.h>`）を Linux と比べる | QEMU か実機 |
+| `sh tools/test/event/run.sh` | libevent（`/usr/lib/event`）: `event/evtest.c` が Linux と同じ、evhttp のサーバーに Pi 5 から curl | 実機と Pi 5 |
+| `NOS_HOST=… sh tools/test/power/run.sh soft\|pull N` | 書いている途中に電源を切る（`soft` はウォッチドッグ、`pull` は人がケーブルを抜く）。起動したら fsck.fat と中身で調べる | 実機 |
+| `sh tools/slimcc/appbench.sh [-p N] [-b NAME,...] [KERNEL...]` | slimcc の出すコードの速さ（アプリの実行中のサイクル）。`-p N` でコードの置き場所を N 通りにずらして min/max | 実機 |
 | `sh tools/test/coreutils/run.sh [NAME…]` | /usr/bin のコマンド（bin/*.c）を Pi 5 の gcc でコンパイルし、GNU の本物（・iputils・procps・netcat-openbsd）と標準出力と終了の値を比べる（`cases/NAME.txt` の 1 行が 1 つ。`NAME.expect` があればそれと比べる: xxd） | Linux |
 | `sh tools/test/coreutils/monocs.sh` | 同じ試験を QEMU の Monocs のシェルで動かして GNU と比べる（bash にしかない書き方・FAT と違う結果の行は飛ばす） | QEMU（先に `make sdimage`） |
 | `sh tools/test/netapi.sh` | `netapi.c`: ソケット・getaddrinfo・inet_*・select・poll・alarm のうち、相手のいらないもの | 実機（QEMU は USB の機器がなくネットワークが動かない） |
