@@ -695,4 +695,6 @@ sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方
 
 あわせて（同じ日）: int の値 >> 定数（0〜31）で結果の下位 32 ビットだけが使われるときは、w レジスタの asr 1 命令に（ir_sar_w_ok。前は入力を sxtw で広げてから x の asr）。入力は、広げた形が 32 ビットの符号つきの値そのもの（nsw の int の計算・4 バイトの符号つきの読み出し・4 バイトへの符号つきの拡張）のときだけ。Pi 5 の命令の数で blur 215 → 206M。試験 gccmatch/sar_w.c。実機では測っていない。
 
+測る道具（同じ日）: `sh tools/slimcc/appcount.sh [SLIMCC...]`（Pi 5 で命令の数を GCC -O2 と比べ、出力も確かめる）、`sh tools/slimcc/appbench.sh [-p N] [-b NAME,...] [KERNEL...]`（実機でアプリの実行中のサイクル。カーネルなしなら今のカーネルで、-p N は置き場所を N 通りにずらして min/max）。ベンチマークは tools/slimcc/bench（9 本）と cc/test-a64/bench（3 本）。asr w を入れたカーネル（edb2e4a）で、実機の blur 178 → 160M。
+
 次の候補: 浮動小数点の共通部分式の除去（GCC は既定でする。丸めモードを変えるコードとの兼ね合いをユーザーと決める）。
