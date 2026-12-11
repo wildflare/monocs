@@ -189,26 +189,29 @@ typedef struct {
   IrInst *val;
 } IrDef;
 
+// ブロック。最初の 64 バイトによく読む欄（IrInst と同じ考え。2026-12-11）
 struct IrBlock {
-  int id;
   IrInst *first, *last;
   IrBlock **preds;
-  int npreds, cappreds;
   IrBlock **succ;   // ふつうは succ_buf（IR_INDBR だけ多い）
-  IrBlock *succ_buf[2];
-  int nsucc, capsucc;
-  int64_t jmp_id;   // .L.jmp.N（番地を取れるラベルの入口のブロック。0 はなし）
-  bool sealed;
+  IrBlock *idom;    // 直接の支配ブロック
+  int id;
+  int npreds;
+  int nsucc;
+  int rpo;          // 逆後順の番号
+  int start, end;   // 線形化した命令の位置の範囲
+  // ----
   bool reachable;
+  bool sealed;
+  int order;        // 線形化の順
+  IrBlock *succ_buf[2];
+  uint64_t *live_in, *live_out;
+  int cappreds, capsucc;
+  int64_t jmp_id;   // .L.jmp.N（番地を取れるラベルの入口のブロック。0 はなし）
   IrDef *defs;      // このブロックでの変数の最新の値
   int ndefs, capdefs;
   IrDef *incomplete; // 封じる前に作った phi（var の値を待っている）
   int nincomplete, capincomplete;
-  int order;        // 線形化の順
-  IrBlock *idom;    // 直接の支配ブロック
-  int rpo;          // 逆後順の番号
-  int start, end;   // 線形化した命令の位置の範囲
-  uint64_t *live_in, *live_out;
 };
 
 typedef struct {
@@ -474,7 +477,9 @@ static void ir_free_all(void) {
 //
 
 static IrBlock *ir_new_block(void) {
-  IrBlock *bb = ir_alloc(sizeof(IrBlock));
+  // キャッシュラインの境界にそろえる
+  IrBlock *bb = (IrBlock *)(((uintptr_t)ir_alloc_nz(sizeof(IrBlock) + 48) + 63) & ~(uintptr_t)63);
+  memset(bb, 0, sizeof(IrBlock));
   bb->succ = bb->succ_buf;
   bb->id = ir_nblocks;
   ir_blocks = ir_grow(ir_blocks, &ir_capblocks, ir_nblocks + 1, sizeof(IrBlock *));
