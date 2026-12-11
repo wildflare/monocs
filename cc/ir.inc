@@ -3562,8 +3562,21 @@ static bool ir_is_nsw32(IrInst *v) {
 }
 
 // in が値 v（in のオペランド）の下位 32 ビットだけを読むか
+// int の値 >> 定数（0〜31）で、結果の下位 32 ビットだけが使われるなら、w レジスタの asr にできる（入力の上位を
+// 広げなくてよい。2026-12-11。前は入力を sxtw で広げてから x の asr だった）。入力は、広げた形が 32 ビットの
+// 符号つきの値そのもの（あふれない int の計算・4 バイトの符号つきの読み出し・4 バイトへの符号つきの拡張）のとき
+static bool ir_sar_w_ok(IrInst *in) {
+  if (in->op != IR_SAR || in->wform || in->fp || in->b->op != IR_CONST || in->b->imm < 0 || in->b->imm > 31)
+    return false;
+  IrInst *a = in->a;
+  return ir_is_nsw32(a) || (a->op == IR_LOAD && a->size == 4 && a->sign && !a->fp) ||
+         (a->op == IR_EXT && a->size == 4 && a->sign);
+}
+
 static bool ir_use_low32(IrInst *in, IrInst *v) {
   switch (in->op) {
+  case IR_SAR:
+    return v == in->a && v != in->b && in->low32 && ir_sar_w_ok(in);
   case IR_STORE:
     return in->b == v && in->a != v && in->c != v && !in->b->fp && in->size <= 4;
   case IR_EXT:
@@ -3600,7 +3613,7 @@ static void ir_mark_low32(void) {
     IrBlock *bb = ir_blocks[b];
     if (bb->reachable)
       for (IrInst *in = bb->first; in; in = in->next)
-        in->low32 = ir_is_nsw32(in) || ((in->op == IR_PHI || in->op == IR_SELECT) && !in->fp) ||
+        in->low32 = ir_is_nsw32(in) || ((in->op == IR_PHI || in->op == IR_SELECT) && !in->fp) || ir_sar_w_ok(in) ||
                     (in->op == IR_EXT && in->size == 4) ||
                     // 4 バイトの読み出し・戻り値（下位 32 ビットだけを使うなら符号拡張しない。2026-11-27）
                     (in->op == IR_LOAD && in->size == 4 && !in->fp) ||

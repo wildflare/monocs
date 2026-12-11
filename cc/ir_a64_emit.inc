@@ -1042,7 +1042,7 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     bool imm_b = ir_imm_operand(in, in->b);  // 定数がレジスタを持っていても即値で（2026-11-21）
     AOp a = imm_b && (in->op == IR_ADD || in->op == IR_SUB) ? ir_base_srcA(in->a, aX(16)) : ir_srcA(in->a, aX(16));
     AOp d = ir_dstA(in);
-    bool w = in->wform || ir_nsw_w(in);
+    bool w = in->wform || ir_nsw_w(in) || (in->op == IR_SAR && in->low32 && ir_sar_w_ok(in));
     if (w) {
       a = aWof(a);
       d = aWof(d);
