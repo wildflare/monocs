@@ -119,7 +119,6 @@ struct IrInst {
   IrInst *next, *prev;
   IrInst **args;
   int nargs;
-  int uses;
   // ---- 多くの段が読む
   int64_t imm;
   IrInst *repl;     // 置き換えた先（自明な phi、最適化で同じ値になったもの）
@@ -275,6 +274,11 @@ TLS static IrBlock **ir_blocks;
 TLS static int ir_nblocks, ir_capblocks;
 TLS static IrBlock *ir_cur;
 TLS static int ir_nvals;
+// 使われる回数（ir_count_uses が数え、ir_dce などが減らす）。値の番号で引く（2026-12-11。前は命令の欄で、数えるたびに
+// 使われる値の命令（キャッシュライン）をばらばらに書き換え、0 にするのに関数全体をもう 1 回たどっていた）
+TLS static int *ir_uses;
+TLS static int ir_capuses;
+#define IR_USES(v) (ir_uses[(v)->id])
 TLS static IrLoop *ir_loops;
 TLS static int ir_nloops, ir_caploops;
 typedef struct {
@@ -527,6 +531,8 @@ static IrInst *ir_new(IrOp op) {
   IrInst *in = ir_new_mem();
   in->op = op;
   in->id = ir_nvals++;
+  if (in->id >= ir_capuses)
+    ir_uses = ir_grow(ir_uses, &ir_capuses, in->id + 1, sizeof(int));
   in->line = ir_line_cur;
   in->file = ir_file_cur;
   return in;
@@ -2968,21 +2974,19 @@ static void ir_cleanup(void) {
 
 // 使われる回数
 static void ir_count_uses(void) {
-  for (int b = 0; b < ir_nblocks; b++)
-    for (IrInst *in = ir_blocks[b]->first; in; in = in->next)
-      in->uses = 0;
+  memset(ir_uses, 0, sizeof(int) * ir_capuses);
   for (int b = 0; b < ir_nblocks; b++) {
     if (!ir_blocks[b]->reachable)
       continue;
     for (IrInst *in = ir_blocks[b]->first; in; in = in->next) {
       if (in->a)
-        in->a->uses++;
+        IR_USES(in->a)++;
       if (in->b && in->op != IR_COPY) // コピーの b は書き込む先
-        in->b->uses++;
+        IR_USES(in->b)++;
       if (in->c)
-        in->c->uses++;
+        IR_USES(in->c)++;
       for (int i = 0; i < in->nargs; i++)
-        in->args[i]->uses++;
+        IR_USES(in->args[i])++;
     }
   }
 }
@@ -3491,33 +3495,118 @@ static bool ir_is_pure(IrInst *in) {
 }
 
 // 不要なコードの除去: 使われない純粋な計算を除く（使う命令が消えると、その引数も見直す）
-// 後ろから（ブロックも後ろから）たどる（2026-11-27）: 使う命令を先に消すので、使われなくなる命令の鎖が 1 回でほとんど
-// 消える（前から順にたどると、鎖の長さだけ関数全体をくり返していた）。消える命令の組は同じ
-static void ir_dce(void) {
-  ir_count_uses();
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (int b = ir_nblocks - 1; b >= 0; b--) {
-      IrBlock *bb = ir_blocks[b];
-      if (!bb->reachable)
-        continue;
-      for (IrInst *in = bb->last, *prev; in; in = prev) {
-        prev = in->prev;
-        if (in->uses > 0 || !ir_is_pure(in))
-          continue;
-        if (in->a)
-          in->a->uses--;
-        if (in->b)
-          in->b->uses--;
-        if (in->c)
-          in->c->uses--;
-        for (int i = 0; i < in->nargs; i++)
-          in->args[i]->uses--;
-        ir_remove(in);
-        changed = true;
-      }
+// 後ろから（ブロックも後ろから）1 周たどり、通り過ぎた後で使われなくなったものは一覧（wl）に積んで後で消す
+// （2026-12-11。前は何も消えなくなるまで関数全体をくり返し、最後に何も消えないことを確かめる 1 周が要った）。
+// 消すと使われる数は減るだけなので、どの順に消しても、消える命令の組は同じ
+//
+// 指紋（fp。ir_optimize が、1 回まわして中間表現が変わらなかったかを見る）も同じ 1 周で作る: 命令ごとの値
+// （欄、前の命令、ブロック）を混ぜたものの和。後で消した命令の分と、前の命令が変わった命令の分は差し引いて
+// 足し直す。前の ir_fingerprint（関数全体をもう 1 回たどっていた）と値は違うが、同じ計算どうしで比べるだけで、
+// 和は命令の並びまで決めるので、変わったかの判定は同じ
+static uint64_t ir_fp_mix(uint64_t h) {
+  h ^= h >> 33;
+  h *= 0xff51afd7ed558ccdULL;
+  h ^= h >> 33;
+  h *= 0xc4ceb9fe1a85ec53ULL;
+  h ^= h >> 33;
+  return h;
+}
+
+static uint64_t ir_fp_inst(IrInst *in) {
+  uint64_t h = 1469598103934665603ULL;
+#define IR_FP(x) (h = (h ^ (uint64_t)(x)) * 1099511628211ULL)
+  IR_FP(in->bb->id);
+  IR_FP(in->prev ? in->prev->id + 1 : 0);
+  IR_FP(in->op);
+  IR_FP(in->id);
+  IR_FP(in->a ? in->a->id + 1 : 0);
+  IR_FP(in->b ? in->b->id + 1 : 0);
+  IR_FP(in->c ? in->c->id + 1 : 0);
+  IR_FP(in->nargs);
+  for (int i = 0; i < in->nargs; i++)
+    IR_FP(in->args[i] ? in->args[i]->id + 1 : 0);
+  IR_FP(in->imm);
+  IR_FP(in->cond);
+  IR_FP(in->size);
+  IR_FP(in->sign | in->sqrt_nonneg << 1 | in->fp << 2 | in->vol << 3);
+  IR_FP((uintptr_t)in->sym);
+  IR_FP(in->shift);
+  return ir_fp_mix(h);
+}
+
+static uint64_t ir_fp_block(IrBlock *bb) {
+  uint64_t h = 1469598103934665603ULL;
+  IR_FP(-1);
+  IR_FP(bb->id);
+  IR_FP(bb->nsucc);
+  for (int k = 0; k < bb->nsucc; k++)
+    IR_FP(bb->succ[k]->id);
+  IR_FP(bb->npreds);
+#undef IR_FP
+  return ir_fp_mix(h);
+}
+
+// 命令を除き、使っていた値の数を減らす。通り過ぎた（kept）値が使われなくなったら一覧に積む。
+// 指紋の和から、この命令の分と、後ろの命令の前が変わる分を直す
+static void ir_dce_drop(IrInst *in, uint8_t *kept, IrInst ***wl, int *nwl, int *capwl, uint64_t *sum) {
+  if (sum) {
+    if (kept[in->id])
+      *sum -= ir_fp_inst(in);
+    if (in->next && kept[in->next->id])
+      *sum -= ir_fp_inst(in->next);
+  }
+  IrInst *next = in->next;
+  ir_remove(in);
+  if (sum && next && kept[next->id])
+    *sum += ir_fp_inst(next);
+  kept[in->id] = 0;
+  IrInst *ops[3] = {in->a, in->b, in->c};
+  for (int k = 0; k < 3 + in->nargs; k++) {
+    IrInst *v = k < 3 ? ops[k] : in->args[k - 3];
+    if (!v)
+      continue;
+    if (--IR_USES(v) == 0 && kept[v->id] && ir_is_pure(v)) {
+      kept[v->id] = 2;   // 積んだ印（同じ値を 2 回積まない）
+      *wl = ir_grow(*wl, capwl, *nwl + 1, sizeof(IrInst *));
+      (*wl)[(*nwl)++] = v;
     }
   }
+}
+
+static void ir_dce_fp(uint64_t *fp) {
+  ir_count_uses();
+  uint8_t *kept = ir_alloc(ir_nvals + 1);   // 通り過ぎて残した（1）・一覧に積んだ（2）
+  IrInst **wl = NULL;
+  int nwl = 0, capwl = 0;
+  uint64_t sum = 0, *sp = fp ? &sum : NULL;
+  for (int b = ir_nblocks - 1; b >= 0; b--) {
+    IrBlock *bb = ir_blocks[b];
+    if (!bb->reachable)
+      continue;
+    if (fp)
+      sum += ir_fp_block(bb);
+    for (IrInst *in = bb->last, *prev; in; in = prev) {
+      prev = in->prev;
+      if (IR_USES(in) > 0 || !ir_is_pure(in)) {
+        kept[in->id] = 1;
+        if (fp)
+          sum += ir_fp_inst(in);
+        continue;
+      }
+      ir_dce_drop(in, kept, &wl, &nwl, &capwl, sp);
+    }
+  }
+  while (nwl > 0) {
+    IrInst *in = wl[--nwl];
+    if (kept[in->id] == 2)
+      ir_dce_drop(in, kept, &wl, &nwl, &capwl, sp);
+  }
+  if (fp)
+    *fp = sum;
+}
+
+static void ir_dce(void) {
+  ir_dce_fp(NULL);
 }
 
 // 32 ビットの値として比べられるか。w レジスタで比べた結果が x レジスタで比べた結果と同じになるのは:
@@ -3916,40 +4005,6 @@ static void ir_mark_sqrt(void) {
 
 static void ir_licm(void);
 
-// 中間表現の指紋（ir_optimize が、1 回まわして何も変わらなかったかを見る）
-static uint64_t ir_fingerprint(void) {
-  uint64_t h = 1469598103934665603ULL;
-#define IR_FP(x) (h = (h ^ (uint64_t)(x)) * 1099511628211ULL)
-  for (int b = 0; b < ir_nblocks; b++) {
-    IrBlock *bb = ir_blocks[b];
-    if (!bb->reachable)
-      continue;
-    IR_FP(bb->id);
-    IR_FP(bb->nsucc);
-    for (int k = 0; k < bb->nsucc; k++)
-      IR_FP(bb->succ[k]->id);
-    IR_FP(bb->npreds);
-    for (IrInst *in = bb->first; in; in = in->next) {
-      IR_FP(in->op);
-      IR_FP(in->id);
-      IR_FP(in->a ? in->a->id + 1 : 0);
-      IR_FP(in->b ? in->b->id + 1 : 0);
-      IR_FP(in->c ? in->c->id + 1 : 0);
-      IR_FP(in->nargs);
-      for (int i = 0; i < in->nargs; i++)
-        IR_FP(in->args[i] ? in->args[i]->id + 1 : 0);
-      IR_FP(in->imm);
-      IR_FP(in->cond);
-      IR_FP(in->size);
-      IR_FP(in->sign | in->sqrt_nonneg << 1 | in->fp << 2 | in->vol << 3);
-      IR_FP((uintptr_t)in->sym);
-      IR_FP(in->shift);
-    }
-  }
-#undef IR_FP
-  return h;
-}
-
 // 局所変数の場所を値にする（mem2reg。SROA の 2 段目。2026-11-21）: アドレスが、定数のオフセットの読み書き
 // （と定数を足す計算）にしか使われない場所（構造体の局所変数・戻り値の領域・インライン展開の引数）を、8 バイトの
 // 塊ごとの変数として SSA にする（Braun らの方法を、ブロックを逆後順にたどってやり直す: 前任がすべて済んだブロック
@@ -4322,7 +4377,7 @@ static bool ir_ccmp_block(IrBlock *x) {
   if (!br || br->op != IR_CBR || x->nsucc != 2 || x->succ[0] == x->succ[1])
     return false;
   IrInst *c2 = br->a;
-  if (c2->op != IR_CMP || c2->fp || c2->bb != x || c2->next != br || c2->uses != 1)
+  if (c2->op != IR_CMP || c2->fp || c2->bb != x || c2->next != br || IR_USES(c2) != 1)
     return false;
   for (IrInst *in = x->first; in != c2; in = in->next)
     if (in->op != IR_CONST)
@@ -4339,7 +4394,7 @@ static bool ir_ccmp_chain(void) {
       if (!br || br->op != IR_CBR || b->nsucc != 2 || b->succ[0] == b->succ[1])
         break;
       IrInst *c1 = br->a;
-      if (c1->op != IR_CMP || c1->fp || c1->next != br || c1->uses != 1)
+      if (c1->op != IR_CMP || c1->fp || c1->next != br || IR_USES(c1) != 1)
         break;
       IrBlock *x = NULL, *s = NULL, *n = NULL;
       int xi = -1;
@@ -4414,8 +4469,8 @@ static void ir_optimize(void) {
     if (ir_fold_branches() || round == 0)
       ir_dominators();
     ir_cse();
-    ir_dce();
-    uint64_t fp = ir_fingerprint();
+    uint64_t fp;
+    ir_dce_fp(&fp);
     if (round > 0 && fp == prev)
       break;
     prev = fp;
@@ -4781,7 +4836,7 @@ TLS static bool *ir_fused; // 番号 → 条件分岐とまとめた比較
 // 値にレジスタが要るか（使われない値、条件分岐とまとめた比較、即値として埋め込んだ定数、レジスタなしで使える
 // 定数（ir_target_free_const）は要らない）
 static bool ir_needs_reg(IrInst *v) {
-  return v && v->uses > 0 && !ir_fused[v->id] && !ir_target_free_const(v);
+  return v && IR_USES(v) > 0 && !ir_fused[v->id] && !ir_target_free_const(v);
 }
 
 static void ir_dfs_order(IrBlock *bb, bool *seen) {
@@ -5326,6 +5381,8 @@ static bool ir_gen_fn(Obj *fn) {
     return false;
   ir_nblocks = 0;
   ir_nvals = 0;
+  ir_uses = NULL;
+  ir_capuses = 0;
   ir_ndup = 0;
   ir_dup_rng = NULL;
   ir_capdup = 0;
@@ -5528,7 +5585,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->b && ir_imm_operand(in, in->b))
-        in->b->uses--;
+        IR_USES(in->b)--;
   // 呼び出しの引数の整数の定数は、x0〜x7（スタックなら x16）に直接作る（ir_arg_const。2026-11-27。前は
   // ほかのレジスタに作ってから mov していた）。引数にだけ使う定数には、レジスタを割り当てない
   for (int i = 0; i < ir_norder; i++)
@@ -5536,7 +5593,7 @@ static bool ir_gen_fn_body(Obj *fn) {
       if (in->op == IR_CALL)
         for (int k = 0; k < in->nargs; k++)
           if (ir_arg_const(in, k))
-            in->args[k]->uses--;
+            IR_USES(in->args[k])--;
 
   ir_liveness();
   ir_intervals();

@@ -1678,22 +1678,22 @@ static void ir_mark_fused(void) {
     if (!br || br->op != IR_CBR)
       continue;
     IrInst *c = br->a;
-    if ((c->op == IR_CMP || c->op == IR_FCMP) && c->bb == br->bb && c->next == br && c->uses == 1)
+    if ((c->op == IR_CMP || c->op == IR_FCMP) && c->bb == br->bb && c->next == br && IR_USES(c) == 1)
       ir_fused[c->id] = true;
     // 1 ビットを見る分岐（tbz・tbnz。2026-11-27）: _Bool を返す呼び出しの結果、x & 2^k
-    if (c->op == IR_CALL && c->rbool && c->next == br && c->uses == 1)
+    if (c->op == IR_CALL && c->rbool && c->next == br && IR_USES(c) == 1)
       ir_fused[c->id] = true;
-    if (ir_tbz_bit(c) >= 0 && c->next == br && c->uses == 1) {
+    if (ir_tbz_bit(c) >= 0 && c->next == br && IR_USES(c) == 1) {
       ir_fused[c->id] = true;
-      c->b->uses--;     // 定数を作らない
+      IR_USES(c->b)--;     // 定数を作らない
     }
   }
   // cset にする IR_SELECT の定数は作らない
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->op == IR_SELECT && ir_select_cset(in)) {
-        in->b->uses--;
-        in->c->uses--;
+        IR_USES(in->b)--;
+        IR_USES(in->c)--;
       }
   // ccmp の前の比較（ir_ccmp_chain）は、フラグだけを作る
   for (int i = 0; i < ir_norder; i++)
@@ -1707,7 +1707,7 @@ static void ir_mark_fused(void) {
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {
       IrInst *c = in->op == IR_SELECT ? in->a : NULL;
-      if (c && c->op == IR_CMP && c->next == in && c->uses == 1)
+      if (c && c->op == IR_CMP && c->next == in && IR_USES(c) == 1)
         ir_fused[c->id] = true;
     }
 }
