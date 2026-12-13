@@ -3,9 +3,10 @@
 #   sh tools/test/curl/run.sh [KERNEL]  QEMU（既定は標準の slimcc 版。先に make sdimage）。相手は 127.0.0.1 の httpd:
 #       -V、HEAD、GET（中身が同じ）、-w、-f の 22、file://、PUT（-T）、つながらない 7、名前が引けない 6、
 #       libcurl の easy・URL の関数を使うアプリ（easy.c）
-#       mbedTLS の自己試験（third_party/mbedtls/programs/test/selftest.c、30 項目）は QEMU・実機の両方で
+#       mbedTLS の自己試験（third_party/mbedtls/programs/test/selftest.c、30 項目）は QEMU・実機の両方で。
+#       QEMU では zlib（-lz）の試験も: zlib の test/example.c、test/minigzip.c で圧縮して Monocs の gunzip で戻す、その逆
 #   sh tools/test/curl/run.sh hw        実機（nos.py。NOS_HOST で Wi-Fi）: https（example.com、TLS 1.2・1.3）、
-#       -L の転送、証明書の誤り（期限切れ・名前の違い・自己署名）を断る、-k、easy.c で https
+#       -L の転送、証明書の誤り（期限切れ・名前の違い・自己署名）を断る、-k、--compressed、easy.c で https
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd)
 D=$R/tools/test/curl
@@ -29,7 +30,8 @@ K=${1:-$R/build/kslim/kernel8.img}
 cp "$R/build/sdcard.img" "$T/sd.img"
 P="$T/sd.img@@1048576"
 mmd -i "$P" ::/root/test 2>/dev/null || true
-mcopy -i "$P" "$D/easy.c" "$D/qemu.sh" "$R/third_party/mbedtls/programs/test/selftest.c" ::/root/test/
+mcopy -i "$P" "$D/easy.c" "$D/qemu.sh" "$R/third_party/mbedtls/programs/test/selftest.c" \
+    "$R/third_party/zlib/test/example.c" "$R/third_party/zlib/test/minigzip.c" ::/root/test/
 python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 100 120 'until:/> :120' \
     'keys:cd /root/test; sh qemu.sh > out.txt 2>&1; echo shell""-ok\r' \
     'until:shell-ok:1800' screen > "$T/qemu.log" 2>&1 || true

@@ -1,4 +1,4 @@
-curl 8.24.0 (aarch64-none-elf) libcurl/8.24.0 mbedTLS/3.6.8
+curl 8.24.0 (aarch64-none-elf) libcurl/8.24.0 mbedTLS/3.6.8 zlib/1.4
 HTTP/1.1 200 OK
 get-same
 404 37 0
@@ -13,3 +13,6 @@ connect=7
 rc=0 (No error) code=200 bytes=N type=text/plain; charset=utf-8
 host=127.0.0.1
   [ All tests PASS ]
+zlib-example=0
+zlib-gzip-same
+zlib-roundtrip-same

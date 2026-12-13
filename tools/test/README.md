@@ -49,7 +49,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/epoll/run.sh` | `epoll/eptest.c`（epoll・timerfd、pipe・入れ子・EPOLLET・EPOLLONESHOT）を Linux と比べる。SO_REUSEPORT とソケットは実機で `epoll/net.sh` | QEMU（先に `make sdimage`） |
 | `sh tools/test/dup/run.sh` | `dup/duptest.c`（dup・dup2・dup3・F_DUPFD、0〜2 の付け替え）を Linux と比べる。終わった後のシェルの出力が戻るか | QEMU（先に `make sdimage`） |
 | `sh tools/test/sockpair/run.sh [KERNEL]` | `sockpair/sptest.c`（socketpair(AF_UNIX, SOCK_STREAM)、SCM_RIGHTS で fd を渡す、shutdown・poll・スレッドの間の 1.2MB）を Linux と比べる | QEMU（先に `make sdimage`） |
-| `sh tools/test/curl/run.sh [KERNEL\|hw]` | 本物の curl（`/usr/bin/curl`・`-lcurl`）: QEMU は 127.0.0.1 の httpd で GET・HEAD・PUT・DELETE・`-w`・`-f`・file://・つながらない・名前が引けない・libcurl のアプリ（`curl/easy.c`）、hw は https（TLS 1.2・1.3）・`-L`・証明書の誤りを断る・`-k` | QEMU（先に `make sdimage`）・実機 |
+| `sh tools/test/curl/run.sh [KERNEL\|hw]` | 本物の curl（`/usr/bin/curl`・`-lcurl`）: QEMU は 127.0.0.1 の httpd で GET・HEAD・PUT・DELETE・`-w`・`-f`・file://・つながらない・名前が引けない・libcurl のアプリ（`curl/easy.c`）・mbedTLS の自己試験・zlib の example.c と minigzip.c、hw は https（TLS 1.2・1.3）・`-L`・証明書の誤りを断る・`-k`・`--compressed` | QEMU（先に `make sdimage`）・実機 |
 | `sh tools/tls/libtls_test.sh` | libtls の形の層（lib/tls/libtls.c）を Linux で: Gemini のサーバー、証明書のハッシュ、HTTPS の確かめ、badssl で断る、クライアントの証明書（RSA・EC） | Linux（インターネット） |
 | `sh tools/test/loopback/run.sh [KERNEL\|hw]` | `loopback/lotest.c`（127.0.0.1 の TCP・UDP、ECONNREFUSED、待たない connect）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |

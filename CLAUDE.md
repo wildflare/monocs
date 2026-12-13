@@ -254,7 +254,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - [x] _Complex（2026-12-11）
 - ないもの: fork・exec（設計と合わない）、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6
 - [x] `<endian.h>`・`<byteswap.h>`（2026-12-11。slimcc の `__builtin_bswap16・32・64`）
-- [x] 本物の curl・libcurl と mbedTLS（2026-12-13）
+- [x] 本物の curl・libcurl と mbedTLS・zlib（2026-12-13）
 
 ### 拡張（後回し・見送り）
 - HDMI での画面出力（ユーザーと合意して最後に回している）
@@ -802,7 +802,8 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **直した slimcc の不具合（前からのもの）**: 中間表現の道のインラインアセンブリ（ir.inc の ir_asm）が、オペランドに x0〜x7 を順に割り当てるとき、壊すと書かれたレジスタ（clobber）を避けていなかった。bn_mul.h の MULADDC で入力 b が clobber の x4 に置かれ、本文の `ldr x4` で上書きされて、多倍長の掛け算が誤った（実機で証明書の読み込み・ECDHE が失敗し、curl が「Verification of the message MAC failed」）。clobber のレジスタを飛ばす（GCC と同じ。今までのコード生成は前から避けていた）。試験 cc/test-a64/gccmatch/asm_clobber.c（直す前は GCC と違う結果）。
   - **直した slimcc の不具合（前からのもの）その 2**: `__attribute__((mode(…)))` を読み捨てていた（前処理が知らない属性の字句を残さない）。mbedTLS の 128 ビットの整数 `typedef unsigned int mbedtls_t_udbl __attribute__((mode(TI)))`（`__GNUC__` のとき）が 4 バイトになり、多倍長の割り算（div_mpi）が誤り、RSA の自己試験が終わらなかった。QI・HI・SI・DI・TI・word・pointer・byte（`__TI__` の形も。符号は元の型のまま。TI は `__int128` と同じ _BitInt(128)）を、typedef・局所変数・大域変数で（parse.c の mode_attr、preprocess.c の is_gnu_attr）。整数でない型の mode は誤りにする。試験 cc/test-a64/gccmatch/mode_attr.c。
   - 調べ方: Linux で mbedTLS のソースの `defined(__GNUC__)` を `(1)` に置き換えて cc/slimcc でコンパイルすると、Monocs と同じ道を通って再現する（selftest が止まった）。GCC 版の .o に 1 ファイルずつ slimcc 版を混ぜて、原因のファイル（bignum.c）を絞った。
-  - ないもの: IPv6、HTTP/2・3、`--compressed`（zlib を入れていない）、IDN、ssh、AF_UNIX。初めの 1 回は libcurl と mbedTLS（約 340 ファイル）のコンパイル（QEMU で 72 秒）。
+  - zlib（2026-12-13、ユーザーの「zlib も足してください」から）: `third_party/zlib`（サブモジュール、v1.4 = 99623ef7、2026-11。zlib のライセンス。無改造）。`/usr/lib/z`（`-lz`。zlib.h・zconf.h を上、.c と中だけのヘッダーを src/）。zconf.h は zlib の configure と同じ書き換え（HAVE_UNISTD_H・HAVE_STDARG_H を 1。tools/tls/mklib.sh の sed）。curl は `--with-zlib`（`--compressed` が使える。curl の compile_flags.txt に -lz）。カーネルの変更はない。確かめ: QEMU で zlib の test/example.c（rc 0）、test/minigzip.c で圧縮したものを Monocs の gunzip で戻す・minigzip -d で戻す。実機で `curl --compressed https://www.wikipedia.org/`（gzip で受け取って展開）、curl/run.sh hw の 13 行。
+  - ないもの: IPv6、HTTP/2・3、brotli・zstd、IDN、ssh、AF_UNIX。初めの 1 回は libcurl と mbedTLS（約 340 ファイル）のコンパイル（QEMU で 72 秒）。
   - 実機（2026-12-13、Wi-Fi の試しの起動で 2 回入れ替え。/usr/lib/mbedtls・mbedx509・mbedcrypto・curl と /usr/bin/curl を送った）: 初めの `curl -V` は約 340 ファイルのコンパイルで 24 秒。https://example.com/ は 0.42 秒（TLS のやりとり 0.39 秒。自作の curl は約 1.2 秒だった）、wikipedia 1.0 秒。curl/run.sh hw の 11 行（TLS 1.3・1.2、-L、期限切れ・名前の違い・自己署名を 60 で断る、-k、libcurl、mbedTLS の自己試験 30 項目）と compat_dev.sh すべて ok。badssl.com はときどき接続をリセットする（35。Pi 5 の curl でも）ので、試験はそのときだけやり直す。
   - 確かめる: `sh tools/test/curl/run.sh [KERNEL|hw]`（QEMU は 127.0.0.1 の httpd で GET・HEAD・PUT・DELETE・-w・-f・file://・つながらない・名前が引けない、tools/test/curl/easy.c で libcurl。hw は https・TLS 1.2 と 1.3・-L・証明書の誤りを断る・-k）。
 - 起きる時刻の精度を測る（2026-12-03。ユーザーと合意（2026-11-29）: Monocs の強みを「C で動かす小さな制御用のコンピューター」として、同じ Zero 2 W の Linux（Raspberry Pi OS Lite と cyclictest）と比べる。外の測定器はなし）:

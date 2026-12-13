@@ -13,5 +13,7 @@ bad expired
 bad wrong.host
 bad self-signed
 curl -sk -o /dev/null -w "insecure %{http_code}\n" https://self-signed.badssl.com/
+curl -s --compressed -D hdr.txt -o page.html https://www.wikipedia.org/
+grep -ci "^content-encoding: gzip" hdr.txt; grep -c "</html>" page.html
 run -lcurl easy.c https://example.com/ | sed 's/bytes=[0-9]*/bytes=N/'
 run -lmbedtls selftest.c | grep "tests "

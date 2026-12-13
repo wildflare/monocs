@@ -6,6 +6,8 @@ expired=60
 wrong.host=60
 self-signed=60
 insecure 200
+1
+1
 rc=0 (No error) code=200 bytes=N type=text/html; charset=utf-8
 host=example.com
   [ All tests PASS ]

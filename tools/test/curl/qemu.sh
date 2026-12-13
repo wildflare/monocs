@@ -12,3 +12,7 @@ curl -s http://nosuch.invalid/; echo "dns=$?"
 curl -s --max-time 1 http://127.0.0.1:9/; echo "connect=$?"
 run -lcurl easy.c http://127.0.0.1/etc/services.txt | sed 's/bytes=[0-9]*/bytes=N/'
 run -lmbedtls selftest.c | grep "tests "
+run -lz example.c > ex.txt 2>&1; echo "zlib-example=$?"
+run -lz minigzip.c < /etc/services.txt > s.gz && gunzip -c s.gz | cmp - /etc/services.txt && echo zlib-gzip-same
+gzip_src=/usr/share/samples/primes.c
+run -lz minigzip.c < $gzip_src > p.gz && run -lz minigzip.c -d < p.gz | cmp - $gzip_src && echo zlib-roundtrip-same

@@ -16,6 +16,8 @@
 #   /usr/lib/mbedtls   mbedTLS 3.6（third_party/mbedtls。無改造）。library の .c・.h を src/、公開のヘッダーを上（mbedtls/・
 #                      psa/）。設定は lib/mbedtls/mbedtls_config.h（元の設定を mbedtls_config_default.h の名前で読んで変える）、
 #                      乱数の元 lib/mbedtls/monocs_entropy.c、LICENSE
+#   /usr/lib/z         zlib 1.4（third_party/zlib。無改造。-lz）。zlib.h・zconf.h を上、.c と中だけのヘッダーを src/。
+#                      zconf.h は zlib の configure と同じく HAVE_UNISTD_H・HAVE_STDARG_H を 1 にしたもの
 #   /usr/lib/curl      libcurl 8.24.0（third_party/curl。無改造。tools/curl/mkcurl.sh。-lcurl）。curl のコマンド
 #                      （/usr/bin/curl）は build/curl-bin に作る
 #   /usr/lib/ncursesw  ncurses 6.6（third_party/ncurses。無改造）。configure と生成は tools/ncurses/mkncurses.sh。
@@ -71,6 +73,16 @@ for n in mbedx509 mbedcrypto; do
     printf -- '-lmbedtls\n' > "$OUT/$n/compile_flags.txt"
     printf '// -l%s は -lmbedtls と同じ（/usr/lib/mbedtls。2026-12-13）\n' "$n" > "$OUT/$n/$n.c"
 done
+# zlib（-lz）。zconf.h は zlib の configure と同じ書き換え（unistd.h と stdarg.h がある）
+Z=third_party/zlib
+mkdir -p "$OUT/z/src"
+cp "$Z"/*.c "$OUT/z/src/"
+for h in "$Z"/*.h; do
+    case "$h" in */zlib.h|*/zconf.h) ;; *) cp "$h" "$OUT/z/src/" ;; esac
+done
+cp "$Z/zlib.h" "$Z/LICENSE" lib/z/compile_flags.txt "$OUT/z/"
+sed -e "/^#if HAVE_UNISTD_H-0.* may be/s/ HAVE_UNISTD_H-0\(.*\) may be/ 1\1 was/" \
+    -e "/^#if HAVE_STDARG_H-0.* may be/s/ HAVE_STDARG_H-0\(.*\) may be/ 1\1 was/" "$Z/zconf.h" > "$OUT/z/zconf.h"
 # libcurl（-lcurl）と curl のコマンド（build/curl-bin。tools/mkimg.sh が /usr/bin/curl に入れる）
 sh tools/curl/mkcurl.sh "$OUT/curl" build/curl-bin
 # ncurses（-lncursesw。Linux の -lncurses・-ltinfo の名前でも）

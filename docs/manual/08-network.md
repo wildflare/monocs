@@ -46,11 +46,12 @@ curl -X POST -H 'Content-Type: application/json' -d '{"a":1}' URL
 curl --json '{"a":1}' URL                  # JSON を送る
 curl -F file=@a.txt URL                    # フォームでファイルを送る
 curl -s -o /dev/null -w '%{http_code}\n' URL   # 状態の番号だけ
+curl --compressed URL                     # gzip・deflate で受け取って展開する
 curl -T hello.c ftp://…                    # FTP なども
 ```
 
 使えるもの: http・https・ftp・ftps・file・dict・gopher・gophers・imap・pop3・smtp（と s 付き）・mqtt・rtsp・telnet・tftp・ws・wss。
-ないもの: IPv6、HTTP/2・HTTP/3、`--compressed`（zlib を入れていない）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
+ないもの: IPv6、HTTP/2・HTTP/3、brotli・zstd の圧縮（gzip・deflate は zlib で展開する）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
 初めての 1 回は libcurl と mbedTLS（約 340 ファイル）のコンパイルに 1 分ほどかかり、その後はキャッシュから動きます。
 
 C のプログラムからは libcurl を使えます（`-lcurl`、`#include <curl/curl.h>`。Linux と同じ）。
@@ -59,7 +60,7 @@ C のプログラムからは libcurl を使えます（`-lcurl`、`#include <cu
 run -lcurl get.c https://example.com/      # Makefile なら LDLIBS = -lcurl
 ```
 
-TLS と暗号だけなら mbedTLS（`-lmbedtls`。Linux の `-lmbedx509`・`-lmbedcrypto` も同じもの。`#include <mbedtls/ssl.h>`・`<psa/crypto.h>`）。
+圧縮と展開は zlib 1.4（`-lz`、`#include <zlib.h>`。Linux と同じ）。TLS と暗号だけなら mbedTLS（`-lmbedtls`。Linux の `-lmbedx509`・`-lmbedcrypto` も同じもの。`#include <mbedtls/ssl.h>`・`<psa/crypto.h>`）。
 
 ## 8.4 Monocs が待ち受けているポート
 
