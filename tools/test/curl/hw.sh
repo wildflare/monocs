@@ -3,9 +3,15 @@ curl -s -o /dev/null -w "%{http_code} %{content_type}\n" https://example.com/
 curl -s -o /dev/null --tlsv1.3 -w "tls13 %{http_code}\n" https://example.com/
 curl -s -o /dev/null --tls-max 1.2 -w "tls12 %{http_code}\n" https://example.com/
 curl -sL -o /dev/null -w "%{http_code} %{num_redirects} %{url_effective}\n" http://github.com/
-curl -s https://expired.badssl.com/ > /dev/null; echo "expired=$?"
-curl -s https://wrong.host.badssl.com/ > /dev/null; echo "wrong-host=$?"
-curl -s https://self-signed.badssl.com/ > /dev/null; echo "self-signed=$?"
+# badssl.com は、ときどき接続をリセットする（35。Pi 5 の curl でも起きる）。そのときだけ 1 回やり直す
+bad() {
+    curl -s "https://$1.badssl.com/" > /dev/null; r=$?
+    if [ $r = 35 ]; then sleep 1; curl -s "https://$1.badssl.com/" > /dev/null; r=$?; fi
+    echo "$1=$r"
+}
+bad expired
+bad wrong.host
+bad self-signed
 curl -sk -o /dev/null -w "insecure %{http_code}\n" https://self-signed.badssl.com/
 run -lcurl easy.c https://example.com/ | sed 's/bytes=[0-9]*/bytes=N/'
 run -lmbedtls selftest.c | grep "tests "
