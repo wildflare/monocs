@@ -28,5 +28,6 @@ void rexec_putc(char c);        // 行の標準出力・標準エラー（入れ
 struct klock;
 void rexec_putc_locked(char c, struct klock *lock);
 int rexec_getc(void);           // 行の標準入力（届くまで待つ。終わりは -1）
+bool rexec_input_ready(void);  // 行の標準入力が待たずに読めるか（届いている・終わり・取り消し。select・poll）
 int rexec_read_in(void *buf, int n);    // 行の標準入力のうち、届いている分（待たない）
 void rexec_drain(int ms);       // 行の出力を、サービスが読み終えるまで待つ（ms まで。reboot・poweroff の表示を届ける）

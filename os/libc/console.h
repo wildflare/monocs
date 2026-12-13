@@ -21,6 +21,7 @@ void console_redirect_pop(void);
 bool console_out_is_file(void);
 // stdin がファイルから読んでいるか（cat が Ctrl-D を終わりとみなすか）
 bool console_in_is_file(void);
+int console_in_ready(void);     // 標準入力が端末でないとき: 待たずに読めるか（1・0）。端末なら -1（termios.c が調べる）
 // stderr がファイル・/dev/null・ssh の exec に向いているか（isatty(2)。2026-11-21 まではいつも端末と答えていた）
 bool console_err_is_file(void);
 

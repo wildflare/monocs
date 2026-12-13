@@ -246,7 +246,10 @@ static void read_canonical(void)
 // 行が終わるまで待つ）
 bool term_input_ready(void)
 {
-    return console_in_is_file() || line_pos < line_len || line_eof || uart_has_input();
+    int r = console_in_ready();
+    if (r >= 0)
+        return r;
+    return line_pos < line_len || line_eof || uart_has_input();
 }
 
 // 文字が届くまで、最大 ms ミリ秒待つ（負ならいつまでも）。届いたら true

@@ -188,6 +188,12 @@ int rexec_read_in(void *buf, int n)
     return k;
 }
 
+bool rexec_input_ready(void)
+{
+    return atomic_load_explicit(&in_tail, memory_order_relaxed) != atomic_load_explicit(&in_head, memory_order_acquire) ||
+           atomic_load(&in_eof) || atomic_load(&cancelled);
+}
+
 int rexec_getc(void)
 {
     for (;;) {

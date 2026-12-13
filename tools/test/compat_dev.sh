@@ -17,6 +17,7 @@
 # 13. アプリの _Thread_local 変数（tools/test/tls/run.sh）
 # 14. _Complex（tools/test/complex/run.sh: 演算・* / の結果・呼び合い・<complex.h> が Linux と同じ）
 # 15. 本物の curl（tools/test/curl/run.sh hw: https・TLS 1.2 と 1.3・証明書の誤りを断る・libcurl。インターネットへ出る）
+# 16. ssh の exec（ssh HOST コマンド）の標準入力を poll・select で待つ（tools/test/sshexec/run.sh。Wi-Fi のときだけ）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -144,5 +145,7 @@ sh "$R/tools/test/tls/run.sh" hw || fail=1
 sh "$R/tools/test/complex/run.sh" hw || fail=1
 # 15. curl
 sh "$R/tools/test/curl/run.sh" hw || fail=1
+# 16. ssh の exec の標準入力の poll・select（NOS_HOST のときだけ）
+if [ -n "$NOS_HOST" ]; then sh "$R/tools/test/sshexec/run.sh" || fail=1; fi
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

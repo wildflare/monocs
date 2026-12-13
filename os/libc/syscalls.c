@@ -447,6 +447,19 @@ bool console_in_is_file(void)
     return in_fd >= 0 || in_null || in_rexec;
 }
 
+// select・poll の fd 0。ssh の exec の入力の輪は、届いているか終わりのときだけ読める
+// （前はいつも読めると答え、ncurses の待たない読み込み（Telescope など）が読み込みで止まった）
+int console_in_ready(void)
+{
+    if (in_null && svc_owner() <= 0)
+        return 1;
+    if (redirected_here(in_fd))
+        return 1;
+    if (in_rexec && svc_owner() <= 0)
+        return rexec_input_ready() ? 1 : 0;
+    return console_in_is_file() ? 1 : -1;
+}
+
 bool console_err_is_file(void)
 {
     if (err_to_out)
