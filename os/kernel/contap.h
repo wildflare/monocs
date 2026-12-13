@@ -24,7 +24,7 @@ bool contap_active(void);      // 写しが開いているか（telnet・ssh で
 bool contap_size(int *rows, int *cols);
 // 引き継ぎ（2026-12-14）: 新しい telnet・ssh の接続が、使われている写しを引き継ぐ。前の持ち主は、
 // 世代（contap_generation）が開いたときと変わったことで気づき、写しを閉じずに接続だけを閉じる。
-// 動いているアプリはそのまま続き、新しい端末の大きさを知らせたら画面を描き直させる（SIGWINCH と curses）
+// 動いているアプリはそのまま続き、画面を描き直させる（SIGWINCH と curses。ふつうに開いたときも同じ）
 unsigned contap_takeover(void);         // 引き継いで開く。新しい世代
 unsigned contap_generation(void);       // 開くたび・引き継ぐたびに増える（開いたときに覚えておく）
 void contap_release(unsigned gen);      // 世代が今のものなら閉じる（引き継がれた後は何もしない）

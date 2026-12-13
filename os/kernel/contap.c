@@ -8,6 +8,7 @@
 // 0.5 秒進まなければ、読まれるまで捨てる（相手が受け取らないとき）。サービスのコア自身の出力は待たない。
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include "contap.h"
 #include "svc.h"
 #include "sysreg.h"
@@ -198,6 +199,8 @@ static void replay_modes(void)
     }
 }
 
+static void release_mouse(void);
+
 static void open_tap(void)
 {
     if (!registered) {
@@ -208,7 +211,14 @@ static void open_tap(void)
     head = tail = 0;
     stalled = false;
     lock_give(daif);
+    // 新しい端末は何も映していない（前の接続が閉じた後も、アプリ（fd・mi など）は動き続けている）:
+    // アプリが使っていた端末のモードを送り直し、前の接続で押したまま切れたマウスのボタンを離し、
+    // アプリに描き直させる（SIGWINCH。Monocs の curses は redraw_gen で全部を描き直す）。新しい端末の大きさは、
+    // この後でサービスが知らせる（違えばもう一度 SIGWINCH。大きさのない端末（ssh -T など）でも描き直す）
     replay_modes();
+    release_mouse();
+    atomic_fetch_add(&redraw_gen, 1);
+    signal_post_winch();
     atomic_store(&hangup, false);
     atomic_store(&last_input_us, 0);
     atomic_store(&opened_us, timer_now_us());
@@ -227,10 +237,6 @@ int contap_open(void)
 unsigned contap_takeover(void)
 {
     open_tap();
-    // 新しい端末は何も映していない: アプリに描き直させる（SIGWINCH。Monocs の curses は redraw_gen で全部を描き直す）。
-    // 新しい端末の大きさは、この後でサービスが知らせる（違えばもう一度 SIGWINCH。大きさのない端末（ssh -T など）でも描き直す）
-    atomic_fetch_add(&redraw_gen, 1);
-    signal_post_winch();
     return atomic_load(&generation);
 }
 
@@ -289,10 +295,116 @@ int contap_read(void *out, int n)
     return k;
 }
 
+// ---- 入力のマウスのボタンの覚え ----
+// 写しから届いたマウスの知らせ（SGR: ESC [ < b ; x ; y M（押した）・m（離した）、X10: ESC [ M b x y）を読み、
+// ボタンが押されたままかを覚える。押したまま接続が切れて引き継がれると、アプリ（ncurses）は押されたままだと
+// 思い込むので、引き継いだときに「離した」を補う（contap_takeover）。写しの入力はサービスのコア 3 だけが呼ぶ
+static uint8_t in_state;                // 0 ふつう、1 ESC、2 ESC [、3 SGR の数、4〜6 X10 の 3 バイト
+static char in_par[16];
+static uint8_t in_len, x10[3];
+static int mouse_down = -1;             // 押されているボタン（0〜2）。-1 は押されていない
+static int mouse_x = 1, mouse_y = 1;
+static bool mouse_sgr = true;
+
+static void sgr_mouse(char final)
+{
+    int v[3] = {0, 0, 0}, i = 0;
+    for (int k = 0; k < in_len; k++) {
+        char c = in_par[k];
+        if (c >= '0' && c <= '9')
+            v[i] = v[i] * 10 + (c - '0');
+        else if (c == ';' && i < 2)
+            i++;
+        else
+            return;
+    }
+    if (i != 2)
+        return;
+    int b = v[0];
+    mouse_sgr = true;
+    mouse_x = v[1];
+    mouse_y = v[2];
+    if (b & 64)
+        return;                         // ホイール（押したままにはならない）
+    if (final == 'm')
+        mouse_down = -1;
+    else if (!(b & 32))                 // 動かしただけ（32）は数えない
+        mouse_down = b & 3;
+}
+
+static void track_input(const uint8_t *p, int n)
+{
+    for (int k = 0; k < n; k++) {
+        uint8_t c = p[k];
+        switch (in_state) {
+        case 0:
+            if (c == 0x1b)
+                in_state = 1;
+            break;
+        case 1:
+            in_state = c == '[' ? 2 : c == 0x1b ? 1 : 0;
+            break;
+        case 2:
+            if (c == '<') {
+                in_state = 3;
+                in_len = 0;
+            } else if (c == 'M') {
+                in_state = 4;
+            } else {
+                in_state = c == 0x1b ? 1 : 0;
+            }
+            break;
+        case 3:
+            if (c == 'M' || c == 'm') {
+                sgr_mouse((char)c);
+                in_state = 0;
+            } else if (in_len < sizeof in_par && ((c >= '0' && c <= '9') || c == ';')) {
+                in_par[in_len++] = (char)c;
+            } else {
+                in_state = c == 0x1b ? 1 : 0;
+            }
+            break;
+        default:                        // X10: 3 バイト（32 を足した値）
+            x10[in_state - 4] = c;
+            if (++in_state == 7) {
+                int b = x10[0] - 32;
+                mouse_sgr = false;
+                mouse_x = x10[1] - 32;
+                mouse_y = x10[2] - 32;
+                if (!(b & 64) && !(b & 32))
+                    mouse_down = (b & 3) == 3 ? -1 : b & 3;
+                in_state = 0;
+            }
+            break;
+        }
+    }
+}
+
+// 引き継ぐとき: 押されたままなら「離した」をアプリに渡す。読みかけのシーケンスは捨てる
+static void release_mouse(void)
+{
+    in_state = 0;
+    if (mouse_down < 0)
+        return;
+    char b[32];
+    int n = 0;
+    if (mouse_sgr) {
+        n = snprintf(b, sizeof b, "\x1b[<%d;%d;%dm", mouse_down, mouse_x, mouse_y);
+    } else {
+        b[0] = 0x1b, b[1] = '[', b[2] = 'M', b[3] = 32 + 3;
+        b[4] = (char)(32 + (mouse_x < 223 ? mouse_x : 223));
+        b[5] = (char)(32 + (mouse_y < 223 ? mouse_y : 223));
+        n = 6;
+    }
+    mouse_down = -1;
+    uart_rx_push(b, (size_t)n);
+}
+
 void contap_input(const void *p, int n)
 {
     if (n > 0) {
         atomic_store(&last_input_us, timer_now_us());
+        track_input(p, n);
         uart_rx_push(p, (size_t)n);
     }
 }
@@ -303,7 +415,9 @@ int contap_input_some(const void *p, int n)
     if (n <= 0)
         return 0;
     atomic_store(&last_input_us, timer_now_us());
-    return (int)uart_rx_push_some(p, (size_t)n);
+    int k = (int)uart_rx_push_some(p, (size_t)n);
+    track_input(p, k);
+    return k;
 }
 
 // 止めるキー（Ctrl-C・Ctrl-\\）で、読まれていない入力を捨てた回数。サービスは、増えたら預かっている入力も捨てる

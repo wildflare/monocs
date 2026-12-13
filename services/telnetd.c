@@ -318,12 +318,11 @@ static void attach_shell(bool takeover)
     closing = false;
     if (naws_rows > 0 && naws_cols > 0)
         monocs_console_set_size(naws_rows, naws_cols);
-    if (!takeover) {
+    if (!takeover)
         say("Monocs telnet\r\n");
-        monocs_console_input("\r", 1);   // シェルにプロンプトを出させる
-    } else if (!monocs_app_running()) {
-        monocs_console_input("\x0c", 1); // シェル: Ctrl-L で画面を消してプロンプトと打ちかけの行を出し直す
-    }
+    // アプリ（前の接続で動かした fd・mi など）が動いていれば何も入れない（入れると、そのアプリが Enter を受けた）
+    if (!monocs_app_running())
+        monocs_console_input(takeover ? "\x0c" : "\r", 1);  // シェルにプロンプトを出させる（引き継いだら Ctrl-L で打ちかけの行ごと）
 }
 
 // コンソールにつなぐ（USB からはすぐ、Wi-Fi からはログインの後）。ほかの接続（切れずに残ったものも）が
