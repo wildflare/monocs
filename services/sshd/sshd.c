@@ -345,6 +345,7 @@ typedef struct {
     Sftp *sftp;                     // subsystem "sftp"（sftp.c）
     bool sftp_eof;     // 環境変数 MONOCS_STOP_APP=1 を受けた: 待たせているコンソールのアプリを止める
     uint64_t exec_since;            // exec を頼まれた時刻（待っていることを知らせる）
+    uint64_t eat_enter_until;       // 引き継ぐかの答え（y）の後に押された Enter を、この時刻まではアプリに渡さない
     char *exec_cmd;
     uint8_t *exec_in;
     uint32_t exec_in_len;
@@ -956,6 +957,7 @@ static void shell_attach(bool takeover)
 {
     C->con_gen = monocs_console_generation();
     C->chan_shell = true;
+    C->eat_enter_until = 0;
     C->hangup_pending = false;
     // 相手から届いた入力のうち、シェルの受信バッファに入りきらない分をためる（exec の標準入力と同じ入れ物。
     // 入った分だけ窓を足し直すので、送り手（大きな貼り付け）は待つ。取れなければ前と同じく入りきらない分は捨てる）
@@ -969,6 +971,26 @@ static void shell_attach(bool takeover)
         monocs_console_input("\r", 1);    // シェルにプロンプトを出させる
     else if (!monocs_app_running())
         monocs_console_input("\x0c", 1);  // シェル: Ctrl-L で画面を消してプロンプトと打ちかけの行を出し直す
+}
+
+#define TAKEOVER_ENTER_US 2000000ULL
+
+// 引き継いだ直後に届いた Enter（CR・LF。y と同じパケットの後ろか、続くパケット）を除く。残りの長さ
+static int eat_takeover_enter(const uint8_t **data, int n)
+{
+    if (!C->eat_enter_until)
+        return n;
+    if (timer_now_us() > C->eat_enter_until) {
+        C->eat_enter_until = 0;
+        return n;
+    }
+    int k = 0;
+    while (k < n && ((*data)[k] == '\r' || (*data)[k] == '\n' || (*data)[k] == 0))
+        k++;
+    if (k < n || k > 0)
+        C->eat_enter_until = 0;     // Enter を 1 回除いたか、ほかのキーが来た: もう除かない
+    *data += k;
+    return n - k;
 }
 
 static void ask_takeover(void)
@@ -1001,6 +1023,8 @@ static void answer_takeover(const uint8_t *data, int n)
         if (monocs_console_open() != 0)     // その間に空いていれば、ふつうに開く
             monocs_console_takeover();
         shell_attach(true);
+        // [y/N] に y と Enter で答える人が多い。その Enter が動いているアプリ（fd など）に届くと、選んでいたものを開いてしまう
+        C->eat_enter_until = timer_now_us() + TAKEOVER_ENTER_US;
         return;
     }
     chan_text("\r\n");
@@ -1160,9 +1184,14 @@ static void handle_channel_data(const uint8_t *payload, int len)
         return;
     }
     C->my_window -= (uint32_t)n;
-    if (C->ask_takeover) {
+    if (C->ask_takeover && n > 0) {
         answer_takeover(data, n);
-        n = 0;                  // 答えの後に続けて打たれたものは捨てる（窓は下で足し直す）
+        // 答えの後ろの Enter は除き、ほかに続けて打たれたものは捨てる（窓は下で足し直す）
+        data++;
+        eat_takeover_enter(&data, n - 1);
+        n = 0;
+    } else if (C->chan_shell && C->eat_enter_until) {
+        n = eat_takeover_enter(&data, n);
     }
     if (C->sftp) {
         // 処理するまでためる（窓は pump_sftp が、処理した分だけ足し直す）

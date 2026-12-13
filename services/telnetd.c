@@ -43,6 +43,7 @@ static int session = -1;
 #define FAIL_DELAY_US   1500000ULL  // まちがえた後、次を聞くまで
 #define LOGIN_IDLE_US   60000000ULL // ログインの途中で何も打たれなければ閉じる
 enum { L_SHELL, L_USER, L_PASS, L_DELAY, L_ASK };
+static uint64_t eat_enter_until;    // 引き継ぐかの答え（y）の後に押された Enter を、この時刻まではアプリに渡さない
 static int login_state;             // L_SHELL: ログイン済み（コンソールにつながっている）。L_ASK: 画面を引き継ぐかを聞いている
 static unsigned con_gen;            // 写しを開いた・引き継いだときの世代（変わったら、ほかの接続に引き継がれた）
 static char login_user[64], login_pass[128];
@@ -115,6 +116,10 @@ static void login_input(const char *p, int n)
                 if (monocs_console_open() != 0)    // その間に空いていれば、ふつうに開く
                     monocs_console_takeover();
                 attach_shell(true);
+                // [y/N] に y と Enter で答える人が多い。その Enter が動いているアプリ（fd など）に届かないように
+                eat_enter_until = timer_now_us() + 2000000;
+                for (i++; i < n && (p[i] == '\r' || p[i] == '\n' || p[i] == 0); i++)
+                    eat_enter_until = 0;
             } else {
                 say("\r\n");
                 end_session();
@@ -202,6 +207,16 @@ static void deliver(const char *p, int n)
     if (login_state != L_SHELL) {
         login_input(p, n);
         return;
+    }
+    if (eat_enter_until) {
+        int k = 0;
+        if (timer_now_us() <= eat_enter_until)
+            while (k < n && (p[k] == '\r' || p[k] == '\n' || p[k] == 0))
+                k++;
+        if (k > 0 || n > 0)
+            eat_enter_until = 0;
+        p += k;
+        n -= k;
     }
     for (int i = 0; i < n; i++) {
         char c = p[i];
