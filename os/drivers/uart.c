@@ -10,6 +10,7 @@
 // （uart_poll_rx。3Mbps では 16 文字の FIFO が 53μs であふれるため。タイマー割り込みでも念のため移す）。
 
 #include "../kernel/klog.h"
+#include "../kernel/contap.h"
 #include "uart.h"
 #include "../libc/termios_os.h"
 #include "../libc/signal_os.h"
@@ -180,6 +181,7 @@ void uart_putc(char c)
     for (int i = 0; i < n_mirrors; i++)
         mirrored |= tx_mirror[i](c);
     uint64_t daif = tx_lock_take();
+    contap_track(c);        // 端末のモードを覚える（写しを開く・引き継ぐときに新しい端末へ送り直す。os/kernel/contap.c）
     uint32_t next = (tx_head + 1) % TX_BUF_SIZE;
     if (next == tx_tail && mirrored) {
         tx_dropped++;

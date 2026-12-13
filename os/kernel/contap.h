@@ -29,4 +29,6 @@ unsigned contap_takeover(void);         // 引き継いで開く。新しい世�
 unsigned contap_generation(void);       // 開くたび・引き継ぐたびに増える（開いたときに覚えておく）
 void contap_release(unsigned gen);      // 世代が今のものなら閉じる（引き継がれた後は何もしない）
 int contap_idle_ms(void);               // 写しからの最後の入力（なければ開いたとき）からのミリ秒。開いていなければ -1
-unsigned contap_redraw_gen(void);       // 引き継ぐたびに増える（os/curses が画面を全部描き直す）
+unsigned contap_redraw_gen(void);
+// コンソールに出す 1 文字（uart_putc が送信のロックの中で呼ぶ）: アプリが端末に送ったモードを覚える（開く・引き継ぐときに送り直す）
+void contap_track(char c);       // 引き継ぐたびに増える（os/curses が画面を全部描き直す）

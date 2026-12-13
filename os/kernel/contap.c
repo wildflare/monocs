@@ -79,6 +79,125 @@ static bool tap_putc(char c)
     return !stalled;
 }
 
+// ---- 端末のモードの覚え ----
+// アプリが端末に送ったモード（代わりの画面、マウス、括弧付き貼り付け、キーパッド、modifyOtherKeys、カーソルの表示）を
+// コンソールの出力から読み取って覚え、写しを開く・引き継ぐときに新しい端末へ送り直す（tmux・screen と同じ考え）。
+// 送り直さないと、引き継いだ端末はマウス・貼り付け・Alt 付きのキーなどを送ってこない（mi が直接 printf するものも）。
+// uart_putc が送信のロックの中で 1 文字ずつ呼ぶ（contap_track）
+static const uint16_t track_modes[] = {1049, 1047, 47, 1, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004};
+#define NTRACK (sizeof track_modes / sizeof track_modes[0])
+static uint8_t mode_state[NTRACK];      // 0 知らない、1 h（入れた）、2 l（切った）
+static uint8_t keypad_app;              // 1 ESC =、2 ESC >
+static int8_t mok_level = -1;           // modifyOtherKeys（CSI > 4 ; n m）。-1 知らない
+static uint8_t tr_state;                // 0 ふつう、1 ESC の後、2 CSI の中
+static char tr_par[24];
+static uint8_t tr_len;
+
+static void track_csi(char final)
+{
+    if (tr_len > 0 && tr_par[0] == '?' && (final == 'h' || final == 'l')) {
+        int v = 0;
+        bool have = false;
+        for (int i = 1; i <= tr_len; i++) {
+            char c = i < tr_len ? tr_par[i] : ';';
+            if (c >= '0' && c <= '9') {
+                v = v * 10 + (c - '0');
+                have = true;
+            } else if (c == ';') {
+                for (unsigned k = 0; have && k < NTRACK; k++)
+                    if (track_modes[k] == v)
+                        mode_state[k] = final == 'h' ? 1 : 2;
+                v = 0;
+                have = false;
+            } else {
+                return;
+            }
+        }
+    } else if (final == 'm' && tr_len >= 3 && tr_par[0] == '>' && tr_par[1] == '4') {
+        int v = 0;
+        if (tr_len == 2 || tr_par[2] != ';')
+            return;
+        for (int i = 3; i < tr_len; i++) {
+            if (tr_par[i] < '0' || tr_par[i] > '9')
+                return;
+            v = v * 10 + (tr_par[i] - '0');
+        }
+        mok_level = (int8_t)(v > 9 ? 9 : v);
+    }
+}
+
+void contap_track(char c)
+{
+    switch (tr_state) {
+    case 0:
+        if (c == 0x1b)
+            tr_state = 1;
+        return;
+    case 1:
+        tr_state = 0;
+        if (c == '[') {
+            tr_state = 2;
+            tr_len = 0;
+        } else if (c == '=') {
+            keypad_app = 1;
+        } else if (c == '>') {
+            keypad_app = 2;
+        } else if (c == 0x1b) {
+            tr_state = 1;
+        }
+        return;
+    default:
+        if (c >= 0x40 && c <= 0x7e) {
+            track_csi(c);
+            tr_state = 0;
+        } else if (c == 0x1b) {
+            tr_state = 1;
+        } else if (tr_len < sizeof tr_par) {
+            tr_par[tr_len++] = c;
+        } else {
+            tr_state = 0;       // 長すぎる: 覚えているものとは関係ない
+        }
+        return;
+    }
+}
+
+static void push_str(const char *s)
+{
+    while (*s)
+        push((uint8_t)*s++);
+}
+
+static void push_num(unsigned v)
+{
+    char b[8];
+    int n = 0;
+    do
+        b[n++] = (char)('0' + v % 10);
+    while ((v /= 10) && n < 8);
+    while (n)
+        push((uint8_t)b[--n]);
+}
+
+// 覚えているモードを写しの頭に入れる（新しい端末に送る）。代わりの画面を先に
+static void replay_modes(void)
+{
+    for (unsigned k = 0; k < NTRACK; k++) {
+        bool show_cursor = track_modes[k] == 25;
+        if (mode_state[k] == 1 || (show_cursor && mode_state[k] == 2)) {
+            push_str("\x1b[?");
+            push_num(track_modes[k]);
+            push(mode_state[k] == 1 ? 'h' : 'l');
+        }
+    }
+    if (keypad_app == 1)
+        push_str("\x1b=");
+    if (mok_level > 0) {
+        push_str("\x1b[>4;");
+        push_num((unsigned)mok_level);
+        push('m');
+    }
+}
+
 static void open_tap(void)
 {
     if (!registered) {
@@ -89,6 +208,7 @@ static void open_tap(void)
     head = tail = 0;
     stalled = false;
     lock_give(daif);
+    replay_modes();
     atomic_store(&hangup, false);
     atomic_store(&last_input_us, 0);
     atomic_store(&opened_us, timer_now_us());
