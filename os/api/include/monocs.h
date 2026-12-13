@@ -94,6 +94,12 @@ bool monocs_dirent_hidden(void *dir);   // 引数は DIR *
 #define MONOCS_FAT_DIR      0x10
 #define MONOCS_FAT_ARCHIVE  0x20
 int monocs_fat_attr(const char *path, int set, int clear);
+// 引き継ぎ: 新しい接続が、ほかの接続が使っている写しを引き継ぐ（アプリはそのまま続く）。
+// 開いた・引き継いだときに monocs_console_generation() を覚え、変わったら引き継がれた（接続だけを閉じる）
+unsigned monocs_console_takeover(void);        // 引き継いで開く。新しい世代を返す
+unsigned monocs_console_generation(void);
+void monocs_console_release(unsigned gen);     // 世代が今のものなら閉じる（monocs_console_close の代わり）
+int monocs_console_idle_ms(void);              // 写しからの最後の入力からのミリ秒（開いていなければ -1）
 bool monocs_console_remote(void);         // telnet・ssh でだれかがつないでいるか（写しが開いている）
 bool monocs_app_running(void);            // コア 0 でアプリが動いているか（シェルがコマンドを待っていない）
 int monocs_shell_status(void);            // シェルが最後に動かした行の終了の値（$?）

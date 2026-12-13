@@ -91,7 +91,7 @@ UART だけ生きているときは、電源を入れた直後にシェルの組
 |---|---|
 | Wi-Fi の ssh がつながらない | `wifi status`（USB・UART から）。アドレスが変わっていないか。`/etc/wpa_supplicant.conf` |
 | Wi-Fi から断られる | パスワード（`passwd`）か鍵（`/root/.ssh/authorized_keys`）。まちがいが続いて 30 秒断っているかも |
-| 「console is in use」 | 対話のシェルはすでにほかでつながっている（1 つまで） |
+| 「console is in use … Take it over?」 | 対話のシェルはすでにほかでつながっている（1 つまで。切れずに残った接続のことも）。y で引き継げる（アプリはそのまま続く） |
 | ssh のコマンドが返ってこない | コンソールでアプリが動いている（「waiting for …」の知らせ）。そのアプリを終える |
 | USB シリアルが黙った | `nos.py --uart reboot`。USB を抜き差し |
 | HTTPS がつながらない | 時刻が合っているか（`date` に「推定」と出ていないか） |

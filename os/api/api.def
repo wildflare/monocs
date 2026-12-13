@@ -256,6 +256,10 @@ API_AS(monocs_console_input_some, contap_input_some)  // 入りきらない分�
 API_AS(monocs_console_input_flushes, contap_input_flushes)
 API_AS(monocs_console_set_size, contap_set_size)
 API_AS(monocs_console_hangup, contap_hangup)  // シェルで exit が打たれた（接続を閉じる）
+API_AS(monocs_console_takeover, contap_takeover)      // 使われている写しを引き継ぐ（新しい世代）
+API_AS(monocs_console_generation, contap_generation)  // 開くたび・引き継ぐたびに増える
+API_AS(monocs_console_release, contap_release)        // 世代が今のものなら閉じる
+API_AS(monocs_console_idle_ms, contap_idle_ms)        // 最後の入力からのミリ秒（開いていなければ -1）
 API_AS(monocs_console_remote, contap_active)  // telnet・ssh でつないでいるか（httpd の /.status）
 API_AS(monocs_app_running, app_is_running)    // コア 0 でアプリが動いているか（httpd の /.status）
 API_AS(monocs_shell_status, shell_last_status) // シェルが最後に動かした行の終了の値（httpd の /.status）

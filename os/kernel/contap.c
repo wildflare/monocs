@@ -26,6 +26,9 @@ static atomic_int win_rows, win_cols;
 static bool registered;
 static atomic_bool hangup;              // シェルの exit から、サービスへ
 static _Atomic uint64_t last_input_us;  // 写しから最後に入力があった時刻（exit がどこで打たれたかの目安）
+static _Atomic uint64_t opened_us;      // 開いた・引き継いだ時刻
+static atomic_uint generation;          // 開くたび・引き継ぐたびに増える
+static atomic_uint redraw_gen;          // 引き継ぐたびに増える
 #define HANGUP_INPUT_US 2000000         // exit の Enter は、この時間の内に写しから来ているはず
 
 static uint64_t lock_take(void)
@@ -76,10 +79,8 @@ static bool tap_putc(char c)
     return !stalled;
 }
 
-int contap_open(void)
+static void open_tap(void)
 {
-    if (atomic_load(&active))
-        return -1;
     if (!registered) {
         uart_add_tx_mirror(tap_putc, nullptr);
         registered = true;
@@ -90,8 +91,54 @@ int contap_open(void)
     lock_give(daif);
     atomic_store(&hangup, false);
     atomic_store(&last_input_us, 0);
+    atomic_store(&opened_us, timer_now_us());
+    atomic_fetch_add(&generation, 1);
     atomic_store(&active, true);
+}
+
+int contap_open(void)
+{
+    if (atomic_load(&active))
+        return -1;
+    open_tap();
     return 0;
+}
+
+unsigned contap_takeover(void)
+{
+    open_tap();
+    // 新しい端末は何も映していない: アプリに描き直させる（SIGWINCH。Monocs の curses は redraw_gen で全部を描き直す）。
+    // 新しい端末の大きさは、この後でサービスが知らせる（違えばもう一度 SIGWINCH。大きさのない端末（ssh -T など）でも描き直す）
+    atomic_fetch_add(&redraw_gen, 1);
+    signal_post_winch();
+    return atomic_load(&generation);
+}
+
+unsigned contap_generation(void)
+{
+    return atomic_load(&generation);
+}
+
+unsigned contap_redraw_gen(void)
+{
+    return atomic_load(&redraw_gen);
+}
+
+void contap_release(unsigned gen)
+{
+    if (atomic_load(&generation) == gen)
+        contap_close();
+}
+
+int contap_idle_ms(void)
+{
+    if (!atomic_load(&active))
+        return -1;
+    uint64_t last = atomic_load(&last_input_us), opened = atomic_load(&opened_us);
+    if (last < opened)
+        last = opened;
+    uint64_t d = (timer_now_us() - last) / 1000;
+    return d > 0x7fffffff ? 0x7fffffff : (int)d;
 }
 
 // 写しが開いているか（telnet・ssh でだれかがつないでいる。httpd の /.status。os/api の monocs_console_remote）

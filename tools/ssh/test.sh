@@ -77,6 +77,7 @@ out=$(timeout 20 $E 'echo during-shell' < /dev/null 2>&1)
 [ "$out" = "during-shell" ] && echo "ok   exec while an interactive shell is open" || { fail=$((fail + 1)); echo "FAIL exec with shell: $out"; }
 out=$( (sleep 2; echo exit) | timeout 20 ssh -tt $O -i id_ecdsa tester@127.0.0.1 2>&1 | tr -d '\r')
 echo "$out" | grep -q "console is in use" && echo "ok   second interactive shell: console in use" || { fail=$((fail + 1)); echo "FAIL second shell: $(echo "$out" | head -2)"; }
+echo "$out" | grep -q "Take it over" && ! echo "$out" | grep -q "monocs-test" && echo "ok   second shell answered no: refused" || { fail=$((fail + 1)); echo "FAIL takeover no: $(echo "$out" | tail -3)"; }
 timeout 20 $E 'sleep 2; echo first' < /dev/null > ex1.out 2>&1 &
 X1=$!
 sleep 0.5
@@ -88,6 +89,14 @@ echo "$out" | grep -q "fourth" && { fail=$((fail + 1)); echo "FAIL fourth connec
 wait $X1 $X2
 [ "$(cat ex1.out)" = "first" ] && [ "$(cat ex2.out)" = "second" ] && echo "ok   two execs at once (run one after the other)" || { fail=$((fail + 1)); echo "FAIL two execs: $(cat ex1.out) / $(cat ex2.out)"; }
 wait $SH1
+# 画面の引き継ぎ: 対話のシェルを開いたまま 2 つ目が y で引き継ぐ。1 つ目には知らせて閉じ、2 つ目でシェルが動く
+(sleep 1; echo 'echo first-shell'; sleep 6) | timeout 20 ssh -tt $O -i id_ecdsa tester@127.0.0.1 > tk1.out 2>&1 &
+TK1=$!
+sleep 3
+out=$( (sleep 2; printf y; sleep 1; echo 'echo taken-over'; sleep 1; echo exit) | timeout 20 ssh -tt $O -i id_ecdsa tester@127.0.0.1 2>&1 | tr -d '\r')
+wait $TK1
+echo "$out" | grep -q "^taken-over" && echo "ok   takeover: the new session runs the shell" || { fail=$((fail + 1)); echo "FAIL takeover new: $(echo "$out" | tail -3)"; }
+grep -q "another session took over the console" tk1.out && echo "ok   takeover: the old session is told and closed" || { fail=$((fail + 1)); echo "FAIL takeover old: $(tr -d '\r' < tk1.out | tail -3)"; }
 # sftp・scp・sshfs（services/sshd/sftp.c。Linux ではふつうのファイルシステムの上で）
 D=$T/sftproot
 mkdir -p $D

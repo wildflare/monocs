@@ -328,6 +328,8 @@ typedef struct {
     int auth_tries;
     // チャンネル（接続ごとに 1 つだけ）
     bool chan_open, chan_shell, chan_eof_sent, hangup_pending;
+    bool ask_takeover;              // 画面がほかの接続に使われている: 引き継ぐかを聞いている（y で引き継ぐ）
+    unsigned con_gen;               // 写しを開いた・引き継いだときの世代（変わったら、ほかの接続に引き継がれた）
     // コンソールの出力をためる入れ物（頭の 9 バイトは CHANNEL_DATA の頭）。流れ続けているときは少しためて
     // 大きなパケットで送る（pump_console）
     uint8_t con_msg[9 + CON_CHUNK];
@@ -404,13 +406,13 @@ static void exec_end(void)
 static void end_conn(void)
 {
     if (C->chan_shell)
-        monocs_console_close();
+        monocs_console_release(C->con_gen);
     exec_end();
     sftp_end();
     if (C->conn >= 0)
         monocs_tcp_close(C->conn);
     C->conn = -1;
-    C->chan_open = C->chan_shell = false;
+    C->chan_open = C->chan_shell = C->ask_takeover = false;
     memset(&C->c2s, 0, sizeof C->c2s);
     memset(&C->s2c, 0, sizeof C->s2c);
     memset(&C->next_c2s, 0, sizeof C->next_c2s);
@@ -949,6 +951,76 @@ static void chan_close(void)
     C->chan_eof_sent = true;
 }
 
+// 対話のシェルを写しにつなぐ（takeover: ほかの接続から引き継いだ。写しはもう開いてある）
+static void shell_attach(bool takeover)
+{
+    C->con_gen = monocs_console_generation();
+    C->chan_shell = true;
+    C->hangup_pending = false;
+    // 相手から届いた入力のうち、シェルの受信バッファに入りきらない分をためる（exec の標準入力と同じ入れ物。
+    // 入った分だけ窓を足し直すので、送り手（大きな貼り付け）は待つ。取れなければ前と同じく入りきらない分は捨てる）
+    free(C->exec_in);
+    C->exec_in = malloc(CHAN_WINDOW);
+    C->exec_in_len = 0;
+    C->shell_flushes = monocs_console_input_flushes();
+    if (C->pty_rows > 0)
+        monocs_console_set_size(C->pty_rows, C->pty_cols);
+    if (!takeover)
+        monocs_console_input("\r", 1);    // シェルにプロンプトを出させる
+    else if (!monocs_app_running())
+        monocs_console_input("\x0c", 1);  // シェル: Ctrl-L で画面を消してプロンプトと打ちかけの行を出し直す
+}
+
+static void ask_takeover(void)
+{
+    char msg[300];
+    int idle = monocs_console_idle_ms();
+    int s = idle < 0 ? 0 : idle / 1000;
+    char ago[48];
+    if (s >= 3600)
+        snprintf(ago, sizeof ago, "%dh %dm", s / 3600, s / 60 % 60);
+    else if (s >= 60)
+        snprintf(ago, sizeof ago, "%dm %ds", s / 60, s % 60);
+    else
+        snprintf(ago, sizeof ago, "%ds", s);
+    snprintf(msg, sizeof msg,
+             "Monocs: the console is in use by another ssh or telnet session (no input for %s).\r\n"
+             "Take it over? The other session will be closed; running programs keep running. [y/N] ", ago);
+    chan_text(msg);
+    C->ask_takeover = true;
+}
+
+// 引き継ぐかの答え（1 文字）
+static void answer_takeover(const uint8_t *data, int n)
+{
+    if (n <= 0)
+        return;
+    C->ask_takeover = false;
+    if (data[0] == 'y' || data[0] == 'Y') {
+        chan_text("y\r\n");
+        if (monocs_console_open() != 0)     // その間に空いていれば、ふつうに開く
+            monocs_console_takeover();
+        shell_attach(true);
+        return;
+    }
+    chan_text("\r\n");
+    chan_close();
+}
+
+// 写しがほかの接続に引き継がれた: 写しは閉じずに（もう新しい接続のもの）、この接続を閉じる
+static bool lost_console(void)
+{
+    if (!C->chan_shell || monocs_console_generation() == C->con_gen)
+        return false;
+    C->chan_shell = false;
+    free(C->exec_in);
+    C->exec_in = nullptr;
+    chan_text("\r\nMonocs: another session took over the console\r\n");
+    chan_close();
+    disconnect(11, "another session took over the console");   // SSH_DISCONNECT_BY_APPLICATION
+    return true;
+}
+
 static void handle_channel_open(const uint8_t *payload, int len)
 {
     Rd r = {payload, len, 1, false};
@@ -1009,24 +1081,16 @@ static void handle_channel_request(const uint8_t *payload, int len)
     } else if (str_is(type, tn, "shell")) {
         if (C->chan_shell) {
             ok = false;
+        } else if (C->ask_takeover) {
+            ok = false;
         } else if (monocs_console_open() != 0) {
+            // ほかの接続（切れずに残ったものも）が画面を使っている: 引き継ぐかを聞く（答えは handle_channel_data）
             if (want_reply)
                 chan_reply(true);
-            chan_text("Monocs: the console is in use (another ssh or telnet session)\r\n");
-            chan_close();
+            ask_takeover();
             return;
         } else {
-            C->chan_shell = true;
-            C->hangup_pending = false;
-            // 相手から届いた入力のうち、シェルの受信バッファに入りきらない分をためる（exec の標準入力と同じ入れ物。
-            // 入った分だけ窓を足し直すので、送り手（大きな貼り付け）は待つ。取れなければ前と同じく入りきらない分は捨てる）
-            free(C->exec_in);
-            C->exec_in = malloc(CHAN_WINDOW);
-            C->exec_in_len = 0;
-            C->shell_flushes = monocs_console_input_flushes();
-            if (C->pty_rows > 0)
-                monocs_console_set_size(C->pty_rows, C->pty_cols);
-            monocs_console_input("\r", 1);    // シェルにプロンプトを出させる
+            shell_attach(false);
             ok = true;
         }
     } else if (str_is(type, tn, "env")) {
@@ -1096,6 +1160,10 @@ static void handle_channel_data(const uint8_t *payload, int len)
         return;
     }
     C->my_window -= (uint32_t)n;
+    if (C->ask_takeover) {
+        answer_takeover(data, n);
+        n = 0;                  // 答えの後に続けて打たれたものは捨てる（窓は下で足し直す）
+    }
     if (C->sftp) {
         // 処理するまでためる（窓は pump_sftp が、処理した分だけ足し直す）
         if (!sftp_feed(C->sftp, data, (size_t)n))
@@ -1191,10 +1259,10 @@ static void handle_connection_msg(int type, const uint8_t *p, int len)
         if (C->chan_open) {
             chan_close();
             if (C->chan_shell)
-                monocs_console_close();
+                monocs_console_release(C->con_gen);
             exec_end();     // 動いている途中なら止める
             sftp_end();
-            C->chan_open = C->chan_shell = false;
+            C->chan_open = C->chan_shell = C->ask_takeover = false;
         }
         break;
     default: {
@@ -1403,7 +1471,7 @@ static bool pump_console(void)
             send_buf(&b);
             C->hangup_pending = false;
             chan_close();
-            monocs_console_close();
+            monocs_console_release(C->con_gen);
             C->chan_shell = false;
         }
         return false;
@@ -1731,6 +1799,8 @@ static int poll_conn(void)
         disconnect(2, "login timeout");
         return 1;
     }
+    if (lost_console())
+        return 1;
     for (int i = 0; i < 4 && pump_console(); i++)
         work = 1;
     if (pump_exec())

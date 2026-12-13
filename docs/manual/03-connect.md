@@ -133,6 +133,10 @@ Host monocs
 | Windows | Windows の `ssh`、WinSCP・FileZilla（SFTP） |
 
 - 同時に 3 接続まで。そのうち対話のシェルは 1 つまで（シェルが 1 つしかないため）。
+- 対話のシェルがほかの接続（切れずに残ったもの、ほかの PC、telnet）で使われているときにログインすると、
+  「Take it over? … [y/N]」と聞きます。y で画面を引き継ぎます（tmux の attach と同じ）。前の接続は
+  「another session took over the console」と知らせて閉じ、動いていたアプリ（mi・Telescope など）はそのまま続いて、
+  新しい端末に描き直されます。シェルなら打ちかけの行も戻ります。N（ほかのキー）なら断ります。telnet でも同じです。
 - `ssh monocs 'コマンド'` の形は、シェルがプロンプトで待っているときに動きます。対話のシェルでアプリ（`top` など）が
   動いていると、終わるまで待ちます（2 秒たつと「waiting for 'top' …」と知らせます）。
 - 終わるには `exit`（か行の頭で Ctrl-D）。

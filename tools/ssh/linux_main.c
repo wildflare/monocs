@@ -86,6 +86,9 @@ int monocs_tcp_netif(int h)
 // コンソールの写し: 擬似端末の上の /bin/sh
 static int pty_fd = -1;
 static pid_t shell_pid;
+static unsigned con_generation;         // 開く・引き継ぐたびに増やす
+static struct timespec con_last_input;
+void monocs_console_close(void);
 
 int monocs_console_open(void)
 {
@@ -98,7 +101,40 @@ int monocs_console_open(void)
         _exit(1);
     }
     fcntl(pty_fd, F_SETFL, O_NONBLOCK);
+    con_generation++;
+    clock_gettime(CLOCK_MONOTONIC, &con_last_input);
     return 0;
+}
+
+
+// 引き継ぎ: 擬似端末の上のシェルはそのまま、世代だけを増やす
+unsigned monocs_console_generation(void)
+{
+    return con_generation;
+}
+
+unsigned monocs_console_takeover(void)
+{
+    if (pty_fd < 0)
+        monocs_console_open();
+    con_generation++;
+    clock_gettime(CLOCK_MONOTONIC, &con_last_input);
+    return con_generation;
+}
+
+int monocs_console_idle_ms(void)
+{
+    if (pty_fd < 0)
+        return -1;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int)((now.tv_sec - con_last_input.tv_sec) * 1000 + (now.tv_nsec - con_last_input.tv_nsec) / 1000000);
+}
+
+void monocs_console_release(unsigned gen)
+{
+    if (gen == con_generation)
+        monocs_console_close();
 }
 
 void monocs_console_close(void)
@@ -121,6 +157,7 @@ int monocs_console_read(void *buf, int n)
 
 void monocs_console_input(const void *p, int n)
 {
+    clock_gettime(CLOCK_MONOTONIC, &con_last_input);
     if (pty_fd >= 0 && write(pty_fd, p, (size_t)n) < 0)
         perror("pty write");
 }
@@ -271,4 +308,10 @@ int main(int argc, char **argv)
     for (;;)
         if (!service_poll())
             usleep(1000);
+}
+
+// コンソールでアプリが動いているか（引き継いだときにシェルへ Ctrl-L を送るか。ここではいつもシェル）
+bool monocs_app_running(void)
+{
+    return true;    // /bin/sh に Ctrl-L を送らない
 }

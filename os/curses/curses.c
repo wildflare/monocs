@@ -56,6 +56,7 @@ int COLORS, COLOR_PAIRS;
 int ESCDELAY = 1000;    // ncurses の既定
 
 static bool started;    // initscr を呼んだ（アプリの終わりで片付ける）
+static unsigned seen_redraw;    // 最後に合わせた contap_redraw_gen（ほかの接続が引き継いだら全部を描き直す）
 static bool active;     // initscr（または endwin の後の wrefresh）から endwin まで
 static bool raw_mode;   // raw()（endwin で戻し、また始めるときに戻す）
 static bool keypad_sent;
@@ -868,6 +869,7 @@ WINDOW *initscr(void)
     int rows, cols;
     fflush(stdout);
     term_size(&rows, &cols);
+    seen_redraw = contap_redraw_gen();
     std_win = (struct monocs_window){.delay = -1};
     cur_win = (struct monocs_window){.delay = -1};
     if (!resize_window(&std_win, rows, cols, blank(0)) || !resize_window(&cur_win, rows, cols, blank(0)))
@@ -1214,11 +1216,15 @@ int has_key(int code)
     return false;
 }
 
-// telnet（NAWS）で知らされた大きさが変わったか
+// telnet（NAWS）で知らされた大きさが変わったか、ほかの接続が画面を引き継いだ（全部を描き直す）
 static bool resize_pending(void)
 {
     int r, c;
-    return started && contap_size(&r, &c) && (r != LINES || c != COLS);
+    if (!started)
+        return false;
+    if (contap_redraw_gen() != seen_redraw)
+        return true;
+    return contap_size(&r, &c) && (r != LINES || c != COLS);
 }
 
 // 1 バイト読む。ms: -1 は来るまで、0 は待たない
@@ -1321,8 +1327,11 @@ static bool read_x10_mouse(void)
 static int do_resize(void)
 {
     int r, c;
+    seen_redraw = contap_redraw_gen();
     if (contap_size(&r, &c))
-        resizeterm(r, c);
+        resizeterm(r, c);       // 同じ大きさでも、端末に出ている画面を捨てて全部を描き直す
+    else
+        cur_win.clear = dirty = true;
     return KEY_RESIZE;
 }
 

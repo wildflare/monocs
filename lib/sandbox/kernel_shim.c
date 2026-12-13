@@ -72,3 +72,8 @@ bool contap_size(int *rows, int *cols)
     (void)rows, (void)cols;
     return false;       // 大きさの変わったことは、まだ知らせない
 }
+
+unsigned contap_redraw_gen(void)
+{
+    return 0;           // 画面の引き継ぎは、サンドボックスの中には知らせない
+}

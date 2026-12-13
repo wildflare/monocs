@@ -42,8 +42,9 @@ static int session = -1;
 #define LOCK_US         30000000ULL
 #define FAIL_DELAY_US   1500000ULL  // まちがえた後、次を聞くまで
 #define LOGIN_IDLE_US   60000000ULL // ログインの途中で何も打たれなければ閉じる
-enum { L_SHELL, L_USER, L_PASS, L_DELAY };
-static int login_state;             // L_SHELL: ログイン済み（コンソールにつながっている）
+enum { L_SHELL, L_USER, L_PASS, L_DELAY, L_ASK };
+static int login_state;             // L_SHELL: ログイン済み（コンソールにつながっている）。L_ASK: 画面を引き継ぐかを聞いている
+static unsigned con_gen;            // 写しを開いた・引き継いだときの世代（変わったら、ほかの接続に引き継がれた）
 static char login_user[64], login_pass[128];
 static int login_len, login_tries, fails;
 static uint64_t login_until, locked_until;
@@ -94,6 +95,7 @@ static void subnegotiation(void)
 
 static void end_session(void);
 static bool open_shell(void);
+static void attach_shell(bool takeover);
 
 static void say(const char *s)
 {
@@ -107,6 +109,18 @@ static void login_input(const char *p, int n)
         char c = p[i];
         if (login_state == L_DELAY)
             continue;       // まちがえた後の待ちの間に打たれたものは捨てる
+        if (login_state == L_ASK) {
+            if (c == 'y' || c == 'Y') {
+                say("y\r\n");
+                if (monocs_console_open() != 0)    // その間に空いていれば、ふつうに開く
+                    monocs_console_takeover();
+                attach_shell(true);
+            } else {
+                say("\r\n");
+                end_session();
+            }
+            return;
+        }
         char *buf = login_state == L_USER ? login_user : login_pass;
         int size = login_state == L_USER ? (int)sizeof login_user : (int)sizeof login_pass;
         login_until = timer_now_us() + LOGIN_IDLE_US;
@@ -272,30 +286,54 @@ static void receive(const unsigned char *p, int n)
 static void end_session(void)
 {
     if (login_state == L_SHELL)
-        monocs_console_close();
+        monocs_console_release(con_gen);
     pend_len = 0;
     monocs_tcp_close(session);
     session = -1;
     memset(login_pass, 0, sizeof login_pass);
 }
 
-// コンソールにつなぐ（USB からはすぐ、Wi-Fi からはログインの後）。だめなら接続を閉じて false
-static bool open_shell(void)
+// 写しにつないだ後（takeover: ほかの接続から引き継いだ）
+static void attach_shell(bool takeover)
 {
-    if (monocs_console_open() != 0) {
-        say("Monocs: the console is in use\r\n");
-        login_state = L_USER;   // コンソールは開いていない（end_session が閉じないように）
-        end_session();
-        return false;
-    }
+    con_gen = monocs_console_generation();
     login_state = L_SHELL;
     pend_len = 0;
     pend_flushes = monocs_console_input_flushes();
     closing = false;
     if (naws_rows > 0 && naws_cols > 0)
         monocs_console_set_size(naws_rows, naws_cols);
-    say("Monocs telnet\r\n");
-    monocs_console_input("\r", 1);   // シェルにプロンプトを出させる
+    if (!takeover) {
+        say("Monocs telnet\r\n");
+        monocs_console_input("\r", 1);   // シェルにプロンプトを出させる
+    } else if (!monocs_app_running()) {
+        monocs_console_input("\x0c", 1); // シェル: Ctrl-L で画面を消してプロンプトと打ちかけの行を出し直す
+    }
+}
+
+// コンソールにつなぐ（USB からはすぐ、Wi-Fi からはログインの後）。ほかの接続（切れずに残ったものも）が
+// 使っていれば、引き継ぐかを聞く（答えは login_input）。false は接続を閉じた
+static bool open_shell(void)
+{
+    if (monocs_console_open() != 0) {
+        int idle = monocs_console_idle_ms();
+        int sec = idle < 0 ? 0 : idle / 1000;
+        char ago[48], msg[300];
+        if (sec >= 3600)
+            snprintf(ago, sizeof ago, "%dh %dm", sec / 3600, sec / 60 % 60);
+        else if (sec >= 60)
+            snprintf(ago, sizeof ago, "%dm %ds", sec / 60, sec % 60);
+        else
+            snprintf(ago, sizeof ago, "%ds", sec);
+        snprintf(msg, sizeof msg,
+                 "Monocs: the console is in use by another ssh or telnet session (no input for %s).\r\n"
+                 "Take it over? The other session will be closed; running programs keep running. [y/N] ", ago);
+        say(msg);
+        login_state = L_ASK;    // コンソールは開いていない（end_session が閉じないように）
+        login_until = timer_now_us() + LOGIN_IDLE_US;
+        return true;
+    }
+    attach_shell(false);
     return true;
 }
 
@@ -400,6 +438,13 @@ int service_poll(void)
         return work;
     }
 
+    // ほかの接続に引き継がれた: 写しは閉じずに（もう新しい接続のもの）、この接続を閉じる
+    if (monocs_console_generation() != con_gen) {
+        say("\r\nMonocs: another session took over the console\r\n");
+        login_state = L_USER;
+        end_session();
+        return 1;
+    }
     // シェルで exit が打たれた: 残りの出力を送り切ってから閉じる
     if (monocs_console_hangup())
         closing = true;
