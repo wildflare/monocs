@@ -1,0 +1,20 @@
+diff --git a/ui.c b/ui.c
+--- a/ui.c
++++ b/ui.c
+@@ -282,6 +282,16 @@
+ 
+ 	if ((thiskey.key = wgetch(body)) == ERR)
+ 		return 0;
++#ifdef __MONOCS__
++	/*
++	 * Monocs: ncurses hands the window size change to us as KEY_RESIZE
++	 * (resizeterm), but we already redraw on SIGWINCH.  Monocs makes
++	 * the size change on every reconnect (to make ncurses repaint the
++	 * new terminal), so don't show "~Z is undefined" for it.
++	 */
++	if (thiskey.key == KEY_RESIZE)
++		return 0;
++#endif
+ 
+ 	thiskey.meta = thiskey.key == '\e';
+ 	if (thiskey.meta) {

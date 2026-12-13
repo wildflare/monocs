@@ -32,7 +32,9 @@ static _Atomic uint64_t opened_us;      // 開いた・引き継いだ時刻
 static atomic_uint generation;          // 開くたび・引き継ぐたびに増える
 static atomic_uint redraw_gen;          // 開く・引き継ぐたびに増える
 static atomic_bool fresh_open;          // 開いてから、まだ端末の大きさを知らされていない
-static atomic_bool fake_pending;        // 次に大きさを聞かれたら 1 行少なく答える（ncurses に全部を描き直させる）
+static atomic_int real_rows, real_cols; // 少なく見せている間の本当の大きさ（0 なら見せていない）
+static _Atomic uint64_t real_at_us;     // 本当の大きさに戻す時刻
+#define FAKE_SIZE_US 300000             // 1 行少なく見せる長さ
 #define HANGUP_INPUT_US 2000000         // exit の Enter は、この時間の内に写しから来ているはず
 
 static uint64_t lock_take(void)
@@ -203,6 +205,7 @@ static void replay_modes(void)
 }
 
 static void release_mouse(void);
+static void restore_size(void);
 
 static void open_tap(void)
 {
@@ -278,6 +281,7 @@ bool contap_active(void)
 
 void contap_close(void)
 {
+    atomic_store(&real_rows, 0);
     atomic_store(&active, false);
     atomic_store(&win_rows, 0);
     atomic_store(&win_cols, 0);
@@ -285,6 +289,7 @@ void contap_close(void)
 
 int contap_read(void *out, int n)
 {
+    restore_size();
     uint8_t *p = out;
     uint64_t daif = lock_take();
     int k = 0;
@@ -445,27 +450,44 @@ bool contap_hangup(void)
 
 // 新しく開いた写しの最初の大きさの知らせでは、ncurses のアプリ（fd・Telescope など）に画面を全部描き直させる。
 // ncurses は SIGWINCH を受けても大きさが前と同じなら描き直さない（新しい端末は何も映していないのに）。
-// そこで次に大きさを聞かれたときだけ 1 行少なく答え、そのときもう一度 SIGWINCH を送って本当の大きさに戻す
-// （ncurses は 2 回とも大きさが変わったとみなし、全部を描き直す。sshftp がファイラーから戻るときと同じ手）
+// そこで FAKE_SIZE_US の間だけ、だれに聞かれても 1 行少ない大きさを答え、その後で本当の大きさに戻して
+// もう一度 SIGWINCH を送る（ncurses は 2 回とも大きさが変わったとみなし、全部を描き直す。sshftp がファイラーから
+// 戻るときと同じ手）。最後の知らせはいつも本当の大きさなので、聞く順番がどうでも最後は本当の大きさで組み直す
+// （最初の版は「次に聞かれた 1 回だけ」少なく答え、SIGWINCH を自分で受ける Telescope の画面が崩れた）
 void contap_set_size(int rows, int cols)
 {
-    int old_r = atomic_exchange(&win_rows, rows), old_c = atomic_exchange(&win_cols, cols);
     bool fresh = rows > 1 && cols > 0 && atomic_exchange(&fresh_open, false) && app_is_running();
-    if (fresh)
-        atomic_store(&fake_pending, true);
+    atomic_store(&real_rows, fresh ? rows : 0);     // 少なく見せている途中に大きさが変わったら、それに従う
+    atomic_store(&real_cols, fresh ? cols : 0);
+    if (fresh) {
+        atomic_store(&real_at_us, timer_now_us() + FAKE_SIZE_US);
+        rows--;
+    }
+    int old_r = atomic_exchange(&win_rows, rows), old_c = atomic_exchange(&win_cols, cols);
     if (fresh || old_r != rows || old_c != cols)
         signal_post_winch();    // アプリが SIGWINCH に関数を登録していれば渡す（os/libc/signal.c）
 }
 
+// 少なく見せる時間が過ぎたら本当の大きさに戻す（サービスが写しを読むたび・大きさを聞かれるたびに調べる）
+static void restore_size(void)
+{
+    int r = atomic_load(&real_rows);
+    if (r <= 0 || timer_now_us() < atomic_load(&real_at_us))
+        return;
+    int c = atomic_load(&real_cols);
+    if (!atomic_compare_exchange_strong(&real_rows, &r, 0))
+        return;
+    atomic_store(&win_rows, r);
+    atomic_store(&win_cols, c);
+    signal_post_winch();
+}
+
 bool contap_size(int *rows, int *cols)
 {
+    restore_size();
     int r = atomic_load(&win_rows), c = atomic_load(&win_cols);
     if (!atomic_load(&active) || r <= 0 || c <= 0)
         return false;
-    if (atomic_exchange(&fake_pending, false)) {
-        r--;                    // 1 回だけ 1 行少なく（contap_set_size）。本当の大きさはもう一度 SIGWINCH で
-        signal_post_winch();
-    }
     *rows = r;
     *cols = c;
     return true;
