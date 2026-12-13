@@ -318,6 +318,15 @@ static size_t load_anchors(void)
     return nanchors;
 }
 
+// libtls と同じ形の関数（libtls.c）が、相手の証明書を確かめるときに使う。読めなければ 0（理由は *why）
+size_t monocs_tls_anchors(const br_x509_trust_anchor **out, const char **why)
+{
+    size_t n = load_anchors();
+    *out = anchors;
+    *why = error_text;
+    return n;
+}
+
 // ---- エンジンを回す ----
 
 static const char *engine_error(int err)

@@ -29,6 +29,11 @@ class VT:
                     self.csi(m.group(1), m.group(2), m.group(3))
                     i += m.end()
                     continue
+                # OSC（ESC ] … BEL か ESC \。窓の題名など）は画面に出ない（2026-12-13。Telescope が題名を書く）
+                m = re.match(r'\x1b\][^\x07\x1b]*(\x07|\x1b\\)', s[i:])
+                if m:
+                    i += m.end()
+                    continue
                 if i + 1 < len(s) and s[i + 1] == '7':
                     self.dec_saved = (self.y, self.x)
                 elif i + 1 < len(s) and s[i + 1] == '8':

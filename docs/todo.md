@@ -19,7 +19,7 @@ Linux のプログラムで当たりやすい順に並べています。
 - `iconv`
 - **ネットワーク**:
   - IPv6
-  - AF_UNIX（Unix ドメインのソケット）
+  - 名前を付けた AF_UNIX（`bind`・`connect` の `sockaddr_un`。`socketpair` は 2026-12-13 に済み）
   - TLS 1.3・HTTP/2。BearSSL は TLS 1.2 までなので、するならライブラリの載せ替えになります。
   - ssh の Ed25519 の鍵。BearSSL に Ed25519 がないので、署名の検証を自分で書きます。
   - C の Web の https。`docs/cweb.md` で保留にしています。

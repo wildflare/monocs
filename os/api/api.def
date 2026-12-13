@@ -74,7 +74,7 @@ API(strftime) API(gettimeofday) API_AS(localtime_r, app_localtime_r) API_AS(gmti
 // unistd.h、fcntl.h、sys/stat.h、dirent.h（VFS）
 API_AS(open, app_open) API(close) API(read) API(write) API(lseek) API(unlink) API(rmdir)
 API(mkdir) API(chdir) API(fchdir) API(getcwd) API(stat) API(fstat) API(isatty)
-API(opendir) API(readdir) API(closedir) API(rewinddir) API(telldir) API(seekdir)
+API(opendir) API(readdir) API(closedir) API(rewinddir) API(telldir) API(seekdir) API(scandir) API(alphasort) API_EXT(versionsort)
 
 // POSIX（os/libc/posix.c。Monocs にプロセスはないので getpid・kill・popen は形だけ）、locale.h、wchar.h
 API(access) API(lstat) API(realpath) API(utime) API(statvfs) API(clock_gettime) API(clock_getres) API(clock_nanosleep) API(clock_settime) API(settimeofday) API(nanosleep) API(getentropy)
@@ -285,6 +285,8 @@ API_EXT(__floatsitf) API_EXT(__floatditf) API_EXT(__floatunsitf) API_EXT(__float
 API_EXT(__eqtf2) API_EXT(__netf2) API_EXT(__lttf2) API_EXT(__letf2) API_EXT(__gttf2) API_EXT(__getf2)
 // glibc の小さな関数（2026-12-04。nano・gnulib。os/libc/linuxextra.c と picolibc）
 API(openat) API(faccessat) API_EXT(canonicalize_file_name) API(getdtablesize) API_EXT(getlogin_r)
+API_AS(err, app_err) API_AS(errx, app_errx) API_AS(warn, app_warn) API_AS(warnx, app_warnx)
+API_AS(verr, app_verr) API_AS(verrx, app_verrx) API_AS(vwarn, app_vwarn) API_AS(vwarnx, app_vwarnx)
 API_AS(error, app_error) API_AS(error_at_line, app_error_at_line) API_EXT(error_print_progname) API_EXT(error_message_count) API_EXT(error_one_per_line)
 API_EXT(rawmemchr) API_EXT(mempcpy) API_AS(nl_langinfo, app_nl_langinfo) API(timespec_get) API(fpathconf) API(times)
 API_EXT(getpwent) API_EXT(setpwent) API_EXT(endpwent) API(execl) API(execlp) API(execle) API(__argv)

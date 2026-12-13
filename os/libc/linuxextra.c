@@ -234,3 +234,78 @@ void app_error_at_line(int status, int errnum, const char *file, unsigned int li
     error_tail(status, errnum, format, ap);
     va_end(ap);
 }
+
+// <err.h>（BSD と glibc の err・errx・warn・warnx とその v 版。2026-12-13。Telescope など）: 「プログラムの名前: 文」に、
+// err・warn は「: strerror(errno)」を足して標準エラーへ。err・errx はその後 exit(eval)。glibc と同じ形。
+// カーネルの名前とぶつからないよう app_ を付け、アプリには err などの名前で渡す（api.def）。名前は glibc の __progname
+// と同じく、argv[0] の最後の部分（error は argv[0] のまま。glibc と同じ）
+static const char *short_name(void)
+{
+    const char *n = app_argv0(), *slash = strrchr(n, '/');
+    return slash ? slash + 1 : n;
+}
+
+void app_vwarn(const char *fmt, va_list ap)
+{
+    int e = errno;
+    fflush(stdout);
+    fprintf(stderr, "%s: ", short_name());
+    if (fmt) {
+        vfprintf(stderr, fmt, ap);
+        fputs(": ", stderr);
+    }
+    fprintf(stderr, "%s\n", strerror(e));
+    fflush(stderr);
+}
+
+void app_vwarnx(const char *fmt, va_list ap)
+{
+    fflush(stdout);
+    fprintf(stderr, "%s: ", short_name());
+    if (fmt)
+        vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+void app_warn(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    app_vwarn(fmt, ap);
+    va_end(ap);
+}
+
+void app_warnx(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    app_vwarnx(fmt, ap);
+    va_end(ap);
+}
+
+[[noreturn]] void app_verr(int eval, const char *fmt, va_list ap)
+{
+    app_vwarn(fmt, ap);
+    exit(eval);
+}
+
+[[noreturn]] void app_verrx(int eval, const char *fmt, va_list ap)
+{
+    app_vwarnx(fmt, ap);
+    exit(eval);
+}
+
+[[noreturn]] void app_err(int eval, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    app_verr(eval, fmt, ap);
+}
+
+[[noreturn]] void app_errx(int eval, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    app_verrx(eval, fmt, ap);
+}

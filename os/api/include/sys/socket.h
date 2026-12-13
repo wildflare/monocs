@@ -1,6 +1,6 @@
 // ソケット（Monocs の実装は os/libc/socket.c）。picolibc にないので、Linux（glibc 2.41、aarch64）と同じ形
 // （構造体の並び・定数の値）で書いた。IPv4 の TCP・UDP と ping のソケット（SOCK_DGRAM の IPPROTO_ICMP）だけ
-// （AF_INET6・AF_UNIX は EAFNOSUPPORT）。
+// （AF_INET6・AF_UNIX は EAFNOSUPPORT）。socketpair(AF_UNIX, SOCK_STREAM) は同じプログラムの中で使える（2026-12-13）。
 // ソケットは fd（16 から）で、read・write・close・fcntl・select・poll でも使える
 #ifndef _SYS_SOCKET_H
 #define _SYS_SOCKET_H 1
@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include "uio.h"        // struct iovec（sendmsg・recvmsg）
+#include <sys/_timeval.h> // struct timeval（glibc では sys/types.h から見える。SO_RCVTIMEO など。2026-12-13）
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +48,7 @@ struct linger {
 #define SOCK_STREAM     1
 #define SOCK_DGRAM      2
 #define SOCK_RAW        3
+#define SOCK_SEQPACKET  5
 #define SOCK_NONBLOCK   04000
 #define SOCK_CLOEXEC    02000000
 
@@ -146,7 +148,8 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags);
 ssize_t recvmsg(int fd, struct msghdr *msg, int flags);
 int shutdown(int fd, int how);
-// AF_UNIX がないので、いつも -1（AF_UNIX は EAFNOSUPPORT、ほかは Linux と同じ EOPNOTSUPP。2026-12-04）
+// AF_UNIX の SOCK_STREAM だけ（同じプログラムの中の 2 つの向きの pipe。sendmsg の SCM_RIGHTS で fd も渡せる。
+// 2026-12-13）。ほかは EOPNOTSUPP
 int socketpair(int domain, int type, int protocol, int sv[2]);
 int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);
 int getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);

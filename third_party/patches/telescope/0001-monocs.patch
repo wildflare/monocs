@@ -1,0 +1,173 @@
+diff --git a/certs.c b/certs.c
+index 79390c0..efef73d 100644
+--- a/certs.c
++++ b/certs.c
+@@ -34,6 +34,7 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
++#ifndef __MONOCS__
+ #include <openssl/ec.h>
+ #include <openssl/err.h>
+ #include <openssl/evp.h>
+@@ -42,6 +43,12 @@
+ #include <openssl/rsa.h>
+ #include <openssl/x509_vfy.h>
+ #include <openssl/x509v3.h>
++#else
++/* the OpenSSL headers bring these in */
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#endif
+ 
+ #include "certs.h"
+ #include "fs.h"
+@@ -467,6 +474,18 @@ cert_open(const char *cert)
+ 	return (fd);
+ }
+ 
++#ifdef __MONOCS__
++/*
++ * Monocs has libtls (on BearSSL) but not OpenSSL: telescope can use
++ * client certificates, but can't create them (telescope-identity).
++ */
++int
++cert_new(const char *common_name, const char *path, int eckey)
++{
++	errno = ENOTSUP;
++	return (-1);
++}
++#else
+ static EVP_PKEY *
+ rsa_key_create(FILE *f)
+ {
+@@ -600,3 +619,4 @@ cert_new(const char *common_name, const char *path, int eckey)
+ 		(void) unlink(path);
+ 	return (ret);
+ }
++#endif
+diff --git a/ev.c b/ev.c
+index d51fb69..99563e3 100644
+--- a/ev.c
++++ b/ev.c
+@@ -77,8 +77,17 @@ struct evbase {
+ 	size_t		 timerscap;
+ };
+ 
++#ifdef __MONOCS__
++/*
++ * Monocs: the ui and the net "processes" are two threads of the same
++ * program (no fork), so each one keeps its own event loop.
++ */
++static _Thread_local struct evbase	*base;
++static _Thread_local int		 ev_stop;
++#else
+ static struct evbase	*base;
+ static int		 ev_stop;
++#endif
+ 
+ static int
+ ev_resize(size_t len)
+diff --git a/net.c b/net.c
+index d1d7751..3844636 100644
+--- a/net.c
++++ b/net.c
+@@ -692,6 +692,9 @@ net_send_ui(int type, uint32_t peerid, const void *data,
+ 	    data, datalen);
+ }
+ 
++/* the fd to the ui process (Monocs: set by start_child, as net runs as a thread) */
++int net_imsg_fd = 3;
++
+ int
+ net_main(void)
+ {
+@@ -704,7 +707,7 @@ net_main(void)
+ 
+ 	/* Setup pipe and event handler to the main process */
+ 	iev_ui = xmalloc(sizeof(*iev_ui));
+-	if (imsgbuf_init(&iev_ui->ibuf, 3) == -1)
++	if (imsgbuf_init(&iev_ui->ibuf, net_imsg_fd) == -1)
+ 		err(1, "imsgbuf_init failed");
+ 	imsgbuf_allow_fdpass(&iev_ui->ibuf);
+ 	iev_ui->handler = handle_dispatch_imsg;
+diff --git a/telescope.c b/telescope.c
+index 0ce60b6..99340b9 100644
+--- a/telescope.c
++++ b/telescope.c
+@@ -24,6 +24,9 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <getopt.h>
++#ifdef __MONOCS__
++#include <pthread.h>
++#endif
+ #include <limits.h>
+ #include <signal.h>
+ #include <stdio.h>
+@@ -994,9 +997,35 @@ bookmark_page(const char *url)
+ 	return 0;
+ }
+ 
++#ifdef __MONOCS__
++static void *
++net_thread(void *arg)
++{
++	net_main();
++	return NULL;
++}
++#endif
++
+ static pid_t
+ start_child(enum telescope_process p, const char *argv0, int fd)
+ {
++#ifdef __MONOCS__
++	/*
++	 * Monocs has no fork(2)/exec(3): run the net process as a
++	 * thread of this program.  It talks to the ui over the same
++	 * socketpair with imsg, as it does in its own process.
++	 */
++	pthread_t	 th;
++
++	if (p != PROC_NET)
++		errx(1, "Can't start process %d", p);
++	net_imsg_fd = fd;
++	if (pthread_create(&th, NULL, net_thread, NULL) != 0)
++		err(1, "pthread_create");
++	pthread_detach(th);
++	return 1;
++#endif
++
+ 	const char	*argv[5];
+ 	int		 argc = 0;
+ 	pid_t		 pid;
+@@ -1203,7 +1232,16 @@ main(int argc, char * const *argv)
+ 	if (ev_init() == -1)
+ 		err(1, "ev_init");
+ 
++#ifdef __MONOCS__
++	/*
++	 * Monocs runs one program at a time and has no named AF_UNIX
++	 * sockets, so no other telescope can talk to this one.
++	 */
++	(void)control_fd;
++	if (0) {
++#else
+ 	if (!safe_mode) {
++#endif
+ 		if ((control_fd = control_init(ctlsock_path)) == -1)
+ 			err(1, "control_init %s", ctlsock_path);
+ 		control_listen(control_fd);
+diff --git a/telescope.h b/telescope.h
+index 7238b8c..0e6c67c 100644
+--- a/telescope.h
++++ b/telescope.h
+@@ -217,6 +217,7 @@ int		 setup_parser_for(struct tab*);
+ 
+ /* net.c */
+ int		 net_main(void);
++extern int	 net_imsg_fd;
+ 
+ /* parse.y */
+ void		 parseconfig(const char *, int);

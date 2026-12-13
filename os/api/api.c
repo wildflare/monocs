@@ -47,6 +47,15 @@ int app_open(const char *path, int flags, ...);
 char *app_nl_langinfo(nl_item item);      // CODESET は glibc と同じ（os/libc/posix.c）    // 標準入力・出力・エラーは 0・1・2（os/libc/posix.c）
     // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
 void app_error(int status, int errnum, const char *format, ...);   // error（os/libc/linuxextra.c）
+// err.h（os/libc/linuxextra.c）
+void app_err(int eval, const char *fmt, ...);
+void app_errx(int eval, const char *fmt, ...);
+void app_warn(const char *fmt, ...);
+void app_warnx(const char *fmt, ...);
+void app_verr(int eval, const char *fmt, va_list ap);
+void app_verrx(int eval, const char *fmt, va_list ap);
+void app_vwarn(const char *fmt, va_list ap);
+void app_vwarnx(const char *fmt, va_list ap);
 void app_error_at_line(int status, int errnum, const char *file, unsigned int line, const char *format, ...);
 // getopt の「-」だけの語を glibc と同じに（os/libc/posix.c。表には番地だけ要るので、形は問わない）
 int app_getopt(void);

@@ -190,6 +190,7 @@ Linux 用のソースと Makefile を、変えずにフォルダごと `/root/ap
 | vim 9.2 | `vim FILE` | 初回のコンパイルは数十秒（進み具合を表示する） |
 | QuickJS | `qjs FILE.js` | 公式テストのほとんどが通る |
 | GNU nano 9.3 | `nano FILE` | ncurses（`-lncursesw`）を使う。作り方は `tools/port/nano.sh`。初回のコンパイルは約 20 秒 |
+| Telescope 0.11（Gemini・Gopher のブラウザ） | `telescope [URL]` | 少しのパッチ（third_party/patches/telescope。fork・exec の代わりにスレッド）。TLS は libtls の形（`-ltls`）。作り方は `tools/port/telescope.sh` |
 
 Pi 5 のフォルダから送るのは `sh tools/apps/push.sh ~/dev/tools/NAME` です（`-a` を付けると、文書やテストも含めてフォルダの中身を全部送り、手元と同じ中身になる。コードは変えずにそのまま写す）。
 足りない関数が出たら OS に足していきます（どうやったかの記録は `CLAUDE.md` の各ソフトの項）。

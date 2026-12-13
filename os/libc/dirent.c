@@ -170,3 +170,62 @@ int fstatat(int dfd, const char *restrict path, struct stat *restrict st, int fl
     const char *p = posix_at_path(dfd, path, buf, sizeof(buf));
     return p ? stat(p, st) : -1;
 }
+
+// scandir・alphasort・versionsort（POSIX と glibc。2026-12-13。Telescope のフォルダの一覧）: フォルダの項目を filter で
+// 選び、compar で並べた配列を返す（項目も配列も malloc。呼んだ側が free する。glibc と同じ）。. と .. も入る
+int scandir(const char *path, struct dirent ***out, int (*filter)(const struct dirent *),
+            int (*compar)(const struct dirent **, const struct dirent **))
+{
+    DIR *d = opendir(path);
+    if (!d)
+        return -1;
+    struct dirent **list = nullptr, *e;
+    size_t n = 0, cap = 0;
+    int saved = errno;
+    errno = 0;
+    while ((e = readdir(d))) {
+        if (filter && !filter(e))
+            continue;
+        if (n == cap) {
+            size_t nc = cap ? cap * 2 : 16;
+            struct dirent **nl = realloc(list, nc * sizeof *nl);
+            if (!nl)
+                goto fail;
+            list = nl;
+            cap = nc;
+        }
+        struct dirent *c = malloc(sizeof *c);
+        if (!c)
+            goto fail;
+        memcpy(c, e, sizeof *c);
+        list[n++] = c;
+        errno = 0;
+    }
+    if (errno)
+        goto fail;
+    closedir(d);
+    if (compar && n > 1)
+        qsort(list, n, sizeof *list, (int (*)(const void *, const void *))compar);
+    errno = saved;
+    *out = list;
+    return (int)n;
+fail: {
+        int e2 = errno ? errno : ENOMEM;
+        for (size_t i = 0; i < n; i++)
+            free(list[i]);
+        free(list);
+        closedir(d);
+        errno = e2;
+        return -1;
+    }
+}
+
+int alphasort(const struct dirent **a, const struct dirent **b)
+{
+    return strcoll((*a)->d_name, (*b)->d_name);
+}
+
+int versionsort(const struct dirent **a, const struct dirent **b)
+{
+    return strverscmp((*a)->d_name, (*b)->d_name);
+}

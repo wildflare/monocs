@@ -49,6 +49,16 @@ def lib_symbols(name, base, seen=None):
         return None if not os.path.isdir(d) else (set(), set())
     seen.add(name)
     flags, sub = lib_flags(d)
+    # そのライブラリが -l で使うライブラリのヘッダーも探せる（Monocs と同じ。例: -ltls は -lbearssl の inc/bearssl.h）
+    todo, inc = list(sub), set()
+    while todo:
+        l = todo.pop(0)
+        sd = os.path.join(LIBDIR, l)
+        if l in inc or not os.path.isdir(sd):
+            continue
+        inc.add(l)
+        flags = flags + ["-I" + sd]
+        todo += lib_flags(sd)[1]
     ignore = set()
     try:
         ignore = {l.strip() for l in open(os.path.join(d, ".runignore")) if l.strip()}

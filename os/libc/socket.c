@@ -12,7 +12,8 @@
 //   - ping のソケット（SOCK_DGRAM の IPPROTO_ICMP。Linux と同じ。2026-11-27）: 中身は os/net/icmp_api.c。bind の
 //     sin_port が ICMP の識別子。送るのは ICMP の頭と中身（識別子とチェックサムはこちらで入れる）
 //   - sendmsg・recvmsg（2026-11-27）: iov を集める・配る。制御の情報は IP_RECVTTL のときの IP_TTL だけ
-// ないもの: IPv6、AF_UNIX、SOCK_RAW、マルチキャスト。ループバック（127.0.0.1）は 2026-12-11 から（os/net/net.c）
+//   - socketpair(AF_UNIX, SOCK_STREAM)（2026-12-13）: 中身は os/libc/pipe.c の 2 つの向きの pipe
+// ないもの: IPv6、名前を付ける AF_UNIX、SOCK_RAW、マルチキャスト。ループバック（127.0.0.1）は 2026-12-11 から（os/net/net.c）
 
 #define _DEFAULT_SOURCE
 #include <errno.h>
@@ -38,6 +39,7 @@
 #include "../net/icmp_api.h"
 #include "../api/include/sys/uio.h"
 #include "epoll_os.h"
+#include "pipe_os.h"
 #include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
@@ -104,7 +106,8 @@ static Sock *get(int fd)
     if (socket_is_fd(fd))
         return sock_of(fd);
     int t = vfs_fd_slot(fd);
-    errno = (t >= 0 && t < 3) || vfs_fd_open(t) ? ENOTSOCK : EBADF;
+    // socketpair の口（os/libc/pipe.c）はつなぎ先・待ち受けを持たない
+    errno = pipe_is_sock(fd) ? EOPNOTSUPP : (t >= 0 && t < 3) || vfs_fd_open(t) ? ENOTSOCK : EBADF;
     return nullptr;
 }
 
@@ -196,13 +199,21 @@ static int alloc_sock(int type)
     return -1;
 }
 
-// socketpair: AF_UNIX がないので作れない（libevent などは pipe を先に使う。2026-12-04）
+// socketpair（2026-12-13）: AF_UNIX の SOCK_STREAM だけ。同じプログラムの中の 2 つの向きの pipe（os/libc/pipe.c）で、
+// read・write・send・recv・sendmsg・recvmsg（SCM_RIGHTS で fd を渡す）・shutdown・poll・close が使える。
+// 名前を付ける AF_UNIX のソケット（bind・connect）はない
 int socketpair(int domain, int type, int protocol, int sv[2])
 {
-    (void)type;
-    (void)protocol;
-    (void)sv;
-    return fail(domain == AF_UNIX ? EAFNOSUPPORT : EOPNOTSUPP);
+    if (domain != AF_UNIX)
+        return fail(EOPNOTSUPP);
+    int base = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (base != SOCK_STREAM)
+        return fail(base == SOCK_DGRAM || base == SOCK_SEQPACKET ? EOPNOTSUPP : EPROTONOSUPPORT);
+    if (protocol != 0)
+        return fail(EPROTONOSUPPORT);
+    if (!sv)
+        return fail(EFAULT);
+    return pipe_socketpair(sv, (type & SOCK_NONBLOCK) != 0);
 }
 
 int socket(int domain, int type, int protocol)
@@ -528,6 +539,8 @@ static ssize_t tcp_recv(Sock *s, void *buf, size_t len, int flags)
 
 ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen)
 {
+    if (pipe_is_sock(fd))
+        return to ? fail(EISCONN) : pipe_sock_send(fd, buf, len, flags);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -567,6 +580,11 @@ static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sock
 ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct sockaddr *restrict from,
                  socklen_t *restrict fromlen)
 {
+    if (pipe_is_sock(fd)) {
+        if (fromlen)
+            *fromlen = 0;
+        return pipe_sock_recv(fd, buf, len, flags);
+    }
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -628,6 +646,8 @@ static size_t iov_total(const struct msghdr *m)
 
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
 {
+    if (pipe_is_sock(fd))
+        return pipe_sock_sendmsg(fd, msg, flags);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -649,6 +669,8 @@ ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
 
 ssize_t recvmsg(int fd, struct msghdr *msg, int flags)
 {
+    if (pipe_is_sock(fd))
+        return pipe_sock_recvmsg(fd, msg, flags);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -714,6 +736,8 @@ ssize_t socket_write(int fd, const void *buf, size_t len)
 
 int shutdown(int fd, int how)
 {
+    if (pipe_is_sock(fd))
+        return pipe_sock_shutdown(fd, how);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -730,8 +754,39 @@ int shutdown(int fd, int how)
 
 // ---- アドレスとオプション ----
 
+// socketpair の口の名前: 名前のない AF_UNIX（Linux と同じく sun_family だけ）
+static int unix_name(struct sockaddr *restrict addr, socklen_t *restrict len)
+{
+    if (!addr || !len)
+        return fail(EFAULT);
+    sa_family_t fam = AF_UNIX;
+    memcpy(addr, &fam, *len < sizeof fam ? *len : sizeof fam);
+    *len = sizeof fam;
+    return 0;
+}
+
+// socketpair の口のオプション: 読み書きの大きさ・種類・エラーだけ（ほかは受け付けて何もしない）
+static int unix_opt(int name, void *restrict val, socklen_t *restrict len)
+{
+    if (!val || !len)
+        return fail(EFAULT);
+    int v;
+    switch (name) {
+    case SO_TYPE: v = SOCK_STREAM; break;
+    case SO_ERROR: v = 0; break;
+    case SO_RCVBUF: case SO_SNDBUF: v = 65536; break;
+    case SO_ACCEPTCONN: v = 0; break;
+    default: return fail(ENOPROTOOPT);
+    }
+    memcpy(val, &v, *len < sizeof v ? *len : sizeof v);
+    *len = sizeof v;
+    return 0;
+}
+
 int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
 {
+    if (pipe_is_sock(fd))
+        return unix_name(addr, len);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -754,6 +809,8 @@ int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
 
 int getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
 {
+    if (pipe_is_sock(fd))
+        return unix_name(addr, len);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -791,6 +848,8 @@ static int int_opt(const void *val, socklen_t len)
 
 int setsockopt(int fd, int level, int name, const void *val, socklen_t len)
 {
+    if (pipe_is_sock(fd))
+        return level == SOL_SOCKET ? 0 : fail(ENOPROTOOPT);
     Sock *s = get(fd);
     if (!s)
         return -1;
@@ -844,6 +903,8 @@ int setsockopt(int fd, int level, int name, const void *val, socklen_t len)
 
 int getsockopt(int fd, int level, int name, void *restrict val, socklen_t *restrict len)
 {
+    if (pipe_is_sock(fd))
+        return level == SOL_SOCKET ? unix_opt(name, val, len) : fail(ENOPROTOOPT);
     Sock *s = get(fd);
     if (!s)
         return -1;

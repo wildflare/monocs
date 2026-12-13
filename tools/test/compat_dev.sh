@@ -128,6 +128,13 @@ $N --timeout 300 cmd 'cd /tmp; cc -o duptest duptest.c && ./duptest < /dev/null 
 $N cmd 'cat /tmp/dup_out.txt' | tr -d '\r' > "$T/dup_out.txt"
 if diff "$T/dup_linux.txt" "$T/dup_out.txt" > "$T/d"; then echo "dup: ok ($(wc -l < "$T/dup_out.txt") 行が Linux と同じ)"
 else echo "dup: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 11b. socketpair と SCM_RIGHTS（2026-12-13）
+gcc -std=c2x -O1 -o "$T/sptest" "$R/tools/test/sockpair/sptest.c" && "$T/sptest" < /dev/null > "$T/sp_linux.txt"
+$N push "$R/tools/test/sockpair/sptest.c" /tmp/sptest.c > /dev/null || fail=1
+$N --timeout 300 cmd 'cd /tmp; cc -o sptest sptest.c && ./sptest < /dev/null > sp_out.txt' > /dev/null 2>&1
+$N cmd 'cat /tmp/sp_out.txt' | tr -d '\r' > "$T/sp_out.txt"
+if diff "$T/sp_linux.txt" "$T/sp_out.txt" > "$T/d"; then echo "socketpair: ok ($(wc -l < "$T/sp_out.txt") 行が Linux と同じ)"
+else echo "socketpair: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 # 12. ループバック
 sh "$R/tools/test/loopback/run.sh" hw || fail=1
 # 13. _Thread_local

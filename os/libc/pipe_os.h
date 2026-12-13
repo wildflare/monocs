@@ -16,3 +16,13 @@ uint32_t pipe_events(int fd);       // 書いた・閉じた回数（epoll の E
 size_t pipe_available(int fd);      // FIONREAD
 void pipe_fstat(int fd, struct stat *st);
 void pipe_close_owner(int owner);   // owner（svc_owner）が開いたままの pipe を閉じる
+
+// socketpair(AF_UNIX, SOCK_STREAM) の口（2026-12-13。os/libc/socket.c から）
+struct msghdr;
+bool pipe_is_sock(int fd);
+int pipe_socketpair(int sv[2], bool nonblock);
+ssize_t pipe_sock_send(int fd, const void *buf, size_t len, int flags);
+ssize_t pipe_sock_recv(int fd, void *buf, size_t len, int flags);
+ssize_t pipe_sock_sendmsg(int fd, const struct msghdr *msg, int flags);   // SCM_RIGHTS で fd を渡す
+ssize_t pipe_sock_recvmsg(int fd, struct msghdr *msg, int flags);
+int pipe_sock_shutdown(int fd, int how);

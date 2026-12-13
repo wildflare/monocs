@@ -4,6 +4,8 @@
 // 出力が環境で変わるもの（日時、乱数、パス）は表示しない
 #define _GNU_SOURCE
 #include <sys/random.h>
+#include <err.h>
+#include <dirent.h>
 #include <net/if.h>
 #include <syslog.h>
 #include <ctype.h>
@@ -88,6 +90,12 @@ static int cmp_r(const void *a, const void *b, void *arg)
 {
     int dir = *(int *)arg;
     return dir * (*(const int *)a - *(const int *)b);
+}
+
+static char names_buf[80];
+static int nodots(const struct dirent *e)
+{
+    return e->d_name[0] != '.';
 }
 
 int main(int argc, char **argv)
@@ -669,6 +677,36 @@ int main(int argc, char **argv)
         error_at_line(0, 0, "file.c", 12, "at line");
         fflush(stderr);
         printf("error count %u codeset %s\n", error_message_count, nl_langinfo(CODESET));
+    }
+    {
+        // scandir・alphasort、<err.h> の warn・warnx（2026-12-13。Telescope）
+        mkdir("sd_dir", 0755);
+        const char *names[] = {"b.txt", "A.txt", "c.gmi", "Z.txt"};   // FAT は大文字・小文字を区別しない
+        for (int i = 0; i < 4; i++) {
+            char path[64];
+            snprintf(path, sizeof path, "sd_dir/%s", names[i]);
+            FILE *f = fopen(path, "w");
+            fclose(f);
+        }
+        struct dirent **list;
+        int n = scandir("sd_dir", &list, nodots, alphasort);
+        printf("scandir %d:", n);
+        for (int i = 0; i < n; i++) {
+            printf(" %s", list[i]->d_name);
+            snprintf(names_buf, sizeof names_buf, "sd_dir/%s", list[i]->d_name);
+            unlink(names_buf);
+            free(list[i]);
+        }
+        free(list);
+        rmdir("sd_dir");
+        printf(" missing %d %d\n", scandir("no_such_dir", &list, NULL, NULL), errno == ENOENT);
+        fflush(stdout);
+        warnx("warnx %d", 3);
+        errno = ENOENT;
+        warn("warn %s", "x");
+        errno = EACCES;
+        warn(NULL);
+        fflush(stderr);
     }
     {
         // <endian.h>・<byteswap.h>（slimcc の __builtin_bswap は 2026-12-11 から）
