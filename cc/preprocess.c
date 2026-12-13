@@ -2032,6 +2032,7 @@ static bool is_gnu_attr(Token *tok) {
     PutAttr("constructor");
     PutAttr("destructor");
     PutAttr("gnu_inline");
+    PutAttr("mode");
     PutAttr("naked");
     PutAttr("noreturn");
     PutAttr("packed");

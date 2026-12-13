@@ -8,3 +8,4 @@ self-signed=60
 insecure 200
 rc=0 (No error) code=200 bytes=N type=text/html
 host=example.com
+  [ All tests PASS ]

@@ -53,6 +53,7 @@ typedef struct {
   char *alias;
   char *section;
   char *visibility;
+  Token *mode;      // __attribute__((mode(…))) の前に書いたもの（型の前）
   int align;
 } VarAttr;
 
@@ -1150,7 +1151,65 @@ static void str_attr(Token *loc, TokenKind kind, const char *name, char **str) {
   }
 }
 
+// __attribute__((mode(QI|HI|SI|DI|TI|word|pointer))): 整数の型の大きさを選ぶ（GCC と同じ。符号は元の型のまま）。
+// 2026-12-13 まで読み捨てていて、mbedTLS の 128 ビットの整数（unsigned int __attribute__((mode(TI)))）が 4 バイトになった
+static Token *find_mode_attr(Token *loc, TokenKind kind) {
+  for (Token *tok = loc->attr_next; tok; tok = tok->attr_next)
+    if (tok->kind == kind && equal_ext(tok, "mode"))
+      return tok;
+  return NULL;
+}
+
+static Type *apply_mode_attr(Token *mtok, Type *ty) {
+  Token *t = skip_tk(mtok->next, TK_LPAREN);
+  if (t->kind == TK_RPAREN || t->kind == TK_EOF)
+    error_tok(t, "expected a mode name");
+  char m[16];
+  int len = t->len;
+  const char *p = t->loc;
+  if (len > 4 && !strncmp(p, "__", 2) && !strncmp(p + len - 2, "__", 2))
+    p += 2, len -= 4;   // __TI__ は TI
+  if (len >= (int)sizeof(m))
+    error_tok(t, "unknown machine mode '%.*s'", t->len, t->loc);
+  memcpy(m, p, len);
+  m[len] = '\0';
+  skip_tk(t->next, TK_RPAREN);
+  bool is_int = is_integer(ty) && ty->kind != TY_BOOL;
+  if (!is_int)
+    error_tok(t, "mode '%s' applied to a non-integer type is not supported", m);
+  bool u = ty->is_unsigned;
+  if (!strcmp(m, "QI") || !strcmp(m, "byte"))
+    return u ? ty_uchar : ty_char;
+  if (!strcmp(m, "HI"))
+    return u ? ty_ushort : ty_short;
+  if (!strcmp(m, "SI"))
+    return u ? ty_uint : ty_int;
+  if (!strcmp(m, "DI") || !strcmp(m, "word") || !strcmp(m, "pointer"))
+    return u ? ty_ulong : ty_long;
+  if (!strcmp(m, "TI")) {
+    Type *t128 = new_bitint(128, t);   // __int128 と同じ扱い（declspec の TK_int128）
+    t128->is_unsigned = u;
+    return t128;
+  }
+  error_tok(t, "unknown machine mode '%s'", m);
+}
+
+static Type *mode_attr(Token *name, Token *tok, VarAttr *attr, Type *ty) {
+  Token *mtok = NULL;
+  if (name)
+    mtok = find_mode_attr(name, TK_ATTR);
+  if (!mtok && name && name->next)
+    mtok = find_mode_attr(name->next, TK_BATTR);
+  if (!mtok && tok)
+    mtok = find_mode_attr(tok, TK_ATTR);
+  if (!mtok && attr)
+    mtok = attr->mode;
+  return mtok ? apply_mode_attr(mtok, ty) : ty;
+}
+
 static void tyspec_attr(Token *tok, VarAttr *attr, TokenKind kind) {
+  if (!attr->mode)
+    attr->mode = find_mode_attr(tok, kind);
   attr_aligned(tok, kind, &attr->align);
   attr_cleanup(tok, kind, &attr->cleanup_fn);
   bool_attr(tok, kind, "weak", &attr->is_weak);
@@ -2157,6 +2216,7 @@ static Node *declaration2(Token **rest, Token *tok, Type *basety, VarAttr *attr,
 
   chk_vardecl(ty, name, tok);
   chk_inline(attr, tok);
+  ty = mode_attr(name, tok, attr, ty);
   ty = qual_constexpr(ty, attr, tok);
 
   Node *expr = calc_vla(ty, tok);
@@ -6229,6 +6289,7 @@ static Node *parse_typedef(Token **rest, Token *tok, Type *basety, VarAttr *attr
 
     if (!name)
       error_tok(tok, "typedef name omitted");
+    ty = mode_attr(name, tok, attr, ty);
     if (!scope->parent && is_vm_ty(ty))
       error_tok(tok, "variably-modified type at file scope");
 
@@ -6593,6 +6654,8 @@ static void global_declaration(Token **rest, Token *tok, Type *basety, VarAttr *
                     (tok->kind == TK_LCURLY || is_typename(tok));
 
     declarator3(basety, ty, false, is_fndef);
+    if (ty->kind != TY_FUNC)
+      ty = mode_attr(name, tok, attr, ty);
 
     if (ty->kind == TY_FUNC) {
       Obj *fn = func_prototype(tok, name, ty, attr, is_fndef);

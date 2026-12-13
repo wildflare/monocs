@@ -8,3 +8,4 @@ curl -s https://wrong.host.badssl.com/ > /dev/null; echo "wrong-host=$?"
 curl -s https://self-signed.badssl.com/ > /dev/null; echo "self-signed=$?"
 curl -sk -o /dev/null -w "insecure %{http_code}\n" https://self-signed.badssl.com/
 run -lcurl easy.c https://example.com/ | sed 's/bytes=[0-9]*/bytes=N/'
+run -lmbedtls selftest.c | grep "tests "

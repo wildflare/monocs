@@ -2108,10 +2108,13 @@ static void ir_push_loop(Node *node, IrBlock *brk, IrBlock *cont) {
 }
 
 // インラインアセンブリ: オペランドに x0〜x7・v0〜v7 を順に割り当てる（値の割り当てには使わないレジスタ）。
+// 壊すと書かれたレジスタ（clobber）はオペランドに使わない（GCC と同じ。2026-12-13 まで使っていて、mbedTLS の
+// bn_mul.h の掛け算で入力が x4 に置かれ、本文の ldr x4 で上書きされた）。
 // 本文が壊してよいのは、それらと x16・x17 だけ（ほかを壊すものは、今までのコード生成に任せる）
 static void ir_asm(Node *node) {
   if (node->gasm.labels)
     ir_unsupported();
+  bool clob[64] = {0};
   if (node->gasm.clobbers) {
     Token *start = node->gasm.clobbers;
     for (Token *t = start; t->kind != TK_COLON && t->kind != TK_COLON2 && t->kind != TK_RPAREN;
@@ -2125,6 +2128,7 @@ static void ir_asm(Node *node) {
         continue;
       if (!(r <= 7 || r == 16 || r == 17 || (r >= ASM_FP_BASE && r <= ASM_FP_BASE + 7)))
         ir_unsupported();
+      clob[r] = true;
     }
   }
   IrInst *in = ir_new(IR_ASM);
@@ -2140,10 +2144,14 @@ static void ir_asm(Node *node) {
       if (k == 1 && ap->match) {
         ap->reg = ap->match->reg;
       } else if (ap->kind == ASMOP_REG && ap->is_fp_reg) {
+        while (nfp < 8 && clob[ASM_FP_BASE + nfp])
+          nfp++;
         if (nfp == 8)
           ir_unsupported();
         ap->reg = ASM_FP_BASE + nfp++;
       } else if (ap->kind == ASMOP_REG || ap->kind == ASMOP_MEM) {
+        while (ngp < 8 && clob[ngp])
+          ngp++;
         if (ngp == 8)
           ir_unsupported();
         ap->reg = ngp++;

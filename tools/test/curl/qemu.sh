@@ -11,3 +11,4 @@ curl -s https://127.0.0.1/; echo "tls=$?"
 curl -s http://nosuch.invalid/; echo "dns=$?"
 curl -s --max-time 1 http://127.0.0.1:9/; echo "connect=$?"
 run -lcurl easy.c http://127.0.0.1/etc/services.txt | sed 's/bytes=[0-9]*/bytes=N/'
+run -lmbedtls selftest.c | grep "tests "
