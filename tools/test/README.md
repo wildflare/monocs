@@ -22,7 +22,7 @@
 | `sh tools/ssh/test.sh` | SSH のサーバー（`services/sshd`）を Linux 用にコンパイルし、本物の ssh でつなぐ（認証、鍵の交換し直し、大きな出力、壊れた入力、exec（`ssh host 'コマンド'`: 出力と終了の値、3MB を標準入力から標準出力へ、途中で切った後）） |
 | `sh tools/inflate/test.sh` | 展開のライブラリ（`lib/inflate`）を gzip・zlib の出力と比べる。壊した入力でも落ちないこと |
 | `sh tools/inflate/tartest.sh` | `tar`・`gunzip`・`zcat` を GNU の tar・gzip と比べる |
-| `sh tools/tls/files.sh` | `/usr/lib/bearssl` に入れるファイルの一覧を作り直す（`KEEP_CURL=パス` で、Linux で動く curl を残せる） |
+| `sh tools/tls/files.sh` | `/usr/lib/bearssl` に入れるファイルの一覧を作り直す |
 | `sh tools/make/test.sh` | Makefile の解釈器（`os/slimcc/makefile.c`）を GNU make と比べる（式の展開、プログラムの決め方、壊した Makefile） |
 | `sh tools/libc/test_glob.sh` | `glob`（`os/libc/glob.c`）を glibc と 404 通りで比べる（検査付きでも） |
 | `sh tools/libc/test_wctype.sh` | ワイド文字の分類・大文字小文字（`os/libc/wctype.c`）を、すべての文字で glibc と比べる |
@@ -49,6 +49,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/epoll/run.sh` | `epoll/eptest.c`（epoll・timerfd、pipe・入れ子・EPOLLET・EPOLLONESHOT）を Linux と比べる。SO_REUSEPORT とソケットは実機で `epoll/net.sh` | QEMU（先に `make sdimage`） |
 | `sh tools/test/dup/run.sh` | `dup/duptest.c`（dup・dup2・dup3・F_DUPFD、0〜2 の付け替え）を Linux と比べる。終わった後のシェルの出力が戻るか | QEMU（先に `make sdimage`） |
 | `sh tools/test/sockpair/run.sh [KERNEL]` | `sockpair/sptest.c`（socketpair(AF_UNIX, SOCK_STREAM)、SCM_RIGHTS で fd を渡す、shutdown・poll・スレッドの間の 1.2MB）を Linux と比べる | QEMU（先に `make sdimage`） |
+| `sh tools/test/curl/run.sh [KERNEL\|hw]` | 本物の curl（`/usr/bin/curl`・`-lcurl`）: QEMU は 127.0.0.1 の httpd で GET・HEAD・PUT・DELETE・`-w`・`-f`・file://・つながらない・名前が引けない・libcurl のアプリ（`curl/easy.c`）、hw は https（TLS 1.2・1.3）・`-L`・証明書の誤りを断る・`-k` | QEMU（先に `make sdimage`）・実機 |
 | `sh tools/tls/libtls_test.sh` | libtls の形の層（lib/tls/libtls.c）を Linux で: Gemini のサーバー、証明書のハッシュ、HTTPS の確かめ、badssl で断る、クライアントの証明書（RSA・EC） | Linux（インターネット） |
 | `sh tools/test/loopback/run.sh [KERNEL\|hw]` | `loopback/lotest.c`（127.0.0.1 の TCP・UDP、ECONNREFUSED、待たない connect）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |

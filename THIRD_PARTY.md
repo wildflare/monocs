@@ -2,7 +2,7 @@
 
 Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）です。次のものは、それぞれのライセンスに従います。
 カーネル（`kernel8.img`）と SD カードのイメージには、このうち slimcc（`cc/`）・picolibc・FatFs・lwIP が入っています。
-BearSSL は SD カードの `/usr/lib/bearssl`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
+BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
 エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
@@ -17,6 +17,8 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | FatFs（FAT ファイルシステム） | `third_party/fatfs` | FatFs のライセンス（BSD 1 条項相当） | `third_party/fatfs/LICENSE.txt` |
 | lwIP（TCP/IP） | `third_party/lwip` | BSD 3 条項 | `third_party/lwip/COPYING` |
 | BearSSL（TLS・暗号） | `third_party/bearssl` | MIT | `third_party/bearssl/LICENSE.txt` |
+| curl・libcurl（8.24.0。HTTP・HTTPS などの転送。2026-12-13 に、それまでの自作の小さな curl と置き換えた） | `third_party/curl`（元のまま。configure と版の番号は `tools/curl/mkcurl.sh`） | curl のライセンス（MIT 型） | `third_party/curl/COPYING` |
+| Mbed TLS（TLS・暗号。3.6.8、長期サポート版。curl の TLS） | `third_party/mbedtls`（元のまま。設定は `lib/mbedtls/mbedtls_config.h`） | Apache-2.0 か GPL-2.0-or-later（Monocs は Apache-2.0 で使う） | `third_party/mbedtls/LICENSE` |
 | libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |
 | ncurses（端末の画面のライブラリ。6.6。作者の公式のリポジトリ ThomasDickey/ncurses-snapshots の v6_6。GNU の配布物と中身が同じことを確かめた） | `third_party/ncurses`（元のまま。configure と生成するソースは `tools/ncurses/mkncurses.sh`） | X11 型（MIT 相当） | `third_party/ncurses/COPYING` |
 | The One True Awk（awk。上流の bsd-features 版 20250804 を FreeBSD の contrib/one-true-awk（b45a181a）から写した。上流の github.com/onetrue-awk/awk は 2026-11-27 に取れなかった） | `third_party/awk`（元のまま） | Lucent Technologies の許諾（MIT 相当） | `third_party/awk/LICENSE` |

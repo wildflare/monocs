@@ -1,0 +1,39 @@
+#!/bin/sh
+# 本物の curl（third_party/curl。/usr/bin/curl と /usr/lib/curl = -lcurl）の試験（2026-12-13）。
+#   sh tools/test/curl/run.sh [KERNEL]  QEMU（既定は標準の slimcc 版。先に make sdimage）。相手は 127.0.0.1 の httpd:
+#       -V、HEAD、GET（中身が同じ）、-w、-f の 22、file://、PUT（-T）、つながらない 7、名前が引けない 6、
+#       libcurl の easy・URL の関数を使うアプリ（easy.c）
+#   sh tools/test/curl/run.sh hw        実機（nos.py。NOS_HOST で Wi-Fi）: https（example.com、TLS 1.2・1.3）、
+#       -L の転送、証明書の誤り（期限切れ・名前の違い・自己署名）を断る、-k、easy.c で https
+set -e
+R=$(cd "$(dirname "$0")/../../.." && pwd)
+D=$R/tools/test/curl
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+if [ "${1:-}" = hw ]; then
+    N="python3 $R/tools/uart/nos.py"
+    $N push "$D/easy.c" /tmp/curltest/easy.c > /dev/null
+    $N push "$D/hw.sh" /tmp/curltest/hw.sh > /dev/null
+    $N --timeout 900 cmd 'cd /tmp/curltest; sh hw.sh' > "$T/out.txt" 2>&1 || true
+    tr -d '\r' < "$T/out.txt" > "$T/o2"
+    if diff "$D/hw.expect" "$T/o2" > "$T/d"; then
+        echo "ok: curl hw ($(wc -l < "$D/hw.expect") 行)"
+    else
+        echo "DIFF: curl hw (< 期待, > 実機)"; cat "$T/d"; exit 1
+    fi
+    exit 0
+fi
+K=${1:-$R/build/kslim/kernel8.img}
+cp "$R/build/sdcard.img" "$T/sd.img"
+P="$T/sd.img@@1048576"
+mmd -i "$P" ::/root/test 2>/dev/null || true
+mcopy -i "$P" "$D/easy.c" "$D/qemu.sh" ::/root/test/
+python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 100 120 'until:/> :120' \
+    'keys:cd /root/test; sh qemu.sh > out.txt 2>&1; echo shell""-ok\r' \
+    'until:shell-ok:1800' screen > "$T/qemu.log" 2>&1 || true
+mcopy -n -i "$P" ::/root/test/out.txt "$T/out.txt" 2>/dev/null || echo "(out.txt がない)"
+if diff "$D/qemu.expect" "$T/out.txt" > "$T/d"; then
+    echo "ok: curl qemu ($(wc -l < "$D/qemu.expect") 行)"
+else
+    echo "DIFF: curl qemu (< 期待, > Monocs)"; cat "$T/d"; tail -20 "$T/qemu.log"; exit 1
+fi

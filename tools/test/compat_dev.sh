@@ -16,6 +16,7 @@
 # 12. ループバック（tools/test/loopback/lotest.c が Linux と同じ。127.0.0.1 の TCP・UDP）
 # 13. アプリの _Thread_local 変数（tools/test/tls/run.sh）
 # 14. _Complex（tools/test/complex/run.sh: 演算・* / の結果・呼び合い・<complex.h> が Linux と同じ）
+# 15. 本物の curl（tools/test/curl/run.sh hw: https・TLS 1.2 と 1.3・証明書の誤りを断る・libcurl。インターネットへ出る）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -141,5 +142,7 @@ sh "$R/tools/test/loopback/run.sh" hw || fail=1
 sh "$R/tools/test/tls/run.sh" hw || fail=1
 # 14. _Complex
 sh "$R/tools/test/complex/run.sh" hw || fail=1
+# 15. curl
+sh "$R/tools/test/curl/run.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

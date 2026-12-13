@@ -1,3 +1,0 @@
--std=gnu23
--ltls
--linflate

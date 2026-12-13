@@ -1,0 +1,14 @@
+curl 8.24.0 (aarch64-none-elf) libcurl/8.24.0 mbedTLS/3.6.8
+HTTP/1.1 200 OK
+get-same
+404 37 0
+fail=22
+file-same
+put-same
+200
+deleted
+tls=7
+dns=6
+connect=7
+rc=0 (No error) code=200 bytes=N type=text/plain; charset=utf-8
+host=127.0.0.1

@@ -20,7 +20,7 @@ Linux のプログラムで当たりやすい順に並べています。
 - **ネットワーク**:
   - IPv6
   - 名前を付けた AF_UNIX（`bind`・`connect` の `sockaddr_un`。`socketpair` は 2026-12-13 に済み）
-  - TLS 1.3・HTTP/2。BearSSL は TLS 1.2 までなので、するならライブラリの載せ替えになります。
+  - HTTP/2（nghttp2）と curl の `--compressed`（zlib）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS で使える）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。
   - ssh の Ed25519 の鍵。BearSSL に Ed25519 がないので、署名の検証を自分で書きます。
   - C の Web の https。`docs/cweb.md` で保留にしています。
   - mDNS（`monocs.local` の名前でつながる）。Wi-Fi のアドレスは DHCP で変わりうるためです。

@@ -2397,6 +2397,16 @@ static void assemble_insn(char *mn, char **ops, int n) {
     emit_dp2(mn[0] == 'u' ? 2 : 3, &rd, &rn, &rm);
     return;
   }
+  // 桁上がりつきの足し算・引き算（C6.2.1 ADC など。2026-12-13、mbedTLS の bn_mul.h）。ngc Rd, Rm は sbc Rd, zr, Rm
+  if (MN_IS("adc") || MN_IS("adcs") || MN_IS("sbc") || MN_IS("sbcs") || MN_IS("ngc") || MN_IS("ngcs")) {
+    bool ng = mn[0] == 'n';
+    Reg rd = need_gpr(ops[0]);
+    Reg rn = ng ? rd : need_gpr(ops[1]), rm = need_gpr(ops[ng ? 1 : 2]);
+    uint32_t sub = (mn[0] != 'a') ? 0x40000000 : 0;
+    uint32_t setf = mn[3] == 's' ? 0x20000000 : 0;
+    emit32(sf_bit(&rd) | 0x1A000000 | sub | setf | (rm.num << 16) | ((ng ? 31u : rn.num) << 5) | rd.num);
+    return;
+  }
   if (MN_IS("lslv") || MN_IS("lsrv") || MN_IS("asrv") || MN_IS("rorv")) {
     Reg rd = need_gpr(ops[0]), rn = need_gpr(ops[1]), rm = need_gpr(ops[2]);
     emit_dp2(mn[1] == 's' ? (mn[2] == 'l' ? 8 : 9) : (mn[0] == 'a' ? 10 : 11), &rd, &rn, &rm);

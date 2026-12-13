@@ -13,6 +13,11 @@
 #   /usr/lib/event     libevent 2.1.12（third_party/libevent。無改造）。lib/event/files.txt のソースを src/、ヘッダーを
 #                      上（event.h・evhttp.h など）と event2/、Monocs 用の設定（lib/event/event2/event-config.h、
 #                      evconfig-private.h）、compile_flags.txt。-levent_core・-levent_extra・-levent_pthreads も同じもの
+#   /usr/lib/mbedtls   mbedTLS 3.6（third_party/mbedtls。無改造）。library の .c・.h を src/、公開のヘッダーを上（mbedtls/・
+#                      psa/）。設定は lib/mbedtls/mbedtls_config.h（元の設定を mbedtls_config_default.h の名前で読んで変える）、
+#                      乱数の元 lib/mbedtls/monocs_entropy.c、LICENSE
+#   /usr/lib/curl      libcurl 8.24.0（third_party/curl。無改造。tools/curl/mkcurl.sh。-lcurl）。curl のコマンド
+#                      （/usr/bin/curl）は build/curl-bin に作る
 #   /usr/lib/ncursesw  ncurses 6.6（third_party/ncurses。無改造）。configure と生成は tools/ncurses/mkncurses.sh。
 #                      -lncurses・-ltinfo・-ltinfow も同じもの
 # 実機に送る:  sh tools/tls/mklib.sh && python3 tools/uart/nos.py pushdir build/lib /lib
@@ -52,6 +57,22 @@ for n in event_core event_extra event_pthreads; do
     printf -- '-levent\n' > "$OUT/$n/compile_flags.txt"
     printf '// -l%s は -levent と同じ（/usr/lib/event。2026-12-04）\n' "$n" > "$OUT/$n/$n.c"
 done
+# mbedTLS（-lmbedtls。Linux の -lmbedx509・-lmbedcrypto の名前でも）
+M=third_party/mbedtls
+mkdir -p "$OUT/mbedtls/src" "$OUT/mbedtls/mbedtls" "$OUT/mbedtls/psa"
+cp "$M"/library/*.c "$M"/library/*.h lib/mbedtls/monocs_entropy.c "$OUT/mbedtls/src/"
+cp "$M"/include/mbedtls/*.h "$OUT/mbedtls/mbedtls/"
+cp "$M"/include/psa/*.h "$OUT/mbedtls/psa/"
+mv "$OUT/mbedtls/mbedtls/mbedtls_config.h" "$OUT/mbedtls/mbedtls/mbedtls_config_default.h"
+cp lib/mbedtls/mbedtls_config.h "$OUT/mbedtls/mbedtls/"
+cp "$M/LICENSE" lib/mbedtls/compile_flags.txt "$OUT/mbedtls/"
+for n in mbedx509 mbedcrypto; do
+    mkdir -p "$OUT/$n"
+    printf -- '-lmbedtls\n' > "$OUT/$n/compile_flags.txt"
+    printf '// -l%s は -lmbedtls と同じ（/usr/lib/mbedtls。2026-12-13）\n' "$n" > "$OUT/$n/$n.c"
+done
+# libcurl（-lcurl）と curl のコマンド（build/curl-bin。tools/mkimg.sh が /usr/bin/curl に入れる）
+sh tools/curl/mkcurl.sh "$OUT/curl" build/curl-bin
 # ncurses（-lncursesw。Linux の -lncurses・-ltinfo の名前でも）
 sh tools/ncurses/mkncurses.sh "$OUT/ncursesw"
 for n in ncurses tinfo tinfow; do

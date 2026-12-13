@@ -40,7 +40,7 @@ cp third_party/firmware/brcm/* "$OUT/usr/lib/firmware/brcm/"
 
 # ライセンス（THIRD_PARTY.md）。Monocs 自身と、カーネル・SD カードに入る他のプロジェクトのもの
 L="$OUT/usr/share/licenses"
-mkdir -p "$L/monocs" "$L/slimcc" "$L/picolibc" "$L/fatfs" "$L/lwip" "$L/bearssl" "$L/firmware-brcm" "$L/awk" "$L/libevent" "$L/ncurses"
+mkdir -p "$L/monocs" "$L/slimcc" "$L/picolibc" "$L/fatfs" "$L/lwip" "$L/bearssl" "$L/firmware-brcm" "$L/awk" "$L/libevent" "$L/ncurses" "$L/curl" "$L/mbedtls"
 cp LICENSE THIRD_PARTY.md "$L/monocs/"
 cp cc/LICENSE "$L/slimcc/LICENSE"
 cp third_party/picolibc/COPYING.picolibc "$L/picolibc/"
@@ -50,6 +50,8 @@ cp third_party/bearssl/LICENSE.txt "$L/bearssl/"
 cp third_party/awk/LICENSE "$L/awk/"
 cp third_party/libevent/LICENSE "$L/libevent/"
 cp third_party/ncurses/COPYING "$L/ncurses/"
+cp third_party/curl/COPYING "$L/curl/"
+cp third_party/mbedtls/LICENSE "$L/mbedtls/"
 cp third_party/firmware/brcm/LICENCE.cypress third_party/firmware/brcm/LICENCE.synaptics "$L/firmware-brcm/"
 
 echo "mksd: $OUT/ に用意しました"

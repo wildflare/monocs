@@ -1,0 +1,10 @@
+200 text/html
+tls13 200
+tls12 200
+200 1 https://github.com/
+expired=60
+wrong-host=60
+self-signed=60
+insecure 200
+rc=0 (No error) code=200 bytes=N type=text/html
+host=example.com

@@ -1,6 +1,6 @@
 #!/bin/sh
 # lib/bearssl/files.txt（/lib/bearssl に入れる BearSSL のソース。TLS のクライアントと SSH のサーバーが使うもの）を作り直す。
-# BearSSL の全ファイルと /lib/tls（libtls と同じ形の関数も）・curl を Linux 用の slimcc でコンパイルし、GNU ld が書庫から取り出したもの
+# BearSSL の全ファイルと /lib/tls（libtls と同じ形の関数も）を Linux 用の slimcc でコンパイルし、GNU ld が書庫から取り出したもの
 # （= 実際に使われるファイル）をマップから拾う。/lib/tls が使う BearSSL の関数を変えたら流す。
 set -eu
 cd "$(dirname "$0")/../.."
@@ -13,10 +13,13 @@ while read -r f; do
     "$R/cc/slimcc" -c -I$B/inc -I$B/src -o "$T/$(echo "$f" | tr / _).o" "$B/$f"
 done < "$T/all.txt"
 ar rcs "$T/lib.a" "$T"/src_*.o
-for f in bin/curl/curl.c lib/tls/tls.c lib/tls/libtls.c lib/inflate/inflate.c tools/tls/linux_shim.c; do
+# /lib/tls の全部の関数がつながるよう、.o をそのまま渡す（main は何もしない。2026-12-13 に curl が本物になるまでは
+# 自作の curl を main にしていた）
+echo 'int main(void) { return 0; }' > "$T/main.c"
+for f in "$T/main.c" lib/tls/tls.c lib/tls/libtls.c tools/tls/linux_shim.c; do
     "$R/cc/slimcc" -std=gnu23 -c -Ios/api/include -Ilib/tls -Ilib/inflate -I$B -o "$T/app_$(basename "$f").o" "$f"
 done
-gcc -o "$T/curl" "$T"/app_*.o "$T/lib.a" -Wl,-Map="$T/map"
+gcc -o "$T/tls" "$T"/app_*.o "$T/lib.a" -Wl,-Map="$T/map"
 # SSH のサーバー（services/sshd）が使うものも（鍵交換・署名・AES-CTR など）
 "$R/cc/slimcc" -std=gnu23 -c -Ios/api/include -I$B -o "$T/sshd_sshd.o" services/sshd/sshd.c
 "$R/cc/slimcc" -std=gnu23 -c -o "$T/sshd_sftp.o" services/sshd/sftp.c     # BearSSL を使わない（Linux のヘッダーで）
@@ -32,6 +35,4 @@ cat "$T/map" "$T/map2" | grep -o "^$T/lib.a(src_[a-z0-9_]*\.c\.o)" | sed 's/.*(/
     done < "$T/all.txt"
 } > lib/bearssl/files.txt
 echo "files.sh: $(grep -vc '^#' lib/bearssl/files.txt) ファイル"
-# 試すとき: cp "$T/curl" どこか; ./curl https://example.com/
-[ -n "${KEEP_CURL:-}" ] && cp "$T/curl" "$KEEP_CURL"
 exit 0

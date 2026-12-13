@@ -34,18 +34,32 @@ ping -c 3 example.com
 
 ## 8.3 curl
 
+本物の curl 8.24.0（2026-12-13 から。それまでは自作の小さなもの）。書き方・出力・終了の値は Linux の curl と同じです。
+TLS は mbedTLS 3.6（TLS 1.2・1.3）、証明書は `/etc/ssl/certs/ca-certificates.crt` で確かめます。
+
 ```sh
-curl https://example.com/                 # 取る（HTTPS も。TLS 1.2）
+curl https://example.com/                 # 取る
 curl -o file.tar.gz -L https://…           # ファイルに保存、転送をたどる
 curl -sL https://…/x.tar.gz | tar xz      # 取って展開
 curl -I URL                                # ヘッダーだけ
 curl -X POST -H 'Content-Type: application/json' -d '{"a":1}' URL
-curl --compressed URL                     # gzip で受け取る
+curl --json '{"a":1}' URL                  # JSON を送る
+curl -F file=@a.txt URL                    # フォームでファイルを送る
 curl -s -o /dev/null -w '%{http_code}\n' URL   # 状態の番号だけ
+curl -T hello.c ftp://…                    # FTP なども
 ```
 
-使えるオプション: `-o -O -L -I -i -s -S -f -m -X -H -d -A -v -w --compressed --raw`。`-w`（`--write-out`）の変数は `http_code`（`response_code`）・`size_download`・`time_total`・`url_effective`・`num_redirects`・`content_type`・`redirect_url`・`exitcode`（`@FILE` はない）。終了の値は本物の curl と同じ番号です。
-HTTP/2・TLS 1.3 はありません。
+使えるもの: http・https・ftp・ftps・file・dict・gopher・gophers・imap・pop3・smtp（と s 付き）・mqtt・rtsp・telnet・tftp・ws・wss。
+ないもの: IPv6、HTTP/2・HTTP/3、`--compressed`（zlib を入れていない）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
+初めての 1 回は libcurl と mbedTLS（約 340 ファイル）のコンパイルに 1 分ほどかかり、その後はキャッシュから動きます。
+
+C のプログラムからは libcurl を使えます（`-lcurl`、`#include <curl/curl.h>`。Linux と同じ）。
+
+```sh
+run -lcurl get.c https://example.com/      # Makefile なら LDLIBS = -lcurl
+```
+
+TLS と暗号だけなら mbedTLS（`-lmbedtls`。Linux の `-lmbedx509`・`-lmbedcrypto` も同じもの。`#include <mbedtls/ssl.h>`・`<psa/crypto.h>`）。
 
 ## 8.4 Monocs が待ち受けているポート
 
