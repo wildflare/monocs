@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include "contap.h"
 #include "svc.h"
+#include "app.h"
 #include "sysreg.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
@@ -29,7 +30,9 @@ static atomic_bool hangup;              // シェルの exit から、サービ�
 static _Atomic uint64_t last_input_us;  // 写しから最後に入力があった時刻（exit がどこで打たれたかの目安）
 static _Atomic uint64_t opened_us;      // 開いた・引き継いだ時刻
 static atomic_uint generation;          // 開くたび・引き継ぐたびに増える
-static atomic_uint redraw_gen;          // 引き継ぐたびに増える
+static atomic_uint redraw_gen;          // 開く・引き継ぐたびに増える
+static atomic_bool fresh_open;          // 開いてから、まだ端末の大きさを知らされていない
+static atomic_bool fake_pending;        // 次に大きさを聞かれたら 1 行少なく答える（ncurses に全部を描き直させる）
 #define HANGUP_INPUT_US 2000000         // exit の Enter は、この時間の内に写しから来ているはず
 
 static uint64_t lock_take(void)
@@ -213,12 +216,12 @@ static void open_tap(void)
     lock_give(daif);
     // 新しい端末は何も映していない（前の接続が閉じた後も、アプリ（fd・mi など）は動き続けている）:
     // アプリが使っていた端末のモードを送り直し、前の接続で押したまま切れたマウスのボタンを離し、
-    // アプリに描き直させる（SIGWINCH。Monocs の curses は redraw_gen で全部を描き直す）。新しい端末の大きさは、
-    // この後でサービスが知らせる（違えばもう一度 SIGWINCH。大きさのない端末（ssh -T など）でも描き直す）
+    // アプリに描き直させる（Monocs の curses は redraw_gen で全部を描き直す。ncurses のアプリは、新しい端末の
+    // 大きさをサービスが知らせたときに contap_set_size が描き直させる）
     replay_modes();
     release_mouse();
     atomic_fetch_add(&redraw_gen, 1);
-    signal_post_winch();
+    atomic_store(&fresh_open, true);
     atomic_store(&hangup, false);
     atomic_store(&last_input_us, 0);
     atomic_store(&opened_us, timer_now_us());
@@ -440,10 +443,17 @@ bool contap_hangup(void)
     return atomic_load(&active) && atomic_exchange(&hangup, false);
 }
 
+// 新しく開いた写しの最初の大きさの知らせでは、ncurses のアプリ（fd・Telescope など）に画面を全部描き直させる。
+// ncurses は SIGWINCH を受けても大きさが前と同じなら描き直さない（新しい端末は何も映していないのに）。
+// そこで次に大きさを聞かれたときだけ 1 行少なく答え、そのときもう一度 SIGWINCH を送って本当の大きさに戻す
+// （ncurses は 2 回とも大きさが変わったとみなし、全部を描き直す。sshftp がファイラーから戻るときと同じ手）
 void contap_set_size(int rows, int cols)
 {
     int old_r = atomic_exchange(&win_rows, rows), old_c = atomic_exchange(&win_cols, cols);
-    if (old_r != rows || old_c != cols)
+    bool fresh = rows > 1 && cols > 0 && atomic_exchange(&fresh_open, false) && app_is_running();
+    if (fresh)
+        atomic_store(&fake_pending, true);
+    if (fresh || old_r != rows || old_c != cols)
         signal_post_winch();    // アプリが SIGWINCH に関数を登録していれば渡す（os/libc/signal.c）
 }
 
@@ -452,6 +462,10 @@ bool contap_size(int *rows, int *cols)
     int r = atomic_load(&win_rows), c = atomic_load(&win_cols);
     if (!atomic_load(&active) || r <= 0 || c <= 0)
         return false;
+    if (atomic_exchange(&fake_pending, false)) {
+        r--;                    // 1 回だけ 1 行少なく（contap_set_size）。本当の大きさはもう一度 SIGWINCH で
+        signal_post_winch();
+    }
     *rows = r;
     *cols = c;
     return true;
