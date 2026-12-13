@@ -18,3 +18,20 @@ diff --git a/ui.c b/ui.c
  
  	thiskey.meta = thiskey.key == '\e';
  	if (thiskey.meta) {
+@@ -381,6 +391,16 @@
+ {
+ 	endwin();
+ 	refresh();
++#ifdef __MONOCS__
++	/*
++	 * Monocs: endwin() turned the terminal's application cursor keys
++	 * off and ncurses only turns them back on in the next wgetch(),
++	 * after the first key was already sent in the other form (an
++	 * arrow key then reads as M-[ and changes the tab or the page).
++	 * Turn them on now.  Monocs resizes on every reconnect.
++	 */
++	keypad(body, TRUE);
++#endif
+ 	clear();
+ 
+ 	rearrange_windows();
