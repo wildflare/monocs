@@ -11,6 +11,9 @@
 //     -v        やりとりのヘッダーを stderr に出す
 //     --compressed  圧縮して送ってもらい（Accept-Encoding: deflate, gzip）、展開して出す。HTML やソースが速く届く
 //     --raw     圧縮されて届いても展開しない（頼まなくても圧縮して返すサーバーのものは、ふつうは展開する）
+//     -w FORMAT（--write-out）  終わったら（失敗しても）FORMAT を標準出力に。%{http_code}（response_code）・
+//               %{size_download}・%{time_total}・%{url_effective}・%{num_redirects}・%{content_type}・
+//               %{redirect_url}・%{exitcode}、%%、\n \r \t \\（2026-12-13。curl と同じ形。@FILE はない）
 //
 // HTTP/1.1 で、1 回ごとに接続を閉じる（Connection: close）。本文は Content-Length・chunked・閉じるまで、のどれでも。
 // https は共有のライブラリ /lib/tls（BearSSL。証明書を /etc/ssl/certs/ca-certificates.crt で確かめる）。
@@ -36,7 +39,7 @@
 
 static bool opt_silent, opt_show_error, opt_fail, opt_follow, opt_head, opt_include, opt_verbose, opt_remote_name;
 static bool opt_compressed, opt_raw;
-static const char *opt_output, *opt_method, *opt_data, *opt_agent = "curl/8 (Monocs)";
+static const char *opt_output, *opt_method, *opt_data, *opt_agent = "curl/8 (Monocs)", *opt_write_out;
 static const char *opt_headers[MAX_HEADERS];
 static int nheaders;
 static long opt_max_ms = -1;
@@ -219,6 +222,7 @@ static int read_line(Conn *c, char *line, int size)
 
 static FILE *out;
 static long long received;
+static long long wire_bytes;    // 今の応答の本文として届いたバイト数（圧縮のまま。-w の size_download）
 static uint64_t last_meter;
 
 static void meter(long long total, bool final)
@@ -304,6 +308,7 @@ static int body_read(void *ctx, void *buf, int size)
         k = (int)b->left;
     memcpy(buf, rbuf + rpos, (size_t)k);
     rpos += k;
+    wire_bytes += k;
     if (b->left > 0)
         b->left -= k;
     return k;
@@ -387,6 +392,7 @@ typedef struct {
     long long length;       // Content-Length（なければ -1）
     bool chunked, encoded;  // Transfer-Encoding: chunked、Content-Encoding: gzip・deflate
     char location[2048];
+    char content_type[256];
 } Response;
 
 // 状態の行とヘッダーを読む（100 Continue などの途中の応答は読み飛ばす）
@@ -425,6 +431,8 @@ static int read_headers(Conn *c, Response *resp)
                     resp->encoded = true;   // 頼んでいなくても、圧縮して返すサーバーがある
                 else if (!strcasecmp(line, "Location"))
                     snprintf(resp->location, sizeof resp->location, "%s", v);
+                else if (!strcasecmp(line, "Content-Type"))
+                    snprintf(resp->content_type, sizeof resp->content_type, "%s", v);
             }
             r = read_line(c, line, sizeof line);
         } while (r == 0 && line[0]);
@@ -479,6 +487,7 @@ static bool is_redirect(int status)
 static int request(const Url *u, const char *method, const char *data, Response *resp)
 {
     Conn c = {.tcp = -1};
+    wire_bytes = 0;
     int rc = open_conn(u, &c);
     if (!rc)
         rc = send_request(&c, u, method, data);
@@ -495,7 +504,7 @@ static int request(const Url *u, const char *method, const char *data, Response 
 
 static void usage(void)
 {
-    fprintf(stderr, "Usage: curl [-o FILE] [-O] [-L] [-I] [-i] [-s] [-S] [-f] [-v] [-m SEC] [-X METHOD] [-H HEADER] [-d DATA] [-A AGENT] [--compressed] URL\n");
+    fprintf(stderr, "Usage: curl [-o FILE] [-O] [-L] [-I] [-i] [-s] [-S] [-f] [-v] [-m SEC] [-X METHOD] [-H HEADER] [-d DATA] [-A AGENT] [-w FORMAT] [--compressed] URL\n");
 }
 
 // オプションを読む。0 = 成功（URL を *url に）、-1 = --help を出した、ほかは終了の値
@@ -512,10 +521,15 @@ static int parse_options(int argc, char **argv, const char **url)
             opt_compressed = true;
         } else if (!strcmp(a, "--raw")) {
             opt_raw = true;
+        } else if (!strcmp(a, "--write-out") || !strncmp(a, "--write-out=", 12)) {
+            const char *v = a[11] ? a + 12 : i + 1 < argc ? argv[++i] : nullptr;
+            if (!v)
+                return usage(), 2;
+            opt_write_out = v;
         } else {
             // 1 文字のオプション（-sL のように続けて書ける）
             for (const char *p = a + 1; *p; p++) {
-                if (strchr("oXdAHm", *p)) {
+                if (strchr("oXdAHmw", *p)) {
                     // 値を取るもの: 値は続き（-ofile）か、次の引数（-o file）。この引数はここで終わり
                     const char *v = p[1] ? p + 1 : i + 1 < argc ? argv[++i] : nullptr;
                     if (!v)
@@ -526,6 +540,7 @@ static int parse_options(int argc, char **argv, const char **url)
                     case 'd': opt_data = v; break;
                     case 'A': opt_agent = v; break;
                     case 'm': opt_max_ms = (long)(atof(v) * 1000); break;
+                    case 'w': opt_write_out = v; break;
                     case 'H':
                         if (nheaders < MAX_HEADERS)
                             opt_headers[nheaders++] = v;
@@ -550,6 +565,63 @@ static int parse_options(int argc, char **argv, const char **url)
         }
     }
     return 0;
+}
+
+// -w の FORMAT を標準出力に（curl と同じく、成功しても失敗しても最後に 1 回）
+static void write_out(const char *f, const Url *u, const Response *resp, int redirects, int rc)
+{
+    for (; *f; f++) {
+        if (*f == '\\' && f[1]) {
+            f++;
+            putchar(*f == 'n' ? '\n' : *f == 'r' ? '\r' : *f == 't' ? '\t' : *f);
+            continue;
+        }
+        if (*f != '%') {
+            putchar(*f);
+            continue;
+        }
+        if (f[1] == '%') {
+            putchar('%');
+            f++;
+            continue;
+        }
+        const char *end = f[1] == '{' ? strchr(f, '}') : nullptr;
+        if (!end) {
+            putchar('%');
+            continue;
+        }
+        char name[64];
+        snprintf(name, sizeof name, "%.*s", (int)(end - f - 2), f + 2);
+        f = end;
+        if (!strcmp(name, "http_code") || !strcmp(name, "response_code"))
+            printf("%03d", resp->status);
+        else if (!strcmp(name, "size_download"))
+            printf("%lld", wire_bytes);
+        else if (!strcmp(name, "time_total"))
+            printf("%.6f", (double)(timer_now_us() - start_us) / 1e6);
+        else if (!strcmp(name, "url_effective")) {
+            printf("%s://%s", u->https ? "https" : "http", u->host);
+            if (u->port != (u->https ? 443 : 80))
+                printf(":%d", u->port);
+            fputs(u->path, stdout);
+        } else if (!strcmp(name, "num_redirects"))
+            printf("%d", redirects);
+        else if (!strcmp(name, "content_type"))
+            fputs(resp->content_type, stdout);
+        else if (!strcmp(name, "redirect_url")) {
+            Url next;
+            if (resp->location[0] && is_redirect(resp->status) && redirect_url(u, resp->location, &next)) {
+                printf("%s://%s", next.https ? "https" : "http", next.host);
+                if (next.port != (next.https ? 443 : 80))
+                    printf(":%d", next.port);
+                fputs(next.path, stdout);
+            }
+        } else if (!strcmp(name, "exitcode"))
+            printf("%d", rc);
+        else
+            fprintf(stderr, "curl: unknown --write-out variable: '%s'\n", name);
+    }
+    fflush(stdout);
 }
 
 int main(int argc, char **argv)
@@ -583,9 +655,9 @@ int main(int argc, char **argv)
     }
     const char *method = opt_method ? opt_method : opt_head ? "HEAD" : opt_data ? "POST" : "GET";
     const char *data = opt_data;
-    int rc = 0;
+    int rc = 0, hop;
     static Response resp;
-    for (int hop = 0;; hop++) {
+    for (hop = 0;; hop++) {
         rc = request(&u, method, data, &resp);
         if (rc || !opt_follow || !resp.location[0] || !is_redirect(resp.status))
             break;
@@ -617,5 +689,7 @@ int main(int argc, char **argv)
         rc = 22;
         fail_msg(22, "The requested URL returned error: %d", resp.status);
     }
+    if (opt_write_out)
+        write_out(opt_write_out, &u, &resp, hop, rc);
     return rc;
 }

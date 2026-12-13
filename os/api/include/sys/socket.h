@@ -9,7 +9,13 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include "uio.h"        // struct iovec（sendmsg・recvmsg）
-#include <sys/_timeval.h> // struct timeval（glibc では sys/types.h から見える。SO_RCVTIMEO など。2026-12-13）
+// struct timeval（glibc では sys/types.h から見える。SO_RCVTIMEO など。2026-12-13）。Linux のヘッダーと一緒に読む試験
+// （tools/tls/files.sh）では picolibc の sys/_timeval.h がないので sys/time.h
+#if __has_include(<sys/_timeval.h>)
+#include <sys/_timeval.h>
+#else
+#include <sys/time.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

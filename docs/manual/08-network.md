@@ -41,9 +41,10 @@ curl -sL https://…/x.tar.gz | tar xz      # 取って展開
 curl -I URL                                # ヘッダーだけ
 curl -X POST -H 'Content-Type: application/json' -d '{"a":1}' URL
 curl --compressed URL                     # gzip で受け取る
+curl -s -o /dev/null -w '%{http_code}\n' URL   # 状態の番号だけ
 ```
 
-使えるオプション: `-o -O -L -I -i -s -S -f -m -X -H -d -A -v --compressed --raw`。終了の値は本物の curl と同じ番号です。
+使えるオプション: `-o -O -L -I -i -s -S -f -m -X -H -d -A -v -w --compressed --raw`。`-w`（`--write-out`）の変数は `http_code`（`response_code`）・`size_download`・`time_total`・`url_effective`・`num_redirects`・`content_type`・`redirect_url`・`exitcode`（`@FILE` はない）。終了の値は本物の curl と同じ番号です。
 HTTP/2・TLS 1.3 はありません。
 
 ## 8.4 Monocs が待ち受けているポート
