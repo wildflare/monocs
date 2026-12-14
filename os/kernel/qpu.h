@@ -5,7 +5,6 @@
 #include <stdint.h>
 
 bool qpu_enable(bool on);      // メールボックスで QPU の電源を入れる・切る
-int qpu_selftest(int nqpu);    // 試しのプログラムを nqpu 個の QPU で動かす（シェルの qputest）
 
 // アプリ・サービスから（OS の関数 monocs_qpu_open・close・execute。Zero 2 W のための関数で、約束の外）
 int qpu_open(void);             // 電源を入れて持ち主になる。QPU の数（12）。使われていれば -1（EBUSY）

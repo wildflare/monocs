@@ -119,4 +119,4 @@ nop
 - 実行は V3D のレジスタ（0x3FC00000）から直接行います: SRQUL・SRQUA・SRQPC に QPU ごとの要求を入れ、SRQCS の「終わった数」を待ちます（hello_fft の gpu_fft_base_exec_direct と同じ手順）。OS の関数 `monocs_qpu_open`・`close`・`execute`（os/kernel/qpu.c）。
 - メモリは ARM の RAM をそのまま使います。GPU からの番地はキャッシュを通らない別名（物理アドレス | 0xC0000000）です。
 - アセンブラ（`lib/qpu/qpu_asm.c`）は Monocs の中で動く C で、Linux でも試せます（`sh tools/qpu/test.sh`）。
-- シェルの `qputest [N]`（開発用）は、カーネルの中で手で組み立てた小さなプログラムを N 個の QPU で動かして確かめます。
+- 確かめるのは `samples/qpu_vec.c`・`qpu_mandel.c` と OpenMP の target の試験（`tools/test/openmp/target.c`）です（シェルの `qputest` は 2026-12-15 に消しました。docs/simplify.md）。

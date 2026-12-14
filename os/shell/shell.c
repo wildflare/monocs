@@ -353,12 +353,6 @@ static int cmd_make(int argc, char **argv)
     return 0;
 }
 
-// qputest [N]（2026-12-03。開発用）: GPU の QPU を N 個動かして、書き出した値を確かめる（os/kernel/qpu.c）
-static int cmd_qputest(int argc, char **argv)
-{
-    return qpu_selftest(argc > 1 ? atoi(argv[1]) : 1);
-}
-
 // mem [-r]: メモリ・ファイルのキャッシュ・SD カードの様子。-r は「いちばん多かったとき」を今の量に戻す
 static int cmd_mem(int argc, char **argv)
 {
@@ -1046,7 +1040,6 @@ static const struct {
 
     { "recv",     cmd_recv,     H_DEV, "recv PATH SIZE CRC32 [BLOCK]", "ファイルを受け取る（nos.py が使う）", nullptr },
     { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },
-    { "qputest",  cmd_qputest,  H_DEV, "qputest [N]", "GPU の QPU の試験", nullptr },
 };
 
 // ---- アプリ（PATH: 既定は /apps:/bin） ----

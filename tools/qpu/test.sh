@@ -1,6 +1,6 @@
 #!/bin/sh
 # QPU のアセンブラ（lib/qpu/qpu_asm.c）を Linux で試す（GCC の検査付き）:
-#   1. selftest.qasm が、カーネルの qputest の手で組み立てた機械語（selftest.expect）と同じ
+#   1. selftest.qasm が、前のカーネルの qputest（2026-12-15 に消した）が手で組み立てた機械語（selftest.expect）と同じ
 #   2. samples/qpu_*.c のアセンブリが組み立てられる
 #   3. errors.txt の誤りの文
 set -e

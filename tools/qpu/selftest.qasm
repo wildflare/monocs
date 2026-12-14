@@ -1,4 +1,4 @@
-# os/kernel/qpu.c の試しのプログラム（qputest）と同じもの。ユニフォーム: [書き出す先, 番号 q]
+# 前の os/kernel/qpu.c の試しのプログラム（qputest。2026-12-15 に消した）と同じもの。ユニフォーム: [書き出す先, 番号 q]
 mov r0, unif                    # 書き出す先
 mov r1, unif                    # q
 mov r2, elem_num                # 0..15
