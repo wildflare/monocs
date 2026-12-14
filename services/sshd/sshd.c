@@ -33,9 +33,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifdef SSHD_INPUT_TRACE
-#include <syslog.h>
-#endif
 #include <monocs.h>
 #include <monocs_auth.h>
 #include <inc/bearssl.h>
@@ -1187,18 +1184,6 @@ static void handle_channel_data(const uint8_t *payload, int len)
         return;
     }
     C->my_window -= (uint32_t)n;
-#ifdef SSHD_INPUT_TRACE
-    // 調べる間だけ: 接続してから 10 秒に届いた入力を dmesg に（引き継いだ後に fd が Enter・クリックを受けた件）
-    if (timer_now_us() - C->started_us < 10000000) {
-        char hex[3 * 48 + 1];
-        int m = n < 48 ? n : 48;
-        for (int i = 0; i < m; i++)
-            snprintf(hex + 3 * i, 4, "%02x ", data[i]);
-        hex[3 * m] = 0;
-        syslog(LOG_INFO, "sshd input +%dms ask=%d shell=%d n=%d: %s",
-               (int)((timer_now_us() - C->started_us) / 1000), C->ask_takeover, C->chan_shell, n, hex);
-    }
-#endif
     if (C->ask_takeover && n > 0) {
         answer_takeover(data, n);
         // 答えの後ろの Enter は除き、ほかに続けて打たれたものは捨てる（窓は下で足し直す）

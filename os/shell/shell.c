@@ -479,35 +479,6 @@ static int cmd_mem(int argc, char **argv)
     return 0;
 }
 
-// ボーレートを変える。新しい速さで 10 秒以内に y が届かなければ元に戻す
-// （端末の速さが合わずに通信できなくなっても、戻れるように）
-static int cmd_baud(int argc, char **argv)
-{
-    if (argc < 2) {
-        printf("%lu bps\n", (unsigned long)uart_baud());
-        return 0;
-    }
-    uint32_t old = uart_baud();
-    uint32_t baud = (uint32_t)strtoul(argv[1], nullptr, 10);
-    printf("switching to %lu bps. type y within 10 s to keep it\n", (unsigned long)baud);
-    uart_flush();
-    if (!uart_set_baud(baud)) {
-        printf("baud: unsupported rate\n");
-        return 1;
-    }
-    uint64_t end = timer_now_us() + 10000000;
-    while (timer_now_us() < end) {
-        if (uart_has_input() && uart_getc() == 'y') {
-            printf("\n%lu bps\n", (unsigned long)baud);
-            return 0;
-        }
-        uart_wait_input();
-    }
-    uart_set_baud(old);
-    printf("\nbaud: no answer, back to %lu bps\n", (unsigned long)old);
-    return 1;
-}
-
 // CRC-32（IEEE 802.3。zlib の crc32 と同じ値）
 static uint32_t crc32_update(uint32_t crc, const unsigned char *p, size_t n)
 {
@@ -1151,8 +1122,6 @@ static const struct {
     { "reboot",   cmd_reboot,   H_SYS, "reboot [tryboot]", "再起動する", "tryboot: 次の 1 回だけ tryboot.txt で起動する" },
     { "poweroff", cmd_poweroff, H_SYS, "poweroff", "書き出して止まる（halt も同じ）", "その後は電源を切ってよい" },
     { "halt",     cmd_poweroff, H_NONE, nullptr, nullptr, nullptr },
-    { "baud",     cmd_baud,     H_SYS, "baud [BPS]", "UART の速さ",
-      "10 秒以内に y を打つと決まる（打たなければ戻る）。上限 3000000" },
 
     { "recv",     cmd_recv,     H_DEV, "recv PATH SIZE CRC32 [BLOCK]", "ファイルを受け取る（nos.py が使う）", nullptr },
     { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },

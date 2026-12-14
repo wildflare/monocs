@@ -216,7 +216,6 @@ static void join_next(void)
 // 少しだけ進める（待たない）。何かしたら 1
 int wifi_auto_poll(void)
 {
-    wifi_diag_report();
     if (state == A_OFF || hold)
         return 0;
     uint64_t now = timer_now_us();

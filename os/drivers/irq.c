@@ -51,7 +51,6 @@ void irq_dispatch(void)
     // 割り込みを受けるのが重なると起きる。線はもう下がっているので、何もせずに戻る（害はない）
     if (source == 0) {
         spurious++;
-        wifi_note_spurious();
         return;
     }
 

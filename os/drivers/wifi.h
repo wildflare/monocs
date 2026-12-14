@@ -29,9 +29,7 @@ struct wifi_info {
     uint64_t tx_data, tx_dropped;
     bool irq_mode;          // 受信を割り込みで読んでいる（だめなら 10ms ごとのタイマーだけ）
     uint64_t irqs, irq_storms;
-    uint32_t storm_intstatus, storm_hostintmask, storm_cccr_pending, storm_cccr_ien;   // やめたときの状態（調べる用）
     uint32_t event_counts[WIFI_EVENT_TYPES];    // イベントの種類ごとの数（wifi events）
-    uint64_t rx_gaps, credit_waits;             // 送っているのに 1 秒受け取らなかった回数、送ってよい番号を 0.2 秒以上待った回数
 };
 
 #define WIFI_MAX_BSS 48
@@ -43,15 +41,6 @@ struct wifi_bss {
     uint16_t chanspec;      // ファームウェアの形のチャンネル（スキャンの結果のまま。接続のときに渡す）
     bool privacy, wpa, wpa2;
 };
-
-// 要因のない割り込みの調べ（2026-12-10）
-struct wifi_spurious {
-    uint64_t n, offload, owner3;    // 数、そのとき offload だった、コア 3 がバスを持っていた
-    uint64_t near[4];               // コア 3 が EMMC の割り込みを下げてから 1・5・20・100µs の内
-    int64_t min_ns;                 // いちばん近かった差（なければ -1）
-};
-void wifi_note_spurious(void);
-void wifi_spurious_stats(struct wifi_spurious *out);
 
 bool wifi_probe(void);      // チップをリセットし直して SDIO でつなぎ、番号を読む
 const struct wifi_info *wifi_get_info(void);
@@ -98,26 +87,11 @@ int wifi_rssi(void);
 bool wifi_send_eth(const uint8_t *frame, uint32_t len);
 void wifi_set_rx_hook(void (*hook)(const uint8_t *frame, uint32_t len));
 void wifi_net_poll(void);   // タイマー割り込みから
-bool wifi_set_irq_mode(bool on);
-// 受信が途切れた・送ってよい番号を待ったことを dmesg に書く（調べる用。割り込みの中では書かず、wifid のコア 3 から呼ぶ）
-void wifi_diag_report(void);    // 受信を割り込みで読むか（false なら 10ms ごとのタイマーだけ）
 void wifi_handle_irq(void); // EMMC の割り込みから（チップが、読むものがあると知らせた）
 // 受信の仕事をサービスのコアでする（2026-12-03）。サービスのコアが動き始めたら true、コアを返すときに false
 // （os/kernel/svc.c の runner）。true の間は、サービスのコアが回るたびに wifi_core_poll を呼ぶ（仕事をしたら true）
 void wifi_set_offload(bool on);
 bool wifi_offloaded(void);         // 今、サービスのコアでしているか
-bool wifi_offload_allowed(void);
-void wifi_allow_offload(bool on);  // シェルの wifi offload on・off
 void wifi_offload_for_app(bool running);    // アプリの始め・終わり（いちばん外側。os/slimcc/run.c）
 bool wifi_core_poll(void);
 
-// 時間の内訳（2026-11-22。シェルの wifi perf）。時間は timer_count（CNTPCT）のカウント
-struct wifi_perf {
-    uint64_t since;                     // 数え始めた時刻
-    uint64_t polls, polls_with_frames;  // チップを読みに行った回数、そのうち枠があった回数
-    uint64_t t_poll;                    // 読みに行った時間（lwIP に渡した分を除く）
-    uint64_t t_hook, rx_bytes;          // lwIP に渡した時間、渡した Ethernet のバイト
-    uint64_t t_tx, tx_frames, tx_bytes; // 送った時間・枠・バイト
-};
-const struct wifi_perf *wifi_get_perf(void);
-void wifi_perf_reset(void);

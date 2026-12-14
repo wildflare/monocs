@@ -288,10 +288,6 @@ void smp_handle_irq(uint64_t *elr)
     if (src & IRQ_SOURCE_MBOX0) {
         uint32_t bits = mmio_read32(CORE0_MBOX0_CLR + 16 * core);
         mmio_write32(CORE0_MBOX0_CLR + 16 * core, 0xFFFFFFFF);
-        if (bits & STALL_MBOX_BIT) {
-            const struct trap_frame *f = (const struct trap_frame *)((const char *)elr - offsetof(struct trap_frame, elr));
-            stall_record(core, *elr, f->x[30]);
-        }
         // 長く戻らないサービス（os/kernel/svc.c）。ロックを持っている間は、次の知らせまで後回し
         if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, 2))
             return;

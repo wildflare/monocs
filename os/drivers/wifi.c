@@ -688,61 +688,16 @@ static void flush_tx(void);
 //     あるときに読み・送る
 // サービスがない（コア 3 がアプリに渡されている）ときは、今までどおりコア 0 でする
 static atomic_bool offload;
-static atomic_bool offload_allowed = true;  // wifi offload on・off（シェル。比べる用）
 static atomic_bool service_core_on;         // サービスのコアが回っている
 static atomic_bool app_on;                  // コア 0 でアプリが動いている（いちばん外側。os/slimcc/run.c）
 static atomic_bool rx_kick;
 static uint64_t core_next_poll;     // 次に、知らせがなくても読みに行く時刻（timer_count）
 
-// 要因のない割り込み（irq.c の source 0）の原因を確かめる（2026-12-10）。コアごとに、EMMC の割り込みを下げうる
-// 書き込み（バスを取ったときの sdio_card_irq_signal(false)、外すときの検出の入れ直し）をした最後の時刻を覚え、
-// source 0 のときに、いちばん近いものとの差を数える（wifi events）
-static volatile uint64_t lower_at[4];
-static uint64_t spur_n, spur_offload, spur_owner3, spur_near[4];    // 1・5・20・100µs の内
-static int64_t spur_min = -1;   // いちばん近かった差（カウント）
-
-static inline void note_lower(void)
-{
-    lower_at[cpu_id() & 3] = timer_count();
-}
-
-void wifi_note_spurious(void)
-{
-    uint64_t now = timer_count();
-    spur_n++;
-    if (atomic_load_explicit(&offload, memory_order_relaxed))
-        spur_offload++;
-    if (atomic_load_explicit(&bus_owner, memory_order_relaxed) == SVC_CORE)
-        spur_owner3++;
-    uint64_t t = lower_at[SVC_CORE];
-    if (!t || t > now)
-        return;
-    uint64_t d = now - t, us = timer_freq() / 1000000;
-    if ((int64_t)d < spur_min || spur_min < 0)
-        spur_min = (int64_t)d;
-    static const unsigned lim[4] = {1, 5, 20, 100};
-    for (int i = 0; i < 4; i++)
-        if (d <= lim[i] * us)
-            spur_near[i]++;
-}
-
-void wifi_spurious_stats(struct wifi_spurious *out)
-{
-    out->n = spur_n;
-    out->offload = spur_offload;
-    out->owner3 = spur_owner3;
-    for (int i = 0; i < 4; i++)
-        out->near[i] = spur_near[i];
-    out->min_ns = spur_min < 0 ? -1 : (int64_t)((uint64_t)spur_min * 1000000000ULL / timer_freq());
-}
-
 static void bus_taken(void)
 {
     bus_depth = 1;
-    if (info.irq_mode) {
-        note_lower();
+    if (info.irq_mode)
         sdio_card_irq_signal(false);
-    }
 }
 
 static void bus_lock(void)
@@ -781,8 +736,6 @@ static void bus_release(bool read_pending)
         return;
     }
     if (info.irq_mode && info.running) {
-        if (read_pending)
-            note_lower();   // sdio_card_irq_pending が検出を入れ直す
         // 読むとチップは割り込みを下げる。続けて届く間は 8 回まで
         for (int i = 0; read_pending && i < 8 && sdio_card_irq_pending(); i++) {
             poll_rx();
@@ -838,79 +791,7 @@ static bool f2_rw(bool write, uint8_t *p, uint32_t n)
 static void handle_event(const uint8_t *d, uint32_t len);
 #define BCDC_HEADER_LEN         4
 
-// 調べる用（2026-11-20。ssh の画面が長く止まったとき、相手からの返事が Monocs に届いていなかった）:
-// こちらは送っているのに、データを 1 秒以上受け取らなかったとき・送ってよい番号を 0.2 秒以上待ったときを覚え、
-// wifid（コア 3）が wifi_diag_report で dmesg に書く（ここはコア 0 の割り込みの中のことがあるので書かない）
-#define DIAG_RX_GAP_US  1000000
-#define DIAG_CREDIT_US  200000
-static uint64_t diag_last_rx_us, diag_tx_at_rx, diag_nocredit_since, diag_frames_at_rx;
-static uint32_t diag_ev[WIFI_EVENT_TYPES / 32];         // 前に受け取ってから来たイベントの種類
-// 前に受け取ってから: チップを読みに行った回数、そのうちチップが「枠がある」と言った回数、読み出しの誤り、
-// 10ms ごとのタイマーで呼ばれた回数、バスが使われていて読めなかった回数（読みに行けていたのに来なかったのか、
-// 読みに行けていなかったのかを分ける。2026-11-20）
-static uint32_t diag_polls, diag_frame_ind, diag_read_err, diag_timer, diag_busy;
-static struct {
-    uint64_t gap_us, tx, other;
-    uint32_t ev[WIFI_EVENT_TYPES / 32], polls, frame_ind, read_err, timer, busy;
-} diag_rx;
-static struct { uint64_t wait_us, queued; } diag_cr;
-static atomic_uint diag_rx_seq, diag_cr_seq;
-static unsigned diag_rx_done, diag_cr_done;
-
-static void diag_rx_data(void)
-{
-    uint64_t now = timer_now_us();
-    uint64_t sent = info.tx_data - diag_tx_at_rx;
-    if (diag_last_rx_us && info.connected && now - diag_last_rx_us > DIAG_RX_GAP_US && sent >= 2) {
-        diag_rx.gap_us = now - diag_last_rx_us;
-        diag_rx.tx = sent;
-        diag_rx.other = info.rx_frames - diag_frames_at_rx;     // データでない枠（イベントなど。この枠を含まない）
-        diag_rx.polls = diag_polls;
-        diag_rx.frame_ind = diag_frame_ind;
-        diag_rx.read_err = diag_read_err;
-        diag_rx.timer = diag_timer;
-        diag_rx.busy = diag_busy;
-        memcpy(diag_rx.ev, diag_ev, sizeof diag_ev);
-        info.rx_gaps++;
-        atomic_fetch_add(&diag_rx_seq, 1);
-    }
-    diag_last_rx_us = now;
-    diag_tx_at_rx = info.tx_data;
-    diag_frames_at_rx = info.rx_frames;
-    diag_polls = diag_frame_ind = diag_read_err = diag_timer = diag_busy = 0;
-    memset(diag_ev, 0, sizeof diag_ev);
-}
-
-void wifi_diag_report(void)
-{
-    unsigned s = atomic_load(&diag_rx_seq);
-    if (s != diag_rx_done) {
-        diag_rx_done = s;
-        char ev[160];
-        int k = 0;
-        ev[0] = 0;
-        for (int t = 0; t < WIFI_EVENT_TYPES && k < (int)sizeof ev - 8; t++)
-            if (diag_rx.ev[t / 32] & (1u << (t % 32)))
-                k += snprintf(ev + k, sizeof ev - k, " %d", t);
-        klog_printf("wifi: no data received for %llu ms while sending %llu frames (events:%s; other frames %llu; "
-                    "polls %u, frame-ind %u, read errors %u, timer %u, bus busy %u)",
-                    (unsigned long long)(diag_rx.gap_us / 1000), (unsigned long long)diag_rx.tx, k ? ev : " none",
-                    (unsigned long long)diag_rx.other, diag_rx.polls, diag_rx.frame_ind, diag_rx.read_err,
-                    diag_rx.timer, diag_rx.busy);
-    }
-    s = atomic_load(&diag_cr_seq);
-    if (s != diag_cr_done) {
-        diag_cr_done = s;
-        klog_printf("wifi: waited %llu ms for the chip to accept frames (%llu queued)",
-                    (unsigned long long)(diag_cr.wait_us / 1000), (unsigned long long)diag_cr.queued);
-    }
-}
 static void (*rx_hook)(const uint8_t *frame, uint32_t len);
-
-// 時間の内訳（2026-11-22。シェルの wifi perf）。時間は timer_count のカウント
-static struct wifi_perf perf;
-const struct wifi_perf *wifi_get_perf(void) { return &perf; }
-void wifi_perf_reset(void) { memset(&perf, 0, sizeof perf); sdio_perf_reset(); perf.since = timer_count(); }
 
 static void handle_frame(uint8_t *f, uint32_t len, uint32_t chan, uint32_t doff)
 {
@@ -942,45 +823,22 @@ static void handle_frame(uint8_t *f, uint32_t len, uint32_t chan, uint32_t doff)
     }
     else if (chan == SDPCM_DATA_CHANNEL) {
         info.rx_data++;
-        diag_rx_data();
         // BCDC の頭（4 バイト）と data_offset（4 バイト単位）の後が Ethernet のフレーム
         if (len < doff + BCDC_HEADER_LEN)
             return;
         uint8_t *d = f + doff;
         uint32_t off = BCDC_HEADER_LEN + d[3] * 4;
-        if (len - doff > off + 14 && rx_hook) {
-            uint64_t t0 = timer_count();
+        if (len - doff > off + 14 && rx_hook)
             rx_hook(d + off, len - doff - off);
-            perf.t_hook += timer_count() - t0;
-            perf.rx_bytes += len - doff - off;
-        }
     }
 }
 
 // チップから届いている枠をすべて読む（SDIO のコアの intstatus を見て）
-static void poll_rx_body(void);
-
 static void poll_rx(void)
 {
-    uint64_t t0 = timer_count(), h0 = perf.t_hook;
-    uint64_t f0 = info.rx_frames;
-    poll_rx_body();
-    perf.polls++;
-    if (info.rx_frames != f0)
-        perf.polls_with_frames++;
-    perf.t_poll += timer_count() - t0 - (perf.t_hook - h0);
-}
-
-static void poll_rx_body(void)
-{
-    diag_polls++;
     uint32_t st = rd(sdio_core + SD_INTSTATUS);
-    if (st == 0xFFFFFFFFU) {
-        diag_read_err++;
+    if (st == 0xFFFFFFFFU)
         return;
-    }
-    if (st & I_HMB_FRAME_IND)
-        diag_frame_ind++;
     // 知らせてもらうことにしているビット（hostintmask）は、読んだら全部消す（brcmfmac の dpc と同じ。残すと、
     // チップが割り込みを上げ続ける）
     if (st & (I_HMB_SW_MASK | I_CHIPACTIVE))
@@ -992,10 +850,8 @@ static void poll_rx_body(void)
     if (!(st & I_HMB_FRAME_IND))
         return;
     for (int k = 0; k < 32; k++) {
-        if (!f2_rw(false, rxbuf, FIRSTREAD)) {
-            diag_read_err++;
+        if (!f2_rw(false, rxbuf, FIRSTREAD))
             return;
-        }
         uint32_t len = rxbuf[0] | (rxbuf[1] << 8), chk = rxbuf[2] | (rxbuf[3] << 8);
         if ((len | chk) == 0)
             return;                         // もうない
@@ -1003,10 +859,8 @@ static void poll_rx_body(void)
             info.rx_errors++;
             return;
         }
-        if (len > FIRSTREAD && !f2_rw(false, rxbuf + FIRSTREAD, (len - FIRSTREAD + 3) & ~3U)) {
-            diag_read_err++;
+        if (len > FIRSTREAD && !f2_rw(false, rxbuf + FIRSTREAD, (len - FIRSTREAD + 3) & ~3U))
             return;
-        }
         uint32_t sw = le32(rxbuf + 4), sw2 = le32(rxbuf + 8);
         uint32_t chan = (sw >> 8) & 0xF, doff = sw >> 24;
         uint8_t max = (uint8_t)(sw2 >> 8);
@@ -1047,13 +901,8 @@ static bool send_frame(uint32_t chan, const uint8_t *data, uint32_t len, bool wa
     txbuf[3] = (uint8_t)(~total >> 8);
     put32(txbuf + 4, tx_seq | (chan << 8) | ((uint32_t)SDPCM_HDRLEN << 24));
     memcpy(txbuf + SDPCM_HDRLEN, data, len);
-    uint64_t t0 = timer_count();
-    bool ok = f2_rw(true, txbuf, padded);
-    perf.t_tx += timer_count() - t0;
-    if (!ok)
+    if (!f2_rw(true, txbuf, padded))
         return false;
-    perf.tx_frames++;
-    perf.tx_bytes += len;
     tx_seq++;
     return true;
 }
@@ -1215,10 +1064,8 @@ static void handle_event(const uint8_t *d, uint32_t len)
     if (data + dlen > d + len)
         dlen = (uint32_t)(d + len - data);
     info.last_event = type;
-    if (type < WIFI_EVENT_TYPES) {
+    if (type < WIFI_EVENT_TYPES)
         info.event_counts[type]++;
-        diag_ev[type / 32] |= 1u << (type % 32);
-    }
     uint32_t eflags = (m[2] << 8) | m[3];
     if (type != E_ESCAN_RESULT && join_trace_count < WIFI_TRACE_MAX)
         join_trace[join_trace_count++] = (struct wifi_event_rec){type, status, reason, eflags};
@@ -1574,21 +1421,8 @@ static void flush_tx(void)
 {
     while (atomic_load(&txq_tail) != atomic_load(&txq_head)) {
         unsigned t = atomic_load(&txq_tail) % TXQ_LEN;
-        if (!send_frame(SDPCM_DATA_CHANNEL, txq[t], txq_len[t], false)) {
-            if (!diag_nocredit_since)
-                diag_nocredit_since = timer_now_us();
+        if (!send_frame(SDPCM_DATA_CHANNEL, txq[t], txq_len[t], false))
             return;     // 送ってよい番号がない: 次の機会に
-        }
-        if (diag_nocredit_since) {
-            uint64_t w = timer_now_us() - diag_nocredit_since;
-            diag_nocredit_since = 0;
-            if (w > DIAG_CREDIT_US) {
-                diag_cr.wait_us = w;
-                diag_cr.queued = atomic_load(&txq_head) - atomic_load(&txq_tail);
-                info.credit_waits++;
-                atomic_fetch_add(&diag_cr_seq, 1);
-            }
-        }
         info.tx_data++;
         atomic_fetch_add(&txq_tail, 1);
     }
@@ -1649,31 +1483,11 @@ void wifi_net_poll(void)
         else
             return;
     }
-    diag_timer++;
-    if (!bus_trylock()) {
-        diag_busy++;
+    if (!bus_trylock())
         return;
-    }
     poll_rx();
     flush_tx();
     bus_unlock();
-}
-
-// 受信を割り込みで読むか、10ms ごとのタイマーだけにするか（シェルの wifi irq on・off。比べる・切り分ける用）
-bool wifi_set_irq_mode(bool on)
-{
-    if (!info.running)
-        return false;
-    bus_lock();
-    if (on) {
-        irq_burst = 0;
-        info.irq_mode = sdio_card_irq_setup();
-    } else {
-        info.irq_mode = false;
-        sdio_card_irq_off();
-    }
-    bus_unlock();
-    return info.irq_mode == on;
 }
 
 // EMMC の割り込みから（コア 0）: チップが、読むものがあると知らせた
@@ -1697,7 +1511,6 @@ void wifi_handle_irq(void)
         return;                         // 起こすのは irq.c の sev
     }
     if (!bus_trylock()) {
-        diag_busy++;
         sdio_card_irq_signal(false);    // 使っているところが、外すときに読む
         return;
     }
@@ -1705,21 +1518,12 @@ void wifi_handle_irq(void)
     poll_rx();
     flush_tx();
     irq_burst = info.rx_frames != before ? 0 : irq_burst + 1;
-    if (irq_burst > IRQ_STORM) {    // やめる前に、チップの側の状態を残す
-        uint8_t v = 0;
-        info.storm_intstatus = rd(sdio_core + SD_INTSTATUS);
-        info.storm_hostintmask = rd(sdio_core + SD_HOSTINTMASK);
-        sdio_rw_direct(false, 0, 0x05, 0, &v);
-        info.storm_cccr_pending = v;
-        sdio_rw_direct(false, 0, 0x04, 0, &v);
-        info.storm_cccr_ien = v;
-    }
     bus_unlock();
 }
 
 static void offload_update(void)
 {
-    bool on = atomic_load(&service_core_on) && atomic_load(&offload_allowed) && atomic_load(&app_on);
+    bool on = atomic_load(&service_core_on) && atomic_load(&app_on);
     atomic_store(&offload, on);
     // サービスのコアがバスを持ったまま止まった（例外）: 外す（そのコアはもう動いていない）
     if (!on && cpu_id() != SVC_CORE && atomic_load(&bus_owner) == SVC_CORE && !smp_busy(SVC_CORE)) {
@@ -1747,18 +1551,6 @@ void wifi_offload_for_app(bool running)
     offload_update();
 }
 
-// wifi offload on・off: 受信の仕事をサービスのコアでするか（既定 on。on でも、するのはアプリが動いている間だけ）
-void wifi_allow_offload(bool on)
-{
-    atomic_store(&offload_allowed, on);
-    offload_update();
-}
-
-bool wifi_offload_allowed(void)
-{
-    return atomic_load(&offload_allowed);
-}
-
 bool wifi_offloaded(void)
 {
     return atomic_load(&offload);
@@ -1776,16 +1568,12 @@ bool wifi_core_poll(void)
     bool tx = atomic_load(&txq_tail) != atomic_load(&txq_head);
     if (!kick && !due && !tx)
         return false;
-    if (!bus_trylock()) {
-        diag_busy++;
+    if (!bus_trylock())
         return false;       // シェルなどが使っている。次に回ってきたときに（kick は残す）
-    }
     if (kick)
         atomic_store_explicit(&rx_kick, false, memory_order_relaxed);
-    if (due) {
-        diag_timer++;
+    if (due)
         core_next_poll = now + timer_freq() / TIMER_HZ;
-    }
     uint64_t before = info.rx_frames, sent = info.tx_data;
     poll_rx();
     flush_tx();
@@ -1795,8 +1583,6 @@ bool wifi_core_poll(void)
         if (irq_burst > IRQ_STORM) {    // 読むものがないのに上がり続けた: 割り込みをやめてタイマーだけに
             info.irq_mode = false;
             info.irq_storms++;
-            info.storm_intstatus = rd(sdio_core + SD_INTSTATUS);
-            info.storm_hostintmask = rd(sdio_core + SD_HOSTINTMASK);
             sdio_card_irq_off();
         }
     }

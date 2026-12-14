@@ -97,9 +97,6 @@ static bool ready;
 static uint32_t blksize[8];
 static uint32_t ocr_resp;
 
-static struct sdio_perf perf;
-const struct sdio_perf *sdio_get_perf(void) { return &perf; }
-void sdio_perf_reset(void) { memset(&perf, 0, sizeof perf); }
 
 static void emmc_write(uintptr_t reg, uint32_t value)
 {
@@ -226,16 +223,13 @@ static void gpio_init(void)
 
 bool sdio_rw_direct(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out)
 {
-    perf.cmd52++;
     if (!ready)
         return false;
     uint32_t arg = (write ? 1U << 31 : 0) | ((uint32_t)fn << 28) | ((addr & 0x1FFFF) << 9) | in;
     if (write && out)
         arg |= 1U << 27;    // RAW: 書いた後の値を読み返す
     uint32_t r;
-    uint64_t t0 = timer_count();
     bool ok = command(CMD_IO_RW_DIRECT, arg, &r) && !(r & R5_ERRORS);
-    perf.t_cmd += timer_count() - t0;
     if (!ok)
         return false;
     if (out)
@@ -269,23 +263,16 @@ bool sdio_rw_extended(bool write, int fn, uint32_t addr, bool incr, void *buf, u
     if (block)
         cmd |= TM_BLKCNT_EN | (count > 1 ? TM_MULTI_BLOCK : 0);
 
-    perf.cmd53++;
-    perf.bytes += len;
-    uint64_t t0 = timer_count();
     if (!wait_reg(EMMC_STATUS, SR_DAT_INHIBIT, false, TIMEOUT_CMD_US))
         return false;
     emmc_write(EMMC_BLKSIZECNT, (count << 16) | size);
     uint32_t r;
     if (!command(cmd, arg, &r) || (r & R5_ERRORS))
         goto error;
-    uint64_t t1 = timer_count();
-    perf.t_cmd += t1 - t0;
     uint8_t *p = buf;
     for (uint32_t b = 0; b < count; b++) {
         if (!wait_interrupt(write ? INT_WRITE_RDY : INT_READ_RDY, TIMEOUT_CMD_US))
             goto error;
-        uint64_t t2 = timer_count();
-        perf.t_ready += t2 - t1;
         for (uint32_t i = 0; i < size; i += 4, p += 4) {
             if (write) {
                 mmio_write32(EMMC_DATA, p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24));
@@ -297,12 +284,9 @@ bool sdio_rw_extended(bool write, int fn, uint32_t addr, bool incr, void *buf, u
                 p[3] = (uint8_t)(w >> 24);
             }
         }
-        t1 = timer_count();
-        perf.t_pio += t1 - t2;
     }
     if (!wait_interrupt(INT_DATA_DONE, TIMEOUT_CMD_US))
         goto error;
-    perf.t_done += timer_count() - t1;
     return true;
 
 error:

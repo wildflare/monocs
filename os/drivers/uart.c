@@ -53,10 +53,8 @@
 #define UART_CLOCK_HZ   48000000U
 // 起動時のボーレート。上限の 3Mbps（分周比 1、誤差なし）。実機（ジャンパー線、Pi 5 の ttyAMA0）で
 // 200KB の表示が化けずに届くことを確かめた（2026-11-06）。ファームウェアのログは 115200bps のまま。
-// シェルの baud コマンドで変えられる
+// 動いている途中で変えるシェルの baud コマンドは、2026-12-15 に消した（docs/simplify.md の C5）。変えるならここ
 #define UART_BAUD       3000000U
-
-static uint32_t cur_baud;
 
 // ボーレートの分周比を設定する（UART を止めた状態で呼ぶ）。
 // 分周比 = UART_CLOCK_HZ / (16 * baud)。小数部は 1/64 単位で四捨五入する（13.4 節 UART_IBRD・FBRD）。
@@ -68,7 +66,6 @@ static bool set_divisor(uint32_t baud)
         return false;
     mmio_write32(UART0_IBRD, (uint32_t)(div64 >> 6));
     mmio_write32(UART0_FBRD, (uint32_t)(div64 & 0x3F));
-    cur_baud = baud;
     return true;
 }
 
@@ -252,35 +249,6 @@ void uart_flush(void)
     for (int i = 0; i < n_mirrors; i++)
         if (tx_mirror_flush[i])
             tx_mirror_flush[i]();
-}
-
-uint32_t uart_baud(void)
-{
-    return cur_baud;
-}
-
-// ボーレートを変える。送信バッファの中身を古い速さで送り切ってから切り替える。
-// 分周比を変えた後は LCRH を書き直す（13.4 節: IBRD・FBRD は LCRH の書き込みで反映される）
-bool uart_set_baud(uint32_t baud)
-{
-    uint64_t daif = 0;
-    if (tx_buffered)
-        daif = tx_lock_take();
-    while (tx_tail != tx_head) {
-        while (tx_fifo_full())
-            ;
-        tx_fill_fifo();
-    }
-    while (mmio_read32(UART0_FR) & FR_BUSY)
-        ;
-    uint32_t cr = mmio_read32(UART0_CR);
-    mmio_write32(UART0_CR, 0);
-    bool ok = set_divisor(baud);
-    mmio_write32(UART0_LCRH, LCRH_FEN | LCRH_WLEN_8);
-    mmio_write32(UART0_CR, cr);
-    if (tx_buffered)
-        tx_lock_give(daif);
-    return ok;
 }
 
 // 受信バッファ。書くのは割り込み（uart_poll_rx）、読むのは uart_getc・uart_read。どのコアからも読むので、

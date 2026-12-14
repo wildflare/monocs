@@ -34,44 +34,6 @@ void core0_where(uint64_t *pc, uint64_t *lr)
     *lr = core0_lr;
 }
 
-// コア 0 がどこにいたかを、割り込みのたびに記録する（2026-11-16。アプリの起動が遅かったときに、何を待っていたかを
-// dmesg に出すため。os/slimcc/run.c）。止まっていた番地と x30（呼び出し元）の組
-// 仕事中のコア 1〜3 にもメールボックス 0 のビット 1 で頼み、そのコアで同じように記録する（smp_handle_irq）
-static volatile bool stall_on;
-static uint64_t stall_pc[STALL_MAX], stall_lr[STALL_MAX];
-static uint8_t stall_core[STALL_MAX];
-static _Atomic int stall_n;
-
-void stall_sample_begin(void)
-{
-    atomic_store(&stall_n, 0);
-    __asm__ volatile("dmb ish" ::: "memory");
-    stall_on = true;
-}
-
-int stall_sample_end(const uint64_t **pc, const uint64_t **lr, const uint8_t **core)
-{
-    stall_on = false;
-    __asm__ volatile("dmb ish" ::: "memory");
-    *pc = stall_pc;
-    *lr = stall_lr;
-    *core = stall_core;
-    int n = atomic_load(&stall_n);
-    return n < STALL_MAX ? n : STALL_MAX;
-}
-
-void stall_record(int core, uint64_t pc, uint64_t lr)
-{
-    if (!stall_on)
-        return;
-    int i = atomic_fetch_add(&stall_n, 1);
-    if (i >= STALL_MAX)
-        return;
-    stall_pc[i] = pc;
-    stall_lr[i] = lr;
-    stall_core[i] = (uint8_t)core;
-}
-
 static_assert(offsetof(struct trap_frame, elr) == 248);
 static_assert(offsetof(struct trap_frame, esr) == 264);
 static_assert(offsetof(struct trap_frame, fpsr) == 280);
@@ -292,12 +254,6 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
         pmu_set_irq_frame(frame->elr, frame->x[29], frame->x[30]);  // perf record（os/kernel/pmu.c）
         core0_pc = frame->elr;
         core0_lr = frame->x[30];
-        if (stall_on) {
-            stall_record(0, frame->elr, frame->x[30]);
-            for (int c = 1; c < SMP_MAX_CORES; c++)
-                if (smp_core_state(c) == 2 || smp_core_state(c) == 3)
-                    mmio_write32(CORE0_MBOX0_SET + 16 * c, STALL_MBOX_BIT);
-        }
         irq_dispatch();
         // run -d の Ctrl-C（os/slimcc/debug.c）
         void (*ih)(struct trap_frame *) = debug_irq_hook;

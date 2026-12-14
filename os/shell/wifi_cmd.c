@@ -8,15 +8,12 @@
 //   調べるためのもの:
 //   wifi log                        ファームウェアのログ
 //   wifi events                     受信の数、割り込みの様子、最後の接続のイベント
-//   wifi irq on|off                 受信を割り込みで読むか、10ms ごとのタイマーだけにするか
-//   wifi offload [on|off]           アプリが動いている間、受信と送信をサービスのコア（3）でするか（既定 on）
 //   wifi iovar NAME [VALUE]         ファームウェアの設定（32 ビットの値）を読む・書く
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "wifi_cmd.h"
 #include "../drivers/timer.h"
-#include "../drivers/sdio.h"
 #include "../drivers/wifi.h"
 #include "../kernel/svc.h"
 #include "../drivers/wifi_auto.h"
@@ -234,73 +231,12 @@ static int cmd_events(int, char **)
     printf("wifi: rx by %s, %llu interrupts%s; reading and sending on core %d now\n",
            w->irq_mode ? "interrupt" : "timer (10 ms)", (unsigned long long)w->irqs,
            w->irq_storms ? " (turned off: too many interrupts)" : "", wifi_offloaded() ? SVC_CORE : 0);
-    if (w->irq_storms)
-        printf("wifi: at turn-off: intstatus %08x, hostintmask %08x, CCCR int pending %02x, int enable %02x\n",
-               w->storm_intstatus, w->storm_hostintmask, w->storm_cccr_pending, w->storm_cccr_ien);
-    printf("wifi: rx gaps while sending %llu, waits for the chip to accept frames %llu\n",
-           (unsigned long long)w->rx_gaps, (unsigned long long)w->credit_waits);
-    struct wifi_spurious sp;
-    wifi_spurious_stats(&sp);
-    printf("wifi: spurious irqs %llu (offload %llu, core %d had the bus %llu); core %d lowered EMMC within "
-           "1/5/20/100 us: %llu/%llu/%llu/%llu, nearest %lld ns\n",
-           (unsigned long long)sp.n, (unsigned long long)sp.offload, SVC_CORE, (unsigned long long)sp.owner3,
-           SVC_CORE, (unsigned long long)sp.near[0], (unsigned long long)sp.near[1],
-           (unsigned long long)sp.near[2], (unsigned long long)sp.near[3], (long long)sp.min_ns);
     printf("wifi: events by type:");
     for (int t = 0; t < WIFI_EVENT_TYPES; t++)
         if (w->event_counts[t])
             printf(" %d:%u", t, w->event_counts[t]);
     printf("\n");
     print_join_events("");
-    return 0;
-}
-
-// wifi perf [reset]: 時間の内訳（2026-11-22。Wi-Fi を速くするために測る）
-static int cmd_perf(int argc, char **argv)
-{
-    if (argc >= 1 && !strcmp(argv[0], "reset")) {
-        wifi_perf_reset();
-        printf("wifi perf: reset\n");
-        return 0;
-    }
-    const struct wifi_perf *w = wifi_get_perf();
-    const struct sdio_perf *d = sdio_get_perf();
-    double f = (double)timer_freq() / 1e6;      // カウント → マイクロ秒
-    double wall = (double)(timer_count() - w->since) / f;
-#define MS(x) ((double)(x) / f / 1000.0)
-    printf("wifi perf: %.0f ms since reset, SDIO %u MHz\n", wall / 1000.0, sdio_clock_hz() / 1000000);
-    printf("  rx: %llu polls (%llu with frames), %llu frames, %llu bytes to lwIP (%.0f KB/s)\n",
-           (unsigned long long)w->polls, (unsigned long long)w->polls_with_frames,
-           (unsigned long long)wifi_get_info()->rx_frames, (unsigned long long)w->rx_bytes,
-           wall > 0 ? (double)w->rx_bytes / wall * 1e6 / 1024 : 0);
-    printf("      poll %.1f ms, lwIP %.1f ms\n", MS(w->t_poll), MS(w->t_hook));
-    printf("  tx: %llu frames, %llu bytes (%.0f KB/s), %.1f ms\n", (unsigned long long)w->tx_frames,
-           (unsigned long long)w->tx_bytes, wall > 0 ? (double)w->tx_bytes / wall * 1e6 / 1024 : 0, MS(w->t_tx));
-    printf("  sdio: %llu CMD52, %llu CMD53 (%llu bytes)\n", (unsigned long long)d->cmd52,
-           (unsigned long long)d->cmd53, (unsigned long long)d->bytes);
-    printf("      command %.1f ms, wait ready %.1f ms, pio %.1f ms, wait done %.1f ms\n", MS(d->t_cmd),
-           MS(d->t_ready), MS(d->t_pio), MS(d->t_done));
-#undef MS
-    return 0;
-}
-
-static int cmd_irq(int argc, char **argv)
-{
-    if (argc < 1)
-        return -1;
-    bool on = !strcmp(argv[0], "on");
-    printf("wifi: rx by %s\n", wifi_set_irq_mode(on) == on && on ? "interrupt" : "timer (10 ms)");
-    return 0;
-}
-
-// wifi offload on|off: 受信の読み出し・lwIP の処理・送信を、サービスのコア（3）でするか、コア 0 の割り込みでするか
-// （2026-12-03。比べる用。再起動すると on）
-static int cmd_offload(int argc, char **argv)
-{
-    if (argc >= 1)
-        wifi_allow_offload(!strcmp(argv[0], "on"));
-    printf("wifi: offload %s (reading and sending on core %d while an app runs, core 0 otherwise)\n",
-           wifi_offload_allowed() ? "on" : "off", wifi_offload_allowed() ? SVC_CORE : 0);
     return 0;
 }
 
@@ -355,7 +291,7 @@ static const struct {
 } subcommands[] = {
     {"start", cmd_start, true},   {"scan", cmd_scan, true},     {"connect", cmd_connect, true},
     {"disconnect", cmd_disconnect, true}, {"status", cmd_status, false}, {"log", cmd_log, false},
-    {"events", cmd_events, false}, {"irq", cmd_irq, false}, {"offload", cmd_offload, false}, {"perf", cmd_perf, false}, {"pm", cmd_pm, false},     {"iovar", cmd_iovar, false},
+    {"events", cmd_events, false}, {"pm", cmd_pm, false},     {"iovar", cmd_iovar, false},
 };
 
 int cmd_wifi(int argc, char **argv)
@@ -375,6 +311,6 @@ int cmd_wifi(int argc, char **argv)
             return r;
         break;
     }
-    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|irq on|off|offload [on|off]|perf [reset]|pm [0|1|2]|iovar NAME [VALUE]]\n");
+    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|pm [0|1|2]|iovar NAME [VALUE]]\n");
     return 1;
 }

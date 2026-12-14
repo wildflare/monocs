@@ -13,9 +13,6 @@ void uart_enable_irq(void);
 void uart_handle_irq(void);
 // 送信バッファの中身をすべて送る（止まる前の表示などで使う）
 void uart_flush(void);
-// ボーレート（bps）。上限は 3000000（基準クロック 48MHz ÷ 16）。範囲外なら false
-uint32_t uart_baud(void);
-bool uart_set_baud(uint32_t baud);
 char uart_getc(void);
 // 最大 n バイトを受信する。timeout_us の間なにも届かなければ、それまでの分を返す
 size_t uart_read(void *buf, size_t n, uint64_t timeout_us);

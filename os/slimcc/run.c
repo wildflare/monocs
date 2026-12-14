@@ -1343,75 +1343,10 @@ static void app_now(AppMark *m)
     sd_get_stats(&m->sd);
 }
 
-// 測り始める（コア 0 なら、どこにいたかの記録も始める）
+// 測り始める
 static void app_mark(AppMark *m)
 {
-    if (cpu_id() == 0)
-        stall_sample_begin();
     app_now(m);
-}
-
-// コア 0 が多くいた関数（割り込みのたびの記録。os/kernel/exception.c）を、多い順に 3 つまで out に書く。
-// 「関数 <- 呼び出し元（x30）」の形。眠っていた（cpu_idle など）なら、その呼び出し元で何を待っていたかがわかる
-static void stall_where(char *out, size_t cap)
-{
-    const uint64_t *pc, *lr;
-    const uint8_t *cr;
-    int n = stall_sample_end(&pc, &lr, &cr);
-    out[0] = '\0';
-    if (n == 0) {
-        snprintf(out, cap, "; no samples");
-        return;
-    }
-    const char *why;
-    malloc_kernel_begin();      // 関数名の表はカーネル用のヒープに（入れ子のアプリの間でも、捨てられないように）
-    bool ok = ksym_load(&why);
-    malloc_kernel_end();
-    if (!ok) {
-        snprintf(out, cap, "; %d samples (%s)", n, why);
-        return;
-    }
-    // コアごとに数える（割合はそのコアの記録の数に対して）
-    enum { TOP = 32 };
-    const char *fn[TOP], *caller[TOP];
-    int core[TOP], count[TOP] = {}, nt = 0, per_core[SMP_MAX_CORES] = {};
-    for (int i = 0; i < n; i++) {
-        const char *f = ksym_at(pc[i]), *c = ksym_at(lr[i] - 4);
-        int k = 0;
-        if (!f)
-            f = "?";
-        if (!c)
-            c = "?";
-        per_core[cr[i] & 3]++;
-        while (k < nt && (fn[k] != f || caller[k] != c || core[k] != cr[i]))
-            k++;
-        if (k == nt) {
-            if (nt == TOP)
-                continue;
-            fn[nt] = f;
-            caller[nt] = c;
-            core[nt] = cr[i];
-            nt++;
-        }
-        count[k]++;
-    }
-    size_t len = 0;
-    for (int c = 0; c < SMP_MAX_CORES; c++) {
-        for (int r = 0; r < 2; r++) {   // コアごとに多い 2 つ
-            int best = -1;
-            for (int k = 0; k < nt; k++)
-                if (core[k] == c && count[k] > 0 && (best < 0 || count[k] > count[best]))
-                    best = k;
-            if (best < 0)
-                break;
-            int w = snprintf(out + len, cap - len, "%score%d %s<-%s %d%%", len ? ", " : "; at ", c, fn[best],
-                             caller[best], count[best] * 100 / per_core[c]);
-            if (w < 0 || (size_t)w >= cap - len)
-                return;
-            len += (size_t)w;
-            count[best] = 0;
-        }
-    }
 }
 
 // 起動の段階ごとの時間（slimcc_run_source が入れ、app_slow_log が付ける。2026-11-20、vim の起動を調べるため）
@@ -1422,29 +1357,20 @@ static void app_slow_log(const char *what, const char *path, const AppMark *a)
     AppMark b;
     app_now(&b);
     uint64_t us = b.us - a->us;
-    char where[400] = "";
     // 基準は環境変数 MONOCS_SLOW_MS（ミリ秒）で変えられる（なければ 1 秒）
     uint64_t limit = SLOW_APP_US;
     const char *env = getenv("MONOCS_SLOW_MS");
     if (env && *env >= '0' && *env <= '9')
         limit = (uint64_t)strtoull(env, nullptr, 10) * 1000;
-    if (us < limit) {
-        if (cpu_id() == 0) {
-            const uint64_t *pc, *lr;
-            const uint8_t *cr;
-            stall_sample_end(&pc, &lr, &cr);
-        }
+    if (us < limit)
         return;
-    }
-    if (cpu_id() == 0)
-        stall_where(where, sizeof where);
     uint64_t rd = b.sd.read_us - a->sd.read_us, wr = b.sd.write_us - a->sd.write_us;
     uint64_t sd_us = rd + wr;
-    klog_printf("app %s: slow %s %llu.%03llu s (%ssd read %llu ms %llu KB, write %llu ms %llu KB; other %llu ms%s)",
+    klog_printf("app %s: slow %s %llu.%03llu s (%ssd read %llu ms %llu KB, write %llu ms %llu KB; other %llu ms)",
                 path ? path : "-", what, (unsigned long long)(us / 1000000), (unsigned long long)(us % 1000000 / 1000),
                 slow_phases, (unsigned long long)(rd / 1000), (unsigned long long)((b.sd.read_sectors - a->sd.read_sectors) / 2),
                 (unsigned long long)(wr / 1000), (unsigned long long)((b.sd.write_sectors - a->sd.write_sectors) / 2),
-                (unsigned long long)(us > sd_us ? (us - sd_us) / 1000 : 0), where);
+                (unsigned long long)(us > sd_us ? (us - sd_us) / 1000 : 0));
 }
 
 static int run_image(SlimccImage *img, const char *path, int argc, char **argv);
