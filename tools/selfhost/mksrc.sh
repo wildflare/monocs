@@ -30,7 +30,7 @@ strip -g -o "$OUT/lib/libc.a" "$LIBC"
 cp tools/selfhost/build.c "$OUT/build.c"
 # 中のコンパイラの識別（os/slimcc/cache.c が ../../build/gen/compiler_id.h で読む）
 mkdir -p "$OUT/build/gen"
-cp build/gen/compiler_id.h "$OUT/build/gen/"
+cp build/gen/compiler_id.h build/gen/version.h "$OUT/build/gen/"
 
 # ファイルの一覧
 for o in "$@"; do

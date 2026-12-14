@@ -256,6 +256,12 @@ $(COMPILER_ID): $(COMPILER_ID_SRCS) tools/compiler_id.sh
 	@sh tools/compiler_id.sh $@ $(COMPILER_ID_SRCS)
 $(BUILD)/os/slimcc/cache.o $(KSLIM)/os/slimcc/cache.o: $(COMPILER_ID)
 
+# Monocs の版（tools/version.sh。git のタグから。make のたびに調べ、変わったときだけ書き直すので、
+# 版が同じなら version.o も作り直さない）
+VERSION_H        := $(BUILD)/gen/version.h
+_ := $(shell sh tools/version.sh $(VERSION_H))
+$(BUILD)/os/kernel/version.o $(KSLIM)/os/kernel/version.o: $(VERSION_H)
+
 # 依存関係（ヘッダーなど）は slimcc の -MMD で .d に書く
 KSLIM_DEP       = -MMD -MP -MF $(@:.o=.d) -MT $@
 

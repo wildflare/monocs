@@ -11,6 +11,16 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 
 タグは `vYYYY.MM.DD`、Release の名前は `Monocs YYYY-MM-DD`。
 
+## 版
+
+Monocs の版はこのタグから決まる（2026-12-15。`tools/version.sh` が make のたびに `git describe` で
+`build/gen/version.h` を作り、`os/kernel/version.c` だけが読む）。タグのコミットなら `2026.12.11`、その後なら
+`2026.12.11+17.g65295e4`（タグから 17 コミット先）、未コミットの変更があれば後ろに `.dirty`。出るところは
+起動の表示・シェルの案内・`uname -r`・`/etc/os-release`（起動のときにカーネルの版から書き直す。VERSION_ID は
+「+」の前だけ）。README のバッジは shields.io が最新の Release を見て出す。
+
+そのため **イメージを作る前に、手元でタグを付ける**（付けないと、イメージの版が前のタグの「+N.g…」になる）。
+
 ## nano・mi・fd
 
 - 初めての人がすぐに C を書けるように、エディタを 1 つ入れる。前は自作の mi を `/usr/bin/mi` に入れていたが、
@@ -27,11 +37,13 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 ## 手順
 
 1. 手元の main を push してから作る（イメージは push したコミットから作る）。
-2. `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
+   作業ツリーに変更がないこと（あると版が `.dirty` になる）。
+2. `git tag vYYYY.MM.DD` してから `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
 3. QEMU で確かめる: イメージの写しで `nano --version` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。
+   起動の表示・`uname -r` が `YYYY.MM.DD` だけ（「+」・`.dirty` がない）ことも確かめる。
 4. イメージに Pi 5 のパス・家のネットワークの情報が入っていないかを調べる:
    `grep -a -o -e '/home/[^" ]*' -e '192\.168\.3\.[0-9]*' build/sdcard-release.img | sort | uniq -c`
 5. `build/release` に `monocs-YYYYMMDD-sdcard.img` の名前で写して `xz -T4 -9`、`sha256sum F > F.sha256`。
-6. `gh release create vYYYY.MM.DD --target main --title "Monocs YYYY-MM-DD" --notes-file NOTES.md F F.sha256`
+6. `git push origin vYYYY.MM.DD` してから `gh release create vYYYY.MM.DD --target main --title "Monocs YYYY-MM-DD" --notes-file NOTES.md F F.sha256`
    （gh は `gh auth login` してあること）。説明は前の Release に合わせ、作ったコミット・主な変更・nano の初回の
    コンパイルの時間を書く。

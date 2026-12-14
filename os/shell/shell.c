@@ -42,6 +42,7 @@
 #include "../kernel/app.h"
 #include "../kernel/sandbox.h"
 #include "../kernel/qpu.h"
+#include "../kernel/version.h"
 int sandbox_cmd(int argc, char **argv);    // os/slimcc/sandbox_cmd.c
 int cweb_cmd(int argc, char **argv);       // os/slimcc/cweb_cmd.c
 #include "../kernel/lock.h"
@@ -5509,6 +5510,38 @@ static void clear_dir(const char *path, int depth)
     }
 }
 
+// /etc/os-release（2026-12-15。Linux と同じく、プログラム・スクリプトが OS と版を見分ける）。Monocs はカーネルと
+// 付いてくるものが 1 つなので、カーネルの版から作り、起動のときに違っていれば書き直す（カーネルを入れ替えても合う）
+static void write_os_release(void)
+{
+    // VERSION_ID は決まり（os-release(5)）で使える文字が 0-9a-z._- だけなので、リリースの日付の部分（"+" の前）
+    int idlen = (int)strcspn(monocs_version, "+");
+    char want[512];
+    int n = snprintf(want, sizeof want,
+                     "NAME=\"Monocs\"\n"
+                     "ID=monocs\n"
+                     "VERSION=\"%s\"\n"
+                     "VERSION_ID=\"%.*s\"\n"
+                     "PRETTY_NAME=\"Monocs %s\"\n"
+                     "HOME_URL=\"https://github.com/wildflare/monocs\"\n",
+                     monocs_version, idlen, monocs_version, monocs_version);
+    char have[512];
+    size_t got = 0;
+    FILE *f = fopen("/etc/os-release", "r");
+    if (f) {
+        got = fread(have, 1, sizeof have, f);
+        fclose(f);
+        if (got == (size_t)n && memcmp(have, want, got) == 0)
+            return;
+    }
+    mkdir("/etc", 0755);
+    f = fopen("/etc/os-release", "w");
+    if (f) {
+        fwrite(want, 1, (size_t)n, f);
+        fclose(f);
+    }
+}
+
 [[noreturn]] void shell_main(void)
 {
     char line[LINE_MAX_LEN];
@@ -5517,6 +5550,7 @@ static void clear_dir(const char *path, int depth)
     clear_dir("/tmp", 0);  // 起動のたびに /tmp を空にする（Linux の tmpfs と同じく、前の起動の一時ファイルを残さない）
     mkdir("/tmp", 0777);   // /tmp はいつもある（パイプの一時ファイル、mkstemp("/tmp/…") など）
     mkdir("/root", 0755);  // ホーム（HOME=/root。.profile・.shell_history・.ssh など）
+    write_os_release();
     // /root/.profile があれば、コマンドとして動かす（export PATH=... など。Linux の .profile と同じ。# は注釈。
     // if・for などは複数の行にまたがってよい）
     FILE *profile = fopen("/root/.profile", "r");
@@ -5557,7 +5591,7 @@ static void clear_dir(const char *path, int depth)
 
     line_edit_set_idle(shell_rexec_poll);   // プロンプトで待つ間に ssh の exec の行を動かす（read_text などの行の編集は
                                             // コマンドの中なので、そこでは動かさない: 下で外す）
-    printf("\nMonocs shell. \"help\" でコマンドの一覧を表示します\n");
+    printf("\nMonocs %s shell. \"help\" でコマンドの一覧を表示します\n", monocs_version);
     klog_boot_done();   // ここまでの表示（起動の様子）は dmesg に残る。この先は、できごとだけを記録する
     klog_file_boot();   // SD カードの /var/log/dmesg にも残す（前の起動のものは dmesg.1。os/kernel/klog_file.c）
     for (;;) {

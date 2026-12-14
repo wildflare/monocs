@@ -563,8 +563,9 @@ int app_getopt_long_only(int argc, char *const argv[], const char *opts, const s
 }
 
 // uname（2026-11-27。<sys/utsname.h>。Linux のプログラム・Makefile が OS を見分けるのに使う）。release は Monocs の版
-// （まだ決めていないので仮の "0.1"）
+// （2026-12-15 から。Release のタグの日付 2026.12.11 など。os/kernel/version.c）
 #include "../api/include/sys/utsname.h"
+#include "../kernel/version.h"
 int uname(struct utsname *u)
 {
     if (!u) {
@@ -575,7 +576,7 @@ int uname(struct utsname *u)
     snprintf(u->sysname, sizeof u->sysname, "Monocs");
     if (gethostname(u->nodename, sizeof u->nodename) != 0)
         snprintf(u->nodename, sizeof u->nodename, "monocs");
-    snprintf(u->release, sizeof u->release, "0.1");
+    snprintf(u->release, sizeof u->release, "%s", monocs_version);
     snprintf(u->version, sizeof u->version, "#1 SMP");
     snprintf(u->machine, sizeof u->machine, "aarch64");
     snprintf(u->domainname, sizeof u->domainname, "(none)");

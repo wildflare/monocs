@@ -112,7 +112,7 @@
 |---|---|
 | `top [-b] [-n 回数] [-d 秒]` | コア・メモリ・サービス |
 | `free [-h] [-m] [-b]` | メモリ（procps の free と同じ形。Swap はいつも 0） |
-| `uname [-asnrmo]`・`hostname` | OS と機械の名前（Monocs、monocs、0.1（仮の版）、aarch64） |
+| `uname [-asnrmo]`・`hostname` | OS と機械の名前（Monocs、monocs、版（2026.12.11 など）、aarch64）。OS と版は `/etc/os-release` にもある |
 | `watch [-n 秒] [-d] [-t] CMD…` | 何度も動かして表示し直す（Ctrl-C で終わる） |
 
 ### ハードウェア

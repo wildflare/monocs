@@ -18,6 +18,7 @@
 #include "../drivers/usb.h"
 #include "../net/net.h"
 #include "tryboot.h"
+#include "version.h"
 #include "watchdog.h"
 
 // boot_el: boot.S が渡す、起動時の例外レベル
@@ -27,7 +28,9 @@ void kernel_main(uint64_t boot_el)
     uart_init();
     led_init();
     led_set(true);  // 起動直後は点灯。タイマー割り込みが動き出すと点滅に変わる
-    uart_puts("\nMonocs: hello from Raspberry Pi Zero 2 W\n");
+    uart_puts("\nMonocs ");
+    uart_puts(monocs_version);
+    uart_puts(": hello from Raspberry Pi Zero 2 W\n");
     exception_init();
     mmu_init();
     tls_init(0);    // _Thread_local の変数（picolibc の errno など）は、ここから使える
