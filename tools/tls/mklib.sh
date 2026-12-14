@@ -28,7 +28,7 @@ cd "$(dirname "$0")/../.."
 OUT=build/lib
 B=third_party/bearssl
 rm -rf "$OUT"
-mkdir -p "$OUT/bearssl/inc" "$OUT/bearssl/src" "$OUT/tls" "$OUT/inflate" "$OUT/gpio" "$OUT/i2c" "$OUT/spi" "$OUT/softuart" "$OUT/pwm" "$OUT/qpu" "$OUT/sandbox"
+mkdir -p "$OUT/bearssl/inc" "$OUT/bearssl/src" "$OUT/tls" "$OUT/inflate" "$OUT/gpio" "$OUT/i2c" "$OUT/spi" "$OUT/softuart" "$OUT/pwm" "$OUT/qpu"
 cp "$B"/inc/*.h "$OUT/bearssl/inc/"
 cp "$B"/src/*.h "$OUT/bearssl/src/"
 cp "$B/LICENSE.txt" lib/bearssl/compile_flags.txt "$OUT/bearssl/"
@@ -44,7 +44,6 @@ cp lib/spi/* "$OUT/spi/"
 cp lib/softuart/* "$OUT/softuart/"
 cp lib/pwm/* "$OUT/pwm/"
 cp lib/qpu/* "$OUT/qpu/"
-cp -r lib/sandbox/* "$OUT/sandbox/"
 E=third_party/libevent
 mkdir -p "$OUT/event/src" "$OUT/event/event2" "$OUT/event/compat/sys"
 grep -v '^#' lib/event/files.txt | while read -r f; do cp "$E/$f" "$OUT/event/src/"; done
@@ -92,9 +91,4 @@ for n in ncurses tinfo tinfow; do
     printf -- '-lncursesw\n' > "$OUT/$n/compile_flags.txt"
     printf '// -l%s は -lncursesw と同じ（/usr/lib/ncursesw。2026-12-04）\n' "$n" > "$OUT/$n/$n.c"
 done
-# サンドボックスの中の curses: OS のものを書き換えずに写す（頼り先の OS の関数は lib/sandbox/kernel_shim.c が代わる）
-mkdir -p "$OUT/sandbox/curses" "$OUT/sandbox/api/include" "$OUT/sandbox/libc"
-cp os/curses/curses.c os/curses/curses_os.h "$OUT/sandbox/curses/"
-cp os/api/include/curses.h "$OUT/sandbox/api/include/"
-cp os/libc/wcwidth.c os/libc/wcwidth_table.h "$OUT/sandbox/libc/"
 echo "mklib: $OUT（$(find "$OUT" -type f | wc -l) ファイル、$(du -sk "$OUT" | cut -f1) KB）"

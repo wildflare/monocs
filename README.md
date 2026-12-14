@@ -26,7 +26,6 @@ The manual and the other documents are in Japanese.
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs), telnet, HTTP/HTTPS |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/qpu.md](docs/qpu.md)) |
-| **Experiments** | `sandbox` to try other people's C safely, and `cweb`, a web whose pages are C programs ([docs/cweb.md](docs/cweb.md)) |
 
 ## Getting started
 

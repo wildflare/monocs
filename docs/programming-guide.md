@@ -454,7 +454,6 @@ Linux と同じく `ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)`（`ws.ws_row`・`ws.w
 - `raw()` の間は Ctrl-C がキーになり、Ctrl-\ でアプリが止まる。
 - endwin を呼ばずに終わっても（例外・Ctrl-\ でも）、OS が端末を元に戻す。
 - 例: `samples/curses_demo.c`、`/usr/bin/less.c`、エディタ mi（`/root/apps/mi`）。
-- サンドボックス（`sandbox FILE.c`。docs/sandbox.md）の中でも、同じ curses が使える（OS の curses.c をそのまま写したもの）。サンドボックスの中では、Ctrl-C はキーとして届かず、いつも止める。
 
 **本物の ncurses**（2026-12-04。ncurses 6.6、`-lncursesw`。`-lncurses`・`-ltinfo`・`-ltinfow` も同じ）: 窓（`newwin`・`subwin`・`derwin`・pad）、スクロール、panel 以外の ncurses の全部が要るときは、こちらを使う（Linux の ncurses のプログラムがそのまま動く。例: GNU nano）。
 - `-lncursesw` を付けると、`<curses.h>`・`<ncurses.h>`・`<ncursesw/curses.h>`・`<term.h>` は /usr/lib/ncursesw のもの（本物の ncurses）になり、関数もそちらがつながる。付けなければ今までの小さな curses（mi・less・top が使うもの。起動が速い）。

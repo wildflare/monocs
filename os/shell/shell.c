@@ -40,11 +40,8 @@
 #include "../kernel/klog_file.h"
 #include "../libc/console.h"
 #include "../kernel/app.h"
-#include "../kernel/sandbox.h"
 #include "../kernel/qpu.h"
 #include "../kernel/version.h"
-int sandbox_cmd(int argc, char **argv);    // os/slimcc/sandbox_cmd.c
-int cweb_cmd(int argc, char **argv);       // os/slimcc/cweb_cmd.c
 #include "../kernel/lock.h"
 #include "../kernel/sysreg.h"
 #include "../net/tcp_api.h"
@@ -360,45 +357,6 @@ static int cmd_make(int argc, char **argv)
 static int cmd_qputest(int argc, char **argv)
 {
     return qpu_selftest(argc > 1 ? atoi(argv[1]) : 1);
-}
-
-// sbtest（2026-11-26。開発用）: サンドボックス（os/kernel/sandbox.c）の段階 2 を試す。小さな機械語を EL0 で動かし、
-// 終わる・OS のメモリ・OS のコード・周辺機器・特権の命令・自分のコードへの書き込み・回り続ける（時間の上限）で戻るか
-static int cmd_sbtest(int, char **)
-{
-    static const uint32_t exit42[] = { 0xD2800540, 0xD4000001 };               // mov x0, #42; svc #0
-    static const uint32_t stack[] = { 0xD28000E0, 0xF81F0FE0, 0xD2800000,     // mov x0, #7; str x0, [sp, #-16]!; mov x0, #0
-                                      0xF84107E0, 0xD4000001 };                // ldr x0, [sp], #16; svc #0
-    static const uint32_t rd_kernel[] = { 0xD2A00101, 0xF9400020, 0xD4000001 }; // mov x1, #0x80000; ldr x0, [x1]
-    static const uint32_t run_kernel[] = { 0xD2A00101, 0xD61F0020 };           // mov x1, #0x80000; br x1
-    static const uint32_t rd_gpio[] = { 0xD2A7E401, 0xB9400020, 0xD4000001 };   // mov x1, #0x3F200000; ldr w0, [x1]
-    static const uint32_t priv[] = { 0xD50342DF, 0xD4000001 };                 // msr daifset, #2
-    static const uint32_t wr_code[] = { 0x10000001, 0xF9000020, 0xD4000001 };  // adr x1, .; str x0, [x1]
-    static const uint32_t bad_svc[] = { 0xD2800C68, 0xD4000001 };              // mov x8, #99; svc #0（ない番号）
-    static const uint32_t loop[] = { 0x14000000 };                             // b .
-    static const struct { const char *name; const uint32_t *code; size_t n; enum sandbox_result want; int64_t st; } t[] = {
-        { "exit 42", exit42, 2, SANDBOX_EXITED, 42 },
-        { "use the stack", stack, 5, SANDBOX_EXITED, 7 },
-        { "read kernel memory", rd_kernel, 3, SANDBOX_FAULTED, 0 },
-        { "run kernel code", run_kernel, 2, SANDBOX_FAULTED, 0 },
-        { "read GPIO registers", rd_gpio, 3, SANDBOX_FAULTED, 0 },
-        { "privileged instruction", priv, 2, SANDBOX_FAULTED, 0 },
-        { "write own code", wr_code, 3, SANDBOX_FAULTED, 0 },
-        { "unknown system call", bad_svc, 2, SANDBOX_FAULTED, 0 },
-        { "endless loop (timeout 300 ms)", loop, 1, SANDBOX_TIMEDOUT, 0 },
-    };
-    int ng = 0;
-    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
-        int64_t st = -1;
-        uint64_t t0 = timer_now_us();
-        enum sandbox_result r = sandbox_run(t[i].code, t[i].n, 300, &st);
-        bool ok = r == t[i].want && (r != SANDBOX_EXITED || st == t[i].st);
-        ng += !ok;
-        printf("%s: %s (result %d, status %lld, %llu us)\n", ok ? "ok" : "NG", t[i].name, (int)r, (long long)st,
-               (unsigned long long)(timer_now_us() - t0));
-    }
-    printf(ng ? "sbtest: %d NG\n" : "sbtest: all ok\n", ng);
-    return ng ? 1 : 0;
 }
 
 // mem [-r]: メモリ・ファイルのキャッシュ・SD カードの様子。-r は「いちばん多かったとき」を今の量に戻す
@@ -1028,10 +986,6 @@ static const struct {
       "選んだ作り方（make posix など）はフォルダの .monocs-make に覚える。make clean で忘れる" },
     { "cc",       slimcc_cmd,   H_PROG, "cc [-o PROG] FILE.c...", "実行ファイルを作る",
       "-c なら .o。-I -D -std= -lNAME。--report: 作らずに、使う OS の機能の一覧を出す" },
-    { "sandbox",  sandbox_cmd,  H_PROG, "sandbox FILE.c|URL [ARGS]", "サンドボックス（EL0）で動かす",
-      "画面・キー・時刻・眠る・乱数・文字列・malloc は使える。OS のメモリ・ファイル・ネットワークは使えない" },
-    { "cweb",     cweb_cmd,     H_PROG, "cweb URL|FILE.c[#sha256=…]", "C の Web のブラウザ",
-      "ページはサンドボックスの C のプログラム。cweb_go でリンクへ、cweb_back か Ctrl-C で戻る、Ctrl-\\ で終わる" },
     { "svc",      cmd_svc,      H_PROG, "svc [list|start FILE|DIR [ARGS]|stop NAME]", "サービス（コア 3 で裏で動く）",
       "起動のときに始めるものは /etc/services.txt に書く" },
     { "cache",    cmd_cache,    H_PROG, "cache [clear [NAME|PATH]...]", "コンパイルのキャッシュの量・消す",
@@ -1092,7 +1046,6 @@ static const struct {
 
     { "recv",     cmd_recv,     H_DEV, "recv PATH SIZE CRC32 [BLOCK]", "ファイルを受け取る（nos.py が使う）", nullptr },
     { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },
-    { "sbtest",   cmd_sbtest,   H_DEV, "sbtest", "サンドボックスの試験", nullptr },
     { "qputest",  cmd_qputest,  H_DEV, "qputest [N]", "GPU の QPU の試験", nullptr },
 };
 

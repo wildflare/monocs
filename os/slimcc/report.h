@@ -1,4 +1,4 @@
-// cc --report（2026-11-26。docs/sandbox.md の 6 の 2）: プログラムが使う OS の関数を種類ごとに並べる
+// cc --report（2026-11-26。もとはサンドボックスの 1 歩目。docs/sandbox.md の 6 の 2）: プログラムが使う OS の関数を種類ごとに並べる
 #pragma once
 #include <stdbool.h>
 
