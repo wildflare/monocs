@@ -1,13 +1,14 @@
 #!/bin/sh
 # 実機（Zero 2 W）の確認。Pi 5 に USB（内側の端子）と UART をつないだ状態で、リポジトリの一番上で:
-#   sh tools/test/hwcheck.sh [KERNEL...]     （既定は build/kernel8.img（GCC 版）と build/kslim/kernel8.img（標準）の順）
+#   sh tools/test/hwcheck.sh [KERNEL...]     （既定は標準の build/kslim/kernel8.img だけ。2026-12-15 から。GCC 版も
+#   確かめるときは sh tools/test/hwcheck.sh build/kernel8.img build/kslim/kernel8.img）
 # カーネルを送って再起動し、シェル・telnet・HTTP・USB イーサネット・アプリの TCP・4 コア・セルフホストの
 # ビルド・mi（/apps/mi があれば）・Linux との互換（compat_dev.sh: linuxapi・netapi・ソケット）を確かめる。
 # 最後に送ったカーネルが実機に残る（標準の slimcc 版が普段の状態。2026-11-16 から）
 set -u
 cd "$(dirname "$0")/../.."
 N="python3 tools/uart/nos.py"
-[ $# -eq 0 ] && set -- build/kernel8.img build/kslim/kernel8.img
+[ $# -eq 0 ] && set -- build/kslim/kernel8.img
 for k in "$@"; do
     echo "== $k"
     $N kernel "$k" 2>&1 | tail -1

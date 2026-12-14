@@ -6,9 +6,9 @@
 
 | コマンド | 内容 | 時間の目安 |
 |---|---|---|
-| `sh tools/test/verify.sh` | QEMU だけで検証一式（cc-test、picolibc、ld-test、セルフホストの一致、2 世代目、libctest、ベンチマーク） | 約 20 分 |
+| `sh tools/test/verify.sh` | QEMU だけで検証一式（cc-test、picolibc、ld-test、セルフホストの一致、2 世代目、libctest（`tools/picolibc/libctest.expect` と比べる）、ベンチマーク）。標準の slimcc 版のカーネルだけ。`GCC=1` で GCC 版のカーネルでも流す（2026-12-15 から。docs/simplify.md の B6） | 約 20 分 |
 | `sh tools/test/verify.sh quick` | 上からライブラリのビルドと libctest・ベンチマークを除いたもの（カーネルだけを変えたとき） | 約 5 分 |
-| `sh tools/test/hwcheck.sh [KERNEL...]` | 実機に送って確かめる（シェル、telnet、HTTP、USB イーサネット、アプリの TCP、4 コア、セルフホストのビルド、mi、USB シリアルの読み手が途中で止まった後に戻るか（`device/flood.c`）、Linux との互換（下の `compat_dev.sh`）） | 1 つ約 4 分 |
+| `sh tools/test/hwcheck.sh [KERNEL...]` | 実機に送って確かめる（既定は標準のカーネルだけ）（シェル、telnet、HTTP、USB イーサネット、アプリの TCP、4 コア、セルフホストのビルド、mi、USB シリアルの読み手が途中で止まった後に戻るか（`device/flood.c`）、Linux との互換（下の `compat_dev.sh`）） | 1 つ約 4 分 |
 | `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（14 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
 
 実機にカーネルを送る `nos.py kernel` と `hwcheck.sh` は、Claude Code の許可のルールを `.claude/settings.local.json`（コミットしない）に足してある（2026-11-14、ユーザーの許可）。

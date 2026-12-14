@@ -48,6 +48,7 @@ Release を見て出す。
 ## 手順
 
 1. 手元の main を push してから作る（イメージは push したコミットから作る）。
+   その前に、比べる用の GCC 版のカーネルでも確かめる: `GCC=1 sh tools/test/verify.sh quick`（2026-12-15 から、ふだんの検証は標準の slimcc 版だけ。docs/simplify.md の B6）。
    作業ツリーに変更がないこと（あると版が `.dirty` になる）。
 2. `git tag vX.Y.Z` してから `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
 3. QEMU で確かめる: イメージの写しで `nano --version` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。

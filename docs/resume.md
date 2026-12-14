@@ -76,8 +76,8 @@ python3 tools/uart/nos.py poweroff                    # 書き出して止める
 # nos.py は、実機が使われている（アプリが動いている・telnet・ssh でつながっている）と、打ち込まずに止まる。
 # 続けるなら --force（試験のスクリプトは NOS_FORCE=1）。様子は curl http://192.168.7.2/.status
 
-sh tools/test/verify.sh quick          # QEMU の検証（cc-test、ld-test、セルフホストの一致。約 5 分）
-sh tools/test/hwcheck.sh               # 実機の検証（GCC 版・標準の slimcc 版の順に送って確かめる。最後に標準が残る）
+sh tools/test/verify.sh quick          # QEMU の検証（cc-test、ld-test、セルフホストの一致。約 5 分。標準のカーネルだけ。GCC=1 で GCC 版も）
+sh tools/test/hwcheck.sh               # 実機の検証（標準の slimcc 版を送って確かめる。GCC 版も確かめるときはカーネルを並べる）
 sh tools/ssh/test.sh                   # SSH のサーバー（Linux で動かして本物の ssh でつなぐ）
 sh tools/inflate/test.sh               # 展開（gzip・zlib と比べる）
 sh tools/inflate/tartest.sh            # tar・gunzip（GNU tar・gzip と比べる）
@@ -117,7 +117,7 @@ reboot
 
 1. `make`（と、比べるなら `make kernel-gcc`）が警告なしで通る
 2. `sh tools/test/verify.sh quick` で `cc-test exit=0`・`すべて成功`・`IDENTICAL` が 3 つ（コンパイラ・C ライブラリを変えたら `quick` なしで）
-3. `sh tools/test/hwcheck.sh`（実機。両方のカーネル）
+3. `sh tools/test/hwcheck.sh`（実機。標準のカーネル。2026-12-15 から、GCC 版はリリースの前など必要なときだけ: `GCC=1 sh tools/test/verify.sh`、`sh tools/test/hwcheck.sh build/kernel8.img build/kslim/kernel8.img`）
 4. **速さ**: コンパイル・起動・実行の道筋に手を入れたら、前後で実機の速さを比べる
    - 測る前に `clock` の measured が 1000 MHz であることを見る（`config.txt` の `force_turbo=1` で保っている）
    - 目安（3 コア）: 標準の slimcc 版のカーネルの上で（2026-11-16）カーネルのビルド 8 秒、C ライブラリ 43 秒、`primes.c` 44 ms、`primes_mc.c` 495 ms。GCC 版の上では（2026-11-14）カーネル 5.5〜5.9 秒、C ライブラリ 31〜36 秒、`ls /usr/bin` の往復 0.47 秒

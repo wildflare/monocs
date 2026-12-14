@@ -5,11 +5,15 @@
 #   2. picolibc を slimcc でビルドし直し、変わったかを表示（コード生成を変えたときは変わってよい。
 #      変わったら 6 の libctest の一致で確かめる）
 #   3. make kernel-slimcc、make ld-test（slimld と GNU ld の一致）
-#   4. セルフホスト: QEMU の Monocs（GCC 版・slimcc 版のカーネル）で buildlibc.c・build.c を動かし、
+#   4. セルフホスト: QEMU の Monocs（標準の slimcc 版のカーネル）で buildlibc.c・build.c を動かし、
 #      できた libc.a・kernel8.img が Linux 上のビルドと一致するか。さらに slimcc 版の 2 世代目
-#   5. （quick でなければ）libctest（printf・strtod・数学関数など 2133 行）の出力が GCC 版と slimcc 版で一致するか
+#   5. （quick でなければ）libctest（printf・strtod・数学関数など 2133 行）の出力が、GCC 版の picolibc の
+#      出力（tools/picolibc/libctest.expect）と一致するか
 #   6. （quick でなければ）ベンチマーク（cc/test-a64/bench.sh）
 # quick: 4 の buildlibc.c と 5・6 を飛ばす（カーネルだけを変えたとき。約 5 分）
+# GCC=1: 比べる用の GCC 版のカーネル（build/kernel8.img）も作り、4 のセルフホストと 5 の libctest を GCC 版でも
+#   流す（libctest.expect を GCC 版の出力と比べ直す）。2026-12-15 から、ふだんは標準の slimcc 版だけ
+#   （docs/simplify.md の B6）。リリースの前と、GCC 版で確かめたいときに使う
 set -u
 cd "$(dirname "$0")/../.."
 Q=${1:-}
@@ -18,7 +22,14 @@ trap 'rm -rf "$T"' EXIT
 QD="python3 tools/test/qdrive.py"
 part() { echo "$T/$1@@$((2048 * 512))"; }
 
-make all kernel-gcc 2>&1 | grep -E '\berror\b'
+G=${GCC:-0}
+KERNELS=slim:build/kslim/kernel8.img
+if [ "$G" = 1 ]; then
+    make all kernel-gcc 2>&1 | grep -E '\berror\b'
+    KERNELS="gcc:build/kernel8.img $KERNELS"
+else
+    make all 2>&1 | grep -E '\berror\b'
+fi
 make cc-test > "$T/cctest.log" 2>&1; echo "cc-test exit=$?"
 grep -E 'すべて成功|  NG|FAIL' "$T/cctest.log" | head -5
 
@@ -32,7 +43,7 @@ make kernel-slimcc > "$T/ks.log" 2>&1; echo "kernel-slimcc exit=$?"
 make ld-test 2>&1 | grep -E 'same|differ|rror'
 make sdimage-self 2>&1 | tail -1
 
-for k in gcc:build/kernel8.img slim:build/kslim/kernel8.img; do
+for k in $KERNELS; do
     n=${k%%:*}; kk=${k#*:}
     cp build/sdcard-self.img "$T/v_$n.img"
     if [ "$Q" = quick ]; then
@@ -54,16 +65,19 @@ mcopy -o -i "$(part g2.img)" ::/usr/src/kernel/build/kslim/kernel8.img "$T/g2.ou
 
 if [ "$Q" != quick ]; then
     make sdimage > /dev/null 2>&1
-    for k in gcc:build/kernel8.img slim:build/kslim/kernel8.img; do
+    for k in $KERNELS; do
         n=${k%%:*}; kk=${k#*:}
         cp build/sdcard.img "$T/lt_$n.img"
         mcopy -i "$(part lt_$n.img)" tools/picolibc/libctest.c ::/libctest.c
         $QD "$kk" "$T/lt_$n.img" 600 -- 'cc -o /libctest /libctest.c' '/libctest' 2>&1 | tr -d '\r' | sed -n '/\/> \/libctest$/,$p' > "$T/lt_$n.out"
     done
-    if cmp -s "$T/lt_gcc.out" "$T/lt_slim.out" && grep -q 'total 2133 lines' "$T/lt_gcc.out"; then
-        echo "libctest: IDENTICAL（$(grep 'total' "$T/lt_gcc.out")）"
-    else
-        echo "libctest: DIFF"; diff "$T/lt_gcc.out" "$T/lt_slim.out" | head
-    fi
+    for k in $KERNELS; do
+        n=${k%%:*}
+        if grep -E 'lines, hash' "$T/lt_$n.out" | cmp -s - tools/picolibc/libctest.expect; then
+            echo "libctest $n: IDENTICAL（$(tail -1 tools/picolibc/libctest.expect)）"
+        else
+            echo "libctest $n: DIFF"; grep -E 'lines, hash' "$T/lt_$n.out" | diff - tools/picolibc/libctest.expect | head
+        fi
+    done
     (cd cc && sh test-a64/bench.sh 2>&1 | tail -5)
 fi
