@@ -6,18 +6,29 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 
 | ファイル | 中身 |
 |---|---|
-| `monocs-YYYYMMDD-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
-| `monocs-YYYYMMDD-sdcard.img.xz.sha256` | `sha256sum` の形 |
+| `monocs-X.Y.Z-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
+| `monocs-X.Y.Z-sdcard.img.xz.sha256` | `sha256sum` の形 |
 
-タグは `vYYYY.MM.DD`、Release の名前は `Monocs YYYY-MM-DD`。
+タグは `vX.Y.Z`、Release の名前は `Monocs X.Y.Z (YYYY-MM-DD)`（2026-12-15 から。それまでの 3 つはタグ
+`vYYYY.MM.DD`・名前 `Monocs YYYY-MM-DD`・ファイル `monocs-YYYYMMDD-sdcard.img.xz` で、公開したまま残す）。
 
 ## 版
 
-Monocs の版はこのタグから決まる（2026-12-15。`tools/version.sh` が make のたびに `git describe` で
-`build/gen/version.h` を作り、`os/kernel/version.c` だけが読む）。タグのコミットなら `2026.12.11`、その後なら
-`2026.12.11+17.g65295e4`（タグから 17 コミット先）、未コミットの変更があれば後ろに `.dirty`。出るところは
-起動の表示・シェルの案内・`uname -r`・`/etc/os-release`（起動のときにカーネルの版から書き直す。VERSION_ID は
-「+」の前だけ）。README のバッジは shields.io が最新の Release を見て出す。
+セマンティック バージョニング（2026-12-15、ユーザーと合意。semver.org）。前のリリースと比べて:
+
+- 1.0 の前（今）: ふつうのリリースは真ん中を上げる（0.4.0 → 0.5.0）。直しだけのリリースは右を上げる（0.4.0 → 0.4.1）。
+  1.0 の前は、約束した関数も変わることがある。
+- 1.0 は、約束した関数（C の規格・POSIX の部分と monocs.h などの Monocs の関数。CLAUDE.md の「第一条件」）の一覧を
+  固めたときにする（いつにするかはユーザーと決める）。1.0 の後は、約束した関数の互換を壊したら左、関数・機能を
+  足したら真ん中、直しだけなら右。
+- 日付のタグだったリリースは、順に 0.1.0（v2026.11.29）・0.2.0（v2026.12.04）・0.3.0（v2026.12.11）と見なす
+  （tools/version.sh が読み替える。公開したタグは書き換えない）。
+
+Monocs の版はタグから決まる（`tools/version.sh` が make のたびに `git describe` で `build/gen/version.h` を作り、
+`os/kernel/version.c` だけが読む）。タグのコミットなら `0.4.0`、その後なら `0.4.0+17.g65295e4`（タグから 17 コミット
+先）、未コミットの変更があれば後ろに `.dirty`。出るところは起動の表示・シェルの案内・`uname -r`・`/etc/os-release`
+（起動のときにカーネルの版から書き直す。VERSION_ID は「+」の前だけ）。README のバッジは shields.io が最新の
+Release を見て出す。
 
 そのため **イメージを作る前に、手元でタグを付ける**（付けないと、イメージの版が前のタグの「+N.g…」になる）。
 
@@ -38,12 +49,12 @@ Monocs の版はこのタグから決まる（2026-12-15。`tools/version.sh` �
 
 1. 手元の main を push してから作る（イメージは push したコミットから作る）。
    作業ツリーに変更がないこと（あると版が `.dirty` になる）。
-2. `git tag vYYYY.MM.DD` してから `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
+2. `git tag vX.Y.Z` してから `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
 3. QEMU で確かめる: イメージの写しで `nano --version` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。
-   起動の表示・`uname -r` が `YYYY.MM.DD` だけ（「+」・`.dirty` がない）ことも確かめる。
+   起動の表示・`uname -r` が `X.Y.Z` だけ（「+」・`.dirty` がない）ことも確かめる。
 4. イメージに Pi 5 のパス・家のネットワークの情報が入っていないかを調べる:
    `grep -a -o -e '/home/[^" ]*' -e '192\.168\.3\.[0-9]*' build/sdcard-release.img | sort | uniq -c`
-5. `build/release` に `monocs-YYYYMMDD-sdcard.img` の名前で写して `xz -T4 -9`、`sha256sum F > F.sha256`。
-6. `git push origin vYYYY.MM.DD` してから `gh release create vYYYY.MM.DD --target main --title "Monocs YYYY-MM-DD" --notes-file NOTES.md F F.sha256`
+5. `build/release` に `monocs-X.Y.Z-sdcard.img` の名前で写して `xz -T4 -9`、`sha256sum F > F.sha256`。
+6. `git push origin vX.Y.Z` してから `gh release create vX.Y.Z --target main --title "Monocs X.Y.Z (YYYY-MM-DD)" --notes-file NOTES.md F F.sha256`
    （gh は `gh auth login` してあること）。説明は前の Release に合わせ、作ったコミット・主な変更・nano の初回の
    コンパイルの時間を書く。

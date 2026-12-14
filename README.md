@@ -32,7 +32,7 @@ The manual and the other documents are in Japanese.
 
 You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carries data, and a PC (Linux recommended).
 
-1. Write `monocs-DATE-sdcard.img.xz` from [Releases](https://github.com/wildflare/monocs/releases) to the SD card with Raspberry Pi Imager or a similar tool
+1. Write `monocs-VERSION-sdcard.img.xz` from [Releases](https://github.com/wildflare/monocs/releases) to the SD card with Raspberry Pi Imager or a similar tool
 2. Connect the inner micro-B port labelled "USB" on the Zero 2 W to your PC (it also powers the board)
 3. Give the PC's USB Ethernet interface 192.168.7.1 and connect in one of these ways (no password is needed over USB)
 

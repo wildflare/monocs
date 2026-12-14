@@ -604,7 +604,7 @@ if (h >= 0) {
 - `bind(INADDR_ANY)` は USB と Wi-Fi（とループバック）のどちらからも受ける（Linux と同じ）。**Wi-Fi の LAN に守りなしで開く**ので、USB からだけ受けたいサーバーは `192.168.7.2` に bind する。
 - 待つ操作は、待たない形（`O_NONBLOCK`・`MSG_DONTWAIT`）なら EAGAIN（connect はいつも EINPROGRESS。ループバックでも Linux と同じく、結果は poll と `SO_ERROR` で）。待つ間に SA_RESTART のないシグナルの関数が呼ばれたら EINTR。つながっていない TCP に送ると EPIPE と SIGPIPE（`MSG_NOSIGNAL` がなければ。Linux と同じ）。
 - `alarm` も使える（SIGALRM。ほかのシグナルと同じく、アプリが待っているところで届く）。
-- `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release は Monocs の版（2026-12-15 から。`2026.12.11`、リリースの後のビルドなら `2026.12.11+17.g65295e4`）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
+- `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release は Monocs の版（2026-12-15 から。`0.4.0` の形（セマンティック バージョニング）、リリースの後のビルドなら `0.4.0+17.g65295e4`）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
 - ping のソケット（2026-11-27）: `socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく、ICMP の頭（`<netinet/ip_icmp.h>` の `struct icmphdr`。type は `ICMP_ECHO` だけ、ほかは EINVAL）と中身を `sendto` で送り、識別子（`bind` の `sin_port`。なければ空いている番号。`getsockname` で見られる）の合う echo の応答を `recvfrom`・`recvmsg` で受け取る（IP の頭は除く）。識別子とチェックサムはソケットが入れる。`IP_TTL` で送る TTL、`IP_RECVTTL` で受けた TTL（`recvmsg` の制御の情報）。例: `/usr/bin/ping.c`。同時に 4 つまで。
 - ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、名前を付けた Unix ドメインのソケット（`socketpair` は使える → 9 章の socketpair）、`SOCK_RAW`、マルチキャスト。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
 - `<endian.h>` の `be32toh`・`htobe16` など、`<byteswap.h>` の `bswap_32` などは Linux と同じに使える（2026-12-11 から。slimcc の `__builtin_bswap16・32・64`。定数を渡せば定数の式になり、`static` の初期化子や `case` にも書ける）。

@@ -28,7 +28,7 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
 
 ### 配っているイメージを使う
 
-GitHub の [Releases](https://github.com/wildflare/monocs/releases) にある `monocs-日付-sdcard.img.xz` を取ってきて、2.3 の方法 A で書き込みます。
+GitHub の [Releases](https://github.com/wildflare/monocs/releases) にある `monocs-版-sdcard.img.xz`（2026-12-11 までのものは `monocs-日付-sdcard.img.xz`） を取ってきて、2.3 の方法 A で書き込みます。
 Raspberry Pi Imager は .xz のまま書き込めます。ほかの道具では、先に `xz -d` で展開してください。
 同じところにある `.sha256` で、取ってきたものを確かめられます（`sha256sum -c ファイル.sha256`）。
 

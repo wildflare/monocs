@@ -30,7 +30,7 @@ Hello, Monocs!
 
 要るもの: Raspberry Pi Zero 2 W、microSD カード、データも通る micro-B の USB ケーブル、PC（Linux がおすすめ）。
 
-1. [Releases](https://github.com/wildflare/monocs/releases) の `monocs-日付-sdcard.img.xz` を Raspberry Pi Imager などで SD カードに書き込む
+1. [Releases](https://github.com/wildflare/monocs/releases) の `monocs-版-sdcard.img.xz` を Raspberry Pi Imager などで SD カードに書き込む
 2. Zero 2 W の「USB」と書かれた内側の端子を PC につなぐ（電源もここから）
 3. PC の USB イーサネットに 192.168.7.1 を付け、下のどれかでつなぐ（USB からならパスワードは要らない）
 
