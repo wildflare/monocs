@@ -538,8 +538,10 @@ def ssh_kernel(host, img, timeout):
     t0 = time.time()
     p = subprocess.Popen(ssh_args(host) + ['sync; reboot tryboot'], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # reboot で ssh が切れるまで待つ（120 秒まで）。前は 3 秒で切っていて、送ったばかりのカーネルの sync が 3 秒を
+    # 超えると、ssh が切れたところで Monocs がその行を止め（rexec_release）、reboot まで進まなかった（2026-12-14・15）
     try:
-        p.wait(3)
+        p.wait(120)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
