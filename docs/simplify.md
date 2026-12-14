@@ -32,6 +32,7 @@
 | ③ B2 | 2026-12-15 | 1,915,660 | 1,646,960 | SD カードは SDHOST だけ。予備の EMMC のドライバ（sd_emmc.c）、それで SDHOST を試す `sdtest`（sd_test.c）、選ぶ部品（sd.c・sd_backend.h）、SDHOST の試験用の口（直しを外す・数）を消した（約 1,000 行減）。SDHOST の関数を sd_init・sd_read などの名前に。SDHOST のドライバを直すときは、git の履歴の sd_emmc.c・sd_test.c を戻して確かめる |
 | ④ C4 | 2026-12-15 | 1,894,476 | 1,630,960 | サンドボックスと C の Web を消した: EL0 で動かす仕組み（例外の入口の EL0 の出入り・MMU の EL0 の形・sandbox.c）、`sandbox`・`cweb`・`sbtest`、/usr/lib/sandbox、samples/cweb、httpd の公開のフォルダ /root/share。カーネルの SHA-256（`monocs_sha256`）は使うのが /usr/bin/sha256sum だけになったので、その中に移した。`cc --report` は残した（⑤ で /usr/bin へ）。docs/sandbox.md・cweb.md は「消した」と書いて残した |
 | ⑤ A1 の一部 | 2026-12-15 | 1,891,340 | 1,629,296 | `qputest` と、カーネルの中の QPU の試しのプログラム（命令を手で組み立てる部分）を消した。QPU は samples と OpenMP の target の試験で確かめる |
+| ⑤ A1 の残り | 2026-12-15 | — | — | 決めた（ユーザーと合意）: `mem`・`clock`・`usb`・`wifi`・`perf`・`cache`・`cc --report`・`wbtrace` はカーネルに残す。外に出すには中の様子を渡す関数が要り、中身が Zero 2 W そのもの（SDHOST・メールボックス・DWC2・Wi-Fi のチップ・A53 の PMU）なので、約束の関数にすると第一条件に反する。約束の外にしても表示が動くだけでカーネルは小さくならず、関数が増えて複雑になる。cc --report は外に出すとアプリ用の定義を二重に持ち、ライブラリの中の関数が漏れる |
 
 ## 4. 候補
 
