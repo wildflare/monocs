@@ -29,6 +29,7 @@
 | 始める前 | 2026-12-15 | 1,938,252 | 1,666,096（作り直すと 1,682,032） | — |
 | ① B6 | 2026-12-15 | 同じ | 同じ | 試験の道具だけ（verify.sh・hwcheck は標準だけ、GCC=1 で GCC 版も。libctest は tools/picolibc/libctest.expect と比べる） |
 | ② B8・C1・C5 | 2026-12-15 | 1,929,356 | 1,674,800 | `wifi offload`・`wifi irq`・`wifi perf`（と SDIO の時間の計測）、Wi-Fi の受信の途切れの記録（diag）、要因のない割り込みの調べ、`wifi events` の調べの行、遅い起動の記録のコアの番地の集め（stall_*。遅い起動の 1 行の記録は残す）、sshd の入力の記録、`baud` を消した（418 行減）。`wbtrace` は、残すと決めた書き出しの順番（4.D）を実機で確かめる道具（tools/test/power/run.sh）なので残した |
+| ③ B2 | 2026-12-15 | 1,915,660 | 1,646,960 | SD カードは SDHOST だけ。予備の EMMC のドライバ（sd_emmc.c）、それで SDHOST を試す `sdtest`（sd_test.c）、選ぶ部品（sd.c・sd_backend.h）、SDHOST の試験用の口（直しを外す・数）を消した（約 1,000 行減）。SDHOST の関数を sd_init・sd_read などの名前に。SDHOST のドライバを直すときは、git の履歴の sd_emmc.c・sd_test.c を戻して確かめる |
 
 ## 4. 候補
 

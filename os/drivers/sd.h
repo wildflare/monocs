@@ -1,4 +1,6 @@
-// SD カード（SDHOST コントローラ。だめなら EMMC。ポーリング、PIO。os/drivers/sd.c）
+// SD カード（SDHOST コントローラ。ポーリング、PIO。os/drivers/sdhost.c）。2026-12-15 に、SDHOST が使えないときの
+// 予備の EMMC のドライバ（sd_emmc.c）と、その上で SDHOST を試す sdtest（sd_test.c）を消した（docs/simplify.md の B2。
+// git の履歴にある。SDHOST のドライバを直すときは、それを戻して確かめる）
 #pragma once
 
 #include <stdint.h>
@@ -20,10 +22,4 @@ struct sd_stats {
 };
 void sd_get_stats(struct sd_stats *st);
 
-const char *sd_controller(void);    // 使っているコントローラ（"SDHOST"・"EMMC"）
-bool sd_emmc_free(void);            // EMMC が空いているか（Wi-Fi の SDIO に使える）
-
-// SDHOST を区画の外の空いているセクタで試す（シェルの sdtest。EMMC で動いているときだけ。os/drivers/sd_test.c）
-// SD カードのほかの読み書きが起きないように、vfs_exclusive の中で呼ぶ。0 で成功
-int sd_selftest(int rounds);
-int sd_selftest_hs(int rounds);    // High Speed（50MHz）を SDHOST のまま、区画の最後の空きクラスタで試す（sdtest hs）
+uint32_t sd_clock_hz(void);         // 今の SD のクロック（使えなければ 0）

@@ -16,7 +16,6 @@
 
 #include "../kernel/klog.h"
 #include "sd.h"
-#include "sd_backend.h"
 #include "bcm2837.h"
 #include "mailbox.h"
 #include "mmio.h"
@@ -104,25 +103,13 @@ static bool high_speed;         // カードを High Speed モードに切り替
 static uint32_t clock_hz;       // 今の SD のクロック（set_clock が返した実際の値）
 static uint32_t hcfg;
 static struct sd_stats stats;
-static uint32_t stale_words;    // 転送の後に FIFO に残っていた語（読み捨てた数。sdhost_debug）
-static uint32_t block_timeouts; // 書き込みのブロックの終わり（SDHSTS_BLOCK）が来なかった数
-
-// 試すために直しを外す（sdtest の 2 つ目の引数。1: FIFO を 8 語待たない、2: 書き込みでブロックの終わりを
-// 待たない、4: 残った語を捨てない）。ふだんは 0
-uint32_t sdhost_disable_fixes;
 
 // 起動のときに High Speed（50MHz）にするか（2026-11-21。実機の sdtest hs 30 回で確かめて 1 に。読み出しが倍の速さ。
 // カードが対応していなければ 25MHz のまま。0 にすると前と同じ 25MHz）
 #define SD_HIGH_SPEED_AT_BOOT 1
 
 static bool enable_high_speed(void);
-bool sdhost_set_high_clock(bool on);
-
-void sdhost_debug(uint32_t *stale, uint32_t *block_to)
-{
-    *stale = stale_words;
-    *block_to = block_timeouts;
-}
+static bool set_high_clock(bool on);
 
 static void clear_errors(void)
 {
@@ -275,7 +262,7 @@ static bool fail(const char *what)
     return false;
 }
 
-bool sdhost_sd_init(void)
+bool sd_init(void)
 {
     uint32_t resp[4];
 
@@ -328,13 +315,13 @@ bool sdhost_sd_init(void)
     high_speed = false;
     ready = true;
     if (SD_HIGH_SPEED_AT_BOOT)
-        sdhost_set_high_clock(true);
+        set_high_clock(true);
     return true;
 }
 
 // High Speed（50MHz）にする・25MHz に戻す。初めて 50MHz にするとき、カードを High Speed モードに切り替える（CMD6）。
 // 切り替えたカードは 25MHz でも動く（High Speed モードは 0〜50MHz）。カードが対応していなければ false（25MHz のまま）
-bool sdhost_set_high_clock(bool on)
+static bool set_high_clock(bool on)
 {
     if (!ready)
         return false;
@@ -349,7 +336,7 @@ bool sdhost_set_high_clock(bool on)
     return true;
 }
 
-uint32_t sdhost_clock_hz(void)
+uint32_t sd_clock_hz(void)
 {
     return ready ? clock_hz : 0;
 }
@@ -365,8 +352,6 @@ static bool pio_bytes(bool write, uint8_t *buf, int bytes)
         uint32_t edm = mmio_read32(SDEDM);
         int avail = write ? FIFO_WORDS - (int)SDEDM_FIFO_WORDS(edm) : (int)SDEDM_FIFO_WORDS(edm);
         int burst = words < FIFO_BURST ? words : FIFO_BURST;
-        if (sdhost_disable_fixes & 1)
-            burst = 1;
         if (avail < burst) {
             if ((mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK) || timer_now_us() > end)
                 return false;
@@ -403,10 +388,8 @@ static bool wait_block(void)
 {
     uint64_t end = timer_now_us() + TIMEOUT_BUSY_US;
     while (!(mmio_read32(SDHSTS) & SDHSTS_BLOCK)) {
-        if ((mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK) || timer_now_us() > end) {
-            block_timeouts++;
+        if ((mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK) || timer_now_us() > end)
             return false;
-        }
     }
     mmio_write32(SDHSTS, SDHSTS_BLOCK);
     return true;
@@ -416,8 +399,6 @@ static bool wait_block(void)
 // ブロックを送り始める）。残したままだと、次の読み出しの先頭に入って中身が 4 バイト単位でずれる
 static void drain_fifo(void)
 {
-    if (sdhost_disable_fixes & 4)
-        return;
     for (int i = 0; i < 4 * FIFO_WORDS; i++) {
         if (!SDEDM_FIFO_WORDS(mmio_read32(SDEDM))) {
             timer_delay_us(1);   // 遅れて数えられた語がないか、もう一度見る
@@ -425,7 +406,6 @@ static void drain_fifo(void)
                 return;
         }
         (void)mmio_read32(SDDATA);
-        stale_words++;
     }
 }
 
@@ -467,7 +447,7 @@ static bool switch_func(bool set, uint8_t status[64])
     return true;
 }
 
-// カードが High Speed に対応していれば切り替える（クロックは変えない: sdhost_set_high_clock）。状態の 512 ビットは
+// カードが High Speed に対応していれば切り替える（クロックは変えない: set_high_clock）。状態の 512 ビットは
 // 上位から並ぶ。グループ 1 の対応する機能はビット 415:400（バイト 12・13）、選んだ機能はビット 379:376（バイト 16 の
 // 下の 4 ビット。0xF は切り替えられない）
 static bool enable_high_speed(void)
@@ -500,7 +480,7 @@ static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
     for (uint32_t i = 0; i < count; i++, buf += SD_SECTOR_SIZE) {
         if (!pio_block(write, buf))
             goto error;
-        if (write && !(sdhost_disable_fixes & 2) && !wait_block())
+        if (write && !wait_block())
             goto error;
     }
     uint64_t t2 = timer_now_us();
@@ -528,15 +508,7 @@ error:
     return false;
 }
 
-// カードを手放す（CMD0 で待機の状態に戻す。EMMC に切り替える前に。sdtest）
-void sdhost_sd_release(void)
-{
-    if (ready)
-        command(0, R_NONE, 0, nullptr);
-    ready = false;
-}
-
-void sdhost_sd_get_stats(struct sd_stats *st)
+void sd_get_stats(struct sd_stats *st)
 {
     *st = stats;
 }
@@ -575,12 +547,12 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
     return true;
 }
 
-bool sdhost_sd_read(uint32_t sector, uint32_t count, void *buf)
+bool sd_read(uint32_t sector, uint32_t count, void *buf)
 {
     return sd_rw(false, sector, count, buf);
 }
 
-bool sdhost_sd_write(uint32_t sector, uint32_t count, const void *buf)
+bool sd_write(uint32_t sector, uint32_t count, const void *buf)
 {
     return sd_rw(true, sector, count, (uint8_t *)buf);   // 書き込みではバッファを読むだけ
 }

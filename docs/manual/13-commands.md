@@ -56,7 +56,6 @@
 | `tryboot [status\|confirm]` | 試しの起動 |
 | `watchdog [on\|off\|status]` | ウォッチドッグ |
 | `recv PATH SIZE CRC32 [BLOCK]` | ファイルを受け取る（nos.py が使う） |
-| `sdtest [N]`・`sdtest hs [N]` | SD カードのドライバの試験（開発用） |
 
 ## 13.2 /usr/bin のコマンド
 

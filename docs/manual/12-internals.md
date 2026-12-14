@@ -118,7 +118,7 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
   → VFS（os/fs/vfs.c）        fd の表、ファイルのキャッシュ、ないパスの覚え、/dev/null、ソケット・パイプへの振り分け
   → FatFs（third_party）      FAT32
   → diskio（os/fs/diskio.c）  書き込みのまとめ（ライトバック）、先読み、セクタのキャッシュ
-  → sd.c → sdhost.c           SD カードのドライバ（SDHOST、50MHz、PIO）。失敗したら sd_emmc.c
+  → sdhost.c                  SD カードのドライバ（SDHOST、50MHz、PIO）
 ```
 
 - FatFs を呼ぶのは VFS のロック（`vfs_lock`）の中だけ。キャッシュに当たるものは別のロック（`vfs_fc_lock`）だけで答え、SD カードを待たない。
@@ -171,7 +171,7 @@ run hello.c / 名前 / make
 |---|---|
 | `os/boot/` | 起動のアセンブリ、リンカのスクリプト、config.txt |
 | `os/kernel/` | 例外、MMU、メモリ、マルチコア、ロック、TLS、アプリの実行、サービス、時計、記録、ウォッチドッグ、性能カウンタ |
-| `os/drivers/` | uart、usb、sd（sdhost・sd_emmc）、sdio・wifi、timer、irq、mailbox、led、rng |
+| `os/drivers/` | uart、usb、sd（sdhost）、sdio・wifi、timer、irq、mailbox、led、rng |
 | `os/fs/` | VFS、FatFs のつなぎ込み、SD カードの読み書きのまとめ |
 | `os/net/` | lwIP のつなぎ込み、TCP・UDP・DNS の API |
 | `os/libc/` | C ライブラリのつなぎ込み、malloc（TLSF）、POSIX の補い、ソケット、pthread、OpenMP、シグナル、termios など |

@@ -3,9 +3,9 @@
 //       SD Host Controller Simplified Specification 3.00、BCM2835 ARM Peripherals 5 章（EMMC）
 //       ピン: Zero 2 W のデバイスツリー（GPIO34〜39 を ALT3、WL_ON は GPIO41）
 //
-// SD カードは SDHOST（os/drivers/sdhost.c）で使い、EMMC は GPIO34〜39 で Wi-Fi のチップにつなぐ。SD カードが
-// EMMC の予備のドライバで動いているとき（sd_emmc_free() が false）は使えない。
-// レジスタの書き方（書いた後に SD クロック 2 周期待つ）とクロックの決め方は os/drivers/sd_emmc.c と同じ。
+// SD カードは SDHOST（os/drivers/sdhost.c）で使い、EMMC は GPIO34〜39 で Wi-Fi のチップにつなぐ。
+// レジスタの書き方（書いた後に SD クロック 2 周期待つ）とクロックの決め方は、前の SD カードの EMMC のドライバ
+// （os/drivers/sd_emmc.c。2026-12-15 に消した。git の履歴にある）と同じ。
 
 #include <string.h>
 #include "sdio.h"
@@ -337,8 +337,6 @@ bool sdio_init(void)
 {
     ready = false;
     init_error = nullptr;
-    if (!sd_emmc_free())
-        return fail("EMMC is used by the SD card");
     base_clock = mailbox_get_clock_rate(MBOX_CLOCK_EMMC);
     if (base_clock == 0)
         return fail("get EMMC clock");

@@ -49,7 +49,6 @@ int cweb_cmd(int argc, char **argv);       // os/slimcc/cweb_cmd.c
 #include "../kernel/sysreg.h"
 #include "../net/tcp_api.h"
 #include "../drivers/sd.h"
-#include "../drivers/sd_backend.h"
 #include "../fs/writeback.h"
 #include "../kernel/memory.h"
 #include "../fs/vfs.h"
@@ -357,18 +356,6 @@ static int cmd_make(int argc, char **argv)
     return 0;
 }
 
-static int sdtest_fn(void *arg)
-{
-    return sd_selftest(*(int *)arg);
-}
-
-static int sdtest_hs_fn(void *arg)
-{
-    return sd_selftest_hs(*(int *)arg);
-}
-
-// SDHOST のドライバを、区画の外の空いているセクタで試す（os/drivers/sd_test.c）。
-// sdtest hs [N]: High Speed（50MHz）を、SDHOST のまま区画の最後の空きクラスタで試す
 // qputest [N]（2026-12-03。開発用）: GPU の QPU を N 個動かして、書き出した値を確かめる（os/kernel/qpu.c）
 static int cmd_qputest(int argc, char **argv)
 {
@@ -414,23 +401,6 @@ static int cmd_sbtest(int, char **)
     return ng ? 1 : 0;
 }
 
-static int cmd_sdtest(int argc, char **argv)
-{
-    if (argc > 1 && !strcmp(argv[1], "hs")) {
-        int n = argc > 2 ? atoi(argv[2]) : 1;
-        if (n < 1)
-            n = 1;
-        return vfs_exclusive(sdtest_hs_fn, &n);
-    }
-    int rounds = argc > 1 ? atoi(argv[1]) : 1;
-    if (rounds < 1)
-        rounds = 1;
-    sdhost_disable_fixes = argc > 2 ? (uint32_t)strtoul(argv[2], nullptr, 0) : 0;
-    int r = vfs_exclusive(sdtest_fn, &rounds);
-    sdhost_disable_fixes = 0;
-    return r;
-}
-
 // mem [-r]: メモリ・ファイルのキャッシュ・SD カードの様子。-r は「いちばん多かったとき」を今の量に戻す
 static int cmd_mem(int argc, char **argv)
 {
@@ -458,10 +428,7 @@ static int cmd_mem(int argc, char **argv)
     struct sd_stats st;
     sd_get_stats(&st);
     char sdname[32];
-    if (sdhost_clock_hz())
-        snprintf(sdname, sizeof sdname, "%s %u MHz", sd_controller(), (unsigned)(sdhost_clock_hz() / 1000000));
-    else
-        snprintf(sdname, sizeof sdname, "%s", sd_controller());
+    snprintf(sdname, sizeof sdname, "SDHOST %u MHz", (unsigned)(sd_clock_hz() / 1000000));
     printf("  sd (%s): read %llu cmds %llu KB %llu ms, write %llu cmds %llu KB %llu ms\n", sdname,
            (unsigned long long)st.reads, (unsigned long long)st.read_sectors / 2,
            (unsigned long long)st.read_us / 1000, (unsigned long long)st.writes,
@@ -1127,8 +1094,6 @@ static const struct {
     { "tryboot",  cmd_tryboot,  H_DEV, "tryboot [status|confirm]", "試しの起動（nos.py kernel が使う）", nullptr },
     { "sbtest",   cmd_sbtest,   H_DEV, "sbtest", "サンドボックスの試験", nullptr },
     { "qputest",  cmd_qputest,  H_DEV, "qputest [N]", "GPU の QPU の試験", nullptr },
-    { "sdtest",   cmd_sdtest,   H_DEV, "sdtest [N] | sdtest hs [N]", "SD カードのドライバの試験",
-      "hs: 50MHz を、区画の最後の空きクラスタで試す" },
 };
 
 // ---- アプリ（PATH: 既定は /apps:/bin） ----
