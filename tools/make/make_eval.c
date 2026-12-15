@@ -1,6 +1,6 @@
-// Linux で os/slimcc/makefile.c を試す: make_eval DIR MAKEFILE EXPR... は、Makefile を読んだ後に式を展開して
+// Linux で bin/make/makefile.c（/usr/bin/make）を試す: make_eval DIR MAKEFILE EXPR... は、Makefile を読んだ後に式を展開して
 // 1 行ずつ表示する（test.sh が GNU make の $(info 式) と比べる）。make_eval -info DIR は MakeInfo を表示する
-#include "../../os/slimcc/makefile.c"
+#include "../../bin/make/makefile.c"
 
 int main(int argc, char **argv)
 {

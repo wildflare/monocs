@@ -28,8 +28,7 @@
 
 | コマンド | 意味 |
 |---|---|
-| `run FILE[.c]\|DIR\|- [引数]` | その場でコンパイルして動かす（`-w` で保存するたびに動かし直す、`-g` で落ちたときに変数も、`-d` でデバッガー） |
-| `make [-C DIR] [目標] [変数=値]` | Makefile から作り方を選んでコンパイルする（`make clean` で忘れる） |
+| `run FILE[.c]\|DIR\|- [引数]` | その場でコンパイルして動かす（`-w` で保存するたびに動かし直す、`-g` で落ちたときに変数も、`-d` でデバッガー、`-n` はコンパイルしてキャッシュに入れるだけ） |
 | `cc [-o PROG] FILE.c…`・`cc -c FILE.c -o FILE.o` | 実行ファイル・.o を作る |
 | `cc --report [-l名前] FILE.c…` | 作らずに、そのプログラムが使う OS の機能（ファイルを消す、ネットワーク、ほかのプログラム、SD カード・再起動などの機械の設定、ほかのコア、ハードウェアのライブラリ）と、インラインアセンブリ・周辺機器の番地の直書きを出す。ほかの人が作ったコードを動かす前に。ポインタで OS のメモリを直接いじるような手は出ないので、悪意は防げない |
 | `ld -o kernel8.img FILE.o… LIB.a…` | リンカ（Monocs のカーネルを作る専用） |
@@ -75,6 +74,7 @@
 | `head [-n N]`・`tail [-n N]`・`wc [-lwc]` | 頭・終わり・数える |
 | `grep [-ivnclrFE] PATTERN [FILE…]` | 探す |
 | `sha256sum [-c] [FILE…]` | SHA-256（GNU と同じ出力。`-c` で確かめる） |
+| `make [-C DIR] [目標] [変数=値]` | Makefile から作り方を選んでコンパイルする（`make clean` で忘れる）。2026-12-15 からシェルの組み込みではなく /usr/bin/make（`make --plan DIR` は .monocs-plan だけを書き直す） |
 | `tar x\|t [v] [f FILE] [-C DIR] [--strip-components=N]` | tar の展開・一覧（gzip も。作る c はない） |
 | `gunzip [-c] [-k] [-f] FILE…`・`zcat FILE…` | gzip の展開 |
 | `echo [-n] …`・`clear` | 出す・画面を消す |

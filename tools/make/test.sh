@@ -1,5 +1,5 @@
 #!/bin/sh
-# Monocs の Makefile の解釈器（os/slimcc/makefile.c）を、GNU make と比べる（Linux で）。
+# Monocs の Makefile の解釈器（bin/make/makefile.c。/usr/bin/make）を、GNU make と比べる（Linux で）。
 #   sh tools/make/test.sh
 # 1. 式の展開: Makefile の後ろに $(info 式) を足して GNU make に展開させ、make_eval（makefile.c をそのまま
 #    コンパイルしたもの）が同じ式を展開した結果と比べる（t1.mk と、ユーザーのプロジェクトの Makefile）

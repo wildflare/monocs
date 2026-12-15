@@ -27,6 +27,107 @@
 #include <sys/stat.h>
 #include "makefile.h"
 
+// ---- 読んだもの（2026-12-15。.monocs-plan に書く） ----
+// カーネルは .monocs-plan（どの .c をどのオプションでコンパイルするか）を読むだけで、Makefile は読まない。ここで
+// 読んだもの（Makefile・include・cat したファイル・.monocs-make）、$(wildcard) で見たフォルダ、stat で調べたパス、
+// 使った環境変数を書いておき、どれかが変わっていたら、カーネル（os/slimcc/plan.c）が make --plan で書き直させる
+typedef struct {
+    char kind;          // f: ファイルの中身、e: あるか（0 ない、1 ファイル、2 フォルダ）、d: フォルダの名前の並び、v: 環境変数
+    char *key;
+    char *val;          // f: "大きさ ハッシュ" か "-"、e: "0"〜"2"、d: ハッシュか "-"、v: "=値" か "-"
+} Seen;
+static Seen *seen;
+static int nseen, seen_cap;
+
+static void seen_reset(void)
+{
+    for (int i = 0; i < nseen; i++) {
+        free(seen[i].key);
+        free(seen[i].val);
+    }
+    nseen = 0;
+}
+
+static char *seen_dup(const char *s)
+{
+    size_t n = strlen(s) + 1;
+    char *d = malloc(n);
+    if (d)
+        memcpy(d, s, n);
+    return d;
+}
+
+static void seen_add(char kind, const char *key, const char *val)
+{
+    for (int i = 0; i < nseen; i++)
+        if (seen[i].kind == kind && !strcmp(seen[i].key, key))
+            return;     // 最初に見たときのもの（同じ make の間は変わらない）
+    if (strpbrk(key, "\t\n") || strchr(val, '\n'))
+        return;         // 書けない名前（そういうパスは調べない）
+    if (nseen == seen_cap) {
+        int cap = seen_cap ? seen_cap * 2 : 64;
+        Seen *p = realloc(seen, sizeof *p * (size_t)cap);
+        if (!p)
+            return;
+        seen = p;
+        seen_cap = cap;
+    }
+    seen[nseen++] = (Seen){kind, seen_dup(key), seen_dup(val)};
+}
+
+// FNV-1a（64 ビット）。os/slimcc/plan.c と同じ
+static unsigned long long fnv64(const void *p, size_t n, unsigned long long h)
+{
+    const unsigned char *c = p;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ c[i]) * 0x100000001b3ULL;
+    return h;
+}
+#define FNV64_INIT 0xcbf29ce484222325ULL
+
+static int mk_stat(const char *path, struct stat *st)
+{
+    int r = stat(path, st);
+    seen_add('e', path, r ? "0" : S_ISDIR(st->st_mode) ? "2" : "1");
+    return r;
+}
+
+static const char *mk_getenv(const char *name)
+{
+    const char *v = getenv(name);
+    if (v) {
+        size_t n = strlen(v) + 2;
+        char *t = malloc(n);
+        if (t) {
+            snprintf(t, n, "=%s", v);
+            seen_add('v', name, t);
+            free(t);
+        }
+    } else {
+        seen_add('v', name, "-");
+    }
+    return v;
+}
+
+// フォルダの名前の並び（readdir の順）のハッシュ。os/slimcc/plan.c と同じ
+static DIR *mk_opendir(const char *path)
+{
+    DIR *d = opendir(path);
+    if (!d) {
+        seen_add('d', path, "-");
+        return nullptr;
+    }
+    unsigned long long h = FNV64_INIT;
+    struct dirent *e;
+    while ((e = readdir(d)))
+        h = fnv64("\n", 1, fnv64(e->d_name, strlen(e->d_name), h));
+    closedir(d);
+    char v[24];
+    snprintf(v, sizeof v, "%016llx", h);
+    seen_add('d', path, v);
+    return opendir(path);
+}
+
 #define MAX_DEPTH 32        // 展開の入れ子の深さ（自分を参照する変数で止まらないように）
 #define LIB_DIR "/usr/lib"
 
@@ -252,7 +353,7 @@ static void put_var(Make *m, Buf *out, const char *name, size_t n)
             bputs(out, a);
         return;
     }
-    const char *env = getenv(key);
+    const char *env = mk_getenv(key);
     if (env)
         bputs(out, env);
 }
@@ -354,7 +455,7 @@ static void wildcard(Make *m, Buf *out, const char *pats, bool *first)
         if (!strpbrk(base, "*?[")) {        // 文字どおりの名前: あれば
             struct stat st;
             snprintf(dirpath, sizeof dirpath, "%s%s%s", pat[0] == '/' ? "" : m->dir, pat[0] == '/' ? "" : "/", pat);
-            if (stat(dirpath, &st) == 0)
+            if (mk_stat(dirpath, &st) == 0)
                 bword(out, pat, wn, first);
             continue;
         }
@@ -362,7 +463,7 @@ static void wildcard(Make *m, Buf *out, const char *pats, bool *first)
             snprintf(dirpath, sizeof dirpath, "%s", sub[0] ? sub : "/");
         else
             snprintf(dirpath, sizeof dirpath, "%s/%s", m->dir, sub);
-        DIR *d = opendir(dirpath);
+        DIR *d = mk_opendir(dirpath);
         if (!d)
             continue;
         char **names = nullptr;
@@ -747,7 +848,7 @@ static bool call_function(Make *m, Buf *out, const char *name, size_t nn, const 
         wildcard(m, out, a0, &first);
     } else if (!strcmp(fname, "origin")) {
         char *n = trim(a[0] ? a[0] : (char *)"");
-        bputs(out, find_var(m, n, strlen(n)) ? "file" : getenv(n) ? "environment" : "undefined");
+        bputs(out, find_var(m, n, strlen(n)) ? "file" : mk_getenv(n) ? "environment" : "undefined");
     }
     for (int i = 0; i < 3; i++)
         free(a[i]);
@@ -1046,7 +1147,7 @@ static void statement(Make *m, char *line, bool *in_rule)
         set_var(m, name, expand(m, value), false);
         break;
     case '?':
-        if (!v && !getenv(name))
+        if (!v && !mk_getenv(name))
             set_var(m, name, sdup(value), true);
         break;
     case '!':
@@ -1370,7 +1471,7 @@ static bool object_rule(Make *m, const char *o, size_t on, char *src, size_t ssz
             char path[1100];
             struct stat sb;
             snprintf(path, sizeof path, "%s%s%s", c[0] == '/' ? "" : m->dir, c[0] == '/' ? "" : "/", c);
-            bool ok = strlen(c) > 2 && !strcmp(c + strlen(c) - 2, ".c") && stat(path, &sb) == 0;
+            bool ok = strlen(c) > 2 && !strcmp(c + strlen(c) - 2, ".c") && mk_stat(path, &sb) == 0;
             if (ok) {
                 snprintf(src, ssz, "%s", c);
                 snprintf(stem, stsz, "%.*s", (int)sn, st);
@@ -1469,7 +1570,7 @@ static void collect_sources_depth(Make *m, const char *pre, MakeInfo *mi, int de
             snprintf(rel, sizeof rel, "%.*s.c", (int)wn - 2, w);
             for (const char *r = rel; r;) {
                 snprintf(path, sizeof path, "%s%s%s", r[0] == '/' ? "" : m->dir, r[0] == '/' ? "" : "/", r);
-                if (stat(path, &st) == 0) {
+                if (mk_stat(path, &st) == 0) {
                     memmove(rel, r, strlen(r) + 1);
                     break;
                 }
@@ -1609,7 +1710,7 @@ static void collect_flags(Make *m, MakeInfo *mi)
         char dir[300];
         struct stat st;
         snprintf(dir, sizeof dir, "%s/%s", LIB_DIR, w[i] + 2);
-        if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode))
+        if (mk_stat(dir, &st) == 0 && S_ISDIR(st.st_mode))
             list_add(&mi->flags, &mi->nflags, w[i]);
     }
     for (int i = 0; i < n; i++)
@@ -1621,14 +1722,23 @@ static void collect_flags(Make *m, MakeInfo *mi)
 static char *read_file(const char *path)
 {
     FILE *fp = fopen(path, "r");
-    if (!fp)
+    if (!fp) {
+        seen_add('f', path, "-");
         return nullptr;
+    }
     Buf b = {0};
     char tmp[4096];
-    size_t n;
-    while ((n = fread(tmp, 1, sizeof tmp, fp)) > 0)
+    size_t n, total = 0;
+    unsigned long long h = FNV64_INIT;
+    while ((n = fread(tmp, 1, sizeof tmp, fp)) > 0) {
         bput(&b, tmp, n);
+        h = fnv64(tmp, n, h);
+        total += n;
+    }
     fclose(fp);
+    char v[48];
+    snprintf(v, sizeof v, "%zu %016llx", total, h);
+    seen_add('f', path, v);
     return bdone(&b);
 }
 
@@ -1933,6 +2043,7 @@ static char *read_make_args(const char *dir)
 bool make_read(const char *dir, MakeInfo *mi)
 {
     *mi = (MakeInfo){0};
+    seen_reset();
     char *text = read_makefile(dir);
     if (!text)
         return false;
@@ -1972,13 +2083,30 @@ void make_free(MakeInfo *mi)
     *mi = (MakeInfo){0};
 }
 
-bool make_program_name(const char *dir, char *name, size_t size)
+// dir/.monocs-plan を書く（os/slimcc/plan.c が読む）。PLAN.tmp に書いてから置き換える
+bool make_write_plan(const char *dir, const MakeInfo *mi)
 {
-    MakeInfo mi;
-    if (!make_read(dir, &mi))
+    char path[600], tmp[610];
+    snprintf(path, sizeof path, "%s%s" MAKE_PLAN_FILE, dir, strcmp(dir, "/") ? "/" : "");
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
         return false;
-    bool ok = mi.target[0] != '\0';
-    snprintf(name, size, "%s", mi.target);
-    make_free(&mi);
-    return ok;
+    fprintf(f, "monocs-plan\t1\n");
+    for (int i = 0; i < nseen; i++)
+        fprintf(f, "%c\t%s\t%s\n", seen[i].kind, seen[i].key, seen[i].val);
+    if (mi->target[0])
+        fprintf(f, "target\t%s\n", mi->target);
+    for (int i = 0; i < mi->nflags; i++)
+        fprintf(f, "flag\t%s\n", mi->flags[i]);
+    for (int i = 0; i < mi->nsrcs; i++)
+        fprintf(f, "src\t%s\n", mi->srcs[i]);
+    fprintf(f, "end\n");
+    bool ok = !ferror(f);
+    ok = fclose(f) == 0 && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        remove(tmp);
+        return false;
+    }
+    return true;
 }

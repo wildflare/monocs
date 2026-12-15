@@ -1,0 +1,3 @@
+CFLAGS = -std=c11 -DMSG='"one"' $(EXTRA_FLAGS)
+prog: main.o util.o
+	$(CC) -o $@ $^

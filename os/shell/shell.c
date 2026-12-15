@@ -20,7 +20,7 @@
 #include <time.h>
 #include "../libc/heap.h"
 #include "shell.h"
-#include "../slimcc/makefile.h"
+#include "../slimcc/plan.h"
 #include "../libc/env.h"
 #include "../drivers/bcm2837.h"
 #include "../drivers/mmio.h"
@@ -168,188 +168,6 @@ static int cmd_history(int argc, char **argv)
     int n = line_edit_history_count();
     for (int i = 0; i < n; i++)
         printf("%5d  %s\n", i + 1, line_edit_history_get(i));
-    return 0;
-}
-
-// .monocs-make を前の中身に戻す（old が NULL なら消す）。old は解放する
-static void make_restore(const char *path, char *old)
-{
-    if (old) {
-        FILE *f = fopen(path, "w");
-        if (f) {
-            fputs(old, f);
-            fclose(f);
-        }
-    } else {
-        remove(path);
-    }
-    free(old);
-}
-
-// src（.c かフォルダ）をコンパイルして、つなげるかまで確かめ、キャッシュに入れる（実行ファイルは作らない。Monocs は
-// ソースのまま動かすので、make は「作り方を選ぶ・誤りを先に見る・次の起動を速くする」だけ。2026-11-19）
-static int make_build(const char *name, const char *src, int nsrcs)
-{
-    printf("make: compiling '%s' (%d file%s)\n", name, nsrcs, nsrcs == 1 ? "" : "s");
-    SlimccImage *img = slimcc_load_program(src, false);
-    if (!img) {
-        fprintf(stderr, "make: *** [%s] Error 1\n", name);
-        return 2;
-    }
-    slimcc_free_image(img);
-    printf("make: '%s' is ready (run it with ./%s)\n", name, name);
-    return 0;
-}
-
-// GNU make の暗黙の規則と同じく、目標 NAME に NAME.c があれば、それをコンパイルする（キャッシュに入れる。
-// ./NAME で NAME.c が動く）。NAME.c がなければ -1
-static int make_implicit(const char *dir, const char *name)
-{
-    char src[600];
-    struct stat st;
-    snprintf(src, sizeof src, "%s%s%s.c", dir, strcmp(dir, "/") ? "/" : "", name);
-    if (strchr(name, '/') || strchr(name, '.') || stat(src, &st) != 0 || S_ISDIR(st.st_mode))
-        return -1;
-    return make_build(name, src, 1);
-}
-
-// make [-C DIR] [目標] [変数=値 ...]（2026-11-16）: Monocs は make のコマンドを動かさない（Makefile を読んで、プログラムと
-// その .c・オプションを決めるだけ。os/slimcc/makefile.c）。make は、選んだ目標と 変数=値 をフォルダの .monocs-make に
-// 覚え（引数なしなら忘れる）、その選び方でプログラムを決めて、コンパイルまで済ませる（誤りはここで出る。結果は
-// コンパイルのキャッシュに残る）。その後 ./プログラム・run DIR・名前だけ（PATH のフォルダなら）で、その選び方で動く。
-// Linux で make posix してから ./lua するのと同じ流れ。make clean は覚えたものを忘れる
-static int cmd_make(int argc, char **argv)
-{
-    char dir[512];
-    if (!getcwd(dir, sizeof dir))
-        return 2;
-    char line[1024];        // 覚える引数（引用符で囲む）
-    size_t ln = 0;
-    line[0] = '\0';
-    const char *first_target = nullptr;
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-C") && i + 1 < argc) {
-            const char *d = argv[++i];
-            char tmp[512];
-            snprintf(tmp, sizeof tmp, "%s%s%s", d[0] == '/' ? "" : dir, d[0] == '/' || !strcmp(dir, "/") ? "" : "/", d);
-            snprintf(dir, sizeof dir, "%s", tmp);
-            continue;
-        }
-        if (argv[i][0] == '-')
-            continue;       // -j・-s などは使わない
-        if (!strchr(argv[i], '=') && !first_target)
-            first_target = argv[i];
-        // 引用符で囲んで覚える（値に空白があってもよい。' は '\''）
-        if (ln && ln + 1 < sizeof line)
-            line[ln++] = ' ';
-        if (ln + 1 < sizeof line)
-            line[ln++] = '\'';
-        for (const char *c = argv[i]; *c && ln + 5 < sizeof line; c++) {
-            if (*c == '\'') {
-                memcpy(line + ln, "'\\''", 4);
-                ln += 4;
-            } else {
-                line[ln++] = *c;
-            }
-        }
-        if (ln + 1 < sizeof line)
-            line[ln++] = '\'';
-        line[ln] = '\0';
-    }
-    char path[600];
-    snprintf(path, sizeof path, "%s%s" MAKE_ARGS_FILE, dir, strcmp(dir, "/") ? "/" : "");
-    MakeInfo mi;
-    if (!make_read(dir, &mi)) {
-        // Makefile がない: 目標ごとに NAME.c（暗黙の規則）。目標がなければ GNU make と同じく誤り
-        bool any_target = false;
-        for (int i = 1; i < argc; i++) {
-            if (!strcmp(argv[i], "-C")) {
-                i++;
-                continue;
-            }
-            if (argv[i][0] == '-' || strchr(argv[i], '='))
-                continue;
-            any_target = true;
-            int r = make_implicit(dir, argv[i]);
-            if (r < 0) {
-                fprintf(stderr, "make: *** No rule to make target '%s'.  Stop.\n", argv[i]);
-                return 2;
-            }
-            if (r)
-                return r;
-        }
-        if (any_target)
-            return 0;
-        fprintf(stderr, "make: *** No targets specified and no makefile found.  Stop.\n");
-        return 2;
-    }
-    if (first_target && (!strcmp(first_target, "clean") || !strcmp(first_target, "distclean"))) {
-        // Monocs は Makefile のコマンドを動かさないので、clean は「作った実行ファイルと、選んだ作り方を消す」
-        char prog[600];
-        if (mi.target[0]) {
-            snprintf(prog, sizeof prog, "%s%s%s", dir, strcmp(dir, "/") ? "/" : "", mi.target);
-            if (slimcc_is_executable(prog) && remove(prog) == 0)
-                printf("rm -f %s\n", mi.target);
-        }
-        make_free(&mi);
-        remove(path);
-        return 0;
-    }
-    make_free(&mi);
-    // 前の .monocs-make（うまくいかなければ戻す）
-    char *old = nullptr;
-    FILE *f = fopen(path, "r");
-    if (f) {
-        char buf[1024];
-        size_t k = fread(buf, 1, sizeof buf - 1, f);
-        buf[k] = '\0';
-        old = strdup(buf);
-        fclose(f);
-    }
-    if (ln) {
-        f = fopen(path, "w");
-        if (f) {
-            fprintf(f, "%s\n", line);
-            fclose(f);
-        }
-    } else {
-        remove(path);
-    }
-    make_read(dir, &mi);
-    bool ok = mi.target[0] != '\0';
-    char target[256];
-    snprintf(target, sizeof target, "%s", mi.target);
-    if (!ok && first_target && !strchr(line, '=')) {
-        // Makefile にその目標の規則がなければ、暗黙の規則（NAME.c）。GNU make と同じ
-        make_free(&mi);
-        make_restore(path, old);
-        int r = make_implicit(dir, first_target);
-        if (r >= 0)
-            return r;
-        fprintf(stderr, "make: *** No rule to make target '%s'.  Stop.\n", first_target);
-        return 2;
-    }
-    if (!ok) {
-        make_free(&mi);
-        make_restore(path, old);
-        if (first_target)
-            fprintf(stderr, "make: *** No rule to make target '%s'.  Stop.\n", first_target);
-        else
-            fprintf(stderr, "make: *** no program found in the Makefile (Monocs reads the Makefile; it does not run its commands).  Stop.\n");
-        return 2;
-    }
-    // 前に make が作った実行ファイル（2026-11-17〜19 の形）が残っていれば消す（./prog でソースより先に動いてしまう）
-    char out[600];
-    snprintf(out, sizeof out, "%s%s%s", dir, strcmp(dir, "/") ? "/" : "", target);
-    if (slimcc_is_executable(out))
-        remove(out);
-    int r = make_build(target, dir, mi.nsrcs);
-    make_free(&mi);
-    if (r) {
-        make_restore(path, old);    // うまくいかなかった選び方は覚えない
-        return r;
-    }
-    free(old);
     return 0;
 }
 
@@ -532,8 +350,12 @@ static int cmd_run(int argc, char **argv)
     const char *flags[argc + 1];    // 引数の数だけ（前は 31 個で、それより後のオプションをファイル名と取り違えた）
     int nflags = 0;
     bool watch = false;     // -w: ソースが書き換わるたびに動かし直す（2026-12-03）
-    while (argc >= 2 && !strcmp(argv[1], "-w")) {
-        watch = true;
+    bool no_run = false;    // -n: コンパイルしてつなげるかを確かめ、キャッシュに入れるだけ（/usr/bin/make が使う。2026-12-15）
+    while (argc >= 2 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "-n"))) {
+        if (argv[1][1] == 'w')
+            watch = true;
+        else
+            no_run = true;
         argc--;
         argv++;
     }
@@ -549,7 +371,7 @@ static int cmd_run(int argc, char **argv)
     }
     flags[nflags] = nullptr;
     if (argc < 2) {
-        printf("usage: run [-w] [-g] [-d] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
+        printf("usage: run [-w|-n] [-g] [-d] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
         return 1;
     }
     if (watch && !strcmp(argv[1], "-")) {
@@ -572,6 +394,17 @@ static int cmd_run(int argc, char **argv)
         snprintf(withc, sizeof withc, "%s.c", argv[1]);
         if (stat(withc, &st) == 0 && S_ISREG(st.st_mode))
             argv[1] = withc;
+    }
+    if (no_run) {
+        if (nflags) {
+            fprintf(stderr, "run: -n takes no compiler options (put them in the Makefile or compile_flags.txt)\n");
+            return 2;
+        }
+        SlimccImage *img = slimcc_load_program(argv[1], false);
+        if (!img)
+            return 1;
+        slimcc_free_image(img);
+        return 0;
     }
     // プログラムには argv[1]（ファイル名）を argv[0] として渡す
     if (watch)
@@ -976,8 +809,6 @@ static const struct {
 } commands[] = {
     { "run",      cmd_run,      H_PROG, "run FILE[.c]|DIR|- [ARGS]", "その場でコンパイルして動かす",
       "ファイルは作らない（2 回目からはキャッシュ）。.c は省ける。-std= -D -I -lNAME も使える。- はキーボードから打ち込んだもの" },
-    { "make",     cmd_make,     H_PROG, "make [-C DIR] [目標] [変数=値]", "Makefile の作り方でコンパイルする",
-      "選んだ作り方（make posix など）はフォルダの .monocs-make に覚える。make clean で忘れる" },
     { "cc",       slimcc_cmd,   H_PROG, "cc [-o PROG] FILE.c...", "実行ファイルを作る",
       "-c なら .o。-I -D -std= -lNAME。--report: 作らずに、使う OS の機能の一覧を出す" },
     { "svc",      cmd_svc,      H_PROG, "svc [list|start FILE|DIR [ARGS]|stop NAME]", "サービス（コア 3 で裏で動く）",
@@ -1138,7 +969,7 @@ static bool find_in(const char *dir, void *arg)
 // / を含む名前（/apps/mi、./tool、sub/app）は PATH を探さず、その場所を動かす（Linux と同じ）: アプリのフォルダ、
 // .c のファイル、名前に .c を足したファイル、Makefile のプログラムの順。最後のものは、Linux で make した後に
 // ソースのフォルダの中のプログラムを動かす形（./mi、~/dev/tools/mini-editor/mi）: そのフォルダの Makefile が
-// 作るプログラムの名前なら、フォルダを動かす（os/slimcc/makefile.c。名前が見つからないときだけ読む）
+// 作るプログラムの名前なら、フォルダを動かす（.monocs-plan。os/slimcc/plan.c。名前が見つからないときだけ読む）
 static bool find_path_app(const char *name, char *path, size_t size)
 {
     struct stat st;
@@ -1157,7 +988,7 @@ static bool find_path_app(const char *name, char *path, size_t size)
         snprintf(dir, sizeof dir, "/");
     else
         snprintf(dir, sizeof dir, "%.*s", (int)(slash - name), name);
-    if (slash[1] && make_program_name(dir, prog, sizeof prog) && !strcmp(prog, slash + 1)) {
+    if (slash[1] && plan_program_name(dir, prog, sizeof prog) && !strcmp(prog, slash + 1)) {
         snprintf(path, size, "%s", dir);
         return true;
     }
@@ -4980,6 +4811,30 @@ static void parsed_free(Parsed *pd)
 }
 
 // 文（1 行か、改行を含む複数の行）を動かす。最後の終了状態
+// .monocs-plan が古い・ないフォルダなら、make --plan DIR で書き直させる（os/slimcc/plan.c の slimcc_plan_hook。
+// Makefile を読むのは /usr/bin/make。2026-12-15、docs/simplify.md の A2）。$? は変えない
+static void plan_refresh(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode) || !plan_has_makefile(path) || plan_fresh(path))
+        return;
+    char cmd[LINE_MAX_LEN] = "make --plan '";
+    size_t n = strlen(cmd);
+    for (const char *c = path; *c && n + 6 < sizeof cmd; c++) {
+        if (*c == '\'') {
+            memcpy(cmd + n, "'\\''", 4);
+            n += 4;
+        } else {
+            cmd[n++] = *c;
+        }
+    }
+    cmd[n++] = '\'';
+    cmd[n] = '\0';
+    int saved = last_status;
+    run_text(cmd);
+    last_status = saved;
+}
+
 static int run_text(const char *text)
 {
     Parsed pd;
@@ -5433,6 +5288,7 @@ static void write_os_release(void)
     write_os_release();
     // /root/.profile があれば、コマンドとして動かす（export PATH=... など。Linux の .profile と同じ。# は注釈。
     // if・for などは複数の行にまたがってよい）
+    slimcc_plan_hook = plan_refresh;    // Makefile のフォルダを動かす前に .monocs-plan を確かめる
     FILE *profile = fopen("/root/.profile", "r");
     if (profile) {
         char pl[LINE_MAX_LEN];

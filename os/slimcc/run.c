@@ -21,7 +21,7 @@
 #include "../net/udp_api.h"
 #include "libslimcc.h"
 #include "run.h"
-#include "makefile.h"
+#include "plan.h"
 #include "cache.h"
 #include <ctype.h>
 void __clear_cache(void *begin, void *end);     // 命令キャッシュとデータキャッシュの整合（cc/rt/clear_cache.c）
@@ -597,7 +597,7 @@ static bool add_directory(Sources *s, const char *root, const Flags *f)
     return ok;
 }
 
-// フォルダの設定: Makefile（Linux と同じもの。os/slimcc/makefile.c）があって、プログラムの .c がわかれば、
+// フォルダの設定: Makefile（Linux と同じもの。/usr/bin/make が読んで .monocs-plan に書く。os/slimcc/plan.c）があって、プログラムの .c がわかれば、
 // そのオプションと .c。なければ compile_flags.txt と、フォルダの中の .c（.runignore を除く）
 typedef struct {
     MakeInfo mk;
@@ -610,11 +610,11 @@ typedef struct {
 static bool load_folder(Sources *s, const char *dir, Flags *f, FolderConf *c, const char *const *extra)
 {
     *c = (FolderConf){0};
-    if (make_read(dir, &c->mk)) {
+    if (plan_read(dir, &c->mk)) {
         if (c->mk.nsrcs)
             c->make = true;
         else
-            make_free(&c->mk);  // プログラムを作る規則がない: 前と同じく、フォルダの .c を使う
+            plan_free(&c->mk);  // プログラムを作る規則がない: 前と同じく、フォルダの .c を使う
     }
     if (c->make) {
         for (int i = 0; i < c->mk.nflags; i++)
@@ -633,7 +633,7 @@ static bool load_folder(Sources *s, const char *dir, Flags *f, FolderConf *c, co
 
 static void free_folder(FolderConf *c)
 {
-    make_free(&c->mk);
+    plan_free(&c->mk);
     free(c->keep);
     *c = (FolderConf){0};
 }
@@ -1016,6 +1016,8 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
 // ソース（.c・フォルダ）ならコンパイルして（キャッシュあり）
 SlimccImage *slimcc_load_program(const char *path, bool service)
 {
+    if (slimcc_plan_hook)
+        slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
     if (slimcc_is_executable(path))
         return load_executable(path, !service);
     int n;
@@ -1700,6 +1702,8 @@ int slimcc_run_program(const char *path, int argc, char **argv)
 // path が実行ファイルなら、それを動かす
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv)
 {
+    if (path && !src && slimcc_plan_hook)
+        slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
     if (path && !src && slimcc_is_executable(path))
         return slimcc_run_program(path, argc, argv);
     AppMark start;

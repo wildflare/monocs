@@ -82,6 +82,8 @@ make hello               # Makefile がなければ hello.c をコンパイル�
 
 `make` はコンパイルして誤りを見て、キャッシュに入れるだけで、**実行ファイルは作りません**。動かすのは名前か `./prog` です。
 
+`make`（/usr/bin/make）は読んだ結果をフォルダの `.monocs-plan` に書き、名前・`./prog`・`run DIR` はそれを使います。Makefile を書き換えたら、次に動かすときに自動で書き直されます（make を打ち直さなくてよい）。
+
 ### cc
 
 ```sh
