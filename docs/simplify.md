@@ -37,6 +37,7 @@
 | ⑥ A3 | 2026-12-15 | — | — | 決めた（ユーザーと合意）: デバッガー `run -d` はカーネルに残す。外に出すには、例外のフック・行と変数の表・レジスタ・raw のキーを渡す関数が 10 個ほど要り、どれも AArch64 そのもので約束にできない（⑤ と同じ理由） |
 | ⑦ A5 | 2026-12-15 | — | — | 見送った（ユーザーと合意）: Linux のプログラムは epoll・glob・termcap などを `-l` なしで使うので、外に出すには「いつも読む」か「足りない名前でライブラリを探す」仕組みをカーネルに足す必要があり、減る約 2,500 行に比べて得るものが小さい。glob（シェル）とワイド文字の表（表示の幅）はどのみちカーネルに残る |
 | ⑧ B1・A4 | 2026-12-15 | 1,836,748 | 1,578,992 | curses を本物の ncurses に 1 本化した: Monocs の小さな curses（os/curses 1,609 行）、関数表の curses、/usr/include の curses.h・ncurses.h を消した。curses は Linux と同じく `-lncursesw`（付け忘れると案内が出る）。less・top はフォルダのアプリにして `-lncursesw`、curses のアプリに `setlocale(LC_ALL, "")`（本物の ncurses は付けないと UTF-8 を出さない。Linux と同じ）。アプリの終わり・落ちたときの後片付けは、端末のモードの記録（contap.c）でアプリが始まったときのモードに戻す（term_modes_restore）。測った（実機）: 2 回目からの起動は同じ（小さな curses 7〜8ms、ncurses 9ms）、ncurses の初めの 1 回は 12.2 秒（162 ファイル。コンパイラが変わるたび） |
+| ⑨-1 | 2026-12-15 | 1,837,836 | 1,580,080 | カーネルのコマンド（run・cc・svc・cache・mem・clock・usb・wifi・date・uptime・dmesg・perf・watchdog・wbtrace・reboot・poweroff・recv・tryboot・sync）と PATH の探し方を os/shell/shell.c から os/kernel/kcmd.c に移した（表 kcmd_table。シェルは名前で引く）。動きは変えていない（表が 2 つになった分だけ少し大きい） |
 
 ## 4. 候補
 

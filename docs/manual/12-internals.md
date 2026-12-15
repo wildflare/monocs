@@ -170,14 +170,14 @@ run hello.c / 名前 / make
 | フォルダ | 中身 |
 |---|---|
 | `os/boot/` | 起動のアセンブリ、リンカのスクリプト、config.txt |
-| `os/kernel/` | 例外、MMU、メモリ、マルチコア、ロック、TLS、アプリの実行、サービス、時計、記録、ウォッチドッグ、性能カウンタ |
+| `os/kernel/` | 例外、MMU、メモリ、マルチコア、ロック、TLS、アプリの実行、サービス、時計、記録、ウォッチドッグ、性能カウンタ、カーネルのコマンド（kcmd.c: run・cache・mem・reboot など。シェルは名前で呼ぶ） |
 | `os/drivers/` | uart、usb、sd（sdhost）、sdio・wifi、timer、irq、mailbox、led、rng |
 | `os/fs/` | VFS、FatFs のつなぎ込み、SD カードの読み書きのまとめ |
 | `os/net/` | lwIP のつなぎ込み、TCP・UDP・DNS の API |
 | `os/libc/` | C ライブラリのつなぎ込み、malloc（TLSF）、POSIX の補い、ソケット、pthread、OpenMP、シグナル、termios など |
 | `os/slimcc/` | 組み込みのコンパイラの呼び出し（run、cc、キャッシュ、Makefile） |
 | `os/api/` | OS の関数表（`api.def`）と、アプリ用のヘッダー（`include/`） |
-| `os/shell/` | シェル、行の編集、perf、wifi コマンド |
+| `os/shell/` | シェル（言語と組み込みのコマンド）、行の編集、perf、wifi コマンド |
 | `cc/` | slimcc-a64（コンパイラ・アセンブラ・リンカ） |
 | `bin/`・`services/`・`lib/`・`samples/` | SD カードの `/usr/bin`・`/usr/sbin`・`/usr/lib`・`/usr/share/samples` に入るもの |
 | `third_party/` | picolibc、FatFs、lwIP、BearSSL、slimcc（元のもの）、Wi-Fi のファームウェア（どれも無改造） |

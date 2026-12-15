@@ -130,6 +130,7 @@ $(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(SLIMCC)/slimcc.h $(SLIMCC)/libslimcc.h $(SL
 # os/slimcc と、それを使う os/shell は cc/libslimcc.h を使う
 $(BUILD)/os/slimcc/%.o: CFLAGS += -I$(SLIMCC)
 $(BUILD)/os/shell/%.o: CFLAGS += -I$(SLIMCC)
+$(BUILD)/os/kernel/kcmd.o: CFLAGS += -I$(SLIMCC)
 
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
