@@ -267,7 +267,12 @@ int main(int argc, char **argv)
     }
 
     setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
-    initscr();
+    // 標準入力がパイプ・ファイル（ls | less）なら、キーは端末（/dev/tty）から読む（Linux の less と同じ）
+    FILE *keys = isatty(0) ? nullptr : fopen("/dev/tty", "r");
+    if (keys)
+        newterm(nullptr, stdout, keys);
+    else
+        initscr();
     raw();
     noecho();
     keypad(stdscr, TRUE);

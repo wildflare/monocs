@@ -249,6 +249,11 @@ bool term_input_ready(void)
     int r = console_in_ready();
     if (r >= 0)
         return r;
+    return tty_input_ready();
+}
+
+bool tty_input_ready(void)
+{
     return line_pos < line_len || line_eof || uart_has_input();
 }
 

@@ -2,6 +2,7 @@
 #pragma once
 
 bool term_input_ready(void);     // 標準入力が読めるか（select・poll）
+bool tty_input_ready(void);      // 端末（/dev/tty）が読めるか（標準入力のリダイレクトに関係なく）
 #include <stdbool.h>
 
 int term_read(void *buf, int count);    // 端末から読む（ICANON なら 1 行ずつ）。0 = EOF

@@ -40,6 +40,11 @@ static Ready check(int fd)
             r.wr = true;
         return r;
     }
+    if (vfs_fd_is_tty(fd)) {    // /dev/tty（os/fs/vfs.c）: 標準入力のリダイレクトに関係なく端末
+        r.rd = tty_input_ready();
+        r.wr = true;
+        return r;
+    }
     if (socket_ready(fd, &r.rd, &r.wr, &r.err, &r.hup))
         return r;
     if (epoll_fd_ready(fd, &r.rd))      // epoll・timerfd（os/libc/epoll.c）。書けない

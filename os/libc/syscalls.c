@@ -111,6 +111,15 @@ static int screen_putc(char c)
     return (unsigned char)c;
 }
 
+int tty_write(const void *buf, size_t count)
+{
+    fflush(stdout);     // 画面へまとめていた分を先に（順が入れ替わらないように）
+    const char *p = buf;
+    for (size_t i = 0; i < count; i++)
+        screen_putc(p[i]);
+    return (int)count;
+}
+
 // stdout の既定の向け先（シェルのリダイレクト・ssh の exec・画面）
 static int out_default_putc(char c)
 {

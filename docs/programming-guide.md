@@ -450,6 +450,7 @@ curses は本物の ncurses 6.6（/usr/lib/ncursesw）だけ（2026-12-15 から
 - `def_prog_mode(); endwin(); system(...); reset_prog_mode(); refresh();` で画面を明け渡して戻る（→ 6.4）。
 - endwin を呼ばずに終わっても（例外・Ctrl-\・timeout でも）、OS が端末のモード（代わりの画面・マウス・括弧付き貼り付け・キーパッド・カーソル）を、アプリが始まったときのものに戻す（os/kernel/contap.c の term_modes_restore）。
 - 例: `samples/curses_demo.c`、`/usr/bin/less`、`/usr/bin/top`、エディタ mi（`/root/apps/mi`）。
+- 標準入力がパイプ・ファイルのとき（`ls | less`）は、Linux と同じくキーを `/dev/tty` から読む（`newterm(NULL, stdout, fopen("/dev/tty", "r"))`。`/dev/tty` は 2026-12-15 から。端末そのもので、リダイレクトに関係なく読み書きする）。
 - 端末の記述は xterm-256color だけをライブラリに組み込んでいる（Monocs に terminfo のデータベースはない。`TERM` がほかの名前でも xterm-256color として動く）。
 - ワイド文字の関数（`get_wch`・`add_wch`・`mvaddwstr` など）は、ncurses と同じく `_XOPEN_SOURCE_EXTENDED`（か `_XOPEN_SOURCE` 500 以上、`NCURSES_WIDECHAR`）を定義したときに宣言される。
 - 初めて使うときは ncurses の 162 ファイルをコンパイルする（実機で十数秒。2 回目からキャッシュ）。

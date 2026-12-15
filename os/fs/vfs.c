@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "../libc/console.h"
+#include "../libc/termios_os.h"
 #include "../kernel/clock.h"
 #include "ff.h"
 #include "vfs.h"
@@ -107,6 +108,7 @@ struct vfs_file {
     int owner;              // 開いたもの（0 = アプリ・カーネル、1〜 = サービス。os/kernel/svc.c）
     struct fcache *fc;      // キャッシュから読むとき（FIL は使わない）
     bool null;              // /dev/null（書いたものを捨て、読むとすぐ終わり。FIL は使わない）
+    bool tty;               // /dev/tty（端末。標準入力・出力のリダイレクトに関係なく。2026-12-15。FIL は使わない）
     uint32_t pos;
     uint32_t ino;           // stat の st_ino（ino_of。開いたパスから）
     // ファイルの終わりより先への lseek（POSIX では大きさを変えない）。FatFs の f_lseek は書き込みで開いたファイルを
@@ -479,6 +481,7 @@ static int slot_alloc_locked(void)
             files[fd].owner = svc_owner();
             files[fd].fc = nullptr;
             files[fd].null = false;
+            files[fd].tty = false;
             files[fd].pos = 0;
             files[fd].past = false;
             files[fd].stale = false;
@@ -595,7 +598,7 @@ static bool others_reading(int fd)
         return false;
     for (int i = FD_CONSOLE_COUNT; i < VFS_MAX_FILES; i++) {
         const struct vfs_file *f = &files[i];
-        if (i != fd && f->used && !f->null && f->ino == w->ino && read_only_fd(f) && !strcmp(f->key, w->key))
+        if (i != fd && f->used && !f->null && !f->tty && f->ino == w->ino && read_only_fd(f) && !strcmp(f->key, w->key))
             return true;
     }
     return false;
@@ -612,7 +615,7 @@ static void mark_others_stale(int fd)
     FC_LOCK();
     for (int i = FD_CONSOLE_COUNT; i < VFS_MAX_FILES; i++) {
         struct vfs_file *f = &files[i];
-        if (i != fd && f->used && !f->null && f->ino == w->ino && read_only_fd(f) && !strcmp(f->key, w->key))
+        if (i != fd && f->used && !f->null && !f->tty && f->ino == w->ino && read_only_fd(f) && !strcmp(f->key, w->key))
             f->stale = true;
     }
     FC_UNLOCK();
@@ -751,8 +754,8 @@ static int open_file_unlocked(const char *path, int flags)
 static bool close_cached_locked(int fd)
 {
     struct vfs_file *f = &files[fd];
-    if (f->used && f->null) {   // /dev/null: 枠を返すだけ
-        f->null = false;
+    if (f->used && (f->null || f->tty)) {   // /dev/null・/dev/tty: 枠を返すだけ
+        f->null = f->tty = false;
         f->used = false;
         slot_gone_locked(fd);
         return true;
@@ -1158,7 +1161,7 @@ int isatty(int fd)
         errno = ENOTTY;
         return 0;
     }
-    if (fd >= 0 && fd < FD_CONSOLE_COUNT)
+    if ((fd >= 0 && fd < FD_CONSOLE_COUNT) || vfs_fd_is_tty(fd))
         return 1;
     errno = ENOTTY;
     return 0;
@@ -1263,6 +1266,19 @@ static bool null_fd(int fd)
     return fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES && files[fd].used && files[fd].null;
 }
 
+// /dev/tty（2026-12-15）: 端末そのもの。標準入力がパイプ・ファイルのときも、キーを端末から読む（Linux の less が
+// ls | less でキーを読むのと同じ。curses を本物の ncurses に 1 本化したので要る）
+static bool is_dev_tty(const char *path)
+{
+    return !strcmp(path, "/dev/tty");
+}
+
+bool vfs_fd_is_tty(int fd)
+{
+    fd = vfs_fd_slot(fd);
+    return fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES && files[fd].used && files[fd].tty;
+}
+
 static void null_stat(struct stat *st)
 {
     memset(st, 0, sizeof(*st));
@@ -1300,11 +1316,13 @@ int app_open(const char *path, int flags, ...)
 
 int open(const char *path, int flags, ...)
 {
-    if (is_dev_null(path)) {
+    if (is_dev_null(path) || is_dev_tty(path)) {
         FC_LOCK();
         int fd = slot_alloc_locked();
-        if (fd >= 0)
-            files[fd].null = true;
+        if (fd >= 0) {
+            files[fd].null = is_dev_null(path);
+            files[fd].tty = !files[fd].null;
+        }
         FC_UNLOCK();
         if (fd < 0)
             errno = EMFILE;
@@ -1625,6 +1643,8 @@ ssize_t read(int fd, void *buf, size_t count)
         return epoll_fd_read(fd, buf, count);   // timerfd は満了の数、epoll は EINVAL
     if (null_fd(fd))
         return 0;
+    if (vfs_fd_is_tty(fd))
+        return term_read(buf, (int)(count < 65536 ? count : 65536));
     refresh(fd);
     struct fcache *c = cached_file(fd);
     if (c) {
@@ -1659,6 +1679,8 @@ ssize_t write(int fd, const void *buf, size_t count)
     }
     if (null_fd(fd))
         return (ssize_t)count;
+    if (vfs_fd_is_tty(fd))
+        return tty_write(buf, count);
     klock_acquire(&vfs_lock);
     ssize_t r = write_unlocked(fd, buf, count);
     vfs_unlock();
@@ -1670,7 +1692,7 @@ off_t lseek(int fd, off_t offset, int whence)
     fd = vfs_fd_slot(fd);
     if (null_fd(fd))
         return 0;
-    if (socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd)) {
+    if (socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || vfs_fd_is_tty(fd)) {
         errno = ESPIPE;
         return -1;
     }
@@ -1699,7 +1721,7 @@ int fstat(int fd, struct stat *st)
         epoll_fstat(fd, st);
         return 0;
     }
-    if (null_fd(fd)) {
+    if (null_fd(fd) || vfs_fd_is_tty(fd)) {
         null_stat(st);
         return 0;
     }
@@ -1746,7 +1768,7 @@ bool vfs_file_stamp(const char *path, uint64_t *size, uint32_t *stamp)
 
 int stat(const char *restrict path, struct stat *restrict st)
 {
-    if (is_dev_null(path)) {
+    if (is_dev_null(path) || is_dev_tty(path)) {
         null_stat(st);
         return 0;
     }
