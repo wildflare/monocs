@@ -6,10 +6,10 @@
 
 ## 9.1 curses
 
-端末の好きな位置に文字を書いたり、色を付けたりするには、curses というライブラリを使います。Linux の ncurses と同じ関数で、Monocs では何も付けずに使えます（`-l` は要りません）。
+端末の好きな位置に文字を書いたり、色を付けたりするには、curses というライブラリを使います。Monocs の curses は Linux と同じ本物の ncurses で、Linux と同じく `-lncursesw` を付けてつなぎます（最初の 1 回は ncurses のコンパイルで十数秒かかり、2 回目からはすぐ動きます）。
 
 ```
-/root/tut$ run catch.c
+/root/tut$ run -lncursesw catch.c
 ```
 
 ```
@@ -92,7 +92,7 @@ attroff(COLOR_PAIR(1));
 
 ## まとめ
 
-- curses は `initscr` で始めて `endwin` で終わる。
+- curses は `-lncursesw` を付けてつなぎ、`initscr` で始めて `endwin` で終わる。
 - `timeout` を付けた `getch` で、キーを待たずにループを回す。
 - 毎回描き直して `refresh`。送るのは違うところだけ。
 

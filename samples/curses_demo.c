@@ -1,12 +1,15 @@
 // curses の例: 枠と色と日本語を描き、押したキーとマウスを表示する（q で終わる）
-//   cc -o curses_demo samples/curses_demo.c && ./curses_demo
-// Monocs の curses は ncurses 互換の小さなもの（/include/curses.h）。raw() の間は Ctrl-C もキーとして届き、
-// アプリを止めるのは Ctrl-\。
+//   run -lncursesw /usr/share/samples/curses_demo.c（Linux では gcc curses_demo.c -lncursesw）
+// curses は本物の ncurses（/usr/lib/ncursesw。2026-12-15 から 1 本）。raw() の間は Ctrl-C もキーとして届き、
+// アプリを止めるのは Ctrl-\。get_wch（ワイド文字のキー）を使うので _XOPEN_SOURCE_EXTENDED
+#define _XOPEN_SOURCE_EXTENDED 1
 #include <curses.h>
+#include <locale.h>
 #include <stdio.h>
 
 int main(void)
 {
+    setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
     initscr();
     raw();
     noecho();

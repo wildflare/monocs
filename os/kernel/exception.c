@@ -5,7 +5,7 @@
 #include "klog.h"
 #include <stddef.h>
 #include <stdatomic.h>
-#include "../curses/curses_os.h"
+#include "contap.h"
 #include "exception.h"
 #include "watchdog.h"
 #include "lock.h"
@@ -158,9 +158,9 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
     void (*fh)(struct trap_frame *) = debug_fault_hook;
     if (fh && app_is_running() && type == EXC_SYNC)
         fh(f);
-    // アプリの実行中なら、内容を表示してシェルへ戻す（curses の代わりの画面から戻してから表示する）
+    // アプリの実行中なら、内容を表示してシェルへ戻す（端末のモードを戻し、代わりの画面から出てから表示する）
     if (app_is_running()) {
-        curses_emergency_restore();
+        term_modes_restore_base();
         fault_record(f);        // 止まった場所（アプリが終わった後で、関数名に直して出す。os/slimcc/run.c）
     }
     klog_tee_begin();
@@ -201,7 +201,7 @@ static void print_interrupted_at(const struct trap_frame *f)
 static void handle_overflow(uint64_t type, struct trap_frame *f)
 {
     if (cpu_id() == 0 && app_is_running())
-        curses_emergency_restore();
+        term_modes_restore_base();
     if (app_is_running())
         fault_record(f);
     klog_tee_begin();
@@ -251,14 +251,14 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
         // ロックを持っている間（malloc や SD カードの読み書きの途中）は、次のタイマー割り込みまで待つ
         if (app_interrupt_pending() && lock_depth(0) == 0) {
             enum app_result why = app_pending_reason();     // Ctrl-C か、スレッドからの exit・例外
-            curses_emergency_restore();
+            term_modes_restore_base();
             if (why == APP_INTERRUPTED)
                 print_interrupted_at(frame);
             app_abort_from_exception(&frame->elr, why);
         } else if (lock_depth(0) == 0 && (app_timeout_due() || slimcc_watch_due())) {
             // シェルの timeout の期限（Linux の timeout と同じく、何も表示しない。終了の値 124 は timeout が返す）か、
             // run -w のソースが書き換わった（os/slimcc/run.c）
-            curses_emergency_restore();
+            term_modes_restore_base();
             app_abort_from_exception(&frame->elr, APP_TIMEDOUT);
         }
         return;

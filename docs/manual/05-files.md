@@ -12,7 +12,7 @@
 | `/usr/bin` | 付いてくるコマンド（ls、cat、less、grep、curl、gpio、top …）。C のソースのまま |
 | `/usr/sbin` | サービス（httpd、telnetd、sshd、wifid、sntp）。C のソースのまま |
 | `/usr/lib` | 共有のライブラリ（gpio、i2c、spi、pwm、softuart、tls、bearssl、inflate、event（libevent）、qpu）、`slimcc/include`（コンパイラのヘッダー）、`firmware/brcm`（Wi-Fi のファームウェア） |
-| `/usr/include` | アプリ用のヘッダー（C ライブラリ、`monocs.h`、`curses.h` など） |
+| `/usr/include` | アプリ用のヘッダー（C ライブラリ、`monocs.h` など。curses は /usr/lib/ncursesw） |
 | `/usr/share/samples` | サンプルのプログラム |
 | `/usr/src/kernel` | Monocs 自身のソース一式（Monocs の上でカーネルを作り直すための材料） |
 | `/etc` | 設定（下の表） |

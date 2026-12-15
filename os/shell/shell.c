@@ -59,7 +59,6 @@
 #include "../kernel/clock.h"
 #include "../kernel/klog.h"
 #include "../api/include/glob.h"
-#include "../curses/curses_os.h"
 #include "../net/wbtrace.h"
 
 #define LINE_MAX_LEN    1024
@@ -5155,7 +5154,7 @@ int shell_system_redirect(const char *cmd, const char *in_path, const char *out_
     // 外側の timeout の期限が過ぎていたら（子が止められて戻ってきた）、このアプリも止める。タイマー割り込みを
     // 待つと、その間（10ms まで）に呼んだアプリが動き続ける
     if (lock_depth(0) == 0 && app_timeout_due()) {
-        curses_emergency_restore();
+        term_modes_restore_base();
         app_abort_timeout();
     }
     return (status < 0 ? 1 : status & 0xFF) << 8;

@@ -22,6 +22,7 @@
 #include "libslimcc.h"
 #include "run.h"
 #include "plan.h"
+#include "../kernel/contap.h"
 #include "cache.h"
 #include <ctype.h>
 void __clear_cache(void *begin, void *end);     // 命令キャッシュとデータキャッシュの整合（cc/rt/clear_cache.c）
@@ -38,7 +39,6 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../libc/pipe_os.h"
 #include "../libc/epoll_os.h"
 #include "../libc/socket_os.h"
-#include "../curses/curses_os.h"
 #include "report.h"
 #include "../kernel/fault.h"
 #include "../kernel/qpu.h"
@@ -1090,7 +1090,7 @@ static void name_samples(SlimccImage *img)
 }
 
 // アプリを動かす。アプリの実行中（アプリが system() を呼んだ）なら入れ子: 子のアプリの終わりの片付け（開いた
-// ファイル・接続を閉じる、メモリを捨てる、端末を戻す）は子の分だけにして、外側のアプリの状態（curses・termios・
+// ファイル・接続を閉じる、メモリを捨てる、端末を戻す）は子の分だけにして、外側のアプリの状態（端末のモード・termios・
 // pid）を退避して戻す。アプリを動かしたときは終了の値、動かせなかったら -1。止められたときは 128 + シグナルの番号（Ctrl-C 130、例外 139）、timeout の期限は 124
 // アプリが止まった場所（os/kernel/fault.c が例外・Ctrl-C で記録したもの）を、関数名に直して出す。アプリの関数は
 // アプリの記号表（slimcc_symbol_at）、カーネルの関数（アプリが呼んだ OS API の中など）は /boot/kernel8.sym。
@@ -1774,11 +1774,10 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     unsigned blink = led_get_blink();
     int owner = nested ? -app_depth() : 0;  // このアプリが開くファイル・接続の持ち主（app_owner。os/kernel/app.c）
 
-    if (nested && !curses_push()) {
-        fprintf(stderr, "slimcc: too many nested programs\n");
-        img_release(img);
-        return -1;
-    }
+    // 端末のモード（代わりの画面・マウスなど）は、終わったら始めのものに戻す（os/kernel/contap.c）
+    TermModes term_start;
+    term_modes_save(&term_start);
+    const TermModes *outer_term = term_modes_base(&term_start);
     if (nested)
         termios_push();
     PosixApp outer_posix;
@@ -1796,7 +1795,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     if (!malloc_app_begin()) {      // アプリの確保はアプリ用のヒープから（os/libc/malloc.c）
         fprintf(stderr, "slimcc: too many nested programs\n");
         posix_app_end(&outer_posix);
-        curses_pop();
+        term_modes_base(outer_term);
         termios_pop();
         img_release(img);
         return -1;
@@ -1835,6 +1834,14 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     malloc_app_stop();
     if (pmu_recording() && !nested)
         name_samples(img);
+    // curses のアプリが endwin を呼ばずに終わった・止められたとき、端末のモードを始めのものに戻す（2026-12-15 まで
+    // は Monocs の小さな curses がしていた）。止まった場所を出す前に（ncurses が ONLCR を外したままだと行が崩れる）
+    term_modes_restore(&term_start);
+    term_modes_base(outer_term);
+    if (nested)
+        termios_pop();      // 外側のアプリの端末の設定に戻す（os/libc/termios.c）
+    else
+        termios_reset();    // 端末の設定（tcsetattr）を既定に戻す（os/libc/termios.c。uart_set_raw も）
     // 止められたときの終了の値は、Linux のシェルと同じ 128 + シグナルの番号（Ctrl-C は SIGINT で 130、Ctrl-\ は
     // SIGQUIT で 131、例外は SIGSEGV で 139）。timeout の期限は 124（Linux の timeout と同じ）
     switch (result) {
@@ -1850,7 +1857,6 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         break;
     }
     case APP_INTERRUPTED: {
-        curses_app_exit();
         printf("\n%s\n", uart_interrupt_key_name());
         char where[96];
         print_fault(img, where, sizeof where);
@@ -1858,16 +1864,8 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         break;
     }
     case APP_TIMEDOUT:
-        curses_app_exit();
         status = 124;
         break;
-    }
-    if (nested) {
-        curses_pop();       // 子の curses を片付けて、外側のアプリのものに戻す（os/curses/curses.c）
-        termios_pop();      // 外側のアプリの端末の設定に戻す（os/libc/termios.c）
-    } else {
-        curses_app_exit();  // endwin を呼ばずに終わったとき、端末を元に戻す（os/curses/curses.c）
-        termios_reset();    // 端末の設定（tcsetattr）を既定に戻す（os/libc/termios.c。uart_set_raw も）
     }
     char now[512];
     if (have_cwd && (!getcwd(now, sizeof now) || strcmp(now, cwd) != 0))

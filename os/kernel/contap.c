@@ -30,7 +30,6 @@ static atomic_bool hangup;              // シェルの exit から、サービ�
 static _Atomic uint64_t last_input_us;  // 写しから最後に入力があった時刻（exit がどこで打たれたかの目安）
 static _Atomic uint64_t opened_us;      // 開いた・引き継いだ時刻
 static atomic_uint generation;          // 開くたび・引き継ぐたびに増える
-static atomic_uint redraw_gen;          // 開く・引き継ぐたびに増える
 static atomic_bool fresh_open;          // 開いてから、まだ端末の大きさを知らされていない
 static atomic_int real_rows, real_cols; // 少なく見せている間の本当の大きさ（0 なら見せていない）
 static _Atomic uint64_t real_at_us;     // 本当の大きさに戻す時刻
@@ -204,6 +203,82 @@ static void replay_modes(void)
     }
 }
 
+// ---- アプリの終わりに端末のモードを戻す（2026-12-15。前は Monocs の小さな curses（os/curses）が、自分が入れたものを
+// 戻していた。curses を本物の ncurses に 1 本化したので、上で覚えたモードで戻す。docs/simplify.md の B1）
+static_assert(NTRACK <= sizeof ((TermModes *)0)->m, "TermModes が小さい");
+static const TermModes *term_base;      // いま動いているいちばん内側のアプリが始まったときのモード
+
+void term_modes_save(TermModes *t)
+{
+    for (unsigned k = 0; k < NTRACK; k++)
+        t->m[k] = mode_state[k];
+    t->keypad = keypad_app;
+    t->mok = mok_level;
+}
+
+static void add_str(char *b, size_t *n, size_t size, const char *s)
+{
+    while (*s && *n + 1 < size)
+        b[(*n)++] = *s++;
+    b[*n] = '\0';
+}
+
+static void add_mode(char *b, size_t *n, size_t size, unsigned mode, bool on)
+{
+    char t[16];
+    snprintf(t, sizeof t, "\x1b[?%u%c", mode, on ? 'h' : 'l');
+    add_str(b, n, size, t);
+}
+
+// 知らない（0）は端末の既定（カーソルの表示 25 だけが入っている）
+static bool mode_on(unsigned k, uint8_t st)
+{
+    return st ? st == 1 : track_modes[k] == 25;
+}
+
+// t のときと違うモードを、t のときに戻す（送ったものは contap_track が覚え直す）。代わりの画面は最後に出る
+// （戻した後の表示が元の画面に残るように）。例外の処理の中からも呼ぶ（uart_puts だけを使う）
+void term_modes_restore(const TermModes *t)
+{
+    char b[256];
+    size_t n = 0;
+    b[0] = '\0';
+    for (unsigned pass = 0; pass < 2; pass++)
+        for (unsigned k = 0; k < NTRACK; k++) {
+            bool is_alt = track_modes[k] == 1049 || track_modes[k] == 1047 || track_modes[k] == 47;
+            if (is_alt != (pass == 1))
+                continue;
+            bool want = mode_on(k, t->m[k]);
+            if (mode_on(k, mode_state[k]) != want) {
+                if (pass == 0 && !n)
+                    add_str(b, &n, sizeof b, "\x1b[0m");
+                add_mode(b, &n, sizeof b, track_modes[k], want);
+            }
+        }
+    if ((keypad_app == 1) != (t->keypad == 1))
+        add_str(b, &n, sizeof b, t->keypad == 1 ? "\x1b=" : "\x1b>");
+    if ((mok_level > 0 ? mok_level : 0) != (t->mok > 0 ? t->mok : 0)) {
+        char m[16];
+        snprintf(m, sizeof m, "\x1b[>4;%dm", t->mok > 0 ? t->mok : 0);
+        add_str(b, &n, sizeof b, m);
+    }
+    if (n)
+        uart_puts(b);
+}
+
+const TermModes *term_modes_base(const TermModes *base)
+{
+    const TermModes *old = term_base;
+    term_base = base;
+    return old;
+}
+
+void term_modes_restore_base(void)
+{
+    if (term_base)
+        term_modes_restore(term_base);
+}
+
 static void release_mouse(void);
 static void restore_size(void);
 
@@ -219,11 +294,10 @@ static void open_tap(void)
     lock_give(daif);
     // 新しい端末は何も映していない（前の接続が閉じた後も、アプリ（fd・mi など）は動き続けている）:
     // アプリが使っていた端末のモードを送り直し、前の接続で押したまま切れたマウスのボタンを離し、
-    // アプリに描き直させる（Monocs の curses は redraw_gen で全部を描き直す。ncurses のアプリは、新しい端末の
-    // 大きさをサービスが知らせたときに contap_set_size が描き直させる）
+    // アプリに描き直させる（ncurses のアプリは、新しい端末の大きさをサービスが知らせたときに contap_set_size が
+    // 描き直させる）
     replay_modes();
     release_mouse();
-    atomic_fetch_add(&redraw_gen, 1);
     atomic_store(&fresh_open, true);
     atomic_store(&hangup, false);
     atomic_store(&last_input_us, 0);
@@ -249,11 +323,6 @@ unsigned contap_takeover(void)
 unsigned contap_generation(void)
 {
     return atomic_load(&generation);
-}
-
-unsigned contap_redraw_gen(void)
-{
-    return atomic_load(&redraw_gen);
 }
 
 void contap_release(unsigned gen)

@@ -149,7 +149,6 @@ os/libc/      picolibc のつなぎ込み、malloc（TLSF）、termios、浮動�
 os/slimcc/    組み込みのコンパイラの呼び出し（run、cc、キャッシュ）
 os/api/       OS API の表（api.def）と、アプリ用のヘッダー（include/）
 os/shell/     シェル、行の編集、perf、wifi コマンド
-os/curses/    curses
 cc/           slimcc-a64（コンパイラ・アセンブラ・リンカ）
 bin/ services/ lib/ samples/    SD カードの同じ名前のフォルダに入るもの（C のソース）
 third_party/  picolibc、FatFs、slimcc、lwIP、bearssl、firmware

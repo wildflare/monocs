@@ -1,6 +1,7 @@
-// 9 章: 落ちてくる星を受けるゲーム（run catch.c）
+// 9 章: 落ちてくる星を受けるゲーム（run -lncursesw catch.c）
 // ← → で動く。* を受けると 1 点、X に当たると 1 つ減る（3 つ減ったら終わり）。q で終わる
 #include <curses.h>
+#include <locale.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -15,6 +16,7 @@ struct drop {
 
 int main(void)
 {
+    setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
     initscr();
     cbreak();                    // キーを 1 つずつ（Enter を待たない）
     noecho();                    // 打ったキーを表示しない

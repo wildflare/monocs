@@ -8,6 +8,7 @@
 // wcwidth（XSI）の宣言のため
 #define _XOPEN_SOURCE 700
 #include <curses.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -265,6 +266,7 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
     initscr();
     raw();
     noecho();

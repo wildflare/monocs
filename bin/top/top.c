@@ -6,6 +6,7 @@
 // Monocs にはプロセスがないので、プロセスの一覧の代わりに「コアごとに何が動いているか」と「サービスごとの CPU」を出す。
 // 最初の 1 回の %CPU は、起動してからの平均（Linux の top と同じ）。2 回目からは前の回からの間の値。
 #include <curses.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,6 +180,7 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
     initscr();
     cbreak();
     noecho();

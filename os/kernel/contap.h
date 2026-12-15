@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 // 写しを受け取り始める・やめる。open は、ほかが開いていれば -1
 int contap_open(void);
@@ -24,11 +25,22 @@ bool contap_active(void);      // 写しが開いているか（telnet・ssh で
 bool contap_size(int *rows, int *cols);
 // 引き継ぎ（2026-12-14）: 新しい telnet・ssh の接続が、使われている写しを引き継ぐ。前の持ち主は、
 // 世代（contap_generation）が開いたときと変わったことで気づき、写しを閉じずに接続だけを閉じる。
-// 動いているアプリはそのまま続き、画面を描き直させる（SIGWINCH と curses。ふつうに開いたときも同じ）
+// 動いているアプリはそのまま続き、画面を描き直させる（SIGWINCH。ふつうに開いたときも同じ）
 unsigned contap_takeover(void);         // 引き継いで開く。新しい世代
 unsigned contap_generation(void);       // 開くたび・引き継ぐたびに増える（開いたときに覚えておく）
 void contap_release(unsigned gen);      // 世代が今のものなら閉じる（引き継がれた後は何もしない）
 int contap_idle_ms(void);               // 写しからの最後の入力（なければ開いたとき）からのミリ秒。開いていなければ -1
-unsigned contap_redraw_gen(void);
 // コンソールに出す 1 文字（uart_putc が送信のロックの中で呼ぶ）: アプリが端末に送ったモードを覚える（開く・引き継ぐときに送り直す）
-void contap_track(char c);       // 引き継ぐたびに増える（os/curses が画面を全部描き直す）
+void contap_track(char c);
+
+// アプリの終わりに端末のモード（代わりの画面・マウス・括弧付き貼り付け・キーパッド・modifyOtherKeys・カーソル）を
+// 始まったときに戻す（os/slimcc/run.c。curses のアプリが endwin を呼ばずに終わった・落ちたとき）
+typedef struct {
+    uint8_t m[16];
+    uint8_t keypad;
+    int8_t mok;
+} TermModes;
+void term_modes_save(TermModes *t);
+void term_modes_restore(const TermModes *t);
+const TermModes *term_modes_base(const TermModes *base);  // いま動いているアプリの始めのモードを決める。前のもの
+void term_modes_restore_base(void);   // 例外・Ctrl-\・timeout で止めるとき（表示の前に）

@@ -178,7 +178,6 @@ run hello.c / 名前 / make
 | `os/slimcc/` | 組み込みのコンパイラの呼び出し（run、cc、キャッシュ、Makefile） |
 | `os/api/` | OS の関数表（`api.def`）と、アプリ用のヘッダー（`include/`） |
 | `os/shell/` | シェル、行の編集、perf、wifi コマンド |
-| `os/curses/` | curses（ncurses 互換の小さなもの） |
 | `cc/` | slimcc-a64（コンパイラ・アセンブラ・リンカ） |
 | `bin/`・`services/`・`lib/`・`samples/` | SD カードの `/usr/bin`・`/usr/sbin`・`/usr/lib`・`/usr/share/samples` に入るもの |
 | `third_party/` | picolibc、FatFs、lwIP、BearSSL、slimcc（元のもの）、Wi-Fi のファームウェア（どれも無改造） |

@@ -75,7 +75,7 @@ int main(int argc, char **argv)
 | `/usr/bin` | Monocs に付いてくるアプリ（ls、cat、cp、less、grep、curl、tar、top、gpio など。C のソースのまま）。更新で入れ替わる |
 | `/usr/lib` | 共有のライブラリ（C のソースのまま。3.6） |
 | `/usr/sbin` | 裏で動くプログラム（13 章。C のソースのまま）。起動時に始めるものは `/etc/services.txt` |
-| `/usr/include`、`/usr/lib/slimcc/include` | アプリが使うヘッダー（picolibc、`monocs.h`、`curses.h`、slimcc の標準ヘッダー） |
+| `/usr/include`、`/usr/lib/slimcc/include` | アプリが使うヘッダー（picolibc、`monocs.h`、slimcc の標準ヘッダー。curses は /usr/lib/ncursesw） |
 | `/etc` | 設定（`services.txt`、`wpa_supplicant.conf`、`htdigest`、`ssh/`、`ssl/certs/`） |
 | `/boot` | カーネルと起動の材料（触らない。ルートの `bootcode.bin`・`start.elf`・`fixup.dat`・`config.txt` も） |
 | `/usr/share/samples` | サンプル |
@@ -228,7 +228,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ## 5. 使える関数（OS API の表）
 
-アプリから呼べる関数・変数は `os/api/api.def` にあるものだけ（OS に組み込まれた picolibc・curses・Monocs 独自の関数）。**ヘッダーに宣言があっても、表になければリンクでエラーになる**。正確な一覧は api.def を見ること。
+アプリから呼べる関数・変数は `os/api/api.def` にあるものだけ（OS に組み込まれた picolibc・Monocs 独自の関数）。**ヘッダーに宣言があっても、表になければリンクでエラーになる**。正確な一覧は api.def を見ること。
 
 ### 5.1 ある（主なもの）
 
@@ -272,7 +272,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
   - ワイド文字: `wcslen` などの文字列の関数、`wcsto*`、`wmem*`、`swprintf` `swscanf`、`fgetwc` `fputws` などの入出力（ファイルの中は UTF-8。glibc と違い、同じストリームに printf と fputws を混ぜてもよい）、`isw*` `towupper` `towlower`（glibc の C.UTF-8 と同じ表。日本語・ラテン文字なども）、`wcswidth`
   - printf の `%ls`・`%lc`（2026-11-14 から）: Linux と同じく、ロケールが UTF-8 のときだけ日本語などを UTF-8 で出す（「C」のロケールでは ASCII だけ）。アプリは Linux と同じく「C」で始まり、`setlocale(LC_ALL, "")` で環境変数 `LC_ALL`・`LC_CTYPE`・`LANG` の順に選ぶ。Monocs の既定は `LANG=C.UTF-8`。`mbrtowc`・`wcrtomb`・`fputws` などはロケールを見ず、いつも UTF-8
   - 動きは Linux（glibc）と比べてある: `sh tools/test/linuxapi.sh`
-- **curses**（12 章）、**Monocs 独自**（`monocs.h`。下の 5.3）
+- **curses**（`-lncursesw`。8.4）、**Monocs 独自**（`monocs.h`。下の 5.3）
 
 ### 5.2 ない（よく使うのに無いもの）
 
@@ -324,7 +324,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - ほかのコアで動かした関数を止める。
 - 開いたままのファイル・ディレクトリ・TCP/UDP の接続を閉じる（サービスのものは閉じない）。
 - SD カードへの書き込みを済ませる。
-- curses の画面（代わりの画面、マウスなど）を元に戻す（endwin を呼ばずに終わっても）。
+- 端末のモード（代わりの画面、マウスなど）を、アプリが始まったときのものに戻す（endwin を呼ばずに終わっても）。
 - **アプリ用のヒープを丸ごと捨てる**（7.2）。
 
 `atexit` で登録した関数は、`main` から戻ったとき・`exit` のときに、登録の逆の順に呼ばれる（32 個まで。2026-11-14 から）。例外・Ctrl-C で止まったとき、`_Exit`・`abort` のときは呼ばれない。
@@ -444,19 +444,12 @@ Linux と同じく `ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)`（`ws.ws_row`・`ws.w
 
 ### 8.4 curses（端末の画面を描くアプリ）
 
-`#include <curses.h>`（`ncurses.h`・`ncursesw/curses.h` も同じ）で、ncurses 互換の小さな curses が使える。定数（キー・属性・マウス）の値は ncurses 6 と同じ。
-
-- Enter は `'\n'` で届く（ncurses の既定の `nl()`。`nonl()` を呼ぶと `'\r'`。2026-11-14 から。それまではいつも `'\r'`）。
-- `def_prog_mode`・`reset_prog_mode`（system() の前後。→ 6.4）。
-- 使えるのは **stdscr だけ**（`newwin` などの窓はない）、**スクロール（scrollok）はしない**。
-- UTF-8・全角、256 色・既定の色（-1）、罫線（ACS。枠の `box`・`border`・`wborder` と `hline`・`vline` も。2026-11-26）、マウス（押した・離した。クリック・ダブルクリックは作らない）、`define_key`、`ungetch`。
-- `KEY_RESIZE` は telnet のときだけ届く。
-- `raw()` の間は Ctrl-C がキーになり、Ctrl-\ でアプリが止まる。
-- endwin を呼ばずに終わっても（例外・Ctrl-\ でも）、OS が端末を元に戻す。
-- 例: `samples/curses_demo.c`、`/usr/bin/less.c`、エディタ mi（`/root/apps/mi`）。
-
-**本物の ncurses**（2026-12-04。ncurses 6.6、`-lncursesw`。`-lncurses`・`-ltinfo`・`-ltinfow` も同じ）: 窓（`newwin`・`subwin`・`derwin`・pad）、スクロール、panel 以外の ncurses の全部が要るときは、こちらを使う（Linux の ncurses のプログラムがそのまま動く。例: GNU nano）。
-- `-lncursesw` を付けると、`<curses.h>`・`<ncurses.h>`・`<ncursesw/curses.h>`・`<term.h>` は /usr/lib/ncursesw のもの（本物の ncurses）になり、関数もそちらがつながる。付けなければ今までの小さな curses（mi・less・top が使うもの。起動が速い）。
+curses は本物の ncurses 6.6（/usr/lib/ncursesw）だけ（2026-12-15 から。それまでカーネルにあった ncurses 互換の小さな curses は消した。docs/simplify.md の B1）。Linux と同じく `-lncursesw` を付けてつなぐ（`-lncurses`・`-ltinfo`・`-ltinfow` も同じ。Makefile の `LDLIBS`・`compile_flags.txt`・`run -lncursesw`）。付け忘れると、`curses.h` が見つからないエラーに「-lncursesw を付ける」案内が付く。
+- `<curses.h>`・`<ncurses.h>`・`<ncursesw/curses.h>`・`<term.h>` が使え、窓（`newwin`・`subwin`・`derwin`・pad）・スクロールなど、panel 以外の ncurses の全部が使える（Linux の ncurses のプログラムがそのまま動く。例: GNU nano、mi、fd、less、top）。
+- `raw()` の間は Ctrl-C がキーになり、Ctrl-\ でアプリが止まる（termios の ISIG を外すのと同じ）。
+- `def_prog_mode(); endwin(); system(...); reset_prog_mode(); refresh();` で画面を明け渡して戻る（→ 6.4）。
+- endwin を呼ばずに終わっても（例外・Ctrl-\・timeout でも）、OS が端末のモード（代わりの画面・マウス・括弧付き貼り付け・キーパッド・カーソル）を、アプリが始まったときのものに戻す（os/kernel/contap.c の term_modes_restore）。
+- 例: `samples/curses_demo.c`、`/usr/bin/less`、`/usr/bin/top`、エディタ mi（`/root/apps/mi`）。
 - 端末の記述は xterm-256color だけをライブラリに組み込んでいる（Monocs に terminfo のデータベースはない。`TERM` がほかの名前でも xterm-256color として動く）。
 - ワイド文字の関数（`get_wch`・`add_wch`・`mvaddwstr` など）は、ncurses と同じく `_XOPEN_SOURCE_EXTENDED`（か `_XOPEN_SOURCE` 500 以上、`NCURSES_WIDECHAR`）を定義したときに宣言される。
 - 初めて使うときは ncurses の 162 ファイルをコンパイルする（実機で十数秒。2 回目からキャッシュ）。
@@ -778,7 +771,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 | 知りたいこと | ファイル |
 |---|---|
 | 使える関数の一覧 | `os/api/api.def` |
-| 独自の API の説明 | `os/api/include/monocs.h`、`os/api/include/curses.h` |
+| 独自の API の説明 | `os/api/include/monocs.h` |
 | サンプル | `samples/`（hello、primes_mc、libc_mc、tcp_echo、http_get、tui、curses_demo、crash） |
 | 付いてくるアプリ（書き方の例） | `bin/`（ls、less、grep など） |
 | サービスの例 | `services/`（httpd、telnetd、sntp、wifid） |

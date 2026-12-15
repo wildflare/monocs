@@ -157,22 +157,6 @@ API(tcgetattr) API(tcsetattr) API(tcdrain) API(tcflush) API(tcflow) API(tcsendbr
 API(tcgetwinsize) API(tcsetwinsize) API(cfgetispeed) API(cfgetospeed) API(cfsetispeed) API(cfsetospeed)
 API(ioctl)
 
-// curses.h（os/curses/curses.c。ncurses 互換の小さなもの）
-API(stdscr) API(curscr) API(LINES) API(COLS) API(COLORS) API(COLOR_PAIRS) API(ESCDELAY)
-API(initscr) API(endwin) API(isendwin) API(def_prog_mode) API(reset_prog_mode) API(raw) API(noraw) API(cbreak) API(nocbreak) API(echo)
-API(noecho) API(nl) API(nonl) API(keypad) API(meta) API(intrflush) API(nodelay) API(wtimeout)
-API(notimeout) API(leaveok) API(scrollok) API(idlok) API(clearok) API(curs_set) API(set_escdelay)
-API(napms) API(beep) API(flash) API(has_colors) API(can_change_color) API(start_color)
-API(use_default_colors) API(assume_default_colors) API(init_pair) API(pair_content) API(wrefresh)
-API(wnoutrefresh) API(doupdate) API(redrawwin) API(wmove) API(waddch) API(waddnstr) API(waddstr)
-API(wprintw) API(vw_printw) API(printw) API(mvprintw) API(mvwprintw) API(wclrtoeol) API(wclrtobot)
-API(werase) API(wclear) API(whline) API(wvline) API(wborder) API(box) API(wattron) API(wattroff) API(wattrset)
-API(wattr_on) API(wattr_off) API(wattr_get) API(wattr_set) API(wcolor_set) API(wbkgdset) API(winch)
-API(getcurx) API(getcury) API(getmaxx) API(getmaxy) API(getbegx) API(getbegy) API(wgetch)
-API(wget_wch) API(ungetch) API(flushinp) API(define_key) API(key_defined) API(keyname) API(has_key)
-API(mousemask) API(mouseinterval) API(getmouse) API(ungetmouse) API(has_mouse) API(resizeterm)
-API(resize_term) API(is_term_resized)
-
 // setjmp.h、errno.h、assert.h
 API(setjmp) API(longjmp)
 API_TLS(errno)                          // コアごと（_Thread_local）
