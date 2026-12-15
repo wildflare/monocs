@@ -1376,6 +1376,12 @@ static void app_slow_log(const char *what, const char *path, const AppMark *a)
 }
 
 static int run_image(SlimccImage *img, const char *path, int argc, char **argv);
+static bool run_as_shell;   // 次の run_image はシェル（slimcc_run_as_shell_next）
+
+void slimcc_run_as_shell_next(void)
+{
+    run_as_shell = true;
+}
 static bool debug_next;     // 次の run_image をデバッガーで（run -d）
 
 // ---- つないだ結果の覚え（2026-11-20。vim の起動 2.1 秒のうち、キャッシュの確かめと読み込み 1.0 秒、つなぐ 0.9 秒、
@@ -1702,19 +1708,23 @@ int slimcc_run_program(const char *path, int argc, char **argv)
 // path が実行ファイルなら、それを動かす
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv)
 {
+    bool as_shell = run_as_shell;   // make --plan・コンパイルの間に動くものには付けない（run_image の直前に戻す）
+    run_as_shell = false;
     if (path && !src && slimcc_plan_hook)
         slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
-    if (path && !src && slimcc_is_executable(path))
+    if (path && !src && slimcc_is_executable(path)) {
+        run_as_shell = as_shell;
         return slimcc_run_program(path, argc, argv);
+    }
     AppMark start;
     app_mark(&start);
     bool debug = false;     // run -d（os/slimcc/debug.c）。コードに BRK を書くので、つないだ結果は覚えない
     for (int i = 0; flags && flags[i]; i++)
         if (!strcmp(flags[i], "-d"))
             debug = true;
-    // つないだ結果の覚え（外側のアプリのときだけ）
+    // つないだ結果の覚え（外側のアプリのときだけ。シェル /usr/bin/sh が動かすものは外側。os/kernel/app.c）
     char key[1024], root[512];
-    bool cacheable = !debug && !src && !app_is_running() && img_key(path, flags, key, sizeof key, root, sizeof root);
+    bool cacheable = !debug && !src && !app_user_running() && img_key(path, flags, key, sizeof key, root, sizeof root);
     SlimccImage *img = cacheable ? img_take(key) : nullptr;
     if (img) {
         snprintf(slow_phases, sizeof slow_phases, "reused the linked program; ");
@@ -1747,13 +1757,17 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
     slow_phases[0] = '\0';
     if (!img)
         return -1;
-    debug_next = debug && !app_is_running();
+    debug_next = debug && !app_user_running();
+    run_as_shell = as_shell;
     return run_image(img, path ? path : "-", argc, argv);
 }
 
 static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
 {
-    bool nested = app_is_running();
+    bool as_shell = run_as_shell;
+    run_as_shell = false;
+    bool nested = app_is_running();     // ほかのアプリ（シェルも）の中: ヒープ・端末の設定などを積む
+    bool user_outer = !app_user_running();  // 人から見て外側のアプリ（シェルが動かしたもの。perf・Wi-Fi など）
 
     app_main_t entry = (app_main_t)slimcc_symbol(img, "main");
     if (!entry) {
@@ -1792,7 +1806,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     // stdin は新しい。消さないと、前のアプリが読み残した文字が次のアプリの最初の文字になる）
     stdin->unget = 0;
     clearerr(stdin);
-    if (!malloc_app_begin()) {      // アプリの確保はアプリ用のヒープから（os/libc/malloc.c）
+    if (!malloc_app_begin(user_outer)) {      // アプリの確保はアプリ用のヒープから（os/libc/malloc.c）
         fprintf(stderr, "slimcc: too many nested programs\n");
         posix_app_end(&outer_posix);
         term_modes_base(outer_term);
@@ -1800,7 +1814,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         img_release(img);
         return -1;
     }
-    if (!nested) {
+    if (user_outer) {
         pmu_app_begin();    // perf の間なら、アプリの実行中だけを数える（os/kernel/pmu.c。外側のアプリだけ）
         wifi_offload_for_app(true); // アプリの間は Wi-Fi の受信をサービスのコアで（os/drivers/wifi.c）
     }
@@ -1820,6 +1834,8 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         const AppTls *outer_tls = apptls_cur;
         if (has_tls)
             apptls_enter(&tls_desc);    // TLS の変数を持たないアプリは、親のものを残す（その子が親の後ろに積むように）
+        if (as_shell)
+            app_call_shell_next();
         result = app_call(entry, argc, argv, &status);
         apptls_cur = outer_tls;
     }
@@ -1827,12 +1843,12 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         debug_session_end(status, result == APP_FAULTED);
     pthread_app_end(my_depth);  // このアプリのスレッドの記録を消す（コアは app_call が止めた）
     vfs_fd_console_restore(fdmap);
-    if (!nested) {
+    if (user_outer) {
         pmu_app_end();
         wifi_offload_for_app(false);
     }
     malloc_app_stop();
-    if (pmu_recording() && !nested)
+    if (pmu_recording() && user_outer)
         name_samples(img);
     // curses のアプリが endwin を呼ばずに終わった・止められたとき、端末のモードを始めのものに戻す（2026-12-15 まで
     // は Monocs の小さな curses がしていた）。止まった場所を出す前に（ncurses が ONLCR を外したままだと行が崩れる）
@@ -1879,7 +1895,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     // アプリが書いたものの SD カードへの書き出しは待たない（2026-12-03。Linux と同じ。最初の書き込みから約 1 秒で、
     // シェルが待つ間・ファイル操作のついでに書き出す: os/fs/diskio.c。確実に残したいアプリは fsync、人は sync）
     app_slow_log("end", path, &end);
-    if (!nested)
+    if (user_outer)
         klog_file_sync(true);   // アプリの例外などの記録を /var/log/dmesg に（os/kernel/klog_file.c）
     socket_close_owner(owner);  // ソケット（os/libc/socket.c）を先に（中の TCP・UDP のハンドルも閉じる）
     pipe_close_owner(owner);    // pipe（os/libc/pipe.c）

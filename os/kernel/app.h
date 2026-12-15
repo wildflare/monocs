@@ -18,6 +18,10 @@ typedef int (*app_main_t)(int argc, char **argv);
 enum app_result app_call(app_main_t entry, int argc, char **argv, int *status);
 
 bool app_is_running(void);
+// シェル（/usr/bin/sh）が動かしたプログラム（か、その中のもの）が動いているか。シェルそのものは数えない
+// （前のカーネルの中のシェルのときの app_is_running と同じ意味。2026-12-15）
+bool app_user_running(void);
+void app_call_shell_next(void);     // 次の app_call をシェルとして扱う
 void app_current_name(char *buf, size_t size);  // いちばん内側のアプリの名前（argv[0] の最後の部分。なければ ""）
 
 // 入れ子（アプリの中から system() で動かしたアプリ）: 動いているアプリの数と、いちばん内側のアプリの持ち主の番号

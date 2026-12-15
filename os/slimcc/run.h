@@ -7,6 +7,8 @@ int slimcc_run_program(const char *path, int argc, char **argv);
 // run: ソース（.c・フォルダ）か src（path は表示の名前）をその場でコンパイルして動かす（ファイルは作らない。
 // 2 回目からはコンパイルのキャッシュで速い）。flags は -std=・-D・-U・-I・-l・-f…。path が実行ファイルならそれを動かす
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv);
+// 次に動かすプログラムをシェルとして扱う（/usr/bin/sh。os/kernel/app.c の app_call_shell_next。2026-12-15）
+void slimcc_run_as_shell_next(void);
 
 // プログラム（実行ファイルか、ソースの .c・フォルダ）を読み込んで、OS の関数とつなぐ（実行はしない。サービスの
 // 読み込み、os/kernel/svc.c）。ソースはコンパイルする（キャッシュあり）。失敗したら NULL。解放は slimcc_free_image

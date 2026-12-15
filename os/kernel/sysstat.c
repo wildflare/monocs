@@ -25,7 +25,7 @@ void sysstat_get(MonocsSysStat *st)
     uint64_t freq = read_sysreg(cntfrq_el0);
     st->uptime_us = timer_now_us();
     // コア 0: アプリかシェル。眠っていた時間は cpu_idle が数える
-    st->core[0].state = app_is_running() ? MONOCS_CORE_APP : MONOCS_CORE_SHELL;
+    st->core[0].state = app_user_running() ? MONOCS_CORE_APP : MONOCS_CORE_SHELL;
     st->core[0].idle_us = timer_idle_us();
     app_current_name(st->app, sizeof st->app);
     for (int c = 0; c < MONOCS_STAT_CORES; c++)

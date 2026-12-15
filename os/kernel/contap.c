@@ -525,7 +525,7 @@ bool contap_hangup(void)
 // （最初の版は「次に聞かれた 1 回だけ」少なく答え、SIGWINCH を自分で受ける Telescope の画面が崩れた）
 void contap_set_size(int rows, int cols)
 {
-    bool fresh = rows > 1 && cols > 0 && atomic_exchange(&fresh_open, false) && app_is_running();
+    bool fresh = rows > 1 && cols > 0 && atomic_exchange(&fresh_open, false) && app_user_running();
     atomic_store(&real_rows, fresh ? rows : 0);     // 少なく見せている途中に大きさが変わったら、それに従う
     atomic_store(&real_cols, fresh ? cols : 0);
     if (fresh) {

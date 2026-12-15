@@ -33,6 +33,7 @@ struct app_ctx {
     struct app_ctx *outer;              // ひとつ外側のアプリ（system() を呼んだもの）
     char name[48];                      // argv[0] の最後の部分（top）
     char argv0[128];                    // argv[0] そのもの（error() の頭）
+    bool shell;                         // シェル（/usr/bin/sh。カーネルが起動の最後に動かしたもの。2026-12-15）
 };
 
 static struct app_ctx *volatile cur;    // いちばん内側の、動いているアプリ（なければ NULL）
@@ -41,6 +42,22 @@ static volatile bool interrupt_pending;
 static volatile enum app_result pending_reason = APP_INTERRUPTED;   // interrupt_pending の理由
 static volatile int pending_status;         // APP_EXITED・APP_FAULTED のときの終了の値
 static volatile bool pending_atexit;        // 止める前に atexit の関数を呼ぶ（スレッドの中の exit）
+static bool next_is_shell;                  // 次の app_call はシェル（app_call_shell_next）
+
+// シェル（2026-12-15。docs/simplify.md の 7.4）: カーネルが起動の最後に動かす /usr/bin/sh と、ssh の exec の行を
+// 動かす sh -c も 1 つのアプリだが、シェルが動かすプログラムを、前のカーネルの中のシェルのときの「外側のアプリ」と
+// 同じに扱う（つないだ結果の覚え、perf、Wi-Fi の受信、top・/.status の「アプリが動いているか」）。シェルがいちばん
+// 内側のときは「アプリは動いていない」。アプリの system() の sh -c は印を付けない（その子は入れ子のまま）
+bool app_user_running(void)
+{
+    struct app_ctx *c = cur;
+    return c && !c->shell;
+}
+
+void app_call_shell_next(void)
+{
+    next_is_shell = true;
+}
 
 // 今のアプリの argv[0]（アプリでなければ ""。glibc の program_invocation_name にあたる）
 const char *app_argv0(void)
@@ -109,6 +126,8 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
     c.exit_status = 0;
     c.atexit_count = 0;
     c.outer = cur;
+    c.shell = next_is_shell;
+    next_is_shell = false;
     c.name[0] = '\0';
     snprintf(c.argv0, sizeof c.argv0, "%s", argc > 0 && argv[0] ? argv[0] : "");
     if (argc > 0 && argv[0]) {
@@ -214,8 +233,8 @@ bool (*debug_intr_hook)(void);
 
 bool app_request_interrupt(void)
 {
-    if (!cur)
-        return false;
+    if (!cur || cur->shell)
+        return false;   // シェル（/usr/bin/sh）は止めない: シェルが Ctrl-C の数（uart_shell_interrupts）を見る
     bool (*dh)(void) = debug_intr_hook;
     if (!uart_interrupt_is_quit() && dh && dh())
         return true;

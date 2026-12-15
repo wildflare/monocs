@@ -4,7 +4,8 @@
 
 // アプリを始める: 以後の確保はアプリ用のヒープから（コア 0〜2、サービスを除く）。アプリの実行中に呼ぶと入れ子
 // （system() で動かす子のアプリ）: 外側のヒープを退避して、子の領域を作る。入れ子が深すぎれば false
-bool malloc_app_begin(void);
+// user_outer: 人から見て外側のアプリ（シェルが動かしたもの）。カーネル用のヒープの空きも使える（os/libc/malloc.c）
+bool malloc_app_begin(bool user_outer);
 void malloc_app_stop(void);     // アプリが終わった: 以後の確保はカーネル用から（アプリ用のものの解放は受け付ける）
 size_t malloc_app_discard(void);    // アプリ用のヒープを丸ごと捨てる（入れ子なら子の分だけ捨てて、外側に戻す）。free されなかった量（見出しを含む）
 

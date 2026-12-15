@@ -245,8 +245,19 @@ API_AS(monocs_console_generation, contap_generation)  // 開くたび・引き�
 API_AS(monocs_console_release, contap_release)        // 世代が今のものなら閉じる
 API_AS(monocs_console_idle_ms, contap_idle_ms)        // 最後の入力からのミリ秒（開いていなければ -1）
 API_AS(monocs_console_remote, contap_active)  // telnet・ssh でつないでいるか（httpd の /.status）
-API_AS(monocs_app_running, app_is_running)    // コア 0 でアプリが動いているか（httpd の /.status）
-API_AS(monocs_shell_status, shell_last_status) // シェルが最後に動かした行の終了の値（httpd の /.status）
+API_AS(monocs_app_running, app_user_running)  // コア 0 でアプリ（シェルを除く）が動いているか（httpd の /.status）
+API_AS(monocs_shell_status, kcmd_shell_status) // シェルが最後に動かした行の終了の値（httpd の /.status）
+// シェル（/usr/bin/sh）のための関数（2026-12-15。monocs_shell.h。約束の外。os/kernel/kcmd.c）
+API_AS(monocs_kcmd_list, kcmd_list)
+API_AS(monocs_kcmd_group, kcmd_group)
+API_AS(monocs_kcmd, kcmd_call)
+API_AS(monocs_run, kcmd_run_program)
+API_AS(monocs_shell_wait_input, kcmd_wait_input)
+API_AS(monocs_interrupt_count, uart_shell_interrupts)
+API_AS(monocs_timeout_push, kcmd_timeout_push)
+API_AS(monocs_timeout_pop, app_timeout_pop)
+API_AS(monocs_shell_set_status, kcmd_set_shell_status)
+API_AS(monocs_console_logout, contap_request_hangup)
 API_AS(monocs_klog_read, klog_read)           // カーネルの記録（dmesg。httpd の /.log。os/kernel/klog.c）
 API_AS(monocs_qpu_open, qpu_open)        // GPU の QPU（os/kernel/qpu.c。Zero 2 W のための関数、約束の外）
 API_AS(monocs_qpu_close, qpu_close)

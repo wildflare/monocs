@@ -736,7 +736,6 @@ typedef struct {
 #define M_QPARAM '\x0f'     // M_QPARAM 中身 M_CEND: "..." の中の ${...}
 #define M_ARITH  '\x10'     // M_ARITH 式 M_CEND: $((式))
 #define HEREDOC_MAX 8       // 1 行のヒアドキュメントの数
-static int shell_status;    // シェルが最後に動かした行の終了の値（httpd の /.status。nos.py cmd が返す）
 
 #define MAX_TOKENS  512
 // 1 つのコマンドの展開した語の数の上限（入れ物は要るだけ広げる。前は 256 で、`ls *.o` が 1,125 個で動かなかった。
@@ -4430,7 +4429,7 @@ int shell_system(const char *cmd)
 
 int shell_last_status(void)
 {
-    return shell_status;
+    return kcmd_shell_status();
 }
 
 // ssh の exec（`ssh monocs 'ls /'`。os/kernel/rexec.c）: プロンプトで入力を待つ間に、頼まれた行を動かす。
@@ -4448,7 +4447,7 @@ static void shell_rexec_poll(void)
     bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
     ShellSaved saved;
     shell_save(&saved, true, true);
-    int outer_last = last_status, outer_shell = shell_status;
+    int outer_last = last_status, outer_shell = kcmd_shell_status();
     last_status = 0;
     int st = 1;
     if (console_redirect_push()) {
@@ -4468,7 +4467,7 @@ static void shell_rexec_poll(void)
     if (have_cwd)
         chdir(cwd);
     last_status = outer_last;
-    shell_status = outer_shell;
+    kcmd_set_shell_status(outer_shell);
     rexec_done(st < 0 ? 1 : st);
     line_edit_set_idle(shell_rexec_poll);
 }
@@ -4616,7 +4615,8 @@ static void write_os_release(void)
             }
             if (m == LINE_EDIT_EOF) {
                 fprintf(stderr, "syntax error: unexpected end of file\n");
-                last_status = shell_status = 2;
+                last_status = 2;
+                kcmd_set_shell_status(2);
                 text[0] = '\0';
                 break;
             }
@@ -4631,7 +4631,7 @@ static void write_os_release(void)
         }
         if (text[0]) {
             line_edit_set_idle(nullptr);
-            shell_status = run_line(text);
+            kcmd_set_shell_status(run_line(text));
             line_edit_set_idle(shell_rexec_poll);
         }
     }

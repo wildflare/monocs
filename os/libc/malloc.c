@@ -104,6 +104,11 @@ static struct {
     int kernel_depth;
 } saved[APP_NEST_MAX];
 static int nest;
+// 人から見て外側のアプリの入れ子の段（2026-12-15）: シェル /usr/bin/sh が動かすプログラムは、シェルの中の入れ子
+// だが、前の外側のアプリと同じく、始めにカーネル用の終わりの空きを返し（trim_kernel）、足りなければカーネル用の
+// 空きからも取る（alloc_any の F_APP。終わったら解放する）。シェル（とその外）は取らない（-1）。そういうアプリは
+// 同時に 1 つだけ（その外はシェルだけなので）
+static int user_nest;
 static size_t last_app_arena, last_app_leaked;  // 最後に捨てたアプリ用のヒープの大きさと、free されなかった量
 static _Thread_local int kernel_depth;      // このコアの malloc_kernel_begin の深さ
 
@@ -357,7 +362,7 @@ static void free_locked(heap_t *h, void *p)
 static void *alloc_any(heap_t *h, size_t n)
 {
     void *p = alloc_locked(h, n);
-    if (!p && h == &aheap && nest == 0) {   // 入れ子の子は取らない（F_APP は外側のアプリの終わりにまとめて解放する）
+    if (!p && h == &aheap && nest == user_nest) {   // 入れ子の子は取らない（F_APP は外側のアプリの終わりにまとめて解放する）
         p = alloc_locked(&kheap, n);
         if (p)
             from_payload(p)->size |= F_APP;
@@ -607,7 +612,7 @@ static void trim_kernel(void)
     sbrk(-(ptrdiff_t)(brk - new_brk));
 }
 
-bool malloc_app_begin(void)
+bool malloc_app_begin(bool user_outer)
 {
     lock();
     if (app_on || nest > 0) {
@@ -625,9 +630,12 @@ bool malloc_app_begin(void)
         saved[nest].kernel_depth = kernel_depth;
         nest++;
         aheap = (heap_t){.app = true};
+        if (user_outer)
+            trim_kernel();
     } else {
         trim_kernel();
     }
+    user_nest = user_outer ? nest : -1;
     kernel_depth = 0;
     app_on = true;
     unlock();
@@ -647,7 +655,7 @@ size_t malloc_app_discard(void)
     lock();
     // カーネル用のヒープに取ったアプリのもの（F_APP）で、まだ解放されていないもの
     size_t in_kernel = 0;
-    for (block_t *b = kheap.first; b && bsize(b); ) {
+    for (block_t *b = nest == user_nest ? kheap.first : nullptr; b && bsize(b); ) {
         block_t *next = next_phys(b);
         if ((b->size & (F_APP | F_FREE)) == F_APP) {
             // 解放すると前後の空きとつながる。次に調べるのは、つながったブロックのすぐ後
@@ -658,8 +666,6 @@ size_t malloc_app_discard(void)
         }
         b = next;
     }
-    if (nest > 0)
-        in_kernel = 0;  // 子の間は F_APP を作らない（alloc_any）。上の掃除は外側のアプリの終わりにだけ意味がある
     size_t leaked = aheap.in_use + in_kernel;
     last_app_arena = aheap.arena + in_kernel;
     last_app_leaked = leaked;
