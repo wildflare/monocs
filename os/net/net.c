@@ -112,8 +112,20 @@ static void loop_poll(void)
                     lo_rx++;
                     lo_rx_bytes += q->tot_len;
                     q->if_idx = netif_get_index(n);
+                    // lo（127.0.0.1/8）は、Linux と同じく 127.0.0.0/8 のどのアドレスあても受け取る。lwIP は口の
+                    // アドレスあてしか受け取らないので、渡す間だけ口のアドレスをあて先にする（lwIP は無改造。
+                    // netif_set_ipaddr は、そのアドレスの接続を閉じる知らせを出すので使わない）
+                    ip4_addr_t *own = (ip4_addr_t *)netif_ip_addr4(n);
+                    ip4_addr_t saved = *own;
+                    const struct ip_hdr *h = q->len >= sizeof(struct ip_hdr) ? q->payload : nullptr;
+                    bool other127 = h && IPH_V(h) == 4 && ip4_addr_isloopback(&saved) &&
+                                    ip4_addr_isloopback(&h->dest) && !ip4_addr_eq(&h->dest, &saved);
+                    if (other127)
+                        ip4_addr_copy(*own, h->dest);
                     if (ip_input(q, n) != ERR_OK)
                         pbuf_free(q);
+                    if (other127)
+                        *own = saved;
                 }
                 q = next;
             }

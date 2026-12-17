@@ -204,6 +204,57 @@ int main(void)
     printf("closed after dup %zd\n", recv(s, msg, sizeof msg, 0));
     close(s);
     close(ls);
+    // 127.0.0.1 以外の 127.0.0.0/8（2026-12-18。Linux と同じく、どのアドレスあても lo が受け取る）
+    {
+        int ls = listener("127.0.0.2");     // 127.0.0.2 に bind
+        int c = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in a = addr_of("127.0.0.2", PORT);
+        int r = connect(c, (struct sockaddr *)&a, sizeof a);
+        int s2 = accept(ls, NULL, NULL);
+        printf("127.0.0.2 connect %d accept %s\n", r, s2 >= 0 ? "ok" : "failed");
+        show_name("127.0.0.2 server local", s2, false);
+        show_name("127.0.0.2 client peer", c, true);
+        write(c, "hi2", 3);
+        char b[8] = {0};
+        read(s2, b, sizeof b - 1);
+        printf("127.0.0.2 got %s\n", b);
+        close(c);
+        close(s2);
+        close(ls);
+        // INADDR_ANY で待ち、127.1.2.3 につなぐ
+        ls = listener("0.0.0.0");
+        c = socket(AF_INET, SOCK_STREAM, 0);
+        a = addr_of("127.1.2.3", PORT);
+        r = connect(c, (struct sockaddr *)&a, sizeof a);
+        s2 = accept(ls, NULL, NULL);
+        printf("127.1.2.3 connect %d accept %s\n", r, s2 >= 0 ? "ok" : "failed");
+        show_name("127.1.2.3 server local", s2, false);
+        close(c);
+        close(s2);
+        close(ls);
+        // 127.0.0.2 で待つものに 127.0.0.1 からはつながらない
+        ls = listener("127.0.0.2");
+        c = socket(AF_INET, SOCK_STREAM, 0);
+        a = addr_of("127.0.0.1", PORT);
+        r = connect(c, (struct sockaddr *)&a, sizeof a);
+        printf("127.0.0.1 to a 127.0.0.2 listener: %d %s\n", r, r ? ename(errno) : "");
+        close(c);
+        close(ls);
+        // UDP
+        int u1 = socket(AF_INET, SOCK_DGRAM, 0), u2 = socket(AF_INET, SOCK_DGRAM, 0);
+        a = addr_of("127.0.0.9", PORT);
+        bind(u1, (struct sockaddr *)&a, sizeof a);
+        sendto(u2, "udp9", 4, 0, (struct sockaddr *)&a, sizeof a);
+        struct sockaddr_in from;
+        socklen_t fl = sizeof from;
+        memset(b, 0, sizeof b);
+        ssize_t n = recvfrom(u1, b, sizeof b - 1, 0, (struct sockaddr *)&from, &fl);
+        char ip[16];
+        inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+        printf("127.0.0.9 udp %zd %s from %s\n", n, b, ip);
+        close(u1);
+        close(u2);
+    }
     printf("done\n");
     return 0;
 }
