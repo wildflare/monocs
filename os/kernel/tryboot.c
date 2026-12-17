@@ -18,11 +18,9 @@
 
 #include <stdatomic.h>
 #include <string.h>
+#include "../board.h"
 #include "tryboot.h"
 #include "klog.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
-#include "../drivers/mailbox.h"
 #include "../drivers/timer.h"
 #include "watchdog.h"
 
@@ -35,7 +33,7 @@ static uint64_t start_us;
 
 void tryboot_init(void)
 {
-    mailbox_get_cmdline(cmdline, sizeof cmdline);
+    board_cmdline(cmdline, sizeof cmdline);
     if (!strstr(cmdline, "monocs.tryboot"))
         return;
     start_us = timer_now_us();

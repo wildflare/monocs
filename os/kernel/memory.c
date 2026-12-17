@@ -5,9 +5,9 @@
 
 #include <errno.h>
 #include <unistd.h>
+#include "../board.h"
 #include "memory.h"
 #include "mmu.h"
-#include "../drivers/mailbox.h"
 #include "klog.h"
 #include "../drivers/timer.h"
 #include "../libc/heap.h"
@@ -23,9 +23,9 @@ static uintptr_t app_top, app_low;  // アプリ用のヒープ [app_low, app_to
 
 void memory_init(void)
 {
-    uint32_t base, size;
+    uint64_t base, size;
 
-    if (!mailbox_get_arm_memory(&base, &size)) {
+    if (!board_ram(&base, &size)) {
         uart_puts("memory: mailbox failed, system halted\n");
         uart_flush(); // 止まる前に、送信バッファの表示を送り切る
         for (;;)
@@ -33,8 +33,8 @@ void memory_init(void)
     }
     // QEMU は RAM が 1GB あるので、MMU でマップした範囲に収める
     heap_end = (uintptr_t)base + size;
-    if (heap_end > MMU_RAM_END)
-        heap_end = MMU_RAM_END;
+    if (heap_end > BOARD_RAM_END)
+        heap_end = BOARD_RAM_END;
     heap_brk = (uintptr_t)__heap_start;
     app_top = app_low = heap_end & ~(uintptr_t)0xFFF;
 }

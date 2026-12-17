@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../board.h"
 #include "klog.h"
 #include "../net/udp_api.h"
 #include "svc.h"
@@ -37,8 +38,6 @@
 #include "smp.h"
 #include "contap.h"
 #include "../drivers/timer.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
 #include "exception.h"
 #include "ksym.h"
 #include "lock.h"
@@ -137,7 +136,7 @@ void svc_tick(void)
         return;     // ロックの中の時間は数えない（外したときに時計が進められる）
     uint64_t limit = (uint64_t)SVC_LIMIT_SEC * cpu_counter_hz();
     if (cpu_counter() - guard_since >= limit)
-        mmio_write32(CORE0_MBOX0_SET + 16 * SVC_CORE, SVC_STUCK_MBOX_BIT);
+        board_ipi_send(SVC_CORE, SVC_STUCK_MBOX_BIT);
 }
 
 // サービス i の関数を呼ぶ（kind 0: start、1: poll、2: stop）。止めたときは svcs[i].failed に理由を入れて -1

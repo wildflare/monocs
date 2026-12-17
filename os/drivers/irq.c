@@ -22,7 +22,7 @@ void irq_init(void)
     mmio_write32(CORE0_TIMER_IRQCNTL, TIMER_CNTPNSIRQ);
     // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。irq_wake_core0）
     mmio_write32(CORE0_MBOX_IRQCNTL, 1);
-    pmu_init();     // 性能カウンタのあふれを、各コアの IRQ に
+    mmio_write32(LOCAL_PM_ROUTING_SET, 0xF);    // 性能カウンタ（PMU）のあふれを、各コアの IRQ に
 }
 
 // ほかのコアから、コア 0 を起こす（2026-12-03）。コア 0 は待つ間 wfi で眠り、割り込みでしか起きない（sev では

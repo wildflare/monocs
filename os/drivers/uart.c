@@ -235,6 +235,12 @@ void uart_enable_irq(void)
 }
 
 // バッファの中身をすべて FIFO に移し、送り終わるまで待つ（止まる前の表示などで使う）
+void uart_wait_sent(void)
+{
+    while (mmio_read32(UART0_FR) & (1U << 3))  // FR の BUSY
+        ;
+}
+
 void uart_flush(void)
 {
     if (!tx_buffered)

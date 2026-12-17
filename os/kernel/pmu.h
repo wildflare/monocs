@@ -61,4 +61,3 @@ PmuSample *pmu_samples_mut(int *n);
 // 割り込みで止まった番地と、そのときの x29（フレームポインタ）・x30（pmu_handle_irq の前に）
 void pmu_set_irq_frame(uint64_t elr, uint64_t fp, uint64_t lr);
 void pmu_handle_irq(void);
-void pmu_init(void);

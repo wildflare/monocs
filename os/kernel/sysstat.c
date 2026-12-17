@@ -1,13 +1,13 @@
 // システムの様子をまとめて返す（OS API の monocs_sysstat。/bin/top が使う）
 #include <stdio.h>
 #include <string.h>
+#include "../board.h"
 #include "../api/include/monocs_sysstat.h"
 #include "app.h"
 #include "smp.h"
 #include "svc.h"
 #include "memory.h"
 #include "../drivers/timer.h"
-#include "../drivers/mailbox.h"
 #include "../fs/vfs.h"
 #include "../libc/heap.h"
 #include "../arch/aarch64/cpu.h"
@@ -56,11 +56,5 @@ void sysstat_get(MonocsSysStat *st)
         }
     }
     st->svc_sleeps = svc_sleeps();
-    uint32_t v;
-    if (mailbox_get_value(MBOX_TAG_GET_TEMPERATURE, 0, &v))
-        st->temp_mc = (int32_t)v;
-    if (mailbox_get_value(MBOX_TAG_GET_CLOCK_RATE_MEASURED, MBOX_CLOCK_ARM, &v))
-        st->arm_hz = v;
-    if (mailbox_get_value(MBOX_TAG_GET_THROTTLED, 0, &v))
-        st->throttled = v;
+    board_sensors(&st->temp_mc, &st->arm_hz, &st->throttled);
 }

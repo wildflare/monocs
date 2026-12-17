@@ -1,6 +1,7 @@
 // 例外の振り分けと、同期例外の表示
 // 出典: ARM DDI 0487 D13.2.37（ESR_EL1）
 
+#include "../board.h"
 #include "../slimcc/run.h"
 #include "klog.h"
 #include <stddef.h>
@@ -16,8 +17,6 @@
 #include "smp.h"
 #include "sysreg.h"
 #include "../drivers/irq.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
 #include "../drivers/uart.h"
 #include "fault.h"
 

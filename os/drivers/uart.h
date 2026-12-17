@@ -13,6 +13,7 @@ void uart_enable_irq(void);
 void uart_handle_irq(void);
 // 送信バッファの中身をすべて送る（止まる前の表示などで使う）
 void uart_flush(void);
+void uart_wait_sent(void);   // FIFO の中身も線の上を送り終わるまで待つ（リセットの前）
 char uart_getc(void);
 // 最大 n バイトを受信する。timeout_us の間なにも届かなければ、それまでの分を返す
 size_t uart_read(void *buf, size_t n, uint64_t timeout_us);

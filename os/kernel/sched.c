@@ -14,6 +14,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../board.h"
 #include "sched.h"
 #include "smp.h"
 #include "lock.h"
@@ -22,8 +23,6 @@
 #include "apptls.h"
 #include "mmu.h"
 #include "exception.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
 
 #define SLICE_HZ        100         // 時間で交代する間隔（10ms）
 #define REDZONE         (72 * 1024) // スタックの下の余り（vectors.S のスタックのあふれの確かめ: 基準から 72KB）
@@ -86,7 +85,7 @@ static void kick(int core)
     if (core == cpu_id())
         timer_set(rq[core].n >= 2);
     else
-        mmio_write32(CORE0_MBOX0_SET + 16 * core, SCHED_MBOX_BIT);
+        board_ipi_send(core, SCHED_MBOX_BIT);
 }
 
 // ---- 最初のスレッド（コアのスタック）----

@@ -11,6 +11,7 @@
 // CPUECTLR_EL1.SMPEN に頼る。
 
 #include <setjmp.h>
+#include "../board.h"
 #include "klog.h"
 #include "smp.h"
 #include "pmu.h"
@@ -24,12 +25,9 @@
 #include "apptls.h"
 #include "svc.h"
 #include "sched.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
 
-#define SPIN_TABLE 0xD8
 
 enum { CORE_OFFLINE, CORE_IDLE, CORE_RUNNING, CORE_DONE, CORE_FAILED };
 
@@ -94,10 +92,7 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
     exception_init();
     mmu_enable();
     tls_init(core);
-    // このコアのメールボックス 0 の割り込みを許可する（中断の知らせ）
-    mmio_write32(CORE0_MBOX_IRQCNTL + 4 * core, 1);
-    // このコアのタイマー（CNTPNS）の割り込みも、このコアに（スレッドを時間で交代するとき。os/kernel/sched.c）
-    mmio_write32(CORE0_TIMER_IRQCNTL + 4 * core, 1U << 1);
+    board_core_irq_init((int)core);     // 中断の知らせと、このコアのタイマー（os/kernel/sched.c）の割り込み
     cores[core].state = CORE_IDLE;
     sev();
 
@@ -128,17 +123,7 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
 
 void smp_init(void)
 {
-    // スピンテーブルに飛び先を書き、キャッシュから書き戻す（待っているコアはキャッシュを使っていない）
-    mmu_map_page0(true);
-    for (int core = 1; core < SMP_MAX_CORES; core++) {
-        // 小さな固定の番地なので、コンパイラの範囲検査を避けて str で書く
-        uintptr_t slot = SPIN_TABLE + 8 * core;
-        __asm__ volatile("str %0, [%1]\n\tdc civac, %1"
-                         :: "r"((uintptr_t)secondary_entry), "r"(slot) : "memory");
-    }
-    dsb_sy();
-    mmu_map_page0(false);
-    sev();
+    board_cores_release(secondary_entry);   // os/board/rpi3/cores.c
 
     // 起きるのを待つ（最大 1 秒）
     uint64_t start = timer_now_us();
@@ -235,7 +220,7 @@ void smp_abort_level(int min_level)
             continue;
         cores[core].abort = true;
         dmb();
-        mmio_write32(CORE0_MBOX0_SET + 16 * core, 1);
+        board_ipi_send(core, 1);
     }
     for (int core = 1; core < SMP_MAX_CORES; core++) {
         if (!mine(core, min_level))
@@ -278,16 +263,15 @@ static int abort_result[SMP_MAX_CORES];
 void smp_handle_irq(uint64_t *elr)
 {
     int core = cpu_id();
-    uint32_t src = mmio_read32(CORE0_IRQ_SOURCE + 4 * core);
-    if (src & IRQ_SOURCE_PMU) {
+    unsigned src = board_core_irq_source(core);
+    if (src & BOARD_IRQ_PMU) {
         // elr は例外のフレームの中を指す（exception.c の smp_handle_irq(&frame->elr)）
         const struct trap_frame *f = (const struct trap_frame *)((const char *)elr - offsetof(struct trap_frame, elr));
         pmu_set_irq_frame(*elr, f->x[29], f->x[30]);
         pmu_handle_irq();
     }
-    if (src & IRQ_SOURCE_MBOX0) {
-        uint32_t bits = mmio_read32(CORE0_MBOX0_CLR + 16 * core);
-        mmio_write32(CORE0_MBOX0_CLR + 16 * core, 0xFFFFFFFF);
+    if (src & BOARD_IRQ_IPI) {
+        uint32_t bits = board_ipi_take(core);
         // 長く戻らないサービス（os/kernel/svc.c）。ロックを持っている間は、次の知らせまで後回し
         if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, 2))
             return;
@@ -300,7 +284,7 @@ void smp_handle_irq(uint64_t *elr)
         if (bits & SCHED_MBOX_BIT)
             sched_handle_irq(core, false, true);
     }
-    if (src & (1U << 1)) {      // CNTPNS: スレッドを時間で交代（os/kernel/sched.c）
+    if (src & BOARD_IRQ_TIMER) {    // このコアのタイマー: スレッドを時間で交代（os/kernel/sched.c）
         if (cores[core].abort && cores[core].state == CORE_RUNNING)
             write_sysreg(cntp_ctl_el0, 0);
         else

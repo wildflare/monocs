@@ -5,17 +5,16 @@
 // 数えるのは、コア 0 と、数えている間に始まったコア 1〜3 の仕事（アプリの monocs_core_start など）。
 // コア 3 のサービスは数えない（数え始める前から動いているので）。
 // イベントカウンタは 32 ビットなので、1GHz では数秒であふれる。あふれたら PMU の割り込み（ARM ローカル周辺の
-// 要因 9。pmu_init でそのコアの IRQ に配る）で上位を数える。サイクルカウンタは 64 ビット（PMCR_EL0.LC）。
+// 要因 9。os/drivers/irq.c の irq_init でそのコアの IRQ に配る）で上位を数える。サイクルカウンタは 64 ビット（PMCR_EL0.LC）。
 // OS とアプリは同じ EL1 で動くので、カーネル（割り込みなど）の分も入る。wfi で眠っている間は数えない。
 
 #include <stdatomic.h>
 #include <string.h>
+#include "../board.h"
 #include "pmu.h"
 #include "smp.h"
 #include "mmu.h"
 #include "sysreg.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
 #include "../drivers/timer.h"
 
 #define PMCR_E          (1UL << 0)  // 数える
@@ -152,12 +151,6 @@ static uint64_t irq_save(void)
 static void irq_restore(uint64_t daif)
 {
     write_sysreg(daif, daif);
-}
-
-void pmu_init(void)
-{
-    // 各コアの PMU の割り込みを、そのコアの IRQ に配る
-    mmio_write32(LOCAL_PM_ROUTING_SET, 0xF);
 }
 
 void pmu_set_irq_frame(uint64_t elr, uint64_t fp, uint64_t lr)
