@@ -18,6 +18,7 @@
 # 14. _Complex（tools/test/complex/run.sh: 演算・* / の結果・呼び合い・<complex.h> が Linux と同じ）
 # 15. 本物の curl（tools/test/curl/run.sh hw: https・TLS 1.2 と 1.3・証明書の誤りを断る・libcurl。インターネットへ出る）
 # 16. ssh の exec（ssh HOST コマンド）の標準入力を poll・select で待つ（tools/test/sshexec/run.sh。Wi-Fi のときだけ）
+# 17. iconv（tools/test/iconv/ictest.c が Linux と同じ）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -147,5 +148,12 @@ sh "$R/tools/test/complex/run.sh" hw || fail=1
 sh "$R/tools/test/curl/run.sh" hw || fail=1
 # 16. ssh の exec の標準入力の poll・select（NOS_HOST のときだけ）
 if [ -n "$NOS_HOST" ]; then sh "$R/tools/test/sshexec/run.sh" || fail=1; fi
+# 17. iconv
+gcc -O1 -o "$T/ictest" "$R/tools/test/iconv/ictest.c"
+"$T/ictest" > "$T/ic_linux.txt"
+$N push "$R/tools/test/iconv/ictest.c" /tmp/ictest.c > /dev/null || { echo "push failed"; fail=1; }
+$N --timeout 300 cmd 'run /tmp/ictest.c' | tr -d '\r' > "$T/ic_out.txt"
+if diff "$T/ic_linux.txt" "$T/ic_out.txt" > "$T/d"; then echo "iconv: ok ($(wc -l < "$T/ic_out.txt") 行が Linux と同じ)"
+else echo "iconv: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

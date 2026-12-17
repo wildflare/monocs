@@ -271,12 +271,13 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
   - パターン: `fnmatch`、`glob` `globfree`（Linux と同じ形の `glob.h`。結果は glibc と同じ）、`regcomp` `regexec` `regerror` `regfree`（POSIX の BRE・ERE）
   - ワイド文字: `wcslen` などの文字列の関数、`wcsto*`、`wmem*`、`swprintf` `swscanf`、`fgetwc` `fputws` などの入出力（ファイルの中は UTF-8。glibc と違い、同じストリームに printf と fputws を混ぜてもよい）、`isw*` `towupper` `towlower`（glibc の C.UTF-8 と同じ表。日本語・ラテン文字なども）、`wcswidth`
   - printf の `%ls`・`%lc`（2026-11-14 から）: Linux と同じく、ロケールが UTF-8 のときだけ日本語などを UTF-8 で出す（「C」のロケールでは ASCII だけ）。アプリは Linux と同じく「C」で始まり、`setlocale(LC_ALL, "")` で環境変数 `LC_ALL`・`LC_CTYPE`・`LANG` の順に選ぶ。Monocs の既定は `LANG=C.UTF-8`。`mbrtowc`・`wcrtomb`・`fputws` などはロケールを見ず、いつも UTF-8
+  - 文字コードの変換 `iconv_open` `iconv` `iconv_close`（2026-12-18）: UTF-8・UTF-16・UTF-32・UCS-2・UCS-4・WCHAR_T、ASCII、ISO-8859-1〜16、CP1250〜1254・1256・1257、KOI8-R・U、IBM437・850・866、SJIS（Shift_JIS）・CP932（Windows-31J）・EUC-JP・ISO-2022-JP。名前と別名（`utf8`・`SHIFT_JIS`・`latin1` など）、誤りのときの位置と errno、BOM、`//IGNORE` は glibc と同じ（すべての文字で比べた: `sh tools/libc/test_iconv.sh`）。違うところ: `//TRANSLIT` は書けない文字を `?` にするだけ（glibc は「€」を「EUR」になど）。中国語・韓国語の符号、CP1255・CP1258、UTF-7 はない
   - 動きは Linux（glibc）と比べてある: `sh tools/test/linuxapi.sh`
 - **curses**（`-lncursesw`。8.4）、**Monocs 独自**（`monocs.h`。下の 5.3）
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、`fork` `exec*`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv`、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`（形だけ。→ 5.1）、IPv6・名前を付けた Unix ドメインのソケット（→ 11.1）。
+`ualarm`、`fork` `exec*`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`（形だけ。→ 5.1）、IPv6・名前を付けた Unix ドメインのソケット（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 

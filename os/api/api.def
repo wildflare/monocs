@@ -292,3 +292,4 @@ API_AS(verr, app_verr) API_AS(verrx, app_verrx) API_AS(vwarn, app_vwarn) API_AS(
 API_AS(error, app_error) API_AS(error_at_line, app_error_at_line) API_EXT(error_print_progname) API_EXT(error_message_count) API_EXT(error_one_per_line)
 API_EXT(rawmemchr) API_EXT(mempcpy) API_AS(nl_langinfo, app_nl_langinfo) API(timespec_get) API(fpathconf) API(times)
 API_EXT(getpwent) API_EXT(setpwent) API_EXT(endpwent) API(execl) API(execlp) API(execle) API(__argv)
+API(iconv_open) API(iconv) API(iconv_close)
