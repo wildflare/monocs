@@ -1000,6 +1000,7 @@ static void ir_collect_vars(Scope *sc, IrSet *pinned) {
 static IrInst *ir_expr(Node *node);
 static void ir_stmt(Node *node);
 static void ir_cond(Node *node, IrBlock *t, IrBlock *f);
+static IrInst *ir_range_check(Node *node);
 
 static IrInst *ir_sym_addr(Obj *var) {
   if (var->kind == OBJ_TLS) {
@@ -1982,8 +1983,10 @@ static IrInst *ir_expr(Node *node) {
     return in;
   }
   case ND_LOGAND:
-  case ND_LOGOR:
-    return ir_cond_value(node);
+  case ND_LOGOR: {
+    IrInst *rc = ir_range_check(node);
+    return rc ? rc : ir_cond_value(node);
+  }
   case ND_COND: {
     if (node->ty->kind != TY_VOID && !ir_value_ty(node->ty) && !ir_struct_ty(node->ty))
       ir_unsupported();
@@ -2060,10 +2063,110 @@ static IrInst *ir_expr(Node *node) {
 }
 
 // 条件分岐（比較・論理演算は、値を作らずに分岐にする）
+// 範囲の確かめ（2026-12-18）: x >= A && x <= B を (unsigned)(x - A) <= B - A の 1 回の比べに（x < A || x > B は
+// その否定）。x は同じ式（変数・メンバー・volatile でない *p と、それらの型の変換）で、x を 1 回だけ計算する（副作用が
+// ないので、2 回が 1 回になっても同じ）。GCC と同じ。文字の分類（c >= 'a' && c <= 'z'）でよく出る
+static bool ir_same_pure(Node *a, Node *b) {
+  if (!a || !b || a->kind != b->kind || !a->ty || !b->ty || (a->ty->qual & (Q_VOLATILE | Q_ATOMIC)))
+    return false;
+  switch (a->kind) {
+  case ND_VAR:
+    return a->m.var == b->m.var;
+  case ND_CAST:
+    return a->ty->kind == b->ty->kind && a->ty->size == b->ty->size &&
+           ir_is_signed(a->ty) == ir_is_signed(b->ty) && ir_same_pure(a->m.lhs, b->m.lhs);
+  case ND_DEREF:
+    return ir_same_pure(a->m.lhs, b->m.lhs);
+  case ND_MEMBER:
+    return a->m.member == b->m.member && !a->m.member->is_bitfield && ir_same_pure(a->m.lhs, b->m.lhs);
+  default:
+    return false;
+  }
+}
+
+// 比べ c を x と境界に分ける。下の境界なら *lo、上の境界なら *hi（どちらも含む）。分けられなければ false
+static bool ir_bound(Node *c, Node **x, int64_t *k, bool *is_lo) {
+  NodeKind kind = c->kind;
+  if (kind != ND_LT && kind != ND_LE && kind != ND_GT && kind != ND_GE)
+    return false;
+  Node *l = c->m.lhs, *r = c->m.rhs;
+  if (!l->ty || !ir_scalar_ty(l->ty) || ir_fp_ty(l->ty) || l->ty->kind == TY_PTR || l->ty->size < 4)
+    return false;
+  int64_t v;
+  bool swap = false;
+  if (is_const_expr(r, &v)) {
+    *x = l;
+  } else if (is_const_expr(l, &v)) {
+    *x = r;
+    swap = true;
+  } else {
+    return false;
+  }
+  if (swap)   // K op x を x op' K に
+    kind = kind == ND_LT ? ND_GT : kind == ND_LE ? ND_GE : kind == ND_GT ? ND_LT : ND_LE;
+  bool sign = ir_is_signed(l->ty);
+  int bits = l->ty->size * 8;
+  // 型の範囲の端（+1・-1 であふれないか）
+  int64_t smin = bits == 64 ? INT64_MIN : -((int64_t)1 << (bits - 1));
+  int64_t smax = bits == 64 ? INT64_MAX : ((int64_t)1 << (bits - 1)) - 1;
+  uint64_t umax = bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+  if (!sign)
+    v = (int64_t)((uint64_t)v & umax);
+  switch (kind) {
+  case ND_LE: *is_lo = false; *k = v; return true;
+  case ND_GE: *is_lo = true; *k = v; return true;
+  case ND_LT:
+    if (sign ? v == smin : (uint64_t)v == 0)
+      return false;
+    *is_lo = false; *k = v - 1; return true;
+  default:    // ND_GT
+    if (sign ? v == smax : (uint64_t)v == umax)
+      return false;
+    *is_lo = true; *k = v + 1; return true;
+  }
+}
+
+// node が x の範囲の確かめなら、その比べ（真で範囲の中。negate なら範囲の外）を作る。でなければ NULL
+static IrInst *ir_range_check(Node *node) {
+  bool negate = node->kind == ND_LOGOR;
+  if (node->kind != ND_LOGAND && !negate)
+    return NULL;
+  Node *x1, *x2;
+  int64_t k1, k2;
+  bool lo1, lo2;
+  if (!ir_bound(node->m.lhs, &x1, &k1, &lo1) || !ir_bound(node->m.rhs, &x2, &k2, &lo2) || lo1 == lo2)
+    return NULL;
+  if (!ir_same_pure(x1, x2) || x1->ty->size != x2->ty->size || ir_is_signed(x1->ty) != ir_is_signed(x2->ty))
+    return NULL;
+  // && は lo <= x <= hi。|| は x < A || x > B（= x <= A - 1 と x >= B + 1）なので、外の範囲を中の範囲に直す
+  int64_t lo = lo1 ? k1 : k2, hi = lo1 ? k2 : k1;
+  bool sign = ir_is_signed(x1->ty);
+  if (negate) {
+    // x <= hi || x >= lo（hi < lo）の外は [hi + 1, lo - 1]。hi + 1・lo - 1 は ir_bound の確かめで型の範囲の中
+    int64_t a = hi + 1, b = lo - 1;
+    lo = a;
+    hi = b;
+  }
+  if (sign ? lo > hi : (uint64_t)lo > (uint64_t)hi)
+    return NULL;     // 空の範囲（まれ。今までの形に任せる）
+  Type *ut = x1->ty->size == 8 ? ty_ulong : ty_uint;
+  IrInst *v = ir_expr(x1);
+  IrInst *d = ir_binary(ND_SUB, v, ir_const(lo), ut, ut);
+  int64_t span = (int64_t)((uint64_t)hi - (uint64_t)lo);
+  if (ut->size == 4)
+    span = (int64_t)(uint32_t)span;
+  return ir_binary(negate ? ND_GT : ND_LE, d, ir_const(span), ut, ty_int);
+}
+
 static void ir_cond(Node *node, IrBlock *t, IrBlock *f) {
   int64_t val;
   if (is_const_expr(node, &val)) {
     ir_jump(val ? t : f); // 通らない側は到達しないので出力されない
+    return;
+  }
+  IrInst *rc = ir_range_check(node);
+  if (rc) {
+    ir_branch(rc, t, f);
     return;
   }
   switch (node->kind) {

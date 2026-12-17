@@ -1064,10 +1064,11 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
       bool logic = in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
       E3(names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
     } else if (in->bshift) {
-      if (w)
-        internal_error();   // ir_fold_shifted は x の形の命令だけにまとめる
       static const char *const sh[] = {"", "lsl", "lsr", "asr"};
-      E4(names[in->op], d, a, ir_srcA(in->b, aX(17)), aShift(sh[in->bshift >> 6], in->bshift & 63));
+      if (w && (in->bshift & 63) >= 32)
+        internal_error();   // ir_fold_shifted は w の形には 32 未満だけ
+      AOp b = ir_srcA(in->b, aX(17));
+      E4(names[in->op], d, a, w ? aWof(b) : b, aShift(sh[in->bshift >> 6], in->bshift & 63));
     } else {
       AOp b = ir_srcA(in->b, aX(17));
       E3(names[in->op], d, a, w ? aWof(b) : b);
@@ -1687,24 +1688,35 @@ static int ir_tbz_bit(IrInst *c) {
 }
 
 // ずらした入力（2026-12-18）: ADD・SUB・AND・OR・XOR の入力が、定数の量だけずらす命令（同じブロックの、ほかで
-// 使われないもの）なら、add x, a, b, lsl #k のように 1 命令にまとめる（GCC と同じ）。ずらす命令も使う命令も x の形
-// （w レジスタの命令・sxtw を出さない）ときだけ。ir_mark_low32 の後（下位 32 ビットの印はまとめる前の形で付けた）、
-// SSA を抜ける前に
+// 使われないもの）なら、add x, a, b, lsl #k のように 1 命令にまとめる（GCC と同じ）。使う命令が x の形なら、ずらす
+// 命令も x の形（w レジスタの命令・sxtw を出さない）のときだけ。使う命令が w の形なら、lsl（下位 32 ビットは x でずら
+// しても w でずらしても同じ）か、w の形でずらす lsr・asr（32 未満）。まとめても使う命令の形（w か x）が変わらないとき
+// だけ。ir_mark_low32 の後（下位 32 ビットの印はまとめる前の形で付けた）、SSA を抜ける前に
 static bool ir_shift_x_form(IrInst *s) {
   return !s->wform && !ir_nsw_w(s) && !(s->op == IR_SAR && s->low32 && ir_sar_w_ok(s));
 }
 
+static bool ir_user_w(IrInst *in) {
+  return in->wform || ir_nsw_w(in);
+}
+
 static bool ir_foldable_shift(IrInst *user, IrInst *s) {
-  return (s->op == IR_SHL || s->op == IR_SHR || s->op == IR_SAR) && !s->fp && s->uses == 1 && s->bb == user->bb &&
-         s->b && s->b->op == IR_CONST && s->b->imm >= 0 && s->b->imm < 64 && s->a->op != IR_CONST &&
-         ir_shift_x_form(s);
+  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->uses != 1 || s->bb != user->bb ||
+      !s->b || s->b->op != IR_CONST || s->b->imm < 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp)
+    return false;
+  bool w = ir_user_w(user);
+  if (!w)
+    return ir_shift_x_form(s);
+  if (s->b->imm >= 32)
+    return false;
+  return s->op == IR_SHL || !ir_shift_x_form(s);
 }
 
 static void ir_fold_shifted(void) {
   ir_count_uses();
   for (int bi = 0; bi < ir_nblocks; bi++)
     for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
-      if (in->fp || in->bshift || !in->b || in->wform || in->nsw)
+      if (in->fp || in->bshift || !in->b)
         continue;
       bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
       if (!comm && in->op != IR_SUB)
@@ -1719,8 +1731,13 @@ static void ir_fold_shifted(void) {
         in->b = t;
       }
       IrInst *s = in->b;
-      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : 3) << 6 | s->b->imm);
+      bool w = ir_user_w(in);
       in->b = s->a;
+      if (ir_user_w(in) != w) {     // 入力の low32 の印で、使う命令の形が変わる（まとめない）
+        in->b = s;
+        continue;
+      }
+      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : 3) << 6 | s->b->imm);
       s->uses = 0;
       ir_remove(s);
     }

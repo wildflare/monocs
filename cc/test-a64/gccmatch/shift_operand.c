@@ -42,6 +42,11 @@ __attribute__((noinline)) static uint64_t f32(int n) {
     t ^= x & (int)((unsigned)y << 2);
     t += (x >> 31) ^ 0x55;
     h = (h << 3) | (h >> 29);
+    long wide = x + y * 4;                 // int の計算（w）の結果を long に（sxtw）
+    h ^= (uint32_t)wide + (uint32_t)(wide >> 40);
+    t -= (x >> 3) - (y >> 30);             // asr の w の形
+    h += (a >> 31) + (b >> 1) * 3 + (uint32_t)(x >> 31);
+    h ^= (uint32_t)(4 * x + (y >> 2));
   }
   return h ^ (uint64_t)(uint32_t)t << 32;
 }
