@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 int net_netif_list(monocs_netif *out, int max);
 
@@ -161,6 +162,32 @@ int faccessat(int dfd, const char *path, int mode, int flags)
     char buf[1024];
     const char *p = posix_at_path(dfd, path, buf, sizeof buf);
     return p ? access(p, mode) : -1;
+}
+
+// unlinkat（2026-12-18。zstd が元のファイルを消すとき）: AT_REMOVEDIR ならフォルダを消す
+int unlinkat(int dfd, const char *path, int flags)
+{
+    char buf[1024];
+    const char *p = posix_at_path(dfd, path, buf, sizeof buf);
+    if (!p)
+        return -1;
+    if (flags & ~AT_REMOVEDIR) {
+        errno = EINVAL;
+        return -1;
+    }
+    // Monocs の unlink・rmdir はファイルとフォルダのどちらも消すので、Linux と同じ誤りをここで返す
+    struct stat st;
+    if (stat(p, &st) != 0)
+        return -1;
+    if (!(flags & AT_REMOVEDIR) && S_ISDIR(st.st_mode)) {
+        errno = EISDIR;
+        return -1;
+    }
+    if ((flags & AT_REMOVEDIR) && !S_ISDIR(st.st_mode)) {
+        errno = ENOTDIR;
+        return -1;
+    }
+    return flags & AT_REMOVEDIR ? rmdir(p) : unlink(p);
 }
 
 char *canonicalize_file_name(const char *path)

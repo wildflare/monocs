@@ -72,7 +72,7 @@ SD カードは FAT32 です。Linux のファイルシステムと違うとこ�
 
 ## 5.5 ファイルの操作
 
-コマンドは Linux と同じです（`ls`、`cat`、`cp -r`、`mv`、`rm -rf`、`mkdir -p`、`rmdir`、`touch`、`df -h`、`less`、`grep`、`head`、`tail`、`wc`、`tar`、`gunzip`）。
+コマンドは Linux と同じです（`ls`、`cat`、`cp -r`、`mv`、`rm -rf`、`mkdir -p`、`rmdir`、`touch`、`df -h`、`less`、`grep`、`head`、`tail`、`wc`、`tar`、`gunzip`、`xz`、`zstd`）。
 `ls` は GNU の ls に近い表示です（`-l`、`-a`、`-h`、`-1`、フォルダは青）。
 
 PC との受け渡しは [第 3 章](03-connect.md) の scp・sftp・sshfs・HTTP を使います。

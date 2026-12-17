@@ -553,6 +553,62 @@ int main(int argc, char **argv)
         int r5 = nftw("ftwt", ftw_rm, 8, FTW_DEPTH | FTW_PHYS);
         printf("nftw rm %d n %d root last %d gone %d\n", r5, ftw_n, ftw_first_root == ftw_n, stat("ftwt", &st) != 0);
     }
+    {   // フォルダを open で開く・unlinkat・setpriority（2026-12-18。xz・zstd）
+        mkdir("odir", 0755);
+        FILE *fp = fopen("odir/f.txt", "w");
+        fputs("hello\n", fp);
+        fclose(fp);
+        int d = open("odir", O_RDONLY);
+        struct stat st;
+        char c;
+        int isdir = d >= 0 && fstat(d, &st) == 0 && S_ISDIR(st.st_mode);
+        errno = 0;
+        int rd = (int)read(d, &c, 1);
+        int rde = errno;
+        int fs = fsync(d);
+        int f2 = openat(d, "f.txt", O_RDONLY);
+        int n = f2 >= 0 ? (int)read(f2, &c, 1) : -1;
+        close(f2);
+        int fsa = fstatat(d, "f.txt", &st, 0) == 0 ? (int)st.st_size : -1;
+        errno = 0;
+        int w = open("odir", O_WRONLY);
+        int we = errno;
+        errno = 0;
+        int nd = open("odir/f.txt", O_RDONLY | O_DIRECTORY);
+        int nde = errno;
+        int od = open("odir", O_RDONLY | O_DIRECTORY);
+        close(od);
+        int root = open("/", O_RDONLY);
+        int rootdir = root >= 0 && fstat(root, &st) == 0 && S_ISDIR(st.st_mode);
+        close(root);
+        char before[512], after[512];
+        getcwd(before, sizeof before);
+        int fc = fchdir(d);
+        int here = access("f.txt", F_OK) == 0;
+        chdir(before);
+        getcwd(after, sizeof after);
+        int u1 = unlinkat(d, "f.txt", 0);
+        int gone = access("odir/f.txt", F_OK) != 0;
+        mkdir("odir/sub", 0755);
+        errno = 0;
+        int u2 = unlinkat(d, "sub", 0);
+        int u2e = errno;
+        int u3 = unlinkat(d, "sub", AT_REMOVEDIR);
+        close(d);
+        int u4 = unlinkat(AT_FDCWD, "odir", AT_REMOVEDIR);
+        printf("open dir %d read %d %s fsync %d openat %d c %c fstatat %d wronly %d %s O_DIRECTORY %d %s %d root %d\n",
+               isdir, rd, strerror(rde), fs, f2 >= 0, n == 1 ? c : '-', fsa, w, strerror(we), nd, strerror(nde),
+               od >= 0, rootdir);
+        printf("fchdir %d here %d back %d unlinkat %d gone %d dir %d %s rmdir %d %d\n", fc, here,
+               !strcmp(before, after), u1, gone, u2, u2 == 0 ? "-" : (u2e == EISDIR ? "EISDIR" : strerror(u2e)), u3, u4);
+        int p1 = setpriority(PRIO_PROCESS, 0, 5);
+        errno = 0;
+        int p2 = getpriority(PRIO_PROCESS, 0);
+        int p2e = errno;
+        int p3 = setpriority(99, 0, 0);
+        int p3e = errno;
+        printf("setpriority %d getpriority %d errno %d bad %d %s\n", p1, p2, p2e, p3, strerror(p3e));
+    }
     struct passwd *pw = getpwuid(0);
     printf("getpwuid %s %s\n", pw ? pw->pw_name : "-", pw ? pw->pw_dir : "-");
     {   // 時計と眠る（2026-12-03）: clock_getres・clock_nanosleep・sched の優先度の範囲（root でなくても決まるもの）

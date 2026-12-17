@@ -922,6 +922,29 @@ int setrlimit(int resource, const struct rlimit *rlim)
     return 0;
 }
 
+// getpriority・setpriority（2026-12-18。zstd の --priority=rt）: スケジューラがなく、プロセスもアプリ 1 つなので、
+// 優先度は覚えるだけ（スレッドの優先度と同じ扱い。os/libc/pthread.c）。who は 0（自分）だけ
+static int nice_value;
+
+int getpriority(int which, id_t who)
+{
+    if (which < PRIO_PROCESS || which > PRIO_USER || who != 0) {
+        errno = which < PRIO_PROCESS || which > PRIO_USER ? EINVAL : ESRCH;
+        return -1;
+    }
+    return nice_value;
+}
+
+int setpriority(int which, id_t who, int prio)
+{
+    if (which < PRIO_PROCESS || which > PRIO_USER || who != 0) {
+        errno = which < PRIO_PROCESS || which > PRIO_USER ? EINVAL : ESRCH;
+        return -1;
+    }
+    nice_value = prio < -20 ? -20 : prio > 19 ? 19 : prio;    // Linux と同じ範囲に丸める
+    return 0;
+}
+
 // ---- 共有ライブラリ（dlfcn.h）----
 // Monocs には共有ライブラリ（.so）を読み込む仕組みがない（ライブラリはソースのまま /usr/lib に置き、-l名前 で
 // 一緒にコンパイルする）。Linux と同じ名前と形で用意し、dlopen はいつも失敗して理由を dlerror で返す

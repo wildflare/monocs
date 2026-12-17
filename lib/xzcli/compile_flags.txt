@@ -1,0 +1,6 @@
+-std=gnu17
+-DHAVE_CONFIG_H
+-Isrc
+-Isrc/common
+-Isrc/xz
+-llzma

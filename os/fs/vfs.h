@@ -17,6 +17,7 @@ int vfs_fd_take_socket(void);
 void vfs_fd_put_socket(int fd);
 bool vfs_fd_open(int fd);   // 開いているファイルの fd か（select・poll）
 bool vfs_fd_is_tty(int fd); // /dev/tty を開いた fd か
+const char *vfs_fd_dir_path(int fd); // open で開いたフォルダの fd ならそのパス（2026-12-18）
 
 // dup・dup2（2026-12-11）: fd の番号と中身（開いたファイルの記述。Linux の open file description）を分ける。
 // 中身はそれを作った番号の枠（files[]・socket・pipe・epoll の表の番号）に置いたままにし、dup した番号は

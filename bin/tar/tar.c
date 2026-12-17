@@ -1,16 +1,16 @@
-// tar: .tar・.tar.gz（.tgz）を展開する・一覧する。Monocs に付いてくるアプリ（/bin）。Linux（GNU）の tar に似せた小さなもの
+// tar: .tar・.tar.gz（.tgz）・.tar.xz（.txz）・.tar.zst を展開する・一覧する。Monocs に付いてくるアプリ（/bin）。Linux（GNU）の tar に似せた小さなもの
 //
 //   tar xf FILE [-C DIR] [--strip-components=N] [NAME...]    展開する（tar -xzf、tar xvf も）
 //   tar tf FILE                                               一覧（tvf で大きさ・日時も）
 //   FILE が - か、f がなければ標準入力（curl -sL URL | tar xz）
-//   gzip かどうかは中身で決める（z は付けても付けなくてもよい）
+//   gzip・xz・zstd かどうかは中身で決める（z・J・--zstd などは付けても付けなくてもよい。GNU tar の展開と同じ）
 //   NAME を書くと、その名前（かその下）のものだけ
 //
-// できないこと: 作る（c）・足す（r）、bzip2・xz、リンク（FAT にないので飛ばす）、所有者・権限。
+// できないこと: 作る（c）・足す（r）、bzip2・lzip、リンク（FAT にないので飛ばす）、所有者・権限。
 // 「..」を含む名前と、先頭の「/」は安全のために受け付けない（先頭の / は取る）。
 // 形式: POSIX の ustar（名前は prefix + name）、GNU の長い名前（種類 L）、pax の拡張ヘッダー（種類 x の path）。
 // 出典: POSIX.1-2017 の pax（ustar Interchange Format、pax Extended Header）、GNU tar の説明（Basic Tar Format）。
-// 中身（gzip の展開）は共有のライブラリ /lib/inflate。
+// 中身の展開は共有のライブラリ: gzip は /usr/lib/inflate、xz は /usr/lib/lzma（XZ Utils）、zstd は /usr/lib/zstd。
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +20,8 @@
 #include <unistd.h>
 #include <utime.h>
 #include <monocs_inflate.h>
+#include <lzma.h>
+#include <zstd.h>
 #if __has_include(<monocs.h>)
 #include <monocs.h>     // Monocs では utime の宣言はここ（picolibc の utime.h にはない）。Linux で試すときはない
 #endif
@@ -331,9 +333,9 @@ static int feed(void *ctx, const void *buf, int len)
     return 0;
 }
 
-// ---- 入力（始めの 2 バイトを見てから、読み直せるように）----
+// ---- 入力（始めの 6 バイトを見てから、読み直せるように）----
 static FILE *in;
-static unsigned char peeked[2];
+static unsigned char peeked[6];
 static int npeeked, peek_pos;
 
 static int rd(void *ctx, void *buf, int size)
@@ -351,9 +353,88 @@ static int rd(void *ctx, void *buf, int size)
     return n;
 }
 
+static unsigned char inbuf[65536], outbuf[65536];
+
+// xz（.xz。続けて並んだものも。古い .lzma の形も、XZ Utils の xz -d と同じく自動で）
+static void unxz(void)
+{
+    lzma_stream st = LZMA_STREAM_INIT;
+    lzma_ret r = lzma_auto_decoder(&st, UINT64_MAX, LZMA_CONCATENATED);
+    lzma_action act = LZMA_RUN;
+    while (r == LZMA_OK && !finished) {
+        if (st.avail_in == 0 && act == LZMA_RUN) {
+            int n = rd(nullptr, inbuf, sizeof inbuf);
+            if (n < 0) {
+                fprintf(stderr, "tar: read error\n");
+                exit_status = 2;
+                break;
+            }
+            st.next_in = inbuf;
+            st.avail_in = (size_t)n;
+            if (n == 0)
+                act = LZMA_FINISH;
+        }
+        st.next_out = outbuf;
+        st.avail_out = sizeof outbuf;
+        r = lzma_code(&st, act);
+        size_t got = sizeof outbuf - st.avail_out;
+        if (got && feed(nullptr, outbuf, (int)got) != 0)
+            break;
+    }
+    if (r != LZMA_OK && r != LZMA_STREAM_END && !finished) {
+        fprintf(stderr, "tar: xz: %s\n", r == LZMA_DATA_ERROR ? "Compressed data is corrupt"
+                : r == LZMA_BUF_ERROR ? "Unexpected end of input" : r == LZMA_MEM_ERROR ? "Cannot allocate memory"
+                : r == LZMA_FORMAT_ERROR ? "File format not recognized" : "error");
+        exit_status = 2;
+    }
+    lzma_end(&st);
+}
+
+// zstd（続けて並んだフレームも）
+static void unzstd(void)
+{
+    ZSTD_DStream *ds = ZSTD_createDStream();
+    if (!ds) {
+        fprintf(stderr, "tar: zstd: Cannot allocate memory\n");
+        exit_status = 2;
+        return;
+    }
+    size_t need = 1;    // 0 ならフレームの終わり（ほかに読むものがなければ、きちんと終わった）
+    ZSTD_inBuffer ib = {inbuf, 0, 0};
+    while (!finished) {
+        if (ib.pos == ib.size) {
+            int n = rd(nullptr, inbuf, sizeof inbuf);
+            if (n < 0) {
+                fprintf(stderr, "tar: read error\n");
+                exit_status = 2;
+                break;
+            }
+            if (n == 0) {
+                if (need != 0) {
+                    fprintf(stderr, "tar: zstd: Unexpected end of input\n");
+                    exit_status = 2;
+                }
+                break;
+            }
+            ib.size = (size_t)n;
+            ib.pos = 0;
+        }
+        ZSTD_outBuffer ob = {outbuf, sizeof outbuf, 0};
+        need = ZSTD_decompressStream(ds, &ob, &ib);
+        if (ZSTD_isError(need)) {
+            fprintf(stderr, "tar: zstd: %s\n", ZSTD_getErrorName(need));
+            exit_status = 2;
+            break;
+        }
+        if (ob.pos && feed(nullptr, outbuf, (int)ob.pos) != 0)
+            break;
+    }
+    ZSTD_freeDStream(ds);
+}
+
 static int usage(void)
 {
-    fprintf(stderr, "Usage: tar x|t [z] [v] [f FILE] [-C DIR] [--strip-components=N] [NAME...]\n"
+    fprintf(stderr, "Usage: tar x|t [z|J] [v] [f FILE] [-C DIR] [--strip-components=N] [NAME...]\n"
                     "  tar xf FILE.tar.gz    extract        tar tf FILE    list        curl -sL URL | tar xz\n");
     return 2;
 }
@@ -367,6 +448,9 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (!strncmp(a, "--strip-components=", 19)) {
             opt_strip = atoi(a + 19);
+        } else if (!strcmp(a, "--zstd") || !strcmp(a, "--xz") || !strcmp(a, "--gzip") || !strcmp(a, "--gunzip")
+                   || !strcmp(a, "--auto-compress")) {
+            // 中身で決めるので、あってもなくても同じ
         } else if (!strcmp(a, "--help")) {
             usage();
             return 0;
@@ -382,8 +466,8 @@ int main(int argc, char **argv)
                     opt_list = true;
                 else if (*p == 'v')
                     opt_verbose = true;
-                else if (*p == 'z') {
-                    // gzip は中身で決めるので、あってもなくても同じ
+                else if (*p == 'z' || *p == 'J') {
+                    // gzip・xz は中身で決めるので、あってもなくても同じ
                 } else if (*p == 'f' || *p == 'C') {
                     if (i + 1 >= argc)
                         return usage();
@@ -417,8 +501,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "tar: %s: Cannot open: %s\n", dir, strerror(errno));
         return 2;
     }
-    npeeked = (int)fread(peeked, 1, 2, in);
-    if (npeeked == 2 && peeked[0] == 0x1F && peeked[1] == 0x8B) {
+    npeeked = (int)fread(peeked, 1, sizeof peeked, in);
+    static const unsigned char xz_magic[6] = {0xFD, '7', 'z', 'X', 'Z', 0}, zstd_magic[4] = {0x28, 0xB5, 0x2F, 0xFD};
+    if (npeeked == 6 && !memcmp(peeked, xz_magic, 6)) {
+        unxz();
+    } else if (npeeked >= 4 && !memcmp(peeked, zstd_magic, 4)) {
+        unzstd();
+    } else if (npeeked >= 2 && peeked[0] == 0x1F && peeked[1] == 0x8B) {
         const char *err = nullptr;
         int r = monocs_inflate(MONOCS_INFLATE_GZIP, rd, nullptr, feed, nullptr, &err);
         if (r != 0 && r != -3 && !finished) {   // 書く側（feed）がやめたとき・終わりの印の後の余りは、ここでは言わない

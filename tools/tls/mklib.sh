@@ -20,6 +20,8 @@
 #                      zconf.h は zlib の configure と同じく HAVE_UNISTD_H・HAVE_STDARG_H を 1 にしたもの
 #   /usr/lib/curl      libcurl 8.24.0（third_party/curl。無改造。tools/curl/mkcurl.sh。-lcurl）。curl のコマンド
 #                      （/usr/bin/curl）は build/curl-bin に作る
+#   /usr/lib/lzma      XZ Utils 5.8.5 の liblzma（third_party/xz。無改造。-llzma。0BSD）。/usr/lib/xzcli は xz のコマンドの本体
+#   /usr/lib/zstd      Zstandard 1.6.0（third_party/zstd。無改造。-lzstd。BSD）。/usr/lib/zstdcli は zstd のコマンドの本体
 #   /usr/lib/ncursesw  ncurses 6.6（third_party/ncurses。無改造）。configure と生成は tools/ncurses/mkncurses.sh。
 #                      -lncurses・-ltinfo・-ltinfow も同じもの
 # 実機に送る:  sh tools/tls/mklib.sh && python3 tools/uart/nos.py pushdir build/lib /lib
@@ -82,6 +84,46 @@ done
 cp "$Z/zlib.h" "$Z/LICENSE" lib/z/compile_flags.txt "$OUT/z/"
 sed -e "/^#if HAVE_UNISTD_H-0.* may be/s/ HAVE_UNISTD_H-0\(.*\) may be/ 1\1 was/" \
     -e "/^#if HAVE_STDARG_H-0.* may be/s/ HAVE_STDARG_H-0\(.*\) may be/ 1\1 was/" "$Z/zconf.h" > "$OUT/z/zconf.h"
+# XZ Utils（-llzma と、xz のコマンドの本体 /usr/lib/xzcli。/usr/bin/xz・unxz・xzcat は -lxzcli を読むだけ）。
+# ファイルの一覧（lib/lzma/files.txt・lib/xzcli/files.txt）と config.h は、Pi 5 で configure・make を流して作った
+# （tools/port/monocs-cc。2026-12-18）。src/ はフォルダの形のまま
+X=third_party/xz
+mkdir -p "$OUT/lzma/lzma" "$OUT/xzcli"
+cp "$X"/src/liblzma/api/lzma.h "$OUT/lzma/"
+cp "$X"/src/liblzma/api/lzma/*.h "$OUT/lzma/lzma/"
+cp "$X/COPYING" "$X/COPYING.0BSD" lib/lzma/config.h lib/lzma/compile_flags.txt "$OUT/lzma/"
+cp "$X/COPYING" "$X/COPYING.0BSD" "$X/COPYING.GPLv2" lib/xzcli/config.h lib/xzcli/compile_flags.txt "$OUT/xzcli/"
+for d in lzma xzcli; do
+    grep -v '^#' lib/$d/files.txt | while read -r f; do
+        mkdir -p "$OUT/$d/$(dirname "$f")"
+        cp "$X/$f" "$OUT/$d/$f"
+    done
+done
+for h in $(cd "$X" && find src/common src/liblzma -name '*.h' ! -path '*/api/*'); do
+    mkdir -p "$OUT/lzma/$(dirname "$h")"
+    cp "$X/$h" "$OUT/lzma/$h"
+done
+for h in $(cd "$X" && find src/common src/xz -name '*.h'); do
+    mkdir -p "$OUT/xzcli/$(dirname "$h")"
+    cp "$X/$h" "$OUT/xzcli/$h"
+done
+# Zstandard（-lzstd と、zstd のコマンドの本体 /usr/lib/zstdcli）。ライブラリは lib/ を src/ に（common・compress・
+# decompress・dictBuilder。古い形式の legacy と x86 のアセンブリは使わない）、公開のヘッダーを上に。zstdcli は
+# programs/ と、それが ../lib/ で読むヘッダーだけの lib/（ライブラリの .c は -lzstd から）
+Zs=third_party/zstd
+mkdir -p "$OUT/zstd/src" "$OUT/zstdcli/programs" "$OUT/zstdcli/lib"
+for d in common compress decompress dictBuilder; do
+    mkdir -p "$OUT/zstd/src/$d"
+    cp "$Zs"/lib/$d/*.c "$Zs"/lib/$d/*.h "$OUT/zstd/src/$d/"
+    mkdir -p "$OUT/zstdcli/lib/$d"
+    cp "$Zs"/lib/$d/*.h "$OUT/zstdcli/lib/$d/"
+done
+cp "$Zs"/lib/zstd.h "$Zs"/lib/zdict.h "$Zs"/lib/zstd_errors.h "$OUT/zstd/src/"
+cp "$Zs"/lib/zstd.h "$Zs"/lib/zdict.h "$Zs"/lib/zstd_errors.h "$OUT/zstd/"
+cp "$Zs"/lib/zstd.h "$Zs"/lib/zdict.h "$Zs"/lib/zstd_errors.h "$OUT/zstdcli/lib/"
+cp "$Zs"/programs/*.c "$Zs"/programs/*.h "$OUT/zstdcli/programs/"
+cp "$Zs/LICENSE" "$Zs/COPYING" lib/zstd/compile_flags.txt "$OUT/zstd/"
+cp "$Zs/LICENSE" "$Zs/COPYING" lib/zstdcli/compile_flags.txt "$OUT/zstdcli/"
 # libcurl（-lcurl）と curl のコマンド（build/curl-bin。tools/mkimg.sh が /usr/bin/curl に入れる）
 sh tools/curl/mkcurl.sh "$OUT/curl" build/curl-bin
 # ncurses（-lncursesw。Linux の -lncurses・-ltinfo の名前でも）

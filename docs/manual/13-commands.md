@@ -77,8 +77,10 @@
 | `grep [-ivnclrFE] PATTERN [FILE…]` | 探す |
 | `sha256sum [-c] [FILE…]` | SHA-256（GNU と同じ出力。`-c` で確かめる） |
 | `make [-C DIR] [目標] [変数=値]` | Makefile から作り方を選んでコンパイルする（`make clean` で忘れる）。2026-12-15 からシェルの組み込みではなく /usr/bin/make（`make --plan DIR` は .monocs-plan だけを書き直す） |
-| `tar x\|t [v] [f FILE] [-C DIR] [--strip-components=N]` | tar の展開・一覧（gzip も。作る c はない） |
+| `tar x\|t [v] [f FILE] [-C DIR] [--strip-components=N]` | tar の展開・一覧（gzip・xz・zstd も。中身で決めるので z・J・--zstd はなくてよい。作る c はない） |
 | `gunzip [-c] [-k] [-f] FILE…`・`zcat FILE…` | gzip の展開 |
+| `xz`・`unxz`・`xzcat` | XZ Utils 5.8.5 の本物（圧縮も展開も。-9 は約 674MB 要るので、RAM 512MB では -6 まで） |
+| `zstd`・`unzstd`・`zstdcat` | Zstandard 1.6.0 の本物（圧縮も展開も） |
 | `echo [-n] …`・`clear` | 出す・画面を消す |
 | `find [PATH…] [式]` | 探す（`-name`・`-type`・`-size`・`-newer`・`-mtime`・`-maxdepth`・`!`・`-o`・`( )`、`-print0`・`-printf`・`-exec … {} ;`・`+`・`-delete`・`-prune`） |
 | `du [-a] [-s] [-h] [-c] [-b] [-d N] [PATH…]` | 使っている量（SD カードのクラスタの単位。`-b` は中身の大きさ） |

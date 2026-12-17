@@ -109,6 +109,9 @@ struct vfs_file {
     struct fcache *fc;      // キャッシュから読むとき（FIL は使わない）
     bool null;              // /dev/null（書いたものを捨て、読むとすぐ終わり。FIL は使わない）
     bool tty;               // /dev/tty（端末。標準入力・出力のリダイレクトに関係なく。2026-12-15。FIL は使わない）
+    // open で読み出し専用に開いたフォルダ（Linux と同じ。2026-12-18、xz が出力の後でフォルダを開いて fsync する）。
+    // key にパス（make_key の形）。read は EISDIR、fstat は stat、fsync は書き出し、fchdir・*at の土台にもなる。FIL は使わない
+    bool dir;
     uint32_t pos;
     uint32_t ino;           // stat の st_ino（ino_of。開いたパスから）
     // ファイルの終わりより先への lseek（POSIX では大きさを変えない）。FatFs の f_lseek は書き込みで開いたファイルを
@@ -482,6 +485,7 @@ static int slot_alloc_locked(void)
             files[fd].fc = nullptr;
             files[fd].null = false;
             files[fd].tty = false;
+            files[fd].dir = false;
             files[fd].pos = 0;
             files[fd].past = false;
             files[fd].stale = false;
@@ -711,10 +715,21 @@ static int open_file_unlocked(const char *path, int flags)
     FIL *fil = &files[fd].fil;
     FRESULT r = f_open(fil, path, mode);
     if (r != FR_OK) {
-        // FatFs はフォルダを開こうとしても FR_NO_FILE を返す。フォルダなら「ないパス」として覚えない（覚えると、
-        // 続く stat がフォルダを「ない」と答えた。2026-11-19、run がフォルダのアプリを開けなかった）。errno は EISDIR
-        FILINFO fi;
-        if (r == FR_NO_FILE && f_stat(path, &fi) == FR_OK && (fi.fattrib & AM_DIR)) {
+        // FatFs はフォルダを開こうとしても FR_NO_FILE（/ と . などは FR_INVALID_NAME）を返す。フォルダなら「ないパス」
+        // として覚えない（覚えると、続く stat がフォルダを「ない」と答えた。2026-11-19、run がフォルダのアプリを開け
+        // なかった）。読み出し専用なら、フォルダの fd にする（Linux と同じ。2026-12-18）。書くなら EISDIR
+        DIR dp;
+        if ((r == FR_NO_FILE || r == FR_INVALID_NAME) && f_opendir(&dp, path) == FR_OK) {
+            f_closedir(&dp);
+            if ((flags & O_ACCMODE) == O_RDONLY && !(flags & (O_CREAT | O_TRUNC))) {
+                if (!make_key(path, files[fd].key)) {
+                    slot_free(fd);
+                    errno = ENAMETOOLONG;
+                    return -1;
+                }
+                files[fd].dir = true;
+                return fd;
+            }
             slot_free(fd);
             errno = EISDIR;
             return -1;
@@ -754,8 +769,8 @@ static int open_file_unlocked(const char *path, int flags)
 static bool close_cached_locked(int fd)
 {
     struct vfs_file *f = &files[fd];
-    if (f->used && (f->null || f->tty)) {   // /dev/null・/dev/tty: 枠を返すだけ
-        f->null = f->tty = false;
+    if (f->used && (f->null || f->tty || f->dir)) {   // /dev/null・/dev/tty・フォルダ: 枠を返すだけ
+        f->null = f->tty = f->dir = false;
         f->used = false;
         slot_gone_locked(fd);
         return true;
@@ -1279,6 +1294,19 @@ bool vfs_fd_is_tty(int fd)
     return fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES && files[fd].used && files[fd].tty;
 }
 
+// open で開いたフォルダの fd か（files[].dir）
+static bool dir_fd(int fd)
+{
+    return fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES && files[fd].used && files[fd].dir;
+}
+
+// open で開いたフォルダの fd のパス（fchdir と *at の土台。os/libc/dirent.c）。ほかの fd なら NULL
+const char *vfs_fd_dir_path(int fd)
+{
+    fd = vfs_fd_slot(fd);
+    return dir_fd(fd) ? files[fd].key : nullptr;
+}
+
 static void null_stat(struct stat *st)
 {
     memset(st, 0, sizeof(*st));
@@ -1369,11 +1397,18 @@ int open(const char *path, int flags, ...)
     FC_LOCK();
     int r = open_cacheable(path, flags, key) ? open_cached_locked(key) : -2;
     FC_UNLOCK();
-    if (r != -2)
-        return r;
-    klock_acquire(&vfs_lock);
-    r = open_unlocked(path, flags);
-    vfs_unlock();
+    if (r == -2) {
+        klock_acquire(&vfs_lock);
+        r = open_unlocked(path, flags);
+        vfs_unlock();
+    }
+    // フォルダでないものに O_DIRECTORY は ENOTDIR（Linux と同じ。_FDIRECTORY は O_DIRECTORY: カーネルは ISO の C23
+    // なので名前が隠れる）
+    if (r >= 0 && (flags & _FDIRECTORY) && !dir_fd(r)) {
+        close(r);
+        errno = ENOTDIR;
+        return -1;
+    }
     return r;
 }
 
@@ -1773,6 +1808,10 @@ ssize_t read(int fd, void *buf, size_t count)
         return epoll_fd_read(fd, buf, count);   // timerfd は満了の数、epoll は EINVAL
     if (null_fd(fd))
         return 0;
+    if (dir_fd(fd)) {
+        errno = EISDIR;
+        return -1;
+    }
     if (vfs_fd_is_tty(fd))
         return term_read(buf, (int)(count < 65536 ? count : 65536));
     refresh(fd);
@@ -1809,6 +1848,10 @@ ssize_t write(int fd, const void *buf, size_t count)
     }
     if (null_fd(fd))
         return (ssize_t)count;
+    if (dir_fd(fd)) {
+        errno = EBADF;      // 読み出し専用でしか開けない
+        return -1;
+    }
     if (vfs_fd_is_tty(fd))
         return tty_write(buf, count);
     klock_acquire(&vfs_lock);
@@ -1820,7 +1863,7 @@ ssize_t write(int fd, const void *buf, size_t count)
 off_t lseek(int fd, off_t offset, int whence)
 {
     fd = vfs_fd_slot(fd);
-    if (null_fd(fd))
+    if (null_fd(fd) || dir_fd(fd))
         return 0;
     if (socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || vfs_fd_is_tty(fd)) {
         errno = ESPIPE;
@@ -1855,6 +1898,8 @@ int fstat(int fd, struct stat *st)
         null_stat(st);
         return 0;
     }
+    if (dir_fd(fd))
+        return stat(files[fd].key, st);
     refresh(fd);
     if (cached_file(fd))
         return fstat_unlocked(fd, st);  // キャッシュから: ロックを取らない
@@ -1981,8 +2026,8 @@ static int ftruncate_unlocked(int fd, off_t length)
 int ftruncate(int fd, off_t length)
 {
     fd = vfs_fd_slot(fd);
-    if (socket_is_fd(fd) || pipe_is_fd(fd) || null_fd(fd) || (fd >= 0 && fd < FD_CONSOLE_COUNT)) {
-        errno = EINVAL;
+    if (socket_is_fd(fd) || pipe_is_fd(fd) || null_fd(fd) || dir_fd(fd) || (fd >= 0 && fd < FD_CONSOLE_COUNT)) {
+        errno = dir_fd(fd) ? EISDIR : EINVAL;
         return -1;
     }
     klock_acquire(&vfs_lock);
@@ -2013,11 +2058,12 @@ static int fsync_unlocked(int fd)
     if (!f)
         return -1;
     FRESULT r = FR_OK;
-    if (!f->fc && !f->null && (f->fil.flag & FA_WRITE))
+    bool fil = !f->fc && !f->null && !f->dir;  // フォルダは書き出しだけ（項目の変更も一緒に SD カードへ）
+    if (fil && (f->fil.flag & FA_WRITE))
         r = f_sync(&f->fil);
     if (r != FR_OK)
         return set_errno(r);
-    if (!f->fc && !f->null && (f->fil.flag & FA_WRITE))
+    if (fil && (f->fil.flag & FA_WRITE))
         mark_others_stale(fd);
     diskio_writeback(true);
     return 0;
@@ -2160,7 +2206,7 @@ int vfs_fd_path_for_utime(int fd, char *out, size_t size)
             errno = ENAMETOOLONG;
         } else {
             FRESULT fr = FR_OK;
-            if (!f->fc && (f->fil.flag & FA_WRITE))
+            if (!f->fc && !f->dir && (f->fil.flag & FA_WRITE))
                 fr = f_sync(&f->fil);
             if (fr != FR_OK) {
                 set_errno(fr);

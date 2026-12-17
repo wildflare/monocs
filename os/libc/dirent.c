@@ -118,10 +118,13 @@ int dirfd(DIR *d)
     return DIRFD_BASE + d->fd;
 }
 
-// fchdir: dirfd の値のフォルダへ chdir する（Monocs では opendir したフォルダだけ。open で開いたフォルダの fd はない。
-// 2026-12-04。gnulib はこれがないと opendir・open・close を丸ごと包もうとする）
+// fchdir: dirfd の値か、open で開いたフォルダの fd（2026-12-18 から）のフォルダへ chdir する（2026-12-04。gnulib は
+// これがないと opendir・open・close を丸ごと包もうとする）
 int fchdir(int fd)
 {
+    const char *opened = vfs_fd_dir_path(fd);
+    if (opened)
+        return chdir(opened);
     int h = fd - DIRFD_BASE;
     if (h < 0 || h >= VFS_MAX_DIRS || !dir_path[h][0]) {
         errno = fd >= 0 && fd < DIRFD_BASE ? ENOTDIR : EBADF;
@@ -140,6 +143,18 @@ const char *posix_at_path(int dfd, const char *path, char *out, size_t size)
     }
     if (path[0] == '/' || dfd == AT_FDCWD)
         return path;
+    const char *opened = vfs_fd_dir_path(dfd);  // open で開いたフォルダの fd（2026-12-18）
+    if (opened) {
+        if (path[0] == '\0') {
+            errno = ENOENT;
+            return nullptr;
+        }
+        if (snprintf(out, size, "%s/%s", opened, path) >= (int)size) {
+            errno = ENAMETOOLONG;
+            return nullptr;
+        }
+        return out;
+    }
     int h = dfd - DIRFD_BASE;
     if (h < 0 || h >= VFS_MAX_DIRS || !dir_path[h][0]) {
         errno = dfd >= 0 && dfd < DIRFD_BASE ? ENOTDIR : EBADF;

@@ -1,2 +1,4 @@
 -std=gnu23
 -linflate
+-llzma
+-lzstd

@@ -286,7 +286,7 @@ API_EXT(__fixtfsi) API_EXT(__fixtfdi) API_EXT(__fixunstfsi) API_EXT(__fixunstfdi
 API_EXT(__floatsitf) API_EXT(__floatditf) API_EXT(__floatunsitf) API_EXT(__floatunditf)
 API_EXT(__eqtf2) API_EXT(__netf2) API_EXT(__lttf2) API_EXT(__letf2) API_EXT(__gttf2) API_EXT(__getf2)
 // glibc の小さな関数（2026-12-04。nano・gnulib。os/libc/linuxextra.c と picolibc）
-API(openat) API(faccessat) API_EXT(canonicalize_file_name) API(getdtablesize) API_EXT(getlogin_r)
+API(openat) API(faccessat) API(unlinkat) API_EXT(getpriority) API_EXT(setpriority) API_EXT(canonicalize_file_name) API(getdtablesize) API_EXT(getlogin_r)
 API_AS(err, app_err) API_AS(errx, app_errx) API_AS(warn, app_warn) API_AS(warnx, app_warnx)
 API_AS(verr, app_verr) API_AS(verrx, app_verrx) API_AS(vwarn, app_vwarn) API_AS(vwarnx, app_vwarnx)
 API_AS(error, app_error) API_AS(error_at_line, app_error_at_line) API_EXT(error_print_progname) API_EXT(error_message_count) API_EXT(error_one_per_line)

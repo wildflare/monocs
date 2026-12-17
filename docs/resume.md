@@ -23,7 +23,7 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 | 核 | 4 コア（アプリ 3 + サービス 1）、メモリの保護（カーネルのコード、スタックのあふれ）、例外からの復帰、アプリ用のヒープ、アプリからほかのプログラムを動かす `system()`（入れ子のアプリ） |
 | ファイル | SD カード（SDHOST）の FAT32、読み出しのキャッシュ、書き込みのまとめ、`/dev/null` |
 | シェル | 行の編集・履歴・補完、パイプ、リダイレクト、`&&`・`\|\|`・`;`、bash と同じ書き方（`if`・`for`・`while`・`until`・`case`・関数・`( )`・`{ }`・ヒアドキュメント、`test`・`[`、展開 `$NAME`・`${NAME:-x}`・`${NAME/a/b}` など・`$(...)`・`$((式))`・ファイル名の `*`・`{a,b}`・`~`、値の分け直し、`NAME=値 コマンド`、`sh FILE`・`source`。閉じていない行は `> ` で続きを読む。`&` はない）、PATH、`exit`、`unset`・`true`・`false`、`timeout`（SIGTERM・`-k`）、`dmesg`（カーネルの記録） |
-| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df du free find xargs sed awk diff cmp sort uniq cut tr tee seq printf sleep basename dirname realpath uname hostname xxd sha256sum less grep head tail wc watch top host ping ip nc ss curl tar gunzip zcat passwd fatattr fsck.fat gpio pinctrl i2cdetect i2cget i2cset spi softuart pwm。エディタは /root/apps の GNU nano |
+| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df du free find xargs sed awk diff cmp sort uniq cut tr tee seq printf sleep basename dirname realpath uname hostname xxd sha256sum less grep head tail wc watch top host ping ip nc ss curl tar gunzip zcat xz unxz xzcat zstd unzstd zstdcat passwd fatattr fsck.fat gpio pinctrl i2cdetect i2cget i2cset spi softuart pwm。エディタは /root/apps の GNU nano |
 | 言語 | slimcc-a64（C23、`_Complex`、`_Thread_local`、`__builtin_bswap`（`<endian.h>`）、OpenMP、SSA の中間表現、インライン展開、命令の並べ替え、ループの最適化）、内蔵アセンブラ、リンカ slimld、picolibc、curses と本物の ncurses（`-lncursesw`）、デバッガー `run -d` |
 | ネットワーク | USB イーサネット（192.168.7.2）と内蔵 Wi-Fi（WPA2、DHCP、起動時に自動でつなぐ）、lwIP、DNS。アプリからは Linux と同じソケットか、Monocs の `monocs_tcp_*`・`monocs_udp_*` |
 | サービス（コア 3） | httpd（HTTP）、telnetd、sshd（SSH）、wifid（Wi-Fi の自動の接続）、sntp（時刻合わせ） |
@@ -80,7 +80,8 @@ sh tools/test/verify.sh quick          # QEMU の検証（cc-test、ld-test、�
 sh tools/test/hwcheck.sh               # 実機の検証（標準の slimcc 版を送って確かめる。GCC 版も確かめるときはカーネルを並べる）
 sh tools/ssh/test.sh                   # SSH のサーバー（Linux で動かして本物の ssh でつなぐ）
 sh tools/inflate/test.sh               # 展開（gzip・zlib と比べる）
-sh tools/inflate/tartest.sh            # tar・gunzip（GNU tar・gzip と比べる）
+sh tools/inflate/tartest.sh            # tar・gunzip（GNU tar・gzip と比べる。xz・zstd も。先に sh tools/tls/mklib.sh）
+sh tools/test/xzzst/run.sh            # xz・zstd のコマンドと tar（QEMU。Linux の xz・zstd と比べる）
 sh tools/test/linuxapi.sh              # Linux の関数の互換（QEMU。Linux の出力と比べる）
 sh tools/test/shell.sh                 # シェルの変数の展開・$?（bash と比べる）、timeout、dmesg（QEMU）
 sh tools/test/netapi.sh                # ソケット・select・poll（実機。Linux の出力と比べる）

@@ -1,0 +1,12 @@
+-std=gnu17
+-DHAVE_CONFIG_H
+-DTUKLIB_SYMBOL_PREFIX=lzma_
+-Isrc
+-Isrc/common
+-Isrc/liblzma/common
+-Isrc/liblzma/check
+-Isrc/liblzma/lz
+-Isrc/liblzma/rangecoder
+-Isrc/liblzma/lzma
+-Isrc/liblzma/delta
+-Isrc/liblzma/simple

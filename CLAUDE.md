@@ -113,7 +113,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。中間表現のコード生成は ir.inc（ターゲットに依存しない）と ir_a64.inc・ir_a64_emit.inc（AArch64）。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
-├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
+├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
 ├── samples/         SD カードの /samples に入れるサンプルプログラム
 ├── bin/             SD カードの /bin に入れる、Monocs に付いてくるアプリ（名前だけで動く。ls、cat、cp、mv、rm、mkdir、less、grep、host、passwd、curl、tar、gunzip、zcat、pinctrl、i2cdetect、i2cget、i2cset、spi、softuart、pwm など。フォルダのものは共有のライブラリを使う）
@@ -255,6 +255,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - ないもの: fork・exec（設計と合わない）、ほかのプログラムへの pipe（同じプログラムの中の pipe は 2026-11-21 から）、IPv6
 - [x] `<endian.h>`・`<byteswap.h>`（2026-12-11。slimcc の `__builtin_bswap16・32・64`）
 - [x] 本物の curl・libcurl と mbedTLS・zlib（2026-12-13）
+- [x] xz・zstd（2026-12-18。本物のコマンドと liblzma・libzstd、tar の .tar.xz・.tar.zst）
 
 ### 拡張（後回し・見送り）
 - HDMI での画面出力（ユーザーと合意して最後に回している）
@@ -272,7 +273,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - マジックナンバーにはレジスタ名の定数を付け、出典（BCM2837 ペリフェラル資料の章など）をコメントに残す。
 - slimcc-a64 のテストは、Pi 5 でのネイティブ実行に加えて `qemu-aarch64 -cpu cortex-a53` でも実行し、A53 にない命令（LSE など）を出していないことを確認する。
 - Pi 5 の Raspberry Pi OS は 16KB ページのカーネルなので、ページサイズを 4KB と決め打ちしたテストを書かない。
-- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
+- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、XZ Utils（liblzma は 0BSD、xz のコマンドは 0BSD と一部 GPLv2+・LGPLv2.1+。COPYING も入れる）、Zstandard（BSD か GPLv2。LICENSE・COPYING も入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
 
 ## 注意事項
 
@@ -1243,4 +1244,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - mDNS（2026-12-18。「足りない機能」の 6 つ目。lwIP の apps/mdns（無改造。Makefile の LWIP_SRCS と mksrc.sh に足した）と IGMP）: os/net/net.c の net_mdns_start（kshell.c が起動のとき VFS の後で呼ぶ）。名前は /etc/hostname の 1 行目（なければ monocs。gethostname・DHCP の名前も）。USB と Wi-Fi の口で NAME.local の A と _ssh._tcp・_http._tcp。同じ名前があれば NAME-2…（dmesg）。Monocs から NAME.local を引くのは lwIP の LWIP_DNS_SUPPORT_MDNS_QUERIES。Wi-Fi のチップに mcast_list（01:00:5e:00:00:fb と :01。brcmfmac と同じ iovar の名前。実機で 0 = 成功、マルチキャストが届いた）。**つまずき**: lwIP の MEMP_NUM_SYS_TIMEOUT は決まったタイマーの分だけで、mDNS の遅らせる答え（サービスの PTR）のタイマーが取れず黙って出なかった → +24。確かめ: tools/test/mdns/run.sh（実機。Pi 5 から USB・Wi-Fi の口で A・PTR・サービスの一覧、名前で ssh、Monocs から pi-5.local。compat_dev.sh の 20。Wi-Fi のマルチキャストはときどき落ちるので 3 回まで聞き直す）、/etc/hostname を zero2 にして zero2.local で ssh。QEMU には口がないので試せない。
 - ssh の Ed25519 の鍵（2026-12-18。「足りない機能」の 7 つ目）: services/sshd/ed25519.c（RFC 8032 の 5.1 の確かめだけ。自作。体の数は 16 ビット × 16 個の int64_t、拡張座標の点、定数 d・√-1・基点は起動のときに計算、mod L は 1 ビットずつの割り算、SHA-512 は BearSSL）。sshd は ssh-ed25519（RFC 8709）の鍵と署名を受け、server-sig-algs にも出す。ホスト鍵は ECDSA のまま。確かめ: tools/ssh/ed25519_test.py（Python の cryptography で作った鍵・署名と RFC 8032 の例、壊した署名・メッセージ・鍵、S + L を断る。検査付き。tools/ssh/test.sh が流す）、test.sh（Ed25519 の鍵でログイン、知らない Ed25519 の鍵を断る）。実機: 2222 番で試してから入れ替え、Wi-Fi から Ed25519 の鍵で 0.11 秒でログイン、確かめは 1 回約 35ms（sshd の最長の poll）。
 - サービスの _Thread_local 変数（2026-12-18。「足りない機能」の 8 つ目）: サービスはみなコア 3 の 1 本のスレッドなので、コア 3 の TLS のカーネルの分の後ろに、動いているサービスの後ろ（64 バイトにそろえる）から場所を取る（os/kernel/svc.c の svc_tls_base。os/slimcc/run.c の link_objs がサービスならそれを slimcc_link_tls_base に渡す）。初期値は runner が service_start の前に apptls_fill で写す（apptls_cur は変えない）。止めたら場所は空く。試験 tools/test/tls/run.sh（tlssvc.c・tlssvc2.c を同時に動かし、止めるときに自分の値だけが進んでいるか、始め直すと初期値から。QEMU の標準・GCC 版）。
+- xz・zstd（2026-12-18。ユーザーの「Linux のアプリを入れてみる？」から、ユーザーが選んだ。third_party に足すのもユーザーと合意）: `third_party/xz`（サブモジュール、XZ Utils v5.8.5）と `third_party/zstd`（v1.6.0）。どちらも無改造。/usr/lib/lzma（-llzma）・/usr/lib/zstd（-lzstd）と、コマンドの本体 /usr/lib/xzcli・zstdcli（/usr/bin/xz・unxz・xzcat・zstd・unzstd・zstdcat は -lxzcli・-lzstdcli を読むだけのフォルダ。名前で動きが変わる）。集めるのは tools/tls/mklib.sh。xz の config.h とファイルの一覧（lib/lzma・lib/xzcli）は Pi 5 で configure・make を cross（tools/port/monocs-cc）で流して作った。zstd は ZSTD_MULTITHREAD・LEGACY なし・x86 のアセンブリなし。
+  - 足したもの: slimcc の `__builtin_prefetch`（何もしない。番地の式は評価する）、`unlinkat`（Monocs の unlink・rmdir はどちらも消すので、unlinkat だけ Linux と同じ EISDIR・ENOTDIR）、`getpriority`・`setpriority`（覚えるだけ）、フォルダを `open(DIR, O_RDONLY)` で開ける（os/fs/vfs.c の files[].dir。read は EISDIR、fstat は stat、fsync は書き出し、fchdir・*at の土台。書き込みは EISDIR、O_DIRECTORY をフォルダ以外に付けると ENOTDIR。xz は出力の後でフォルダを開いて fsync する）。
+  - tar: 中身の頭で gzip・xz・zstd を決める（J・--zstd・--xz などは読み捨て）。続けて並んだもの・.lzma（xz の自動）も。
+  - 限り: xz の -9 は圧縮に約 674MB 要るので失敗する（RAM 512MB。-6 は約 94MB）。
+  - 確かめる: `sh tools/test/xzzst/run.sh [KERNEL]`（QEMU。解いたものの SHA-256・終了の値・壊れた・切れたものの 128 行が Pi 5 の xz・zstd と同じ、Monocs で圧縮したものを Linux で解いて一致）、`sh tools/inflate/tartest.sh`（Linux。tar が .tar.xz・.tar.zst・続けて並んだもの・-9e・--long を GNU tar と同じに展開、切れた・壊れたものは失敗）、linuxapi.c（フォルダの open・unlinkat・setpriority）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
