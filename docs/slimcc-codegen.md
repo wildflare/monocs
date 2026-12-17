@@ -700,3 +700,16 @@ sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方
 測る道具（同じ日）: `sh tools/slimcc/appcount.sh [SLIMCC...]`（Pi 5 で命令の数を GCC -O2 と比べ、出力も確かめる）、`sh tools/slimcc/appbench.sh [-p N] [-b NAME,...] [KERNEL...]`（実機でアプリの実行中のサイクル。カーネルなしなら今のカーネルで、-p N は置き場所を N 通りにずらして min/max）。ベンチマークは tools/slimcc/bench（9 本）と cc/test-a64/bench（3 本）。asr w を入れたカーネル（edb2e4a）で、実機の blur 178 → 160M。
 
 次の候補: 浮動小数点の共通部分式の除去（GCC は既定でする。丸めモードを変えるコードとの兼ね合いをユーザーと決める）。
+
+## 28. ずらした入力・論理即値・範囲の確かめ・埋めるループと写すループ（2026-12-18。fca49f1・a84bbf1 と次のコミット）
+
+ユーザーの「コンパイラの性能を上げたい」（出すコードの速さ）から。27 と同じく appcount.sh の命令の数で GCC -O2 と比べて見つけた。
+
+- ずらした入力（ir_fold_shifted、ir_mark_low32 の後）: `add x, a, b, lsl #k` など。ADD・SUB・AND・OR・XOR の右の入力が、ほかに使われないずらし（SHL・SHR・SAR の定数）なら 1 命令に（IrInst の bshift。上の 2 ビットがずらし方、下の 6 ビットが量）。w の形は、SHL の量が 32 より小さいか、ずらし自身も w の形のときだけ。内蔵アセンブラの frag の道にも add・sub・and・orr・eor のずらしたレジスタの形。
+- 論理即値: `and x, a, #mask`（ir_bitmask_imm。64 ビットと 32 ビットの両方で表せる値だけ。tbz にまとめる AND は除く）。
+- 範囲の確かめ（ir_range_check）: `x >= A && x <= B`（順・向き・定数が左も）を `(unsigned)(x - A) <= B - A` に、`x < A || x > B` はその否定。`&&`・`||` を値として使う形も。
+- 埋めるループ・写すループ（ir_loop_idiom。GCC の -ftree-loop-distribute-patterns と同じ考え方）: `for (; V < E; V++) P[V] = C`（C のどのバイトも同じ）を memset に、`P[V] = Q[V]` を memcpy に（P と Q が別々の配列の変数のときだけ。指す先のわからないポインタ・同じ配列は重なりうるので置き換えない）。V は ir_unroll_ok と同じ条件（SSA の符号つきの整数）で増やす量は 1、番地は V について 1 次の式で V の係数が要素の大きさ。終わった後の V は E（`<=` なら E + 1）。memset・memcpy などを定義している関数・翻訳単位ではしない。
+- ir_unroll_ok が、ループの終わりに定数の式（`x < W - 1`）も受け付ける（前は数か変数だけで、展開もされていなかった）。
+- 試験: gccmatch の shift_operand.c・range_check.c・loop_idiom.c（GCC と同じ出力。loop_idiom.c は置き換えない形も）。
+
+Pi 5 の命令の数（百万、前 → 後、GCC -O2）: blur 206 → 152（122）、crc 384 → 321（294）、primes 1,069 → 863（803）、strops 374 → 354（315）。ほかは同じ。出力はすべて GCC と同じ。make cc-test、verify.sh（すべて一致）、QEMU の shell・linuxapi・pthread・openmp。実機ではまだ測っていない。
