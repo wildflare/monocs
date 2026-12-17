@@ -2436,7 +2436,7 @@ static void set_var(const char *name, const char *value)
 // Linux のシェルと同じく dup2 で。段（redir_push）ごとに今の 0〜2 を dup で控え、redir_end でその段の始めに戻し、
 // redir_pop で前の段に戻す。動かすプログラムは付け替えを受け継ぐ（カーネルが、終わったら戻す）
 #define REDIR_MAX 64
-static int redir_saved[REDIR_MAX][3];
+static short redir_saved[REDIR_MAX][3];
 static int redir_n;
 
 static void redir_flush(void)
@@ -2452,29 +2452,20 @@ static bool redir_push(void)
         return false;
     }
     redir_flush();
-    for (int k = 0; k < 3; k++)
-        redir_saved[redir_n][k] = dup(k);   // 閉じていれば -1
+    monocs_fd_hold(redir_saved[redir_n]);   // 番号を使わずに控える（動かすプログラムの open の番号をずらさない）
     redir_n++;
     return true;
-}
-
-static void redir_restore(int level)
-{
-    redir_flush();
-    for (int k = 0; k < 3; k++) {
-        if (redir_saved[level][k] >= 0)
-            dup2(redir_saved[level][k], k);
-        else
-            close(k);
-    }
-    clearerr(stdin);    // 前のコマンドが stdin を終わりまで読んだ印を消す
 }
 
 // 今の段の始めに戻す（そのコマンドだけの向け先を外す）
 static void redir_end(void)
 {
-    if (redir_n > 0)
-        redir_restore(redir_n - 1);
+    if (redir_n == 0)
+        return;
+    redir_flush();
+    monocs_fd_put(redir_saved[redir_n - 1]);
+    monocs_fd_hold(redir_saved[redir_n - 1]);
+    clearerr(stdin);    // 前のコマンドが stdin を終わりまで読んだ印を消す
 }
 
 static void redir_pop(void)
@@ -2482,22 +2473,17 @@ static void redir_pop(void)
     if (redir_n == 0)
         return;
     redir_n--;
-    redir_restore(redir_n);
-    for (int k = 0; k < 3; k++)
-        if (redir_saved[redir_n][k] >= 0)
-            close(redir_saved[redir_n][k]);
+    redir_flush();
+    monocs_fd_put(redir_saved[redir_n]);
+    clearerr(stdin);
 }
 
 static bool redir_file(int fd, const char *path, int flags)
 {
     redir_flush();
-    int f = open(path, flags, 0644);
-    if (f < 0)
+    // 番号をふさがずに開く（open・dup2・close だと、その番号が動かすプログラムの open に使われない）
+    if (monocs_fd_open(fd, path, flags) < 0)
         return false;
-    if (f != fd) {
-        dup2(f, fd);
-        close(f);
-    }
     if (fd == 0)
         clearerr(stdin);
     return true;

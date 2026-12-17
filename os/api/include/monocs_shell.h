@@ -34,6 +34,12 @@ bool monocs_timeout_pop(int slot);
 
 // フォルダの Makefile が作るプログラムの名前（.monocs-plan。古ければ make --plan で書き直してから）。なければ false
 bool monocs_program_name(const char *dir, char *name, unsigned long size);
+// 0〜2 の向け先を、fd の番号を使わずに控える・戻す（リダイレクトの段。dup で控えると、動かすプログラムの open の
+// 番号がずれる）。hold した控えは、put で必ず 1 回戻す（向け先の中身を閉じずに持っている）
+void monocs_fd_hold(short saved[3]);
+void monocs_fd_put(const short saved[3]);
+// path を開いて 0〜2 の fd に向ける（open・dup2・close と同じ。ただし番号を 1 つもふさがない）。fd か -1
+int monocs_fd_open(int fd, const char *path, int flags);
 
 void monocs_shell_set_status(int status);  // 最後に動かした行の終了の値（httpd の /.status。nos.py cmd）
 bool monocs_console_logout(void);           // telnet・ssh の接続を閉じる（シリアルのコンソールなら false）

@@ -37,6 +37,9 @@ static inline int vfs_fd_slot(int fd)
 // 覚える・戻す。clear はシェルのリダイレクトが 0〜2 の dup2 より勝つとき（覚えたほうが中身を持つので、数を減らさない）
 void vfs_fd_console_save(int16_t saved[3]);
 void vfs_fd_console_restore(const int16_t saved[3]);
+void vfs_fd_console_hold(int16_t saved[3]);
+int vfs_open_console(int target, const char *path, int flags);
+void vfs_fd_console_put(const int16_t saved[3]);
 void vfs_fd_console_clear(int fd);
 
 // SD カードの FAT ボリュームをマウントする。成功すると true

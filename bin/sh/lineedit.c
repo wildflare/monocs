@@ -589,6 +589,9 @@ int line_edit(const char *prompt, char *buf, int size, const LineCompleter *lc, 
     int r = line_edit_raw(prompt, buf, size, lc, use_history);
     if (have)
         tcsetattr(tty, TCSANOW, &old);
+    // 開いたままにしない（Monocs の fd の番号は動かすプログラムと分け合うので、open の番号がずれる）
+    close(tty);
+    tty = -1;
     return r;
 }
 
