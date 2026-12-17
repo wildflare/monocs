@@ -1,5 +1,5 @@
-// AF_UNIX のアドレス（glibc 2.41・aarch64 と同じ形）。Monocs の AF_UNIX は socketpair だけで、名前を付ける
-// bind・connect はない（socket(AF_UNIX, …) は EAFNOSUPPORT）。宣言を読むプログラムのために置く（2026-12-13）
+// AF_UNIX のアドレス（glibc 2.41・aarch64 と同じ形。2026-12-13）。Monocs の AF_UNIX は SOCK_STREAM だけ
+// （socketpair と、2026-12-18 から名前を付ける socket・bind・listen・accept・connect。os/libc/pipe.c）
 #ifndef _SYS_UN_H
 #define _SYS_UN_H 1
 

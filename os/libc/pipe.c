@@ -10,9 +10,18 @@
 //   - socketpair(AF_UNIX, SOCK_STREAM)（2026-12-13）: 向きごとに 1 つの pipe を持つ 2 つの口（どちらも読み書き）。
 //     sendmsg の SCM_RIGHTS で渡す fd は、送る側で dup して pipe に覚え、そのバイトを読んだ recvmsg が受け取る
 //     （プロセスが 1 つなので、渡すのは同じ fd の表の中の番号。読み終わる前に閉じたら、覚えた fd も閉じる）
+//   - 名前を付ける AF_UNIX の SOCK_STREAM（2026-12-18）: socket・bind・listen・accept・connect。つながった口は
+//     socketpair と同じ 2 つの pipe。同じプログラムのスレッドの間でも、アプリとサービス（コア 3）の間でも使える。
+//     パスの名前は bind で空のファイルを作る（Linux と同じく、あれば EADDRINUSE。閉じても消えないので、使う前に
+//     unlink する。/tmp は起動のたびに空になる）。connect はファイルがなければ ENOENT、待ち受けがなければ
+//     ECONNREFUSED。頭が \0 の名前（抽象の名前）はメモリの中だけ。名前は realpath で比べる
+// POSIX の宣言（realpath・strnlen・PATH_MAX）も見えるようにする（カーネルは -std=c23。2026-12-18）
+#define _DEFAULT_SOURCE 1
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -36,7 +45,14 @@
 #define PIPE_SIZE   65536       // Linux の既定と同じ
 #define PIPE_MAX    128         // 同時に開ける pipe（QuickJS の test_rw_handler は 100 個）
 
-#define PASS_MAX    16          // 1 つの向きで渡している途中の fd（SCM_RIGHTS）
+#define FDPASS_MAX    16          // 1 つの向きで渡している途中の fd（SCM_RIGHTS）
+// sockaddr_un（os/api/include/sys/un.h と同じ形。カーネルは <sys/socket.h> を読まない）
+struct sockaddr_un {
+    sa_family_t sun_family;
+    char sun_path[108];
+};
+
+#define BACKLOG_MAX 128         // 名前を付けた AF_UNIX の待ち受けにたまる接続
 
 typedef struct {
     bool used;
@@ -46,7 +62,7 @@ typedef struct {
     int readers, writers;       // 開いている口の数
     uint32_t events;            // 書いた・閉じた回数（epoll の EPOLLET）
     uint64_t wtotal, rtotal;    // 書いた・読んだバイトの通し番号（SCM_RIGHTS の位置）
-    struct { uint64_t pos, end; int fd; } pass[PASS_MAX];   // pos〜end のバイトと一緒に届く fd（送る側で dup したもの）
+    struct { uint64_t pos, end; int fd; } pass[FDPASS_MAX];   // pos〜end のバイトと一緒に届く fd（送る側で dup したもの）
     int npass;
 } Pipe;
 
@@ -56,8 +72,29 @@ typedef struct {
     int owner;                  // svc_owner（pipe_close_owner）
     int rp, wp;                 // pipes の番号 + 1（0 = なし。socketpair の口は shutdown で 0 になる）
     bool nonblock;
-    bool sock;                  // socketpair(AF_UNIX, SOCK_STREAM) の口
+    bool sock;                  // AF_UNIX の SOCK_STREAM（socketpair・socket）の口
+    uint8_t ustate;             // U_PAIR（つながっている）・U_NEW（socket の後）・U_LISTEN（sock のとき）
+    struct Listener *ls;        // U_LISTEN の待ち受け
+    char *lname, *pname;        // 自分・相手の名前（sun_path の中身。カーネル用のヒープ。なければ NULL）
+    uint8_t llen, plen;
+    char *key;                  // bind した名前の比べる形（パスなら realpath、抽象の名前はそのまま）
+    uint8_t klen;
 } PipeFd;
+
+enum { U_PAIR, U_NEW, U_LISTEN };
+
+// つながって accept を待つ接続: サーバーの口は p[1] を読み p[0] に書く
+typedef struct {
+    int p[2];
+    char *name;                 // つないだ側の名前（bind していれば）
+    uint8_t len;
+} Pending;
+
+typedef struct Listener {
+    int limit, n;               // たまってよい数（backlog + 1。Linux と同じ）・たまっている数
+    uint32_t events;            // 接続が来た回数（epoll の EPOLLET）
+    Pending q[BACKLOG_MAX];
+} Listener;
 
 static Pipe pipes[PIPE_MAX];
 
@@ -204,16 +241,37 @@ int pipe_close(int fd)
         return -1;
     }
     unsigned char *buf[2] = {nullptr, nullptr};
-    int lost[2 * PASS_MAX], nlost = 0;
+    int lost[2 * FDPASS_MAX], nlost = 0;
     if (f->rp)
         drop_locked(f->rp - 1, false, &buf[0], lost, &nlost);
     if (f->wp)
         drop_locked(f->wp - 1, true, &buf[1], lost, &nlost);
+    // 名前と、accept されなかった接続（つないだ側は終わり・EPIPE を見る）
+    char *names[3] = {f->lname, f->pname, f->key};
+    Listener *ls = f->ls;
+    unsigned char *qbuf[2 * BACKLOG_MAX];
+    char *qname[BACKLOG_MAX];
+    int nq = 0, nqn = 0;
+    for (int i = 0; ls && i < ls->n; i++) {
+        unsigned char *b0 = nullptr, *b1 = nullptr;
+        drop_locked(ls->q[i].p[1], false, &b0, lost, &nlost);
+        drop_locked(ls->q[i].p[0], true, &b1, lost, &nlost);
+        qbuf[nq++] = b0;
+        qbuf[nq++] = b1;
+        qname[nqn++] = ls->q[i].name;
+    }
     *f = (PipeFd){0};
     klock_release(&lock);
     wake();
     free(buf[0]);
     free(buf[1]);
+    for (int i = 0; i < 3; i++)
+        free(names[i]);
+    for (int i = 0; i < nq; i++)
+        free(qbuf[i]);
+    for (int i = 0; i < nqn; i++)
+        free(qname[i]);
+    free(ls);
     vfs_fd_put_socket(fd);
     for (int i = 0; i < nlost; i++)     // 渡す途中で相手がいなくなった fd（送る側で dup したもの）
         close(lost[i]);
@@ -241,6 +299,11 @@ static ssize_t read_common(int fd, void *buf, size_t len, bool dontwait, int *go
     for (;;) {
         klock_acquire(&lock);
         PipeFd *f = get(fd);
+        if (f && f->sock && f->ustate != U_PAIR) {     // つないでいない・待ち受けの AF_UNIX のソケット（Linux と同じ）
+            klock_release(&lock);
+            errno = EINVAL;
+            return -1;
+        }
         if (!f || !f->rp) {
             bool shut = f && f->sock;   // SHUT_RD した socketpair の口: 終わり
             klock_release(&lock);
@@ -261,7 +324,7 @@ static ssize_t read_common(int fd, void *buf, size_t len, bool dontwait, int *go
                 if (p->pass[0].end - p->rtotal < n)
                     n = (size_t)(p->pass[0].end - p->rtotal);
             }
-            int drop[PASS_MAX], ndrop = 0;
+            int drop[FDPASS_MAX], ndrop = 0;
             for (int i = 0; i < take; i++) {
                 if (got)
                     got[(*ngot)++] = p->pass[i].fd;
@@ -318,6 +381,11 @@ static ssize_t write_common(int fd, const void *buf, size_t len, bool dontwait, 
     for (;;) {
         klock_acquire(&lock);
         PipeFd *f = get(fd);
+        if (f && f->sock && f->ustate != U_PAIR) {     // つないでいない AF_UNIX のソケット（SIGPIPE なし。Linux と同じ）
+            klock_release(&lock);
+            errno = ENOTCONN;
+            return -1;
+        }
         if (!f || !f->wp) {
             bool shut = f && f->sock;   // SHUT_WR した socketpair の口: EPIPE
             klock_release(&lock);
@@ -338,7 +406,7 @@ static ssize_t write_common(int fd, const void *buf, size_t len, bool dontwait, 
             errno = EPIPE;
             return done ? (ssize_t)done : -1;
         }
-        if (npass && done == 0 && p->npass + npass > PASS_MAX) {
+        if (npass && done == 0 && p->npass + npass > FDPASS_MAX) {
             klock_release(&lock);
             errno = ETOOMANYREFS;
             return -1;
@@ -426,7 +494,7 @@ ssize_t pipe_sock_sendmsg(int fd, const struct msghdr *msg, int flags)
         return -1;
     }
     // 渡す fd（SOL_SOCKET の SCM_RIGHTS）。dup して、相手が受け取るまで持つ
-    int pass[PASS_MAX], npass = 0;
+    int pass[FDPASS_MAX], npass = 0;
     if (msg->msg_control && msg->msg_controllen) {
         for (struct cmsghdr *c = CMSG_FIRSTHDR(msg); c; c = CMSG_NXTHDR((struct msghdr *)msg, c)) {
             if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS)
@@ -435,9 +503,9 @@ ssize_t pipe_sock_sendmsg(int fd, const struct msghdr *msg, int flags)
             for (size_t i = 0; i < k; i++) {
                 int src;
                 memcpy(&src, CMSG_DATA(c) + i * sizeof(int), sizeof src);
-                int d = npass < PASS_MAX ? dup(src) : -1;
+                int d = npass < FDPASS_MAX ? dup(src) : -1;
                 if (d < 0) {
-                    int e = npass < PASS_MAX ? errno : ETOOMANYREFS;
+                    int e = npass < FDPASS_MAX ? errno : ETOOMANYREFS;
                     for (int j = 0; j < npass; j++)
                         close(pass[j]);
                     errno = e;
@@ -492,7 +560,7 @@ ssize_t pipe_sock_recvmsg(int fd, struct msghdr *msg, int flags)
         errno = ENOBUFS;
         return -1;
     }
-    int got[PASS_MAX], ngot = 0;
+    int got[FDPASS_MAX], ngot = 0;
     ssize_t n = read_common(fd, buf, total, flags & MSG_DONTWAIT, got, &ngot);
     if (n < 0) {
         int e = errno;
@@ -537,8 +605,13 @@ int pipe_sock_shutdown(int fd, int how)
     }
     klock_acquire(&lock);
     PipeFd *f = get(fd);
+    if (!f || f->ustate != U_PAIR) {
+        klock_release(&lock);
+        errno = f ? ENOTCONN : EBADF;
+        return -1;
+    }
     unsigned char *buf[2] = {nullptr, nullptr};
-    int lost[2 * PASS_MAX], nlost = 0;
+    int lost[2 * FDPASS_MAX], nlost = 0;
     // 閉じた向きは、その口の分の読み手・書き手を減らす（相手は終わり・EPIPE を見る）
     if (how != SHUT_WR && f->rp) {
         drop_locked(f->rp - 1, false, &buf[0], lost, &nlost);
@@ -564,6 +637,15 @@ bool pipe_ready(int fd, bool *readable, bool *writable, bool *hangup)
     if (!f) {
         klock_release(&lock);
         return false;
+    }
+    if (f->sock && f->ustate != U_PAIR) {
+        // 待ち受け: たまった接続があれば読める。つないでいないもの: 書けて hangup（Linux の unix_poll と同じ）
+        bool lsn = f->ustate == U_LISTEN;
+        *readable = lsn && f->ls && f->ls->n > 0;
+        *writable = !lsn;
+        *hangup = !lsn;
+        klock_release(&lock);
+        return true;
     }
     const Pipe *r = f->rp ? &pipes[f->rp - 1] : nullptr, *w = f->wp ? &pipes[f->wp - 1] : nullptr;
     bool rd_end = !r || r->writers == 0, wr_end = !w || w->readers == 0;
@@ -596,6 +678,8 @@ uint32_t pipe_events(int fd)
     if (!f)
         return 0;
     uint32_t e = 0;
+    if (f->ls)
+        e += __atomic_load_n(&f->ls->events, __ATOMIC_RELAXED);
     if (f->rp)
         e += __atomic_load_n(&pipes[f->rp - 1].events, __ATOMIC_RELAXED);
     if (f->wp)
@@ -629,4 +713,353 @@ void pipe_close_owner(int owner)
         if (mine)
             pipe_close(fd);
     }
+}
+
+// ---- 名前を付ける AF_UNIX の SOCK_STREAM（2026-12-18。os/libc/socket.c から）----
+
+static char *kdup(const void *s, size_t n)
+{
+    malloc_kernel_begin();      // 閉じるまで持つ（アプリの終わりの pipe_close_owner が閉じる）
+    char *p = malloc(n ? n : 1);
+    malloc_kernel_end();
+    if (p && n)
+        memcpy(p, s, n);
+    return p;
+}
+
+int pipe_unix_socket(bool nonblock)
+{
+    int fd = vfs_fd_take_socket();
+    if (fd < 0) {
+        errno = EMFILE;
+        return -1;
+    }
+    klock_acquire(&lock);
+    fds[fd] = (PipeFd){.used = true, .owner = svc_owner(), .nonblock = nonblock, .sock = true, .ustate = U_NEW};
+    klock_release(&lock);
+    return fd;
+}
+
+// sockaddr_un から名前（sun_path の中身。抽象の名前は頭が \0）。*len が 0 なら名前なし（sun_family だけ）
+static int un_parse(const struct sockaddr *a, socklen_t alen, const char **name, size_t *len)
+{
+    if (!a)
+        return EFAULT;
+    if (alen < sizeof(sa_family_t) || alen > sizeof(struct sockaddr_un) || a->sa_family != AF_UNIX)
+        return EINVAL;
+    const struct sockaddr_un *u = (const struct sockaddr_un *)a;
+    size_t max = alen - offsetof(struct sockaddr_un, sun_path);
+    *name = u->sun_path;
+    *len = max == 0 ? 0 : u->sun_path[0] ? strnlen(u->sun_path, max) : max;
+    return 0;
+}
+
+// パスの名前の比べる形（realpath。なければ NULL で errno）
+static char *un_key(const char *name, size_t len, size_t *klen)
+{
+    char path[sizeof((struct sockaddr_un *)0)->sun_path + 1], full[PATH_MAX];
+    memcpy(path, name, len);
+    path[len] = '\0';
+    if (!realpath(path, full))
+        return nullptr;
+    *klen = strlen(full);
+    if (*klen > 255) {
+        errno = ENAMETOOLONG;
+        return nullptr;
+    }
+    return kdup(full, *klen);
+}
+
+// lock の中で: 抽象の名前を使っているソケットがあるか
+static bool abstract_used_locked(const char *name, size_t len)
+{
+    for (int i = 0; i < VFS_MAX_FILES; i++)
+        if (fds[i].used && fds[i].sock && fds[i].key && fds[i].key[0] == '\0' && fds[i].klen == len &&
+            !memcmp(fds[i].key, name, len))
+            return true;
+    return false;
+}
+
+int pipe_unix_bind(int fd, const struct sockaddr *addr, socklen_t alen)
+{
+    const char *name;
+    size_t len;
+    int e = un_parse(addr, alen, &name, &len);
+    if (e) {
+        errno = e;
+        return -1;
+    }
+    PipeFd *f = get(fd);
+    if (!f || f->ustate != U_NEW || f->lname) {    // つないだ・もう名前がある
+        errno = EINVAL;
+        return -1;
+    }
+    char autoname[6];
+    char *key = nullptr;
+    size_t klen = 0;
+    if (len == 0) {     // 名前なしの bind: 抽象の名前を選ぶ（Linux の autobind と同じく \0 と 16 進の 5 文字）
+        static unsigned next;
+        klock_acquire(&lock);
+        for (int tries = 0; tries < 0x100000; tries++) {
+            autoname[0] = '\0';
+            snprintf(autoname + 1, sizeof autoname, "%05x", next++ & 0xFFFFF);
+            if (!abstract_used_locked(autoname, 6))
+                break;
+        }
+        klock_release(&lock);
+        name = autoname;
+        len = 6;
+    }
+    if (name[0] == '\0') {
+        key = kdup(name, len);
+        klen = len;
+    } else {
+        char path[sizeof((struct sockaddr_un *)0)->sun_path + 1];
+        memcpy(path, name, len);
+        path[len] = '\0';
+        int nf = open(path, O_WRONLY | O_CREAT | O_EXCL, 0777);    // ソケットの名前のファイル（Linux と同じく残る）
+        if (nf < 0) {
+            if (errno == EEXIST)
+                errno = EADDRINUSE;
+            return -1;
+        }
+        close(nf);
+        key = un_key(name, len, &klen);
+        if (!key) {
+            e = errno;
+            unlink(path);
+            errno = e;
+            return -1;
+        }
+    }
+    char *lname = kdup(name, len);
+    if (!key || !lname) {
+        free(key);
+        free(lname);
+        errno = ENOBUFS;
+        return -1;
+    }
+    klock_acquire(&lock);
+    f = get(fd);
+    if (name[0] == '\0' && abstract_used_locked(key, klen)) {
+        klock_release(&lock);
+        free(key);
+        free(lname);
+        errno = EADDRINUSE;
+        return -1;
+    }
+    f->lname = lname;
+    f->llen = (uint8_t)len;
+    f->key = key;
+    f->klen = (uint8_t)klen;
+    klock_release(&lock);
+    return 0;
+}
+
+int pipe_unix_listen(int fd, int backlog)
+{
+    PipeFd *f = get(fd);
+    if (!f || (f->ustate != U_NEW && f->ustate != U_LISTEN) || !f->key) {   // つないだ・名前がない（Linux も EINVAL）
+        errno = EINVAL;
+        return -1;
+    }
+    Listener *ls = nullptr;
+    if (!f->ls) {
+        malloc_kernel_begin();
+        ls = calloc(1, sizeof *ls);
+        malloc_kernel_end();
+        if (!ls) {
+            errno = ENOBUFS;
+            return -1;
+        }
+    }
+    int limit = backlog < 0 ? 1 : backlog >= BACKLOG_MAX ? BACKLOG_MAX : backlog + 1;
+    klock_acquire(&lock);
+    f = get(fd);
+    if (!f->ls)
+        f->ls = ls;
+    else
+        free(ls);
+    f->ls->limit = limit;
+    f->ustate = U_LISTEN;
+    klock_release(&lock);
+    wake();
+    return 0;
+}
+
+int pipe_unix_connect(int fd, const struct sockaddr *addr, socklen_t alen)
+{
+    const char *name;
+    size_t len;
+    int e = un_parse(addr, alen, &name, &len);
+    if (!e && len == 0)
+        e = EINVAL;
+    PipeFd *f = get(fd);
+    if (!e && f && f->ustate != U_NEW)
+        e = f->ustate == U_PAIR ? EISCONN : EINVAL;
+    if (e) {
+        errno = e;
+        return -1;
+    }
+    size_t klen = len;
+    char *key = name[0] ? un_key(name, len, &klen) : kdup(name, len);   // パスがなければ ENOENT（Linux と同じ）
+    if (!key)
+        return -1;
+    unsigned char *buf[2];
+    malloc_kernel_begin();
+    buf[0] = malloc(PIPE_SIZE);
+    buf[1] = malloc(PIPE_SIZE);
+    malloc_kernel_end();
+    char *cname = f->lname ? kdup(f->lname, f->llen) : nullptr;
+    epoll_note_io(fd);
+    uint32_t sigs = signal_delivered_norestart();
+    e = !buf[0] || !buf[1] || (f->lname && !cname) ? ENOBUFS : 0;
+    while (!e) {
+        klock_acquire(&lock);
+        f = get(fd);
+        Listener *ls = nullptr;
+        PipeFd *srv = nullptr;
+        for (int i = 0; i < VFS_MAX_FILES && !ls; i++)
+            if (fds[i].used && fds[i].ustate == U_LISTEN && fds[i].klen == klen && !memcmp(fds[i].key, key, klen)) {
+                srv = &fds[i];
+                ls = srv->ls;
+            }
+        if (!f || f->ustate != U_NEW) {
+            e = f ? EISCONN : EBADF;
+        } else if (!ls) {
+            e = ECONNREFUSED;   // 名前はあるが待ち受けていない
+        } else if (ls->n < ls->limit) {
+            int p[2] = {alloc_locked(buf[0]), -1};
+            p[1] = p[0] >= 0 ? alloc_locked(buf[1]) : -1;
+            char *pname = kdup(srv->lname, srv->llen);
+            if (p[1] < 0 || !pname) {
+                if (p[0] >= 0)
+                    pipes[p[0]] = (Pipe){0};
+                if (p[1] >= 0)
+                    pipes[p[1]] = (Pipe){0};
+                klock_release(&lock);
+                free(pname);
+                e = ENFILE;
+                break;
+            }
+            // つないだ側は p[0] を読み p[1] に書く。サーバーの口は accept で作る
+            f->rp = p[0] + 1;
+            f->wp = p[1] + 1;
+            f->ustate = U_PAIR;
+            f->pname = pname;
+            f->plen = srv->llen;
+            ls->q[ls->n++] = (Pending){.p = {p[0], p[1]}, .name = cname, .len = f->llen};
+            ls->events++;
+            klock_release(&lock);
+            free(key);
+            wake();
+            return 0;
+        } else if (f->nonblock) {
+            e = EAGAIN;     // たまりがいっぱい（Linux と同じ）
+        }
+        klock_release(&lock);
+        if (!e)
+            e = wait_more(sigs);
+    }
+    free(buf[0]);
+    free(buf[1]);
+    free(cname);
+    free(key);
+    errno = e;
+    return -1;
+}
+
+// 名前を sockaddr_un に（len は入れ物の大きさ → 名前の長さ。パスの名前は終わりの \0 も数える: Linux と同じ）
+static void un_put(struct sockaddr *restrict addr, socklen_t *restrict alen, const char *name, size_t len)
+{
+    if (!addr || !alen)
+        return;
+    struct sockaddr_un u = {.sun_family = AF_UNIX};
+    if (len)
+        memcpy(u.sun_path, name, len);
+    size_t n = offsetof(struct sockaddr_un, sun_path) + len + (len && name[0] ? 1 : 0);
+    if (n > sizeof u)
+        n = sizeof u;
+    memcpy(addr, &u, *alen < n ? *alen : n);
+    *alen = (socklen_t)n;
+}
+
+int pipe_unix_accept(int fd, struct sockaddr *restrict addr, socklen_t *restrict alen, int flags)
+{
+    PipeFd *f = get(fd);
+    if (!f || f->ustate != U_LISTEN) {
+        errno = EINVAL;
+        return -1;
+    }
+    int nfd = vfs_fd_take_socket();
+    if (nfd < 0) {
+        errno = EMFILE;
+        return -1;
+    }
+    char *lname = kdup(f->lname, f->llen);
+    epoll_note_io(fd);
+    uint32_t sigs = signal_delivered_norestart();
+    for (;;) {
+        klock_acquire(&lock);
+        f = get(fd);
+        int e = 0;
+        if (!f || f->ustate != U_LISTEN) {
+            e = EBADF;
+        } else if (!lname) {
+            e = ENOBUFS;
+        } else if (f->ls->n > 0) {
+            Pending c = f->ls->q[0];
+            memmove(f->ls->q, f->ls->q + 1, (size_t)--f->ls->n * sizeof c);
+            uint8_t llen = f->llen;
+            fds[nfd] = (PipeFd){.used = true, .owner = svc_owner(), .rp = c.p[1] + 1, .wp = c.p[0] + 1,
+                                .nonblock = (flags & SOCK_NONBLOCK) != 0, .sock = true, .ustate = U_PAIR,
+                                .lname = lname, .llen = llen, .pname = c.name, .plen = c.len};
+            klock_release(&lock);
+            wake();
+            un_put(addr, alen, c.name, c.name ? c.len : 0);
+            return nfd;
+        } else if (f->nonblock) {
+            e = EAGAIN;
+        }
+        klock_release(&lock);
+        if (!e)
+            e = wait_more(sigs);
+        if (e) {
+            free(lname);
+            vfs_fd_put_socket(nfd);
+            errno = e;
+            return -1;
+        }
+    }
+}
+
+int pipe_unix_name(int fd, struct sockaddr *restrict addr, socklen_t *restrict alen, bool peer)
+{
+    if (!addr || !alen) {
+        errno = EFAULT;
+        return -1;
+    }
+    klock_acquire(&lock);
+    PipeFd *f = get(fd);
+    if (peer && f && f->ustate != U_PAIR) {
+        klock_release(&lock);
+        errno = ENOTCONN;
+        return -1;
+    }
+    char name[sizeof((struct sockaddr_un *)0)->sun_path];
+    size_t len = 0;
+    const char *s = f ? (peer ? f->pname : f->lname) : nullptr;
+    if (s) {
+        len = peer ? f->plen : f->llen;
+        memcpy(name, s, len);
+    }
+    klock_release(&lock);
+    un_put(addr, alen, name, len);
+    return 0;
+}
+
+bool pipe_unix_listening(int fd)
+{
+    PipeFd *f = get(fd);
+    return f && f->ustate == U_LISTEN;
 }

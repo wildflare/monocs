@@ -20,7 +20,7 @@ Linux のプログラムで当たりやすい順に並べています。
 - **ネットワーク**:
   - IPv6。lwIP は対応しているが、Monocs のソケット・名前解決・TCP と UDP の API がすべて IPv4 だけの作りで、Wi-Fi のマルチキャスト・SLAAC・ICMPv6 も要る。カーネルに大きく手が入るので、別の仕事として計画してから（curl も IPv6 なし）。
   - （済み、2026-12-18）127.0.0.1 以外の 127.x.x.x（127.0.0.2 など）にもつながる（Linux と同じく 127.0.0.0/8 のどれも lo が受け取る。os/net/net.c の loop_poll）
-  - 名前を付けた AF_UNIX（`bind`・`connect` の `sockaddr_un`。`socketpair` は 2026-12-13 に済み）
+  - （済み、2026-12-18）名前を付けた AF_UNIX の SOCK_STREAM（`bind`・`listen`・`accept`・`connect`。os/libc/pipe.c）。SOCK_DGRAM・SOCK_SEQPACKET はない
   - curl の HTTP/2: nghttp2（C だけ、MIT）を third_party に足して `--with-nghttp2` で作り直す（tools/curl/mkcurl.sh）。2026-12-13 に保留（おすすめ）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS、`--compressed` は zlib で使える）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。
   - curl の brotli・zstd の展開（どちらも C だけ。brotli は MIT、zstd は BSD）。ほとんどのサーバーは gzip も返すので効き目は小さく、初回のコンパイルが延びる。2026-12-13 に保留（見送りぎみ）
   - curl の日本語のドメイン名（IDN）。curl が使えるのは libidn2 だけで、さらに GNU の libunistring（大きい、どちらも LGPL）が要る。2026-12-13 に保留（見送りぎみ）

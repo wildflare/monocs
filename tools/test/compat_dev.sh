@@ -19,6 +19,8 @@
 # 15. 本物の curl（tools/test/curl/run.sh hw: https・TLS 1.2 と 1.3・証明書の誤りを断る・libcurl。インターネットへ出る）
 # 16. ssh の exec（ssh HOST コマンド）の標準入力を poll・select で待つ（tools/test/sshexec/run.sh。Wi-Fi のときだけ）
 # 17. iconv（tools/test/iconv/ictest.c が Linux と同じ）
+# 18. 名前を付けた AF_UNIX（tools/test/unix/untest.c が Linux と同じ）
+# 19. system() の戻り値（tools/test/sysret/sysret.c が Linux と同じ）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -155,5 +157,19 @@ $N push "$R/tools/test/iconv/ictest.c" /tmp/ictest.c > /dev/null || { echo "push
 $N --timeout 300 cmd 'run /tmp/ictest.c' | tr -d '\r' > "$T/ic_out.txt"
 if diff "$T/ic_linux.txt" "$T/ic_out.txt" > "$T/d"; then echo "iconv: ok ($(wc -l < "$T/ic_out.txt") 行が Linux と同じ)"
 else echo "iconv: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 18. 名前を付けた AF_UNIX（2026-12-18）
+gcc -O1 -o "$T/untest" "$R/tools/test/unix/untest.c" -lpthread
+(cd "$T" && ./untest < /dev/null > un_linux.txt)
+$N push "$R/tools/test/unix/untest.c" /tmp/untest.c > /dev/null || { echo "push failed"; fail=1; }
+$N --timeout 300 cmd 'cd /tmp; run untest.c < /dev/null' | tr -d '\r' > "$T/un_out.txt"
+if diff "$T/un_linux.txt" "$T/un_out.txt" > "$T/d"; then echo "unix: ok ($(wc -l < "$T/un_out.txt") 行が Linux と同じ)"
+else echo "unix: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 19. system() の戻り値（WIFSIGNALED。Ctrl-C の場合は QEMU の tools/test/sysret/run.sh だけ）
+gcc -O1 -o "$T/sysret" "$R/tools/test/sysret/sysret.c"
+(cd "$T" && ./sysret > sr_linux.txt 2>/dev/null)
+$N push "$R/tools/test/sysret/sysret.c" /tmp/sysret.c > /dev/null || { echo "push failed"; fail=1; }
+$N --timeout 300 cmd 'cd /tmp; cc -o sysret sysret.c && ./sysret 2>/dev/null' | tr -d '\r' > "$T/sr_out.txt"
+if diff "$T/sr_linux.txt" "$T/sr_out.txt" > "$T/d"; then echo "sysret: ok ($(wc -l < "$T/sr_out.txt") 行が Linux と同じ)"
+else echo "sysret: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail
