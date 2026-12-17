@@ -24,7 +24,7 @@ Linux のプログラムで当たりやすい順に並べています。
   - curl の HTTP/2: nghttp2（C だけ、MIT）を third_party に足して `--with-nghttp2` で作り直す（tools/curl/mkcurl.sh）。2026-12-13 に保留（おすすめ）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS、`--compressed` は zlib で使える）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。
   - curl の brotli・zstd の展開（どちらも C だけ。brotli は MIT、zstd は BSD）。ほとんどのサーバーは gzip も返すので効き目は小さく、初回のコンパイルが延びる。2026-12-13 に保留（見送りぎみ）
   - curl の日本語のドメイン名（IDN）。curl が使えるのは libidn2 だけで、さらに GNU の libunistring（大きい、どちらも LGPL）が要る。2026-12-13 に保留（見送りぎみ）
-  - ssh の Ed25519 の鍵。BearSSL に Ed25519 がないので、署名の検証を自分で書きます。
+  - （済み、2026-12-18）ssh の Ed25519 の鍵（ログインする鍵。署名の確かめは services/sshd/ed25519.c に自分で書いた。RFC 8032）
   - （済み、2026-12-18）mDNS（`monocs.local` の名前でつながる。lwIP の apps/mdns。名前は `/etc/hostname`）
 - （済み、2026-12-18）**ハードウェア**: SPI・softuart も、名前で選ぶ関数（`spi_device_open("spi0.0", …)`・`softuart_port_open("GPIO17", …)`）。GPIO・I2C・PWM・SPI・softuart のすべて
 - **言語・コンパイラ**:

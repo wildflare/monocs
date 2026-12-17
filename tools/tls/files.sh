@@ -22,6 +22,7 @@ done
 gcc -o "$T/tls" "$T"/app_*.o "$T/lib.a" -Wl,-Map="$T/map"
 # SSH のサーバー（services/sshd）が使うものも（鍵交換・署名・AES-CTR など）
 "$R/cc/slimcc" -std=gnu23 -c -Ios/api/include -I$B -o "$T/sshd_sshd.o" services/sshd/sshd.c
+"$R/cc/slimcc" -std=gnu23 -c -I$B -o "$T/sshd_ed25519.o" services/sshd/ed25519.c
 "$R/cc/slimcc" -std=gnu23 -c -o "$T/sshd_sftp.o" services/sshd/sftp.c     # BearSSL を使わない（Linux のヘッダーで）
 "$R/cc/slimcc" -std=gnu23 -c -o "$T/sshdmain.o" tools/ssh/linux_main.c
 gcc -o "$T/sshd" "$T"/sshd_*.o "$T/sshdmain.o" "$T/lib.a" -lutil -Wl,-Map="$T/map2"

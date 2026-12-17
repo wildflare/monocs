@@ -1,9 +1,10 @@
 #!/bin/sh
 # services/sshd のテスト（Linux。本物の ssh コマンドでつなぐ）。リポジトリの一番上で:  sh tools/ssh/test.sh
 # sshd を Linux 用にコンパイルして（GCC の検査付き。TCP はソケット、コンソールは擬似端末の上の /bin/sh）、
-# パスワード・公開鍵（ECDSA・RSA）のログイン、断るべきもの、鍵の交換し直し、大きな出力を確かめる。
+# パスワード・公開鍵（Ed25519・ECDSA・RSA）のログイン、断るべきもの、鍵の交換し直し、大きな出力を確かめる。
 set -u
 cd "$(dirname "$0")/../.."
+python3 tools/ssh/ed25519_test.py 200 || exit 1     # Ed25519 の確かめ（services/sshd/ed25519.c）
 T=$(mktemp -d)
 PORT=$((20000 + $$ % 20000))
 B=third_party/bearssl
@@ -12,7 +13,7 @@ gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -c -o "$T/linux
 gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -c -o "$T/sftp.o" services/sshd/sftp.c 2>&1 | grep -E "sftp.c|error"
 gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-function -DSSHD_PORT=22 \
     -DHOST_KEY_DIR="\"$T\"" -DAUTHORIZED_KEYS="\"$T/authorized_keys\"" -DMONOCS_AUTH_FILE="\"$T/htdigest\"" \
-    -Ios/api/include -I$B -I$B/src -I$B/inc -o "$T/sshd" services/sshd/sshd.c "$T/linux_main.o" "$T/sftp.o" \
+    -Ios/api/include -I$B -I$B/src -I$B/inc -o "$T/sshd" services/sshd/sshd.c services/sshd/ed25519.c "$T/linux_main.o" "$T/sftp.o" \
     $(find $B/src -name '*.c') -lutil 2>&1 | grep -E "sshd.c|error"
 [ -x "$T/sshd" ] || exit 1
 cd "$T"
@@ -25,6 +26,7 @@ ssh-keygen -q -t ecdsa -b 256 -N "" -f id_ecdsa
 ssh-keygen -q -t rsa -b 3072 -N "" -f id_rsa
 ssh-keygen -q -t ed25519 -N "" -f id_ed
 ssh-keygen -q -t ecdsa -b 256 -N "" -f id_other
+ssh-keygen -q -t ed25519 -N "" -f id_other_ed
 cat id_ecdsa.pub id_rsa.pub id_ed.pub > authorized_keys
 ./sshd $PORT > sshd.log 2>&1 &
 SPID=$!
@@ -44,8 +46,9 @@ SSH_ASKPASS=$T/askbad.sh run "wrong password is refused" "Permission denied" -o 
 SSH_ASKPASS=$T/askbad.sh run "ecdsa key" "marker-42" -i id_ecdsa -o PasswordAuthentication=no
 SSH_ASKPASS=$T/askbad.sh run "rsa key (rsa-sha2-512)" "marker-42" -i id_rsa -o PasswordAuthentication=no
 SSH_ASKPASS=$T/askbad.sh run "rsa key (rsa-sha2-256)" "marker-42" -i id_rsa -o PasswordAuthentication=no -o PubkeyAcceptedAlgorithms=rsa-sha2-256
-SSH_ASKPASS=$T/askbad.sh run "ed25519 key is refused (not supported)" "Permission denied" -i id_ed -o PasswordAuthentication=no
+SSH_ASKPASS=$T/askbad.sh run "ed25519 key" "marker-42" -i id_ed -o PasswordAuthentication=no
 SSH_ASKPASS=$T/askbad.sh run "unknown key is refused" "Permission denied" -i id_other -o PasswordAuthentication=no
+SSH_ASKPASS=$T/askbad.sh run "unknown ed25519 key is refused" "Permission denied" -i id_other_ed -o PasswordAuthentication=no
 SSH_ASKPASS=$T/askpass.sh run "rekey (RekeyLimit 16K)" "marker-42" -o PubkeyAuthentication=no -o RekeyLimit=16K
 out=$(timeout 10 ssh -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i id_ecdsa -c aes256-gcm@openssh.com tester@127.0.0.1 true 2>&1)
 echo "$out" | grep -q "no matching cipher" && echo "ok   other ciphers are refused" || { fail=$((fail + 1)); echo "FAIL other ciphers: $out"; }

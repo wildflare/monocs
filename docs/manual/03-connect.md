@@ -148,14 +148,14 @@ Host monocs
 パスワードを打たずに入れるようにします。Pi 5（か PC）で鍵を作り:
 
 ```sh
-ssh-keygen -t ecdsa -b 256 -f ~/.ssh/id_ecdsa_monocs     # Ed25519 はまだ使えない
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_monocs     # Ed25519（2026-12-18 から）。ECDSA（-t ecdsa -b 256）・RSA（2048 ビット以上）も使える
 ```
 
-公開鍵（`~/.ssh/id_ecdsa_monocs.pub` の中身の 1 行）を、Monocs の `/root/.ssh/authorized_keys` に足します。
+公開鍵（`~/.ssh/id_ed25519_monocs.pub` の中身の 1 行）を、Monocs の `/root/.ssh/authorized_keys` に足します。
 USB からなら次のようにできます。
 
 ```sh
-scp ~/.ssh/id_ecdsa_monocs.pub monocs@192.168.7.2:/tmp/key.pub
+scp ~/.ssh/id_ed25519_monocs.pub monocs@192.168.7.2:/tmp/key.pub
 ssh monocs@192.168.7.2 'mkdir -p /root/.ssh; cat /tmp/key.pub >> /root/.ssh/authorized_keys'
 ```
 

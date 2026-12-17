@@ -12,7 +12,7 @@
 //   - USB から届いた接続（ケーブルの先の Pi 5）は、パスワードなしで入れる（telnet・HTTP と同じ扱い）
 //   - 内蔵 Wi-Fi から届いた接続は、パスワード（/etc/htdigest。passwd コマンド。telnet・HTTP と同じもの）か、
 //     公開鍵（/root/.ssh/authorized_keys。Linux の ~/.ssh/authorized_keys と同じ形。HOME は /root）
-//     公開鍵は ECDSA（nistp256）と RSA。Ed25519 の鍵はまだ使えない（ssh-keygen -t ecdsa で作る）
+//     公開鍵は Ed25519（2026-12-18。確かめは自作の ed25519.c。RFC 8032）、ECDSA（nistp256）、RSA
 //   - 続けて 5 回まちがえたら、30 秒は Wi-Fi からの接続を断る
 //
 // 対応する方式は 1 つずつ（どれも OpenSSH が既定で受けるもの）:
@@ -24,7 +24,7 @@
 // 暗号の部品は BearSSL（/lib/bearssl。SHA-256・HMAC・AES-CTR・X25519・ECDSA・RSA の検証）。SSH の手順は自作:
 //   RFC 4253（トランスポート: 版のやりとり、パケット、鍵交換、鍵の導出）、RFC 4252（認証）、RFC 4254（接続）、
 //   RFC 5656（ECDSA の鍵と署名の形）、RFC 8731（curve25519-sha256）、RFC 8332（rsa-sha2-256・512）、
-//   RFC 8308（EXT_INFO の server-sig-algs）、OpenSSH の PROTOCOL（strict KEX: kex-strict-s-v00@openssh.com）
+//   RFC 8308（EXT_INFO の server-sig-algs）、RFC 8709（ssh-ed25519 の鍵と署名の形）、OpenSSH の PROTOCOL（strict KEX: kex-strict-s-v00@openssh.com）
 // 専門家の検査を受けた実装ではない。家の LAN の中で telnet の代わりに使うためのもの。
 //
 // サービスのコア（コア 3）が service_poll を繰り返し呼ぶ。待たない形で少しずつ進める。
@@ -37,6 +37,7 @@
 #include <monocs_auth.h>
 #include <inc/bearssl.h>
 #include "sftp.h"
+#include "ed25519.h"
 
 #ifndef SSHD_PORT
 #define SSHD_PORT       22
@@ -679,7 +680,7 @@ static void handle_newkeys(void)
         put_u8(&b, MSG_EXT_INFO);
         put_u32(&b, 1);
         put_cstr(&b, "server-sig-algs");
-        put_cstr(&b, "ecdsa-sha2-nistp256,rsa-sha2-256,rsa-sha2-512");
+        put_cstr(&b, "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-256,rsa-sha2-512");
         send_buf(&b);
     }
 }
@@ -840,6 +841,13 @@ static bool verify_signature(const uint8_t *alg, int alg_len, const uint8_t *blo
             return false;
         return equal_ct(hash, got, hlen);
     }
+    if (str_is(alg, alg_len, "ssh-ed25519")) {     // RFC 8709: 鍵は string 公開鍵（32）、署名は string 署名（64）
+        int pn;
+        const uint8_t *pub = get_str(&kb, &pn);
+        if (kb.err || !str_is(ktype, n, "ssh-ed25519") || pn != 32 || sbn != 64)
+            return false;
+        return ed25519_verify(pub, sbody, data, (size_t)data_len);
+    }
     return false;
 }
 
@@ -893,7 +901,7 @@ static void handle_userauth(const uint8_t *payload, int len)
         int signed_len = r.pos;     // ここまでが署名される（前に session_id を付ける）
         const uint8_t *sig = has_sig ? get_str(&r, &gn) : nullptr;
         bool alg_ok = str_is(alg, an, "ecdsa-sha2-nistp256") || str_is(alg, an, "rsa-sha2-256") ||
-                      str_is(alg, an, "rsa-sha2-512");
+                      str_is(alg, an, "rsa-sha2-512") || str_is(alg, an, "ssh-ed25519");
         if (r.err || !alg_ok || !key_authorized(blob, bn)) {
             auth_failure(has_sig);  // 鍵を試すだけ（署名なし）の失敗は数えない
             return;
