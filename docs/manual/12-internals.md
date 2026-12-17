@@ -156,18 +156,62 @@ run hello.c / 名前 / make
 - `system()` は、子のアプリを親の中で入れ子に動かす（8 段まで）。
 - Makefile は `/usr/bin/make`（bin/make/makefile.c）が GNU make と同じように読み（コマンドは動かさない）、結果（プログラム・オプション・.c）と読んだもの（ファイルの中身のハッシュ・フォルダ・環境変数）をフォルダの `.monocs-plan` に書く。カーネル（os/slimcc/plan.c）はそれを読むだけで、読んだものが変わっていれば、動かす前に `make --plan DIR` で書き直させる（2026-12-15）。
 
-## 12.12 サービス
+## 12.12 シェルとカーネルの境目
+
+シェル `/usr/bin/sh`（`bin/sh/sh.c`・`lineedit.c`）は、ほかのプログラムと同じくソースのまま動くふつうの C の
+プログラムです（2026-12-15 から。前はカーネルの中にあった）。シェルの言語（構文・変数・パイプ・関数・行の編集・
+履歴・補完）はすべて sh の中で、カーネルに残っているのは次のものだけです（`os/kernel/kshell.c`・`kcmd.c`）。
+
+| カーネルに残したもの | 中身 |
+|---|---|
+| 起動の最後 | `/tmp` を空に、時刻、サービス、`/autorun.c`。その後 `/usr/bin/sh` をログインのシェル（`-sh`）として動かし続ける（終わったらもう一度） |
+| 非常用のシェル `rescue>` | sh を読み込めない（ない・コンパイルできない）とき。1 行を空白で分け、カーネルのコマンドかプログラムのパスを動かすだけ（引用符・変数・パイプ・リダイレクトはない）。`exit` で sh をもう一度試す |
+| カーネルのコマンド | run・cc・svc・cache・mem・clock・usb・wifi・date・uptime・dmesg・perf・watchdog・sync・reboot・poweroff・tryboot・recv（`kcmd.c` の表）。カーネルの中を見る・変えるもの |
+| `system()`・`popen`・ssh のコマンド | どれも `/usr/bin/sh -c 行` |
+| 1 行の読み込み | `run -` とデバッガーの `(mdb)`（Backspace・Ctrl-U・Ctrl-C・Ctrl-D だけ） |
+
+**シェルの印**: カーネルは、起動の sh と ssh のコマンドの sh に「シェル」の印を付けます（`os/kernel/app.c`）。
+- sh が動かすプログラムは「外側のアプリ」として扱う（つないだ結果の覚え、Wi-Fi の受信の振り分け、性能カウンタなど。前のカーネルの中のシェルが動かしたときと同じ）。
+- Ctrl-C は sh を止めず、数えるだけ。sh がその数を見て `while` などを止める（bash と同じ動き）。
+- `system()` の `sh -c` には印を付けない（呼んだアプリの子として、Ctrl-C で一緒に止まる）。
+
+**sh が使う関数**（`/usr/include/monocs_shell.h`。sh のための口で、**約束の外**: ほかのハードウェアの Monocs で同じに
+動くことは約束しない。ふつうのプログラムは使わない）:
+
+| 関数 | 役目 |
+|---|---|
+| `monocs_kcmd_list`・`monocs_kcmd_group`・`monocs_kcmd` | カーネルのコマンドの一覧（help・補完・which）と、名前で動かす（なければ -1） |
+| `monocs_run` | プログラム（ソース・フォルダ・実行ファイル）を動かして終了の値（例外 139、Ctrl-C 130、timeout 124） |
+| `monocs_shell_wait_input` | 端末から読めるまで待つ。待つ間に ssh のコマンド・記録・時刻・SD カードの書き出し・サービスの見張りを進める |
+| `monocs_interrupt_count` | アプリのないところで押された Ctrl-C・Ctrl-\ の数 |
+| `monocs_timeout_push`・`monocs_timeout_pop` | `timeout` の期限（次に動かすプログラムへシグナル、`-k` の時間で止める） |
+| `monocs_program_name` | フォルダの Makefile が作るプログラムの名前（`./prog` の探し方） |
+| `monocs_fd_hold`・`monocs_fd_put` | 0〜2 の向け先を、fd の番号を使わずに控える・戻す（リダイレクトの段） |
+| `monocs_fd_open` | ファイルを開いて 0〜2 に直接向ける（`> file`。番号をふさがない） |
+| `monocs_shell_set_status`・`monocs_console_logout` | 最後の終了の値（`nos.py cmd`）、telnet・ssh の接続を閉じる（`exit`） |
+
+fd の番号は、Monocs では動かすプログラムと 1 つの表を分け合います（プロセスがないため）。sh はリダイレクトに
+`dup` を使わず `monocs_fd_hold`・`monocs_fd_open` を使い、入力を待つ間は `/dev/tty` を閉じるので、sh が動かす
+プログラムの `open` は Linux と同じく 3 から始まります（リダイレクト先・パイプの一時ファイルは番号ではなく、開ける
+数を 1 つずつ使う）。
+
+**直すとき**: sh は実機の `/usr/bin/sh/` を直せば、次に動く sh から新しくなります（カーネルを作り直さない）。
+`monocs_shell.h` に関数を足したときは、**カーネルを先に送り、確かめてから sh を送る**。古いカーネルは新しい sh を
+コンパイルできず、ssh のコマンドもすべて失敗します（2026-12-17 に一度起きた。sftp は sh を使わないので、前の sh を
+sftp で戻して直した）。
+
+## 12.13 サービス
 
 `os/kernel/svc.c`: コア 3 で、すべてのサービスの `service_poll` を順に呼び続ける。どれも仕事をしなければ `wfe` で眠る
 （タイマーのイベントで約 1ms ごとに起きる）。ファイル・ソケットには持ち主（サービスの番号）を付け、止めたときに閉じる。
 
-## 12.13 守りと記録
+## 12.14 守りと記録
 
 - ウォッチドッグ（`os/kernel/watchdog.c`）: コア 0 のタイマー割り込みが餌をやる。止まると約 16 秒でリセット。
 - 試しの起動（`os/kernel/tryboot.c`）: コマンドラインに `monocs.tryboot` があれば、90 秒以内に確かめられなければ餌をやめる。
 - 記録（`os/kernel/klog.c`・`klog_file.c`）: 64KB の輪。固定の番地にあり、再起動をまたいで残る。SD カードの `/var/log` にも書く。
 
-## 12.14 コンパイラ slimcc-a64
+## 12.15 コンパイラ slimcc-a64
 
 - 元は slimcc（C11 のコンパイラ、MIT。`cc/UPSTREAM.md`）。AArch64 向けに作り直し、`cc/` で直接直している。
 - C23、SSA の中間表現（`cc/ir.inc`。AArch64 のレジスタ・呼び出し規約は `cc/ir_a64.inc`、命令を出すところは `cc/ir_a64_emit.inc`。別の CPU を足すときの手がかりは `docs/slimcc-codegen.md` の 0.1）、インライン展開、ループの最適化、Cortex-A53 向けの命令の並べ替え（`cc/sched.inc`）、strict aliasing、OpenMP（`cc/omp.inc`）。
@@ -175,7 +219,7 @@ run hello.c / 名前 / make
 - 分岐を減らす変形（csel・ccmp・tbz・cset）、switch の表引きとビットの表、呼び出しのある関数でも x0〜x7 を値に使うレジスタの割り当て（2026-11-27）。
 - 出すコードは GCC -O2 と比べて、整数・文字列の計算で約 1.02 倍、浮動小数点の計算で約 1.3 倍、カーネルの中のコンパイラで約 1.3 倍遅い（2026-11-27）。縮める作業の手引きは `docs/slimcc-codegen.md`。
 
-## 12.15 ソースの場所
+## 12.16 ソースの場所
 
 | フォルダ | 中身 |
 |---|---|

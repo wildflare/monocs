@@ -31,6 +31,9 @@
 #define LINE_MAX_LEN 1024
 
 // ---- 1 行の読み込み（カーネルの中: run -・(mdb)・非常用のシェル）。行の編集は Backspace・Ctrl-U だけ ----
+// 待ち方: ふつうは眠って待つだけ。非常用のシェルは、待つ間に ssh のコマンド・記録・サービスの見張りも進める
+static void (*read_wait)(void) = uart_wait_input;
+
 int kshell_read_line(const char *prompt, char *buf, int size)
 {
     uart_puts(prompt);
@@ -38,7 +41,7 @@ int kshell_read_line(const char *prompt, char *buf, int size)
     buf[0] = '\0';
     for (;;) {
         while (!uart_has_input())
-            uart_wait_input();
+            read_wait();
         unsigned char c = (unsigned char)uart_getc();
         if (c == '\r' || c == '\n') {
             uart_puts("\r\n");
@@ -147,8 +150,10 @@ static void rescue_shell(void)
     char line[LINE_MAX_LEN];
     for (;;) {
         fflush(stdout);
-        kcmd_wait_input();
+        // プロンプトを出してから待つ（2026-12-17。前は待ってから出していて、キーを打つまで見えなかった）
+        read_wait = kcmd_wait_input;
         int n = kshell_read_line("rescue> ", line, sizeof line);
+        read_wait = uart_wait_input;
         if (n < 0)
             continue;
         char *argv[64];

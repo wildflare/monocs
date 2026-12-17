@@ -25,6 +25,7 @@
 | `sh tools/tls/files.sh` | `/usr/lib/bearssl` に入れるファイルの一覧を作り直す |
 | `sh tools/make/test.sh` | Makefile の解釈器（`bin/make/makefile.c`。/usr/bin/make）を GNU make と比べる（式の展開、プログラムの決め方、壊した Makefile） |
 | `sh tools/test/make_plan.sh` | QEMU で /usr/bin/make と .monocs-plan（make → ./prog、Makefile・環境変数が変わったら書き直す、make clean、暗黙の規則） |
+| `sh tools/test/rescue.sh` | QEMU で非常用のシェル `rescue>`（/usr/bin/sh がない・コンパイルできないとき。カーネルのコマンド、プログラムのパス、cd、Ctrl-C、直して exit すると sh に戻る） |
 | `sh tools/libc/test_glob.sh` | `glob`（`os/libc/glob.c`）を glibc と 404 通りで比べる（検査付きでも） |
 | `sh tools/libc/test_wctype.sh` | ワイド文字の分類・大文字小文字（`os/libc/wctype.c`）を、すべての文字で glibc と比べる |
 | `gcc -std=c23 -O2 -o /tmp/tm tools/picolibc/test_malloc.c && /tmp/tm` | malloc（入れ子のアプリのヒープを含む） |
