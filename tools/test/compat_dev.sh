@@ -21,6 +21,7 @@
 # 17. iconv（tools/test/iconv/ictest.c が Linux と同じ）
 # 18. 名前を付けた AF_UNIX（tools/test/unix/untest.c が Linux と同じ）
 # 19. system() の戻り値（tools/test/sysret/sysret.c が Linux と同じ）
+# 20. mDNS（NAME.local。tools/test/mdns/run.sh）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -171,5 +172,7 @@ $N push "$R/tools/test/sysret/sysret.c" /tmp/sysret.c > /dev/null || { echo "pus
 $N --timeout 300 cmd 'cd /tmp; cc -o sysret sysret.c && ./sysret 2>/dev/null' | tr -d '\r' > "$T/sr_out.txt"
 if diff "$T/sr_linux.txt" "$T/sr_out.txt" > "$T/d"; then echo "sysret: ok ($(wc -l < "$T/sr_out.txt") 行が Linux と同じ)"
 else echo "sysret: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
+# 20. mDNS
+sh "$R/tools/test/mdns/run.sh" || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

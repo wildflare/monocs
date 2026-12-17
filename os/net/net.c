@@ -17,16 +17,21 @@
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
 #include "lwip/priv/tcp_priv.h"
+#include "lwip/apps/mdns.h"
 #include "lwip/timeouts.h"
 #include "netif/ethernet.h"
 #include "timer.h"
 #include "usb.h"
 #include "wifi.h"
 #include "cpu.h"
+#include "../kernel/klog.h"
 
 static struct netif usb_netif;
 static struct netif wifi_netif;
 static bool ready, wifi_attached, usb_attached;
+static bool mdns_on;            // net_mdns_start の後
+static char host_name[64] = "monocs";   // /etc/hostname（net_mdns_start。gethostname・DHCP・mDNS）
+static void mdns_add(struct netif *n);
 static uint64_t rx_frames, tx_frames, rx_nomem, tx_fail;
 static uint64_t wifi_rx_frames, wifi_tx_frames, wifi_tx_fail;
 static uint64_t rx_bytes, tx_bytes, wifi_rx_bytes, wifi_tx_bytes;   // ip -s link
@@ -193,7 +198,7 @@ static err_t usb_netif_init(struct netif *netif)
     netif->hwaddr_len = 6;
     memcpy(netif->hwaddr, mac, 6);
     netif->mtu = 1500;
-    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET | NETIF_FLAG_IGMP;
     netif->output = etharp_output;
     netif->linkoutput = usb_linkoutput;
     return ERR_OK;
@@ -256,11 +261,11 @@ static err_t wifi_netif_init(struct netif *netif)
     netif->name[1] = '0';
     netif->hwaddr_len = 6;
     netif->mtu = 1500;
-    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET | NETIF_FLAG_IGMP;
     netif->output = etharp_output;
     netif->linkoutput = wifi_linkoutput;
 #if LWIP_NETIF_HOSTNAME
-    netif->hostname = "monocs";
+    netif->hostname = host_name;    // DHCP で知らせる名前
 #endif
     return ERR_OK;
 }
@@ -283,6 +288,71 @@ static void wifi_rx(const uint8_t *frame, uint32_t len)
     net_unlock(daif);
 }
 
+// ---- 機械の名前と mDNS（2026-12-18。NAME.local の名前でつながる。lwIP の apps/mdns）----
+// 名前は /etc/hostname の 1 行目（Linux と同じ。なければ monocs）。USB と Wi-Fi の口で、NAME.local の A のレコード
+// と、_ssh._tcp（22）・_http._tcp（80）を知らせる。同じ名前の機械がいれば、lwIP が調べて（probing）知らせてくる
+// ので、NAME-2・NAME-3… に変える（dmesg に書く）。Monocs から NAME.local を引くのは lwIP の dns.c
+// （LWIP_DNS_SUPPORT_MDNS_QUERIES）
+
+const char *net_hostname(void)
+{
+    return host_name;
+}
+
+static int mdns_suffix = 1;
+
+static void mdns_result(struct netif *netif, u8_t result, s8_t slot)
+{
+    if (result != MDNS_PROBING_CONFLICT || slot >= 0 || mdns_suffix >= 9)
+        return;
+    char name[sizeof host_name + 4];
+    snprintf(name, sizeof name, "%s-%d", host_name, ++mdns_suffix);
+    klog_printf("mdns: %s.local is used by another machine; using %s.local on %c%c", host_name, name,
+                netif->name[0], netif->name[1]);
+    mdns_resp_rename_netif(netif, name);
+    for (s8_t i = 0; i < MDNS_MAX_SERVICES; i++)
+        mdns_resp_rename_service(netif, (u8_t)i, name);
+}
+
+// net_lock の中で
+static void mdns_add(struct netif *n)
+{
+    if (mdns_resp_add_netif(n, host_name) != ERR_OK)
+        return;
+    mdns_resp_add_service(n, host_name, "_ssh", DNSSD_PROTO_TCP, 22, nullptr, nullptr);
+    mdns_resp_add_service(n, host_name, "_http", DNSSD_PROTO_TCP, 80, nullptr, nullptr);
+}
+
+void net_mdns_start(void)
+{
+    FILE *fp = fopen("/etc/hostname", "r");
+    if (fp) {
+        char buf[sizeof host_name];
+        long n = (long)fread(buf, 1, sizeof buf - 1, fp);
+        fclose(fp);
+        size_t len = 0;
+        // 1 行目の、名前に使える文字（英数字と -）だけ（RFC 1123）
+        while (n > 0 && len < (size_t)n && ((buf[len] >= 'a' && buf[len] <= 'z') || (buf[len] >= 'A' && buf[len] <= 'Z') ||
+                                            (buf[len] >= '0' && buf[len] <= '9') || buf[len] == '-'))
+            len++;
+        if (len > 0 && (len == (size_t)n || buf[len] == '\n' || buf[len] == '\r')) {
+            memcpy(host_name, buf, len);
+            host_name[len] = '\0';
+        }
+    }
+    if (!ready || mdns_on)
+        return;
+    uint64_t daif = net_lock();
+    mdns_resp_init();
+    mdns_resp_register_name_result_cb(mdns_result);
+    mdns_on = true;
+    if (usb_attached)
+        mdns_add(&usb_netif);
+    if (wifi_attached)
+        mdns_add(&wifi_netif);
+    net_unlock(daif);
+}
+
 void net_wifi_attach(const uint8_t mac[6])
 {
     uint64_t daif = net_lock();
@@ -291,6 +361,8 @@ void net_wifi_attach(const uint8_t mac[6])
         ip4_addr_set_zero(&zero);
         netif_add(&wifi_netif, &zero, &zero, &zero, nullptr, wifi_netif_init, ethernet_input);
         wifi_attached = true;
+        if (mdns_on)
+            mdns_add(&wifi_netif);
     }
     memcpy(wifi_netif.hwaddr, mac, 6);
     wifi_set_rx_hook(wifi_rx);

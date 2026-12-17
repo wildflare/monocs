@@ -15,7 +15,7 @@
 #define MEMP_NUM_TCP_PCB        16
 #define MEMP_NUM_TCP_PCB_LISTEN 8
 #define MEMP_NUM_TCP_SEG        512     // 1 つの接続で TCP_SND_QUEUELEN（352）まで
-#define MEMP_NUM_UDP_PCB        16      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、4 まで）
+#define MEMP_NUM_UDP_PCB        17      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、4 まで）+ mDNS（1）
 #define PBUF_POOL_SIZE          128
 
 // プロトコル
@@ -36,7 +36,15 @@
 #define LWIP_NETIF_HOSTNAME     1
 #define LWIP_AUTOIP             0
 #define LWIP_DNS                1       // 名前を引く（サーバーは Wi-Fi の DHCP から。os/net/dns_api.c）
-#define LWIP_IGMP               0
+#define LWIP_IGMP               1       // mDNS の 224.0.0.251 に入る（2026-12-18）
+#define LWIP_MDNS_RESPONDER     1       // monocs.local（os/net/net.c の net_mdns_start。lwIP の apps/mdns）
+#define LWIP_NUM_NETIF_CLIENT_DATA 1    // mDNS が口ごとの状態を持つ
+#define LWIP_NETIF_EXT_STATUS_CALLBACK 1    // アドレスが変わったら mDNS が知らせ直す
+#define MDNS_MAX_SERVICES       2       // _ssh._tcp と _http._tcp
+#define LWIP_DNS_SUPPORT_MDNS_QUERIES 1 // Monocs から NAME.local を引く（224.0.0.251:5353 に聞く）
+// lwIP の決まったタイマーの数に、mDNS の分（口ごとに遅らせた答え・1 秒の間を空ける・調べる・知らせるなど約 10）を
+// 足す（足りないと sys_timeout が黙って失敗し、遅らせて送る答え（サービスの PTR）が出なかった。2026-12-18）
+#define MEMP_NUM_SYS_TIMEOUT    (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 24)
 #define IP_REASSEMBLY           1
 #define IP_FRAG                 1
 #define LWIP_SINGLE_NETIF       0       // USB イーサネットと内蔵 Wi-Fi

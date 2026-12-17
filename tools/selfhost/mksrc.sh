@@ -25,6 +25,8 @@ cp build/fatfs/*.c build/fatfs/*.h "$OUT/build/fatfs/"
 # lwIP（ソースとヘッダー。設定 os/net/port は os と一緒に入る）
 mkdir -p "$OUT/third_party/lwip/src"
 cp -r third_party/lwip/src/core third_party/lwip/src/netif third_party/lwip/src/include "$OUT/third_party/lwip/src/"
+mkdir -p "$OUT/third_party/lwip/src/apps"
+cp -r third_party/lwip/src/apps/mdns "$OUT/third_party/lwip/src/apps/"
 # picolibc（slimcc でビルドしたもの。デバッグ情報はないが、念のため削る）
 strip -g -o "$OUT/lib/libc.a" "$LIBC"
 cp tools/selfhost/build.c "$OUT/build.c"

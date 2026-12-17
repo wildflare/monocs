@@ -14,6 +14,7 @@
 #include <string.h>
 #include "../api/include/netdb.h"
 #include "../api/include/arpa/inet.h"
+#include "../net/net.h"
 
 // 名前から IP アドレス（os/net/dns_api.c）。dns_api.h は lwIP のヘッダー（htons などを決める）を読むので、宣言だけ
 int dns_api_resolve(const char *name, char *ip, int size, int timeout_ms);
@@ -136,12 +137,13 @@ char *inet_ntoa(struct in_addr in)
 
 int gethostname(char *name, size_t len)
 {
-    static const char host[] = "monocs";
-    if (len < sizeof host) {
+    const char *host = net_hostname();      // /etc/hostname、なければ monocs（os/net/net.c）
+    size_t n = strlen(host) + 1;
+    if (len < n) {
         errno = ENAMETOOLONG;
         return -1;
     }
-    memcpy(name, host, sizeof host);
+    memcpy(name, host, n);
     return 0;
 }
 

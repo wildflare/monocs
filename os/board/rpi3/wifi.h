@@ -23,7 +23,7 @@ struct wifi_info {
     uint32_t mailbox;       // チップからの知らせ（tohostmailboxdata）
     uint64_t rx_frames, rx_events, rx_data, rx_errors, rx_glom;
     uint32_t last_event;
-    int clm_status, event_status, country_status, up_status, glom_status;   // wifi_setup の各段の答え
+    int clm_status, event_status, country_status, up_status, glom_status, mcast_status;   // wifi_setup の各段の答え
     bool connected;
     char ssid[33];
     uint64_t tx_data, tx_dropped;

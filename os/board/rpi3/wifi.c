@@ -1186,6 +1186,10 @@ bool wifi_setup(const char *clm_path, const char *country)
         memcpy(c + 8, country, 2);
         info.country_status = wifi_iovar_set("country", c, sizeof c);
     }
+    // マルチキャストで受け取るアドレス（brcmfmac の mcast_list と同じ形: 数（4 バイト）と MAC アドレスの並び）。
+    // mDNS（224.0.0.251 → 01:00:5e:00:00:fb）と全ホスト（224.0.0.1）。2026-12-18
+    uint8_t mc[4 + 2 * 6] = {2, 0, 0, 0, 0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb, 0x01, 0x00, 0x5e, 0x00, 0x00, 0x01};
+    info.mcast_status = wifi_iovar_set("mcast_list", mc, sizeof mc);
     uint32_t zero = 0;
     info.up_status = wifi_ioctl(WLC_UP, true, &zero, 4);
     return info.up_status == 0;

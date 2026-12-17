@@ -26,6 +26,7 @@
 #include "../libc/termios_os.h"
 #include "../slimcc/plan.h"
 #include "../slimcc/run.h"
+#include "../net/net.h"
 
 #define SH_PATH "/usr/bin/sh"
 #define LINE_MAX_LEN 1024
@@ -273,6 +274,7 @@ static void write_os_release(void)
 
     // /etc/services.txt に書いたサービスを始める（os/kernel/svc.c）
     clock_restore();    // 前に覚えた時刻（/etc/fake-hwclock.data）から始める（os/kernel/clock.c）
+    net_mdns_start();   // 機械の名前（/etc/hostname）と NAME.local（os/net/net.c）
     svc_autostart();
 
     // SD カードに /autorun.c があれば、起動時にコンパイルして動かす（実機の確かめ用のイメージ。tools/mkimg.sh）

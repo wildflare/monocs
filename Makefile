@@ -50,7 +50,7 @@ LWIP           := third_party/lwip/src
 LWIP_SRCS      := core/init core/def core/inet_chksum core/ip core/mem core/memp core/netif core/pbuf \
                   core/raw core/stats core/sys core/tcp core/tcp_in core/tcp_out core/timeouts core/udp \
                   core/dns core/ipv4/dhcp core/ipv4/etharp core/ipv4/icmp core/ipv4/ip4 core/ipv4/ip4_addr core/ipv4/ip4_frag \
-                  netif/ethernet
+                  core/ipv4/igmp netif/ethernet apps/mdns/mdns apps/mdns/mdns_out apps/mdns/mdns_domain
 LWIP_OBJS      := $(LWIP_SRCS:%=$(BUILD)/lwip/%.o)
 LWIP_INC       := -I$(LWIP)/include -Ios/net/port
 

@@ -19,6 +19,10 @@ void net_timer(void);
 uint64_t net_lock(void);
 void net_unlock(uint64_t daif);
 
+// 機械の名前（/etc/hostname、なければ monocs）と mDNS（NAME.local）。起動のとき VFS の後で 1 回（os/kernel/kshell.c）
+void net_mdns_start(void);
+const char *net_hostname(void);
+
 // 状態の表示（シェルの net）
 void net_status(void);
 

@@ -225,9 +225,9 @@ static int cmd_log(int, char **)
 static int cmd_events(int, char **)
 {
     const struct wifi_info *w = wifi_get_info();
-    printf("wifi: rx %llu frames (%llu events, %llu data, %llu glom, %llu errors), txglom %d\n",
+    printf("wifi: rx %llu frames (%llu events, %llu data, %llu glom, %llu errors), txglom %d, mcast_list %d\n",
            (unsigned long long)w->rx_frames, (unsigned long long)w->rx_events, (unsigned long long)w->rx_data,
-           (unsigned long long)w->rx_glom, (unsigned long long)w->rx_errors, w->glom_status);
+           (unsigned long long)w->rx_glom, (unsigned long long)w->rx_errors, w->glom_status, w->mcast_status);
     printf("wifi: rx by %s, %llu interrupts%s; reading and sending on core %d now\n",
            w->irq_mode ? "interrupt" : "timer (10 ms)", (unsigned long long)w->irqs,
            w->irq_storms ? " (turned off: too many interrupts)" : "", wifi_offloaded() ? SVC_CORE : 0);
