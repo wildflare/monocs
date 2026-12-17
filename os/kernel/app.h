@@ -35,6 +35,9 @@ int app_atexit(void (*fn)(void));
 
 // アプリを終わらせて app_call から戻る（実行中でなければ false を返す）
 bool app_exit(int status);
+// シグナルの既定の動きで終わるアプリが、app_exit(128 + sig) の前に番号を残す（os/libc/signal.c。os/slimcc/run.c が
+// アプリの終わりに読んで消す。system() の戻り値の WIFSIGNALED のため）
+extern volatile int app_term_signal;
 
 // 例外ハンドラから呼ぶ。例外から戻る先（ELR_EL1）を app_call への復帰処理に差し替える
 void app_abort_from_exception(uint64_t *elr, enum app_result reason);

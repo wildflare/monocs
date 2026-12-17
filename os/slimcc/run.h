@@ -7,6 +7,10 @@ int slimcc_run_program(const char *path, int argc, char **argv);
 // run: ソース（.c・フォルダ）か src（path は表示の名前）をその場でコンパイルして動かす（ファイルは作らない。
 // 2 回目からはコンパイルのキャッシュで速い）。flags は -std=・-D・-U・-I・-l・-f…。path が実行ファイルならそれを動かす
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv);
+// 最後に終わったアプリを終わらせたシグナル（例外 SIGSEGV、Ctrl-C SIGINT、Ctrl-\ SIGQUIT、既定の動きで終わった
+// シグナル。ふつうに終わったら 0）と、Ctrl-C・Ctrl-\ で止めたアプリの数（system() の WIFSIGNALED。os/kernel/kshell.c）
+extern int slimcc_last_signal;
+extern unsigned slimcc_interrupted_apps;
 // 次に動かすプログラムをシェルとして扱う（/usr/bin/sh。os/kernel/app.c の app_call_shell_next。2026-12-15）
 void slimcc_run_as_shell_next(void);
 

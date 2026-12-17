@@ -354,7 +354,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **関数が呼ばれるのは、アプリが待っているところ**（キー入力・`sleep`・ネットワークの待ちなど）。割り込みの中からは呼ばない。待たずに計算し続けるアプリには、Ctrl-C を押しても届かない（Ctrl-\ で止める）。
 - 待っていた読み込み（`read`・`getchar`・`fgets` など）は、関数を呼んだ後も読み続ける（glibc の `signal()` の既定の SA_RESTART と同じ）。`sleep`・`nanosleep` は Linux と同じく、関数を呼んだら残りを返して早く戻る（`nanosleep` は -1、EINTR）。
 - `SIG_IGN` にすると、Ctrl-C を無視する。Ctrl-\ は、登録に関係なくいつもアプリを止める（Linux の SIGQUIT の既定と同じ。逃げ道）。
-- 既定の動き（`SIG_DFL`）は Linux と同じ: SIGCHLD・SIGWINCH・SIGURG・SIGCONT は無視、ほかはアプリを終わらせる（終了の値は 128 + 番号。Linux の system() の WIFSIGNALED ではなく、ふつうの終了として返る）。
+- 既定の動き（`SIG_DFL`）は Linux と同じ: SIGCHLD・SIGWINCH・SIGURG・SIGCONT は無視、ほかはアプリを終わらせる（シェルの $? は 128 + 番号。system() の戻り値は Linux（dash）と同じ: `system("./prog")` の prog がシグナルで終わっても、中のシェルはふつうに終わるので WIFEXITED で 128 + 番号、`kill -TERM $$` のようにシェルがシグナルで終わったときと、Ctrl-C・Ctrl-\ で中のコマンドを止めたときは WIFSIGNALED・WTERMSIG。2026-12-18）。例外・Ctrl-C で止まった知らせ（「*** program stopped by exception」・その場所）は標準エラーに出る（Linux のシェルの「Segmentation fault」と同じく、`> FILE` に混ざらない）。
 - シグナルの番号は picolibc のもの（SIGINT 2・SIGTERM 15・SIGWINCH 28 は Linux と同じ。SIGUSR1 30・SIGUSR2 31・SIGCHLD 20 は違う）。名前で書けば問題ない。
 - `sa_flags` の `SA_SIGINFO`（`si_signo`）・`SA_RESETHAND`・`SA_NODEFER`、`sa_mask`、`sigprocmask` での一時的な止め（止めている間に届いたものは、止めるのをやめたときに渡す）が使える。
 

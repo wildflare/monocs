@@ -99,7 +99,8 @@ int kshell_run_argv(int argc, char **argv)
 }
 
 // ---- system()・popen（OS の関数の表の system。os/libc/posix.c の popen）----
-// POSIX の system(): /usr/bin/sh -c CMD を入れ子で動かして、終わるまで待つ。戻り値は Linux と同じ形（終了の値 << 8）。
+// POSIX の system(): /usr/bin/sh -c CMD を入れ子で動かして、終わるまで待つ。戻り値は Linux と同じ形（終了の値 << 8。
+// シェルがシグナルで終わったら、シグナルの番号。2026-12-18）。
 // 終わったら、カレントディレクトリと環境変数は元に戻る（カーネルが子のアプリの終わりに戻す。Linux で、子のプロセスの
 // cd・export が親に効かないのと同じ）。cmd が NULL なら 1（シェルがある）。コア 0 のアプリからだけ（ほかは -1・ENOSYS）。
 // in_path・out_path（popen）: 標準入力・標準出力をそのファイルに向ける（行の中のリダイレクトのほうが勝つ）
@@ -111,23 +112,31 @@ int shell_system_redirect(const char *cmd, const char *in_path, const char *out_
         errno = ENOSYS;
         return -1;
     }
-    int status = 1;
+    int status = 1, signaled = 0;
     fflush(stdout);
     if (console_redirect_push()) {
         bool ok = (!out_path || console_redirect_out(out_path, false)) && (!in_path || console_redirect_in(in_path));
         bool pushed = ok && (in_path || out_path) ? console_redirect_push() : ok;
         if (pushed) {
             char *argv[] = {"sh", "-c", (char *)cmd, nullptr};
+            unsigned stopped = slimcc_interrupted_apps;
             status = kcmd_run_program(SH_PATH, 3, argv);
             if (status < 0)
                 status = 127;
+            // Linux と同じく、シェル自身がシグナルで終わった（kill -TERM $$、例外）なら、シグナルの形
+            // （WIFSIGNALED・WTERMSIG）。Ctrl-C・Ctrl-\ で中のコマンドを止めたときも（dash はそのシグナルで終わる。
+            // man system の例が WIFSIGNALED と SIGINT で止まるかを見る）
+            else if (slimcc_last_signal)
+                signaled = slimcc_last_signal;
+            else if (slimcc_interrupted_apps != stopped && (status == 130 || status == 131))
+                signaled = status - 128;
             fflush(stdout);
             if (in_path || out_path)
                 console_redirect_pop();
         }
         console_redirect_pop();
     }
-    return (status & 0xFF) << 8;
+    return signaled ? signaled & 0x7F : (status & 0xFF) << 8;
 }
 
 int shell_system(const char *cmd)

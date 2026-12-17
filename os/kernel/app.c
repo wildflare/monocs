@@ -165,6 +165,8 @@ void app_current_name(char *buf, size_t size)
     snprintf(buf, size, "%s", c ? c->name : "");
 }
 
+volatile int app_term_signal;
+
 bool app_exit(int status)
 {
     struct app_ctx *c = cur;

@@ -1128,10 +1128,10 @@ static void print_source_line(const char *file, int n)
         bool whole = len && buf[len - 1] == '\n';
         if (line == n) {
             if (at_start)
-                printf("  %5d | ", n);
+                fprintf(stderr, "  %5d | ", n);
             if (whole)
                 buf[--len] = '\0';
-            fputs(buf, stdout);
+            fputs(buf, stderr);
             if (whole)
                 break;
             at_start = false;
@@ -1143,7 +1143,7 @@ static void print_source_line(const char *file, int n)
             break;
     }
     if (line == n)
-        putchar('\n');
+        fputc('\n', stderr);
     fclose(fp);
 }
 
@@ -1262,7 +1262,7 @@ static void print_frame_vars(SlimccImage *img, uint64_t pc, uint64_t fp)
     const DbgVar *vars = name ? dbg_vars_of(img, pc - off, &n, nullptr) : nullptr;
     if (!vars || !n || fp < 0x80000 || (fp & 7))
         return;
-    int col = printf("    %s:", name);
+    int col = fprintf(stderr, "    %s:", name);
     for (int i = 0; i < n; i++) {
         char val[192], item[320];
         format_var(&vars[i], fp, val, sizeof val);
@@ -1270,13 +1270,13 @@ static void print_frame_vars(SlimccImage *img, uint64_t pc, uint64_t fp)
         int len = snprintf(item, sizeof item, " %s = %s (%.*s)%s", vars[i].name, val, tl, vars[i].type,
                            i + 1 < n ? "," : "");
         if (col + len > 100 && i > 0) {
-            printf("\n     ");
+            fprintf(stderr, "\n     ");
             col = 5;
         }
-        fputs(item, stdout);
+        fputs(item, stderr);
         col += len;
     }
-    putchar('\n');
+    fputc('\n', stderr);
 }
 
 static void print_fault(SlimccImage *img, char *where, size_t size)
@@ -1289,7 +1289,7 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
     const char *file;
     int line;
     where_of(img, r->pc, buf, sizeof buf, &file, &line);
-    printf("  at %s%s\n", buf, r->core ? " (on another core: a thread)" : "");
+    fprintf(stderr, "  at %s%s\n", buf, r->core ? " (on another core: a thread)" : "");
     if (file)
         print_source_line(file, line);
     snprintf(where, size, "%s", buf);
@@ -1317,14 +1317,14 @@ static void print_fault(SlimccImage *img, char *where, size_t size)
         size_t fn = strcspn(where, "+");
         if (i == 0 && !strncmp(buf, where, fn) && buf[fn] == '+')
             continue;
-        printf("  from %s\n", buf);
+        fprintf(stderr, "  from %s\n", buf);
         if (file)
             print_source_line(file, line);
         vpc[nv] = a - 4;
         vfp[nv++] = r->fps[i];      // list[i]（i ≥ 1）は frames[i - 1] で、そのフレームは fps[i]。x30 なら fps[0]
     }
     if (nv && dbg_vars_any(img)) {
-        printf("  local variables:\n");
+        fprintf(stderr, "  local variables:\n");
         for (int i = 0; i < nv; i++)
             print_frame_vars(img, vpc[i], vfp[i]);
     }
@@ -1706,6 +1706,9 @@ int slimcc_run_program(const char *path, int argc, char **argv)
 // run: ソース（.c・フォルダ）か src の文字列をその場でコンパイルして動かす（ファイルは作らない。2 回目からは
 // コンパイルのキャッシュ /var/cache/slimcc で速い。2026-11-19 に戻した。tcc -run と同じ使い方）。
 // path が実行ファイルなら、それを動かす
+int slimcc_last_signal;
+unsigned slimcc_interrupted_apps;
+
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv)
 {
     bool as_shell = run_as_shell;   // make --plan・コンパイルの間に動くものには付けない（run_image の直前に戻す）
@@ -1836,6 +1839,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
             apptls_enter(&tls_desc);    // TLS の変数を持たないアプリは、親のものを残す（その子が親の後ろに積むように）
         if (as_shell)
             app_call_shell_next();
+        app_term_signal = 0;
         result = app_call(entry, argc, argv, &status);
         apptls_cur = outer_tls;
     }
@@ -1860,12 +1864,18 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         termios_reset();    // 端末の設定（tcsetattr）を既定に戻す（os/libc/termios.c。uart_set_raw も）
     // 止められたときの終了の値は、Linux のシェルと同じ 128 + シグナルの番号（Ctrl-C は SIGINT で 130、Ctrl-\ は
     // SIGQUIT で 131、例外は SIGSEGV で 139）。timeout の期限は 124（Linux の timeout と同じ）
+    slimcc_last_signal = 0;
     switch (result) {
     case APP_RETURNED:
+        break;
     case APP_EXITED:
+        slimcc_last_signal = app_term_signal;   // シグナルの既定の動きで終わった（os/libc/signal.c）
+        app_term_signal = 0;                     // 外側のアプリの終わりに残さない
         break;
     case APP_FAULTED: {
-        printf("\n*** program stopped by exception\n");
+        slimcc_last_signal = 11;
+        fflush(stdout);     // 知らせは標準エラーに（Linux のシェルの「Segmentation fault」と同じく。出力のファイルに混ぜない）
+        fprintf(stderr, "\n*** program stopped by exception\n");
         char where[96];
         print_fault(img, where, sizeof where);
         klog_printf("app %s: stopped by exception%s%s", path ? path : "-", where[0] ? " at " : "", where);
@@ -1873,10 +1883,13 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
         break;
     }
     case APP_INTERRUPTED: {
-        printf("\n%s\n", uart_interrupt_key_name());
+        fflush(stdout);
+        fprintf(stderr, "\n%s\n", uart_interrupt_key_name());
         char where[96];
         print_fault(img, where, sizeof where);
         status = 128 + (uart_interrupt_is_quit() ? 3 : 2);
+        slimcc_last_signal = status - 128;
+        slimcc_interrupted_apps++;
         break;
     }
     case APP_TIMEDOUT:

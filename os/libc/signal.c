@@ -100,8 +100,10 @@ static void deliver(int sig)
     if (h == SIG_IGN)
         return;
     if (h == SIG_DFL) {
-        if (!default_ignores(sig))
-            app_exit(128 + sig);    // Linux でシグナルで終わったとき、シェルの $? は 128 + 番号
+        if (!default_ignores(sig)) {
+            app_term_signal = sig;
+            app_exit(128 + sig);
+        }    // Linux でシグナルで終わったとき、シェルの $? は 128 + 番号
         return;
     }
     sigset_t old = blocked;
