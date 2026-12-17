@@ -177,6 +177,9 @@ struct IrInst {
   bool sqrt_nonneg;
   // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
   bool rbool;
+  // ADD・SUB・AND・OR・XOR の b を、ずらしてから使う（ir_fold_shifted。2026-12-18）: 上の 2 ビットがずらし方
+  // （0 はなし、1 lsl、2 lsr、3 asr）、下の 6 ビットがずらす量。add x, a, b, lsl #k の形（x の形だけ）
+  uint8_t bshift;
   Type *mem_struct;
   int *swtab;       // IR_SWTAB: 値 → 後続の番号
   int *argregs;     // CALL の引数を置くレジスタの番号（x か v）。負ならスタック: -1 - そのオフセット（sp から）
@@ -5932,6 +5935,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_cleanup();
   ir_optimize();
   ir_mark_low32();
+  ir_fold_shifted();
   ir_out_of_ssa();
   ir_count_uses();
 

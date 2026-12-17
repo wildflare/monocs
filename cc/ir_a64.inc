@@ -148,6 +148,29 @@ static int ir_mul_shape(int64_t c, int *k, int *m, bool *dummy) {
 }
 
 // 即値として命令に埋め込める定数（その命令の第 2 オペランド）
+// AND・ORR・EOR の論理即値（ビットの塊をくり返した形）にできるか。width は 32 か 64
+static bool ir_bitmask_imm(uint64_t v, int width) {
+  if (width == 32)
+    v = (uint32_t)v | (uint64_t)(uint32_t)v << 32;
+  if (v == 0 || v == ~(uint64_t)0)
+    return false;
+  int e = 64;     // くり返しのいちばん小さい単位（2・4・8・16・32・64 ビット）
+  while (e > 2) {
+    int h = e / 2;
+    uint64_t m = ((uint64_t)1 << h) - 1;
+    if ((v & m) != ((v >> h) & m))
+      break;
+    e = h;
+  }
+  uint64_t m = e == 64 ? ~(uint64_t)0 : ((uint64_t)1 << e) - 1, x = v & m;
+  for (int r = 0; r < e; r++) {     // 回すと下から続いた 1 になるか
+    uint64_t y = r ? ((x >> r) | (x << (e - r))) & m : x;
+    if ((y & (y + 1)) == 0)
+      return true;
+  }
+  return false;
+}
+
 static bool ir_imm_operand(IrInst *user, IrInst *v) {
   if (user->op == IR_FCMP && user->b == v && v->op == IR_FCONST && v->imm == 0)
     return true; // fcmp d, #0.0
@@ -165,6 +188,14 @@ static bool ir_imm_operand(IrInst *user, IrInst *v) {
   case IR_SHR:
   case IR_SAR:
     return v->imm >= 0 && v->imm < 32;   // lsl・lsr・asr #n（w の形でも使える範囲。2026-11-21）
+  case IR_AND:
+  case IR_OR:
+  case IR_XOR:
+    // 論理即値（2026-12-18）。w の形でも x の形でも書けるものだけ。x & 2^k を tbz にまとめたもの（ir_mark_fused が
+    // 定数を作らないと数えた）は除く
+    if (user->op == IR_AND && ir_fused && ir_fused[user->id])
+      return false;
+    return ir_bitmask_imm((uint64_t)v->imm, 64) && ir_bitmask_imm((uint64_t)v->imm, 32);
   default:
     return false;
   }

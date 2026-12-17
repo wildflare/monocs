@@ -1061,7 +1061,13 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     } else if (imm_b && in->b->imm < 0 && (in->op == IR_ADD || in->op == IR_SUB)) {
       E3(in->op == IR_ADD ? "sub" : "add", d, a, aI(-in->b->imm));
     } else if (imm_b) {
-      E3(names[in->op], d, a, aI(in->b->imm));
+      bool logic = in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
+      E3(names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
+    } else if (in->bshift) {
+      if (w)
+        internal_error();   // ir_fold_shifted は x の形の命令だけにまとめる
+      static const char *const sh[] = {"", "lsl", "lsr", "asr"};
+      E4(names[in->op], d, a, ir_srcA(in->b, aX(17)), aShift(sh[in->bshift >> 6], in->bshift & 63));
     } else {
       AOp b = ir_srcA(in->b, aX(17));
       E3(names[in->op], d, a, w ? aWof(b) : b);
@@ -1678,6 +1684,46 @@ static int ir_tbz_bit(IrInst *c) {
   while (!(m >> k & 1))
     k++;
   return k;
+}
+
+// ずらした入力（2026-12-18）: ADD・SUB・AND・OR・XOR の入力が、定数の量だけずらす命令（同じブロックの、ほかで
+// 使われないもの）なら、add x, a, b, lsl #k のように 1 命令にまとめる（GCC と同じ）。ずらす命令も使う命令も x の形
+// （w レジスタの命令・sxtw を出さない）ときだけ。ir_mark_low32 の後（下位 32 ビットの印はまとめる前の形で付けた）、
+// SSA を抜ける前に
+static bool ir_shift_x_form(IrInst *s) {
+  return !s->wform && !ir_nsw_w(s) && !(s->op == IR_SAR && s->low32 && ir_sar_w_ok(s));
+}
+
+static bool ir_foldable_shift(IrInst *user, IrInst *s) {
+  return (s->op == IR_SHL || s->op == IR_SHR || s->op == IR_SAR) && !s->fp && s->uses == 1 && s->bb == user->bb &&
+         s->b && s->b->op == IR_CONST && s->b->imm >= 0 && s->b->imm < 64 && s->a->op != IR_CONST &&
+         ir_shift_x_form(s);
+}
+
+static void ir_fold_shifted(void) {
+  ir_count_uses();
+  for (int bi = 0; bi < ir_nblocks; bi++)
+    for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
+      if (in->fp || in->bshift || !in->b || in->wform || in->nsw)
+        continue;
+      bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
+      if (!comm && in->op != IR_SUB)
+        continue;
+      if (in->b->op == IR_CONST || in->a == in->b)
+        continue;
+      if (!ir_foldable_shift(in, in->b)) {
+        if (!comm || !ir_foldable_shift(in, in->a))
+          continue;
+        IrInst *t = in->a;
+        in->a = in->b;
+        in->b = t;
+      }
+      IrInst *s = in->b;
+      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : 3) << 6 | s->b->imm);
+      in->b = s->a;
+      s->uses = 0;
+      ir_remove(s);
+    }
 }
 
 // 比較のすぐ後の条件分岐で、その比較の値がほかで使われなければ、まとめて b.cond にする

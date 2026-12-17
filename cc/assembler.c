@@ -2938,7 +2938,20 @@ static bool frag_insn(const IrRec *r) {
   const AOp *op = r->op;
   Reg rd, rn, rm;
   Mem m;
+  int lopc;
   switch (mn[0]) {
+  case 'e':
+    if (MN_IS("eor") && (n == 3 || n == 4)) {
+      lopc = 2;
+      goto logic;
+    }
+    return false;
+  case 'o':
+    if (MN_IS("orr") && (n == 3 || n == 4)) {
+      lopc = 1;
+      goto logic;
+    }
+    return false;
   case 'm':
     if (MN_IS("mov") && n == 2 && ao_reg(&op[0], &rd) && is_gpr_or_sp(&rd)) {
       if (op[1].kind == AO_IMM) {
@@ -2994,6 +3007,10 @@ static bool frag_insn(const IrRec *r) {
   case 'a':
     if ((MN_IS("add") || MN_IS("adds")) && (n == 3 || n == 4))
       goto addsub;
+    if (MN_IS("and") && (n == 3 || n == 4)) {
+      lopc = 0;
+      goto logic;
+    }
     if (MN_IS("adrp") && n == 2 && ao_reg(&op[0], &rd) && is_gpr(&rd) && op[1].kind == AO_SYM) {
       if (op[1].mode == AS_PLAIN)
         add_fixup(FX_ADRP, 0, true, op[1].s, 0);
@@ -3100,6 +3117,35 @@ static bool frag_insn(const IrRec *r) {
   }
   return false;
 
+logic:
+  // and・orr・eor（2026-12-18）: 論理即値、レジスタ、ずらしたレジスタ（lsl・lsr・asr・ror #k）。enc_logical2 と同じ
+  if (!ao_reg(&op[0], &rd) || !is_gpr(&rd) || !ao_reg(&op[1], &rn) || !is_gpr(&rn))
+    return false;
+  if (op[2].kind == AO_IMM && n == 3) {
+    uint32_t bits;
+    if (!enc_bitmask((uint64_t)op[2].imm, is64(&rd), &bits))
+      return false;     // 文字列の道で誤りにする
+    emit32(sf_bit(&rd) | ((uint32_t)lopc << 29) | 0x12000000 | bits | (rn.num << 5) | rd.num);
+    return true;
+  }
+  if (!ao_reg(&op[2], &rm) || !is_gpr(&rm))
+    return false;
+  {
+    uint32_t shift = 0, amount = 0;
+    if (n == 4) {
+      if (op[3].kind != AO_SHIFT)
+        return false;
+      shift = !strcmp(op[3].s, "lsl") ? 0 : !strcmp(op[3].s, "lsr") ? 1 : !strcmp(op[3].s, "asr") ? 2
+            : !strcmp(op[3].s, "ror") ? 3 : 4;
+      amount = op[3].sh;
+      if (shift > 3 || amount >= (is64(&rd) ? 64u : 32u))
+        return false;
+    }
+    emit32(sf_bit(&rd) | ((uint32_t)lopc << 29) | 0x0A000000 | (shift << 22) | (rm.num << 16) | (amount << 10) |
+           (rn.num << 5) | rd.num);
+    return true;
+  }
+
 ext:
   // sxtb・sxth・sxtw・uxtb・uxth
   if (n != 2 || !ao_reg(&op[0], &rd) || !is_gpr(&rd) || !ao_reg(&op[1], &rn) || !is_gpr(&rn))
@@ -3114,6 +3160,18 @@ addsub:
   {
     bool sub = mn[0] == 's';
     bool setflags = mn[3] == 's';
+    if (n == 4 && ao_reg(&op[2], &rm)) {
+      // ずらしたレジスタ（lsl・lsr・asr #k。2026-12-18）。この形では番号 31 は xzr（sp は使えない）
+      if (!is_gpr(&rm) || rd.kind == RK_SP || rd.kind == RK_WSP || rn.kind == RK_SP || rn.kind == RK_WSP ||
+          op[3].kind != AO_SHIFT)
+        return false;
+      uint32_t shift = !strcmp(op[3].s, "lsl") ? 0 : !strcmp(op[3].s, "lsr") ? 1 : !strcmp(op[3].s, "asr") ? 2 : 3;
+      if (shift > 2 || op[3].sh >= (is64(&rd) ? 64 : 32))
+        return false;
+      emit32(sf_bit(&rd) | (sub << 30) | (setflags << 29) | 0x0B000000 | (shift << 22) | (rm.num << 16) |
+             ((uint32_t)op[3].sh << 10) | (rn.num << 5) | rd.num);
+      return true;
+    }
     if (n == 4) {
       // 即値・:tprel_hi12: の lsl #0・#12 だけ（enc_addsub_imm と同じ）
       if (op[3].kind != AO_SHIFT || strcmp(op[3].s, "lsl") || (op[3].sh != 0 && op[3].sh != 12))
