@@ -26,7 +26,7 @@ Linux のプログラムで当たりやすい順に並べています。
   - curl の日本語のドメイン名（IDN）。curl が使えるのは libidn2 だけで、さらに GNU の libunistring（大きい、どちらも LGPL）が要る。2026-12-13 に保留（見送りぎみ）
   - ssh の Ed25519 の鍵。BearSSL に Ed25519 がないので、署名の検証を自分で書きます。
   - mDNS（`monocs.local` の名前でつながる）。Wi-Fi のアドレスは DHCP で変わりうるためです。
-- **ハードウェア**: SPI・softuart も、ピンやバスを名前で選べる関数にします（GPIO・I2C・PWM は済み）。
+- （済み、2026-12-18）**ハードウェア**: SPI・softuart も、名前で選ぶ関数（`spi_device_open("spi0.0", …)`・`softuart_port_open("GPIO17", …)`）。GPIO・I2C・PWM・SPI・softuart のすべて
 - **言語・コンパイラ**:
   - サービスが定義する `_Thread_local` の変数
   - `long double` を中間表現で扱う

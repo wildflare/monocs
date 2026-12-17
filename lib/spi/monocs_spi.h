@@ -2,6 +2,18 @@
 //
 //   使い方: compile_flags.txt か cc に -lspi。`#include <monocs_spi.h>`
 //
+//   ふつうの書き方（機器を名前で選んで開く。ほかのハードウェアの Monocs でも同じに動く）:
+//
+//     spi_device *flash = spi_device_open(NULL, 1000000, SPI_MODE_0);   // この基板のふつうの機器（Zero 2 W では "spi0.0"）
+//     uint8_t id[3];
+//     spi_device_write_read(flash, (uint8_t[]){0x9F}, 1, id, 3);       // 0x9F を送ってから 3 バイト読む
+//     spi_device_transfer(flash, tx, rx, 4);                            // 送りながら受ける（全二重）
+//     spi_device_close(flash);
+//
+//   - 名前は Linux と同じ "spi0.0"（バス 0 の CS 0）・"spi0.1"（spi_device_name で一覧を聞ける）。NULL はふつうの機器。
+//
+//   Zero 2 W のための書き方（CS の番号で。いつか外す）:
+//
 //     spi_open(0, 1000000, SPI_MODE_0);                     // CE0 の機器を 1MHz・モード 0 で（省くとこの設定）
 //     uint8_t id[3];
 //     spi_write_read(0, (uint8_t[]){0x9F}, 1, id, 3);       // 0x9F を送ってから 3 バイト読む（その間 CS はつけたまま）
@@ -37,6 +49,20 @@
 #define SPI_HZ_MIN      7000        // 分周 65536（400MHz ÷ 65536 ≒ 6.1kHz）の上
 #define SPI_HZ_MAX      125000000
 
+// ---- ふつうの書き方（名前で選ぶ）----
+typedef struct spi_device spi_device;
+// 開く（hz は 0 で 1MHz、mode は上の SPI_* の組み合わせ）。NULL = 失敗（errno: ENOENT = ない名前、EINVAL = 引数）
+spi_device *spi_device_open(const char *name, int hz, int mode);
+int spi_device_transfer(spi_device *d, const void *tx, void *rx, int len);
+int spi_device_write(spi_device *d, const void *tx, int len);
+int spi_device_read(spi_device *d, void *rx, int len);
+int spi_device_write_read(spi_device *d, const void *tx, int txlen, void *rx, int rxlen);
+int spi_device_get_hz(spi_device *d);
+void spi_device_close(spi_device *d);
+// i 番目（0 から）の機器の名前。ふつうの機器が先。ないなら NULL
+const char *spi_device_name(int i);
+
+// ---- Zero 2 W のための書き方（CS の番号で）----
 // cs（0・1）の設定を決め、ピンを SPI にする。hz は 0 で 1MHz。0 = 成功、-1 = 失敗
 int spi_open(int cs, int hz, int mode);
 // 閉じる（ピンを入力に戻す。もう一方の cs が開いていれば SCLK・MOSI・MISO は残す）

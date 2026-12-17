@@ -3,6 +3,18 @@
 //
 //   使い方: compile_flags.txt か cc に -lsoftuart。`#include <monocs_softuart.h>`
 //
+//   ふつうの書き方（ピンを名前で選ぶ。ほかのハードウェアの Monocs でも同じに動く）:
+//
+//     softuart_port *u = softuart_port_open("GPIO17", "GPIO27", 9600);   // TX・RX のピン（NULL は使わない）
+//     softuart_port_write(u, "AT\r\n", 4);
+//     char buf[64];
+//     int n = softuart_port_read(u, buf, sizeof buf, 1000);              // 1 秒まで待つ
+//     softuart_port_close(u);
+//
+//   - ピンの名前は GPIO と同じ "GPIO17" の形（monocs_gpio.h の gpio_line_name）。
+//
+//   Zero 2 W のための書き方（ピンの番号で。いつか外す）:
+//
 //     int u = softuart_open(17, 27, 9600);         // TX = GPIO17、RX = GPIO27、9600bps（8N1）
 //     softuart_write(u, "AT\r\n", 4);
 //     char buf[64];
@@ -25,6 +37,20 @@
 #define SOFTUART_BAUD_MIN   300
 #define SOFTUART_BAUD_MAX   115200
 
+// ---- ふつうの書き方（名前で選ぶ）----
+typedef struct softuart_port softuart_port;
+// 開く。tx・rx はピンの名前（NULL は使わない。同じにすると送ったものを自分で受ける）。NULL = 失敗
+// （errno: ENOENT = ない名前、EINVAL、EMFILE）
+softuart_port *softuart_port_open(const char *tx, const char *rx, int baud);
+int softuart_port_write(softuart_port *p, const void *data, int len);
+int softuart_port_putc(softuart_port *p, int c);
+int softuart_port_read(softuart_port *p, void *buf, int len, int timeout_ms);
+int softuart_port_getc(softuart_port *p, int timeout_ms);
+int softuart_port_available(softuart_port *p);
+unsigned softuart_port_errors(softuart_port *p);
+void softuart_port_close(softuart_port *p);
+
+// ---- Zero 2 W のための書き方（ピンの番号で）----
 // 開く。番号（0〜3）を返す。-1 = 失敗
 int softuart_open(int tx_pin, int rx_pin, int baud);
 int softuart_close(int u);

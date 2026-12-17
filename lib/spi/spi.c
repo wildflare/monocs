@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <monocs.h>
 #include <monocs_gpio.h>
 
@@ -200,4 +202,58 @@ int spi_write_read(int cs, const void *tx, int txlen, void *rx, int rxlen)
     if (xfer(cs, tx, txlen, rx, txlen, txlen + rxlen) < 0)
         return -1;
     return rxlen;
+}
+
+// ---- 名前で選ぶ（2026-12-18。ほかのハードウェアでも同じ書き方。中身は CS の番号の関数）----
+struct spi_device {
+    int cs;
+};
+
+static int cs_of(const char *name)
+{
+    if (!name || !strcmp(name, "spi0.0"))
+        return 0;
+    if (!strcmp(name, "spi0.1"))
+        return 1;
+    errno = ENOENT;
+    return -1;
+}
+
+spi_device *spi_device_open(const char *name, int hz, int mode)
+{
+    int cs = cs_of(name);
+    if (cs < 0 || spi_open(cs, hz, mode) < 0)
+        return nullptr;
+    spi_device *d = malloc(sizeof *d);
+    if (!d) {
+        spi_close(cs);
+        return nullptr;
+    }
+    d->cs = cs;
+    return d;
+}
+
+#define DEV_CS(d) ((d) ? (d)->cs : -1)
+
+int spi_device_transfer(spi_device *d, const void *tx, void *rx, int len) { return spi_transfer(DEV_CS(d), tx, rx, len); }
+int spi_device_write(spi_device *d, const void *tx, int len) { return spi_write(DEV_CS(d), tx, len); }
+int spi_device_read(spi_device *d, void *rx, int len) { return spi_read(DEV_CS(d), rx, len); }
+int spi_device_write_read(spi_device *d, const void *tx, int txlen, void *rx, int rxlen)
+{
+    return spi_write_read(DEV_CS(d), tx, txlen, rx, rxlen);
+}
+int spi_device_get_hz(spi_device *d) { return spi_get_hz(DEV_CS(d)); }
+
+void spi_device_close(spi_device *d)
+{
+    if (!d)
+        return;
+    spi_close(d->cs);
+    free(d);
+}
+
+const char *spi_device_name(int i)
+{
+    static const char *const names[] = {"spi0.0", "spi0.1"};
+    return i >= 0 && i < 2 ? names[i] : nullptr;
 }

@@ -679,11 +679,13 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
   - シェルの **`i2cdetect`・`i2cget`・`i2cset`**（/usr/bin。Linux の i2c-tools と同じ書き方・出力）: `i2cdetect -y 1`、`i2cget -y 1 0x76 0xd0`、`i2cset -y 1 0x76 0xf4 0x27`。i2cdetect はどのアドレスも 1 バイト読んで調べる（`-r` と同じ。`-q` はない）。SMBus block（s）・PEC はない。
 - **SPI** は共有のライブラリ `/usr/lib/spi`（`-lspi`、`#include <monocs_spi.h>`。2026-11-16。中で /usr/lib/gpio を使う）:
   - SPI0: GPIO11（SCLK、ヘッダーの 23 番）・10（MOSI、19 番）・9（MISO、21 番）・8（CE0、24 番）・7（CE1、26 番）。補助の SPI1・2 はない。
-  - `spi_open(cs, hz, mode)`（cs は 0・1。省くと最初に使うときに 1MHz・モード 0）、`spi_transfer(cs, tx, rx, len)`（全二重。tx が NULL なら 0x00 を送る、rx が NULL なら捨てる）、`spi_write`・`spi_read`、`spi_write_read(cs, tx, txlen, rx, rxlen)`（送ってから受ける。その間 CS はつけたまま）、`spi_get_hz`、`spi_close`。
+  - ふつうの書き方（2026-12-18。名前で選ぶ）: `spi_device *d = spi_device_open(NULL, hz, mode)`（NULL はふつうの機器 "spi0.0"。名前は Linux と同じ "spi0.0"・"spi0.1"）、`spi_device_transfer(d, tx, rx, len)`・`spi_device_write`・`spi_device_read`・`spi_device_write_read`・`spi_device_get_hz`、`spi_device_close`、`spi_device_name(i)`。
+  - Zero 2 W のための書き方（CS の番号で。いつか外す）: `spi_open(cs, hz, mode)`（cs は 0・1。省くと最初に使うときに 1MHz・モード 0）、`spi_transfer(cs, tx, rx, len)`（全二重。tx が NULL なら 0x00 を送る、rx が NULL なら捨てる）、`spi_write`・`spi_read`、`spi_write_read(cs, tx, txlen, rx, rxlen)`（送ってから受ける。その間 CS はつけたまま）、`spi_get_hz`、`spi_close`。
   - mode は Linux の spidev と同じ値（`SPI_MODE_0`〜`3`、`SPI_CS_HIGH`、`SPI_NO_CS`（CE のピンを使わない。ほかの GPIO を CS にするなら自分で動かす））。8 ビット、上位のビットが先。速さは 400MHz の偶数分の 1（近い遅いほう）。
   - シェルの **`spi`**（/usr/bin。Monocs のコマンド）: `spi 9f -r 3`（0x9F を送って 3 バイト受け、受けたもの全部を 16 進で出す）。`-c 0|1`・`-s HZ`・`-m 0〜3`・`-H`（CS が High でつく）・`-N`。バイトは 16 進。
 - **UART**（2026-11-16）: Zero 2 W の本物の UART は、ヘッダーに出せるのが GPIO14・15 だけで、Monocs のコンソールが使っている。そのため、ソフトウェアの UART の共有のライブラリ `/usr/lib/softuart`（`-lsoftuart`、`#include <monocs_softuart.h>`。中で /usr/lib/gpio を使う）を使う:
-  - `int u = softuart_open(tx_pin, rx_pin, baud)`（好きな GPIO。-1 で使わない。8N1、300〜115200bps）、`softuart_write`・`softuart_putc`、`softuart_read(u, buf, len, timeout_ms)`（届いた分。0 = 時間切れ）・`softuart_getc`・`softuart_available`、`softuart_errors`（フレームの誤り・あふれ）、`softuart_close`。4 つまで。
+  - ふつうの書き方（2026-12-18。ピンを名前で選ぶ）: `softuart_port *u = softuart_port_open("GPIO17", "GPIO27", 9600)`（TX・RX。NULL は使わない）、`softuart_port_write`・`softuart_port_putc`・`softuart_port_read(u, buf, len, timeout_ms)`・`softuart_port_getc`・`softuart_port_available`・`softuart_port_errors`、`softuart_port_close`。
+  - Zero 2 W のための書き方（ピンの番号で）: `int u = softuart_open(tx_pin, rx_pin, baud)`（好きな GPIO。-1 で使わない。8N1、300〜115200bps）、`softuart_write`・`softuart_putc`、`softuart_read(u, buf, len, timeout_ms)`（届いた分。0 = 時間切れ）・`softuart_getc`・`softuart_available`、`softuart_errors`（フレームの誤り・あふれ）、`softuart_close`。4 つまで。
   - 受信は空いたコア（1〜3）を 1 つ使って裏で受け続ける（4KB の輪）。空いたコアがなければ、read・getc を呼んでいる間だけ受ける（`softuart_rx_background` でわかる）。pthread・OpenMP・`monocs_core_start` とコアを取り合うことに注意。
   - 送信は呼んだコアで行い、1 バイトの間は割り込みを止める（9600bps で約 1ms）。
   - TX と RX を同じピンにすると、送ったものを自分で受ける（線なしの試験）。電圧は 3.3V（5V の機器の TX を直接つながない）。

@@ -9,7 +9,7 @@
 # 5. pthread（tools/test/pthread/pthtest.c）
 # 6. OpenMP（tools/test/openmp/omptest.c）と target の GPU（tools/test/openmp/target.c gpu: GPU の結果が CPU と合う）
 # 7. 同時に開ける fd（tools/test/fds/fdtest.c。ファイルとソケットで番号を分け合う）
-# 8. 名前で選ぶ GPIO・I2C・PWM（device/named.c。何もつないでいないとき）
+# 8. 名前で選ぶ GPIO・I2C・PWM・SPI・softuart（device/named.c。何もつないでいないとき）
 # 9. libevent（tools/test/event/run.sh: evtest.c が Linux と同じ、evhttp のサーバーに Pi 5 から curl）
 # 10. epoll・timerfd（tools/test/epoll/eptest.c が Linux と同じ、net.sh: SO_REUSEPORT の待ち受けを epoll で）
 # 11. dup・dup2（tools/test/dup/duptest.c が Linux と同じ）
@@ -112,8 +112,8 @@ if diff "$T/fd_linux.txt" "$T/fd_out.txt" > "$T/d"; then echo "fds: ok ($(head -
 else echo "fds: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 # 8. 名前で選ぶ GPIO・I2C・PWM
 $N push "$R/tools/test/device/named.c" /tmp/named.c > /dev/null || { echo "push failed"; fail=1; }
-if $N --timeout 300 cmd 'run -lgpio -li2c -lpwm /tmp/named.c' > "$T/named.txt" 2>&1; then echo "named gpio/i2c/pwm: ok"
-else echo "named gpio/i2c/pwm: NG"; grep -v "^ok" "$T/named.txt"; fail=1; fi
+if $N --timeout 300 cmd 'run -lgpio -li2c -lpwm -lspi -lsoftuart /tmp/named.c' > "$T/named.txt" 2>&1; then echo "named gpio/i2c/pwm/spi/softuart: ok"
+else echo "named gpio/i2c/pwm/spi/softuart: NG"; grep -v "^ok" "$T/named.txt"; fail=1; fi
 # 9. libevent
 sh "$R/tools/test/event/run.sh" || fail=1
 # 10. epoll

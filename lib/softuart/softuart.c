@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <monocs.h>
 #include <monocs_gpio.h>
 
@@ -268,4 +269,62 @@ int softuart_rx_background(int u)
     if (!p)
         return -1;
     return p->core >= 0;
+}
+
+// ---- 名前で選ぶ（2026-12-18。ほかのハードウェアでも同じ書き方。中身はピンの番号の関数）----
+struct softuart_port {
+    int u;
+};
+
+// "GPIO17" → 17（lib/gpio/gpio.c の pin_of と同じ読み方）。NULL は使わない（-1）。ない名前は -2
+static int pin_of(const char *name)
+{
+    if (!name)
+        return -1;
+    if ((name[0] | 32) != 'g' || (name[1] | 32) != 'p' || (name[2] | 32) != 'i' || (name[3] | 32) != 'o')
+        return -2;
+    const char *q = name + 4;
+    if (*q < '0' || *q > '9' || (q[0] == '0' && q[1]))
+        return -2;
+    int n = 0;
+    for (; *q >= '0' && *q <= '9'; q++)
+        if ((n = n * 10 + (*q - '0')) > 99)
+            return -2;
+    return *q || !gpio_pin_ok(n) ? -2 : n;
+}
+
+softuart_port *softuart_port_open(const char *tx, const char *rx, int baud)
+{
+    int t = pin_of(tx), r = pin_of(rx);
+    if (t == -2 || r == -2) {
+        errno = ENOENT;
+        return nullptr;
+    }
+    int u = softuart_open(t, r, baud);
+    if (u < 0)
+        return nullptr;
+    softuart_port *p = malloc(sizeof *p);
+    if (!p) {
+        softuart_close(u);
+        return nullptr;
+    }
+    p->u = u;
+    return p;
+}
+
+#define PORT_U(p) ((p) ? (p)->u : -1)
+
+int softuart_port_write(softuart_port *p, const void *data, int len) { return softuart_write(PORT_U(p), data, len); }
+int softuart_port_putc(softuart_port *p, int c) { return softuart_putc(PORT_U(p), c); }
+int softuart_port_read(softuart_port *p, void *buf, int len, int timeout_ms) { return softuart_read(PORT_U(p), buf, len, timeout_ms); }
+int softuart_port_getc(softuart_port *p, int timeout_ms) { return softuart_getc(PORT_U(p), timeout_ms); }
+int softuart_port_available(softuart_port *p) { return softuart_available(PORT_U(p)); }
+unsigned softuart_port_errors(softuart_port *p) { return softuart_errors(PORT_U(p)); }
+
+void softuart_port_close(softuart_port *p)
+{
+    if (!p)
+        return;
+    softuart_close(p->u);
+    free(p);
 }

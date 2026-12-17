@@ -1,11 +1,14 @@
-// 名前で選ぶ GPIO・I2C・PWM の関数（gpio_open など）を、何もつないでいない実機で確かめる（compat_dev.sh の 8）
+// 名前で選ぶ GPIO・I2C・PWM・SPI・softuart の関数（gpio_open など）を、何もつないでいない実機で確かめる（compat_dev.sh の 8）
 // GPIO5・6・18 を使う。I2C のバス 1 の 0x76 には何もつないでいないこと（BME280 をつないだら 0x77 などに変える）
+#include <stdint.h>
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
 #include <monocs_gpio.h>
 #include <monocs_i2c.h>
 #include <monocs_pwm.h>
+#include <monocs_spi.h>
+#include <monocs_softuart.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (c) printf("ok   "); else { printf("NG   "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -55,6 +58,40 @@ int main(void)
     CHECK(pwm_get(18, &f, &duty) == 0 && gpio_get_mode(18) == GPIO_OUT && gpio_read(18) == 0, "pwm closed");
     errno = 0;
     CHECK(!pwm_open("GPIO5") && errno == ENOENT, "pwm GPIO5 no");
+
+    // SPI（2026-12-18）: 何もつないでいないので、開く・閉じる・名前・速さだけ
+    CHECK(!strcmp(spi_device_name(0), "spi0.0") && !strcmp(spi_device_name(1), "spi0.1") && spi_device_name(2) == NULL,
+          "spi names");
+    spi_device *sd = spi_device_open(NULL, 1000000, SPI_MODE_0);
+    int hz = spi_device_get_hz(sd);
+    CHECK(sd && hz > 900000 && hz <= 1000000, "spi0.0 open (%d Hz)", hz);
+    uint8_t tx[2] = {0xA5, 0x3C}, rx[2];
+    CHECK(spi_device_transfer(sd, tx, rx, 2) == 2, "spi transfer");
+    spi_device_close(sd);
+    CHECK(gpio_get_mode(8) == GPIO_IN, "spi close -> CE0 input");
+    sd = spi_device_open("spi0.1", 500000, SPI_MODE_3);
+    CHECK(sd && spi_device_write(sd, tx, 2) == 2, "spi0.1 mode 3");
+    spi_device_close(sd);
+    errno = 0;
+    CHECK(!spi_device_open("spi1.0", 0, 0) && errno == ENOENT, "spi1.0 no");
+
+    // softuart: TX と RX を同じ GPIO5 にして、送ったものを自分で受ける
+    softuart_port *su = softuart_port_open("GPIO5", "GPIO5", 9600);
+    CHECK(su != NULL, "softuart open GPIO5");
+    CHECK(softuart_port_write(su, "Monocs", 6) == 6, "softuart write");
+    char got[8] = {0};
+    int gl = 0;
+    for (int tries = 0; tries < 10 && gl < 6; tries++) {
+        int r = softuart_port_read(su, got + gl, 6 - gl, 100);
+        if (r > 0)
+            gl += r;
+    }
+    CHECK(gl == 6 && !memcmp(got, "Monocs", 6) && softuart_port_errors(su) == 0, "softuart loop (%d \"%s\")", gl, got);
+    softuart_port_close(su);
+    errno = 0;
+    CHECK(!softuart_port_open("GPIO14", NULL, 9600), "softuart GPIO14 no");
+    errno = 0;
+    CHECK(!softuart_port_open("UART0", NULL, 9600) && errno == ENOENT, "softuart UART0 no");
     printf("%d failed\n", fails);
     return fails != 0;
 }

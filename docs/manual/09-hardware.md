@@ -123,8 +123,19 @@ spi 0x9f -r 3                 # 0x9F を送り、3 バイト受ける（SPI フ�
 spi -c 1 -s 500000 -m 3 0x01 0x02     # CE1、500kHz、モード 3
 ```
 
-ライブラリ（`-lspi`、`#include <monocs_spi.h>`）: `spi_open(cs, hz, mode)`、`spi_transfer(cs, tx, rx, len)`、
-`spi_write`、`spi_read`、`spi_write_read`、`spi_close`。モードは `SPI_MODE_0`〜`3`（Linux の spidev と同じ値）。
+ライブラリ（`-lspi`、`#include <monocs_spi.h>`）。ふつうの書き方（機器を名前で選ぶ。ほかのハードウェアでも同じ）:
+
+```c
+spi_device *d = spi_device_open(NULL, 1000000, SPI_MODE_0);   // NULL はこの基板のふつうの機器（"spi0.0"）
+uint8_t id[3];
+spi_device_write_read(d, (uint8_t[]){0x9F}, 1, id, 3);
+spi_device_close(d);
+```
+
+ほかに `spi_device_transfer`・`spi_device_write`・`spi_device_read`・`spi_device_get_hz`・`spi_device_name(i)`。名前は Linux と同じ
+`"spi0.0"`・`"spi0.1"`。モードは `SPI_MODE_0`〜`3`（Linux の spidev と同じ値）。
+Zero 2 W のための書き方（CS の番号で）: `spi_open(cs, hz, mode)`、`spi_transfer(cs, tx, rx, len)`、`spi_write`、`spi_read`、
+`spi_write_read`、`spi_close`。
 
 ## 9.5 ソフトウェアの UART
 
@@ -135,8 +146,10 @@ softuart -b 9600 5 6                  # TX=GPIO5、RX=GPIO6 で端末のよう�
 softuart -b 9600 -x 'AT\r\n' 5 6      # 送って、0.5 秒の間に返ってきたものを出す
 ```
 
-ライブラリ（`-lsoftuart`）: `softuart_open(tx, rx, baud)`、`softuart_write`・`putc`、`softuart_read`・`getc`（timeout_ms）、
-`softuart_available`、`softuart_close`。受信は空いたコアを 1 つ使って裏で受けます。
+ライブラリ（`-lsoftuart`）。ふつうの書き方（ピンを名前で選ぶ）: `softuart_port *u = softuart_port_open("GPIO17", "GPIO27", 9600)`
+（TX・RX。NULL は使わない）、`softuart_port_write`・`putc`、`softuart_port_read`・`getc`（timeout_ms）、`softuart_port_available`、
+`softuart_port_errors`、`softuart_port_close`。Zero 2 W のための書き方（ピンの番号で）: `softuart_open(tx, rx, baud)` と
+`softuart_write` など。受信は空いたコアを 1 つ使って裏で受けます。
 
 ## 9.6 PWM
 
