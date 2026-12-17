@@ -30,6 +30,7 @@
 #include "../drivers/timer.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
+#include "../arch/aarch64/cpu.h"
 
 int fd_poll_events(int fd);     // os/libc/select.c
 
@@ -138,7 +139,7 @@ int epoll_fd_close(int fd)
     klock_release(&lock);
     free(items);
     vfs_fd_put_socket(fd);      // ほかの epoll からも外す（epoll_forget）
-    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+    cpu_wake_others();
     return 0;
 }
 

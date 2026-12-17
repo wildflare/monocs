@@ -40,6 +40,7 @@
 #include "../api/include/sys/uio.h"
 #include "epoll_os.h"
 #include "pipe_os.h"
+#include "../arch/aarch64/cpu.h"
 #include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
@@ -78,7 +79,7 @@ static void lock_table(void)
 {
     sched_nopreempt_begin();    // 持っている間は交代しない（os/kernel/sched.c）
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
 }
 
 static void unlock_table(void)

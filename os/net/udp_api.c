@@ -15,6 +15,7 @@
 #include "lwip/udp.h"
 #include "../drivers/timer.h"
 #include "../kernel/svc.h"
+#include "../arch/aarch64/cpu.h"
 
 #define MAX_SOCKS   8
 #define UDP_SLOTS   8
@@ -61,7 +62,7 @@ static void on_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_add
     s->count++;
     s->events++;
     pbuf_free(p);
-    __asm__ volatile("dsb ish\n\tsev" ::: "memory");     // 待っているほかのコアを起こす（2026-12-04）
+    cpu_wake_others();     // 待っているほかのコアを起こす（2026-12-04）
 }
 
 int udp_api_open(int port)

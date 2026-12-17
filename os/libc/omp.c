@@ -445,6 +445,7 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 #ifndef MONOCS_OMP_LINUX
 #include <errno.h>
 #include "../kernel/qpu.h"
+#include "../arch/aarch64/cpu.h"
 #endif
 
 #define TARGET_MIN_ITERS 8192    // これより少ない繰り返しは CPU（GPU を動かす手間のほうが大きい。実機で 4096 回は CPU、16384 回は GPU が速い）
@@ -467,8 +468,8 @@ static void cache_flush(const void *p, size_t len)
 {
     uintptr_t a = (uintptr_t)p & ~(uintptr_t)63, end = (uintptr_t)p + len;
     for (; a < end; a += 64)
-        __asm__ volatile("dc civac, %0" ::"r"(a) : "memory");
-    __asm__ volatile("dsb sy" ::: "memory");
+        cpu_cache_flush((const void *)a);
+    cpu_sync();
 }
 
 static long long gcd_ll(long long a, long long b)

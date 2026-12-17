@@ -22,7 +22,7 @@
 #include "../drivers/timer.h"
 #include "../drivers/usb.h"
 #include "../drivers/wifi.h"
-#include "../kernel/sysreg.h"
+#include "../arch/aarch64/cpu.h"
 
 static struct netif usb_netif;
 static struct netif wifi_netif;
@@ -124,8 +124,7 @@ static void loop_poll(void)
 
 uint64_t net_lock(void)
 {
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
+    uint64_t daif = cpu_irq_save();
     int me = cpu_id();
     if (atomic_load_explicit(&lock_owner, memory_order_relaxed) == me) {
         lock_depth++;
@@ -135,7 +134,7 @@ uint64_t net_lock(void)
     while (!atomic_compare_exchange_weak_explicit(&lock_owner, &expected, me, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = -1;
-        __asm__ volatile("yield");
+        cpu_relax();
     }
     lock_depth = 1;
     return daif;
@@ -147,7 +146,7 @@ void net_unlock(uint64_t daif)
         loop_poll();    // 折り返したパケットを、すぐ相手に渡す（タイマーを待つと、往復ごとに最大 10ms 遅れる）
     if (--lock_depth == 0)
         atomic_store_explicit(&lock_owner, -1, memory_order_release);
-    write_sysreg(daif, daif);
+    cpu_irq_restore(daif);
 }
 
 // lwIP の時刻（ミリ秒）

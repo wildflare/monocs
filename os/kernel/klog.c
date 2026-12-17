@@ -5,8 +5,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "sysreg.h"
 #include "../drivers/timer.h"
+#include "../arch/aarch64/cpu.h"
 
 #define KLOG_SIZE   (64 * 1024)
 #define CORES       4
@@ -46,16 +46,15 @@ static volatile int tee_depth[CORES];
 // ロックを取らない（そのときはコア 0 だけが動いている。os/drivers/uart.c の uart_putc と同じ考え）
 static bool mmu_on(void)
 {
-    return read_sysreg(sctlr_el1) & 1;
+    return cpu_mmu_on();
 }
 
 static uint64_t lock_take(void)
 {
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
+    uint64_t daif = cpu_irq_save();
     if (mmu_on())
         while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-            __asm__ volatile("yield");
+            cpu_relax();
     return daif;
 }
 
@@ -66,7 +65,7 @@ static void lock_give(uint64_t daif)
     persist_clean();
     if (mmu_on())
         atomic_flag_clear_explicit(&lock, memory_order_release);
-    write_sysreg(daif, daif);
+    cpu_irq_restore(daif);
 }
 
 static void seal(void)
@@ -113,7 +112,7 @@ static void clean_range(const void *p, size_t n)
 {
     uintptr_t a = (uintptr_t)p & ~(uintptr_t)63, e = (uintptr_t)p + n;
     for (; a < e; a += 64)
-        __asm__ volatile("dc cvac, %0" ::"r"(a) : "memory");
+        cpu_cache_clean((const void *)a);
 }
 
 static void persist_clean(void)
@@ -134,7 +133,7 @@ static void persist_clean(void)
         }
     }
     clean_range(KP, 32);
-    __asm__ volatile("dsb sy" ::: "memory");
+    cpu_sync();
     cleaned = to;
 }
 
@@ -146,7 +145,7 @@ void klog_set_end(int how)
     seal();
     if (mmu_on()) {
         clean_range(KP, 32);
-        __asm__ volatile("dsb sy" ::: "memory");
+        cpu_sync();
     }
 }
 

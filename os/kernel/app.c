@@ -14,10 +14,10 @@
 #include "app.h"
 #include "lock.h"
 #include "smp.h"
-#include "sysreg.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
 #include "../libc/signal_os.h"
+#include "../arch/aarch64/cpu.h"
 
 // atexit で登録された関数（アプリごと。POSIX は 32 個以上を求める）。main から戻ったとき・exit のときに、
 // 登録の逆の順に呼ぶ（例外・Ctrl-C で止まったときは呼ばない。_Exit・abort も呼ばない）。
@@ -219,9 +219,9 @@ void app_request_abort(enum app_result reason, int status, bool run_atexit_fns)
     pending_status = status;
     pending_atexit = run_atexit_fns;
     pending_reason = reason;
-    __asm__ volatile("dmb ish" ::: "memory");
+    cpu_barrier();
     interrupt_pending = true;
-    __asm__ volatile("dsb sy\n\tsev" ::: "memory");   // コア 0 が wfe で待っていれば起こす
+    cpu_wake_others();   // コア 0 が wfe で待っていれば起こす
 }
 
 enum app_result app_pending_reason(void)
@@ -279,7 +279,7 @@ int app_timeout_push(uint64_t deadline_us, int sig, uint64_t kill_after_us)
     timeouts[n].sig = sig;
     timeouts[n].signaled = 0;
     timeouts[n].fired = false;
-    __asm__ volatile("" ::: "memory");
+    cpu_compiler_barrier();
     ntimeouts = n + 1;
     return n;
 }

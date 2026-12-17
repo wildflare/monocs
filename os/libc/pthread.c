@@ -21,8 +21,8 @@
 #include "../kernel/app.h"
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
-#include "../kernel/sysreg.h"
 #include "../drivers/timer.h"
+#include "../arch/aarch64/cpu.h"
 
 #define MAX_THREADS 64
 
@@ -67,7 +67,7 @@ static atomic_uint wake_gen;
 static void wake(void)
 {
     atomic_fetch_add_explicit(&wake_gen, 1, memory_order_release);
-    __asm__ volatile("dsb sy\n\tsev" ::: "memory");
+    cpu_wake_others();
 }
 
 static unsigned wake_mark(void)
@@ -81,14 +81,13 @@ static void wait_change(unsigned mark)
 {
     if (cpu_id() != 0 && sched_yield_wait())
         return;     // 同じコアのほかのスレッドに交代した（戻ったら呼んだ側が条件を見直す。os/kernel/sched.c）
-    unsigned v;
-    __asm__ volatile("sevl\n\twfe\n\tldaxr %w0, [%1]" : "=&r"(v) : "r"(&wake_gen) : "memory");
+    unsigned v = cpu_watch32((const volatile uint32_t *)&wake_gen);
     if (v == mark) {
-        uint64_t t0 = read_sysreg(cntpct_el0);
-        __asm__ volatile("wfe" ::: "memory");
-        cpu_idle_account(read_sysreg(cntpct_el0) - t0);     // 眠っていた時間（top）
+        uint64_t t0 = cpu_counter();
+        cpu_wait_event();
+        cpu_idle_account(cpu_counter() - t0);     // 眠っていた時間（top）
     } else {
-        __asm__ volatile("clrex" ::: "memory");
+        cpu_unwatch();
     }
     if (cpu_id() == 0)
         signal_point();
@@ -98,7 +97,7 @@ static void table_take(void)
 {
     sched_nopreempt_begin();    // 持っている間は交代しない（同じコアのスレッドが回って待たないように）
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
 }
 
 static void table_give(void)
@@ -220,7 +219,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
                 continue;
             if (pass == 1)
                 for (int k = 0; k < 100000 && smp_busy(c); k++)
-                    __asm__ volatile("yield");
+                    cpu_relax();
             t->core = c;
             if (sched_start_host(c, trampoline, t))
                 return 0;
@@ -814,7 +813,7 @@ int pthread_spin_lock(pthread_spinlock_t *s)
     while (!atomic_compare_exchange_weak_explicit((atomic_int *)(void *)s, &expected, 1, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = 0;
-        __asm__ volatile("yield");
+        cpu_relax();
     }
     return 0;
 }
@@ -835,7 +834,7 @@ int pthread_spin_unlock(pthread_spinlock_t *s)
 int sched_yield(void)
 {
     sched_yield_now();      // 同じコアにほかのスレッドがあれば交代する
-    __asm__ volatile("yield");
+    cpu_relax();
     return 0;
 }
 

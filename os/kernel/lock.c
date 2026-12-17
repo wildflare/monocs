@@ -10,8 +10,8 @@
 #include <sys/lock.h>
 #include "lock.h"
 #include "smp.h"
-#include "sysreg.h"
 #include "../drivers/uart.h"
+#include "../arch/aarch64/cpu.h"
 
 struct __lock {
     struct klock k;
@@ -46,7 +46,7 @@ static volatile bool svc_in_lock;
 static inline void svc_lock_enter(int me)
 {
     if (me == SVC_CORE && depth(me) == 0) {
-        svc_lock_since = read_sysreg(cntpct_el0);
+        svc_lock_since = cpu_counter();
         svc_in_lock = true;
     }
 }
@@ -54,7 +54,7 @@ static inline void svc_lock_enter(int me)
 static inline void svc_lock_leave(int me)
 {
     if (me == SVC_CORE) {
-        svc_guard_exclude(read_sysreg(cntpct_el0) - svc_lock_since);
+        svc_guard_exclude(cpu_counter() - svc_lock_since);
         svc_in_lock = false;
     }
 }
@@ -73,14 +73,13 @@ void svc_lock_forget(void)
 
 static uint64_t irq_save(void)
 {
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
+    uint64_t daif = cpu_irq_save();
     return daif;
 }
 
 static void irq_restore(uint64_t daif)
 {
-    write_sysreg(daif, daif);
+    cpu_irq_restore(daif);
 }
 
 // defer: 持っている間、そのコアの中断を後回しにする（OS・C ライブラリのロック）。
@@ -109,7 +108,7 @@ static void take(struct klock *l, bool defer)
         }
         irq_restore(daif);
         while (atomic_load_explicit(&l->word, memory_order_relaxed))
-            __asm__ volatile("yield");
+            cpu_relax();
     }
 }
 

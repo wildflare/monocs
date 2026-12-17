@@ -12,11 +12,11 @@
 #include "contap.h"
 #include "svc.h"
 #include "app.h"
-#include "sysreg.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
 #include "../drivers/usb.h"
 #include "../libc/signal_os.h"
+#include "../arch/aarch64/cpu.h"
 
 #define TAP_SIZE (64 * 1024)
 static uint8_t buf[TAP_SIZE];
@@ -38,17 +38,16 @@ static _Atomic uint64_t real_at_us;     // 本当の大きさに戻す時刻
 
 static uint64_t lock_take(void)
 {
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
+    uint64_t daif = cpu_irq_save();
     while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
     return daif;
 }
 
 static void lock_give(uint64_t daif)
 {
     atomic_flag_clear_explicit(&lock, memory_order_release);
-    write_sysreg(daif, daif);
+    cpu_irq_restore(daif);
 }
 
 static bool push(uint8_t c)
@@ -73,7 +72,7 @@ static bool tap_putc(char c)
     while (!push((uint8_t)c)) {
         if (stalled || cpu_id() == SVC_CORE || !atomic_load(&active))
             return false;
-        __asm__ volatile("dsb sy\n\tsev" ::: "memory");     // サービスのコアを起こす
+        cpu_wake_others();     // サービスのコアを起こす
         usb_handle_irq();
         uint64_t now = timer_now_us();
         if (!deadline)

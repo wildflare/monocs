@@ -27,7 +27,7 @@
 #include "signal_os.h"
 #include "../kernel/app.h"
 #include "../kernel/lock.h"
-#include "../kernel/sysreg.h"
+#include "../arch/aarch64/cpu.h"
 #include "../drivers/uart.h"
 #include "../drivers/timer.h"
 

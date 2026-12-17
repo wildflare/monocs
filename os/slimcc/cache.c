@@ -38,6 +38,7 @@
 #include "cache.h"
 #include "../libc/heap.h"
 #include "../fs/vfs.h"
+#include "../arch/aarch64/cpu.h"
 #include "../../build/gen/compiler_id.h"     // 中のコンパイラの識別（tools/compiler_id.sh）
 
 #define CACHE_ROOT      "/var/cache"
@@ -96,7 +97,7 @@ static void lock(void)
     // 待つ間は読むだけ（書き込みを試し続けると、持っているコアの解放が遅れる）
     while (atomic_exchange_explicit(&dep_lock, 1, memory_order_acquire))
         while (atomic_load_explicit(&dep_lock, memory_order_relaxed))
-            __asm__ volatile("yield");
+            cpu_relax();
 }
 
 static void unlock(void)

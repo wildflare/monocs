@@ -18,7 +18,7 @@
 #include "../kernel/clock.h"
 #include "../drivers/timer.h"
 #include "../drivers/uart.h"
-#include "../kernel/sysreg.h"
+#include "../arch/aarch64/cpu.h"
 #include "../kernel/app.h"
 #include "../kernel/svc.h"
 #include "../kernel/rexec.h"
@@ -107,7 +107,7 @@ static int screen_putc(char c)
 {
     // Ctrl-S で止められていれば、Ctrl-Q（か Ctrl-C）まで待つ（os/drivers/uart.c）。割り込みを止めている所・
     // サービス（コア 3）では待たない（固まるため）。コア 0 は眠って待つので、Ctrl-C で止められる
-    if (uart_output_paused() && svc_owner() <= 0 && !(read_sysreg(daif) & DAIF_I)) {
+    if (uart_output_paused() && svc_owner() <= 0 && !cpu_irqs_off()) {
         while (uart_output_paused())
             cpu_idle();
     }

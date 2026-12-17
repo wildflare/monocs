@@ -12,6 +12,7 @@
 #include "../drivers/timer.h"
 #include "../libc/heap.h"
 #include "../drivers/uart.h"
+#include "../arch/aarch64/cpu.h"
 
 // linker.ld で定義
 extern char __heap_start[];
@@ -28,7 +29,7 @@ void memory_init(void)
         uart_puts("memory: mailbox failed, system halted\n");
         uart_flush(); // 止まる前に、送信バッファの表示を送り切る
         for (;;)
-            __asm__ volatile("wfe");
+            cpu_wait_event();
     }
     // QEMU は RAM が 1GB あるので、MMU でマップした範囲に収める
     heap_end = (uintptr_t)base + size;

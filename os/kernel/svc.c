@@ -36,7 +36,6 @@
 #include "../libc/heap.h"
 #include "smp.h"
 #include "contap.h"
-#include "sysreg.h"
 #include "../drivers/timer.h"
 #include "../drivers/bcm2837.h"
 #include "../drivers/mmio.h"
@@ -48,6 +47,7 @@
 #include "../net/tcp_api.h"
 #include "../slimcc/run.h"
 #include "../../cc/libslimcc.h"
+#include "../arch/aarch64/cpu.h"
 
 typedef int (*start_fn)(int argc, char **argv);
 typedef int (*poll_fn)(void);
@@ -91,8 +91,8 @@ static volatile bool runner_on;     // サービスのコアで runner が動い
 static volatile int current;        // サービスのコアで今動いているサービスの番号 + 1
 static uint64_t sleeps;             // 眠った回数（top）
 
-static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
-static void sev(void) { __asm__ volatile("dsb sy\n\tsev" ::: "memory"); }
+static void dmb(void) { cpu_barrier(); }
+static void sev(void) { cpu_wake_others(); }
 
 int svc_owner(void)
 {
@@ -113,8 +113,8 @@ bool svc_redirect(uint64_t *elr, int why)
 {
     if (cpu_id() != SVC_CORE || !runner_on || !guard_on)
         return false;
-    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
-    if (why == SVC_STUCK && (svc_lock_busy() || read_sysreg(cntpct_el0) - guard_since < limit))
+    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * cpu_counter_hz();
+    if (why == SVC_STUCK && (svc_lock_busy() || cpu_counter() - guard_since < limit))
         return false;   // ロックを待っている・持っている間は止めない（知らせが届く前に取りに行ったとき）
     guard_why = why;
     guard_pc = *elr;
@@ -135,8 +135,8 @@ void svc_tick(void)
 {
     if (!runner_on || !guard_on || svc_lock_busy())
         return;     // ロックの中の時間は数えない（外したときに時計が進められる）
-    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * read_sysreg(cntfrq_el0);
-    if (read_sysreg(cntpct_el0) - guard_since >= limit)
+    uint64_t limit = (uint64_t)SVC_LIMIT_SEC * cpu_counter_hz();
+    if (cpu_counter() - guard_since >= limit)
         mmio_write32(CORE0_MBOX0_SET + 16 * SVC_CORE, SVC_STUCK_MBOX_BIT);
 }
 
@@ -146,7 +146,7 @@ static int call_guarded(int i, int kind)
     if (setjmp(guard_jmp)) {
         guard_on = false;
         svc_lock_forget();
-        __asm__ volatile("msr daifclr, #2" ::: "memory");   // 割り込みを止めたところで例外になっていても戻す
+        cpu_irq_on();   // 割り込みを止めたところで例外になっていても戻す
         malloc_kernel_reset();      // malloc_kernel_begin の中で止めたときのため、深さを戻す
         malloc_kernel_begin();
         svcs[i].failed_pc = guard_pc;
@@ -155,7 +155,7 @@ static int call_guarded(int i, int kind)
         svcs[i].active = false;
         return -1;
     }
-    guard_since = read_sysreg(cntpct_el0);
+    guard_since = cpu_counter();
     dmb();
     guard_on = true;
     int r = 0;
@@ -167,7 +167,7 @@ static int call_guarded(int i, int kind)
         svcs[i].stop();
     guard_on = false;
     dmb();
-    uint64_t out = read_sysreg(cntpct_el0) - guard_since;
+    uint64_t out = cpu_counter() - guard_since;
     if (kind == 1 && out > svcs[i].max_out_ticks)
         svcs[i].max_out_ticks = out;
     return r;
@@ -210,7 +210,7 @@ static void runner(void *arg)
             if (svcs[i].active) {
                 n++;
                 current = i + 1;
-                uint64_t t0 = read_sysreg(cntpct_el0);
+                uint64_t t0 = cpu_counter();
                 svcs[i].polls++;
                 int r = call_guarded(i, 1);
                 if (r != 0) {
@@ -218,7 +218,7 @@ static void runner(void *arg)
                     if (r > 0 || !svcs[i].failed)
                         svcs[i].work_polls++;
                 }
-                uint64_t dt = read_sysreg(cntpct_el0) - t0;
+                uint64_t dt = cpu_counter() - t0;
                 svcs[i].busy_ticks += dt;
                 if (dt > svcs[i].max_ticks)
                     svcs[i].max_ticks = dt;
@@ -230,14 +230,14 @@ static void runner(void *arg)
             return;     // サービスがなくなった: コアを返す
         }
         if (!busy && cmd == CMD_NONE) {
-            uint64_t t0 = read_sysreg(cntpct_el0);
+            uint64_t t0 = cpu_counter();
             sleeps++;
             // 溜まったイベントを消してから眠る（sevl で立てて wfe で 1 回消し、次の wfe で眠る）。Cortex-A53 では、
             // アトミック操作（ldaxr・stlxr。サービスの中のロックの取り外しなど）の後の wfe はすぐ戻り（実機で確かめた。
             // tools/perf/wfe.c）、サービスのコアは一度も眠れていなかった（2026-11-16、top で見つけた。1 秒に 36 万回
             // 起き、コア 3 はいつも 99%）。消した直後に届いた合図は取りこぼすが、イベントストリームで 1ms 以内に起きる
-            __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory");
-            smp_add_idle(SVC_CORE, read_sysreg(cntpct_el0) - t0);
+            cpu_wait_event_fresh();
+            smp_add_idle(SVC_CORE, cpu_counter() - t0);
         }
     }
 }
@@ -500,7 +500,7 @@ void svc_list(void)
     int n = 0;
     for (int i = 0; i < SVC_MAX; i++)
         if (svcs[i].used) {
-            uint64_t f = read_sysreg(cntfrq_el0);
+            uint64_t f = cpu_counter_hz();
             uint64_t us = svcs[i].max_ticks * 1000000 / f, out = svcs[i].max_out_ticks * 1000000 / f;
             printf("  %-12s %s%s (longest poll %llu.%03llu ms, %llu.%03llu ms outside kernel locks)\n", svcs[i].name,
                    svcs[i].path, svcs[i].active ? "" : " (stopped)", (unsigned long long)(us / 1000),

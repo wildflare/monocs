@@ -1,0 +1,78 @@
+// CPU（AArch64・Cortex-A53）に頼る小さな操作（2026-12-17。docs/board.md）。カーネルの CPU に頼らない部分
+// （kernel・fs・net・libc・slimcc・api）は、インラインアセンブリとシステムレジスタを直接書かず、これを使う。
+// 別の CPU に移すときは、os/arch/<CPU>/cpu.h を同じ名前で用意する
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "../../kernel/sysreg.h"
+
+// ---- コア ----
+// cpu_id() は sysreg.h（このコアの番号 0〜3）
+
+// 回って待つ間の 1 回（ほかのハードウェアスレッドに譲る。A53 では何もしない）
+static inline void cpu_relax(void) { __asm__ volatile("yield"); }
+
+// ---- メモリの順番 ----
+// コアどうしの読み書きの順番を守る（内側の共有の範囲）
+static inline void cpu_barrier(void) { __asm__ volatile("dmb ish" ::: "memory"); }
+// それまでの読み書き（周辺機器も）が終わるまで待つ
+static inline void cpu_sync(void) { __asm__ volatile("dsb sy" ::: "memory"); }
+// コンパイラにだけ順番を守らせる
+static inline void cpu_compiler_barrier(void) { __asm__ volatile("" ::: "memory"); }
+
+// ---- 眠る・起こす ----
+// 書いたものを見せてから、wfe で眠っているほかのコアを起こす
+static inline void cpu_wake_others(void) { __asm__ volatile("dsb sy\n\tsev" ::: "memory"); }
+// 次のイベントまで眠る（ほかのコアの cpu_wake_others・割り込み・イベントストリーム）
+static inline void cpu_wait_event(void) { __asm__ volatile("wfe" ::: "memory"); }
+// 溜まったイベントを消す（A53 では、アトミック操作の後の wfe がすぐ戻る。2026-11-16 に実機で確かめた）
+static inline void cpu_clear_events(void) { __asm__ volatile("sevl\n\twfe" ::: "memory"); }
+// 溜まったイベントを消してから眠る
+static inline void cpu_wait_event_fresh(void) { __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory"); }
+// *p を見張りながら値を読む（溜まったイベントを消し、番地を排他モニタに置く）。値が変わらなければ
+// cpu_wait_event で眠ると、ほかのコアが *p に書いたときに起きる。眠らないときは cpu_unwatch
+static inline uint32_t cpu_watch32(const volatile uint32_t *p)
+{
+    uint32_t v;
+    __asm__ volatile("sevl\n\twfe\n\tldaxr %w0, [%1]" : "=&r"(v) : "r"(p) : "memory");
+    return v;
+}
+static inline void cpu_unwatch(void) { __asm__ volatile("clrex" ::: "memory"); }
+
+// ---- 割り込み ----
+// cpu_irq_on・cpu_irq_off（irq_enable・irq_disable は sysreg.h の古い名前）
+static inline void cpu_irq_on(void) { irq_enable(); }
+static inline void cpu_irq_off(void) { irq_disable(); }
+// 割り込みを止めて、前の状態を返す（cpu_irq_restore で戻す）
+static inline uint64_t cpu_irq_save(void)
+{
+    uint64_t f = read_sysreg(daif);
+    irq_disable();
+    return f;
+}
+static inline void cpu_irq_restore(uint64_t f) { write_sysreg(daif, f); }
+// 今、割り込みを止めているか
+static inline bool cpu_irqs_off(void) { return (read_sysreg(daif) & DAIF_I) != 0; }
+
+// ---- 時計（コアの中の数え続ける時計。周期は cpu_counter_hz）----
+static inline uint64_t cpu_counter(void) { return read_sysreg(cntpct_el0); }
+static inline uint64_t cpu_counter_hz(void) { return read_sysreg(cntfrq_el0); }
+
+// タイマーのイベントストリーム（約 0.85ms ごとに wfe を起こす。CNTKCTL_EL1.EVNTEN）が入っているか。
+// 入れる・切るのは os/drivers/timer.c の cpu_event_stream
+static inline bool cpu_event_stream_on(void)
+{
+    uint64_t v;
+    __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(v));    // CNTKCTL_EL1（内蔵アセンブラは名前を知らない）
+    return (v & (1UL << 2)) != 0;
+}
+
+// ---- キャッシュ・MMU ----
+// その番地のキャッシュラインを RAM に書き出す（残す）・書き出して捨てる
+static inline void cpu_cache_clean(const void *p) { __asm__ volatile("dc cvac, %0" ::"r"(p) : "memory"); }
+static inline void cpu_cache_flush(const void *p) { __asm__ volatile("dc civac, %0" ::"r"(p) : "memory"); }
+// MMU（とキャッシュ）が動いているか（前は排他アクセスを使えない）
+static inline bool cpu_mmu_on(void) { return (read_sysreg(sctlr_el1) & 1) != 0; }
+
+// ---- スレッドの番地（TLS の土台）----
+static inline uint64_t cpu_thread_pointer(void) { return read_sysreg(tpidr_el0); }

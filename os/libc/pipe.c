@@ -27,6 +27,7 @@
 #include "../kernel/lock.h"
 #include "heap.h"
 #include "../api/include/sys/socket.h"
+#include "../arch/aarch64/cpu.h"
 #include <unistd.h>
 
 #ifndef PIPE_BUF
@@ -63,7 +64,7 @@ static Pipe pipes[PIPE_MAX];
 // 待っているほかのコア（cpu_wait の wfe）を起こす（2026-12-04）
 static void wake(void)
 {
-    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+    cpu_wake_others();
 }
 static PipeFd fds[VFS_MAX_FILES];
 static struct klock lock = KLOCK_INIT;

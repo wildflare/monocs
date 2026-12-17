@@ -8,8 +8,8 @@
 
 #include <string.h>
 #include "apptls.h"
-#include "sysreg.h"
 #include "tls.h"
+#include "../arch/aarch64/cpu.h"
 
 _Thread_local const AppTls *apptls_cur;
 
@@ -34,12 +34,12 @@ void apptls_enter(const AppTls *d)
 {
     apptls_cur = d;
     if (d)
-        fill((char *)read_sysreg(tpidr_el0), d);
+        fill((char *)cpu_thread_pointer(), d);
 }
 
 void apptls_setup_block(char *tp, const AppTls *d)
 {
-    size_t o = (size_t)((char *)&apptls_cur - (char *)read_sysreg(tpidr_el0));
+    size_t o = (size_t)((char *)&apptls_cur - (char *)cpu_thread_pointer());
     *(const AppTls **)(tp + o) = d;
     if (d)
         fill(tp, d);

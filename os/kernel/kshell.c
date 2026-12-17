@@ -16,7 +16,7 @@
 #include "klog.h"
 #include "klog_file.h"
 #include "lock.h"
-#include "sysreg.h"
+#include "../arch/aarch64/cpu.h"
 #include "smp.h"
 #include "svc.h"
 #include "version.h"

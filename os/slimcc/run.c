@@ -30,7 +30,6 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../drivers/led.h"
 #include "../fs/vfs.h"
 #include "../kernel/app.h"
-#include "../kernel/sysreg.h"
 #include "../kernel/smp.h"
 #include "../api/api.h"
 #include "../net/tcp_api.h"
@@ -49,6 +48,7 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../drivers/timer.h"
 #include "debug.h"
 #include "../kernel/apptls.h"
+#include "../arch/aarch64/cpu.h"
 
 #define CODE_ALIGN 4096
 
@@ -68,7 +68,7 @@ static void *resolve(const char *name, void *ctx)
         if (!tls)
             return (void *)e->addr;
         const char *addr = ((const void *(*)(void))e->addr)();
-        return (void *)(addr - (const char *)read_sysreg(tpidr_el0));
+        return (void *)(addr - (const char *)cpu_thread_pointer());
     }
     return nullptr;
 }
@@ -399,7 +399,7 @@ static void progress_end(void)
     if (!atomic_exchange(&prog.on, false))
         return;
     while (atomic_flag_test_and_set_explicit(&prog.busy, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
     atomic_flag_clear_explicit(&prog.busy, memory_order_release);
 }
 
@@ -1417,7 +1417,7 @@ static atomic_flag img_lock = ATOMIC_FLAG_INIT;
 static void img_lock_take(void)
 {
     while (atomic_flag_test_and_set_explicit(&img_lock, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
 }
 
 static void img_lock_give(void)
@@ -1480,7 +1480,7 @@ static void watch_note(const char *key)
     snprintf(watch.what, sizeof watch.what, "%s", base ? base + 1 : key);
     atomic_store(&watch.last_us, timer_now_us());
     atomic_store(&watch.changed, true);
-    __asm__ volatile("dsb sy\n\tsev" ::: "memory");
+    cpu_wake_others();
 }
 
 static bool watch_quiet_change(void)

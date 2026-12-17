@@ -33,11 +33,11 @@
 #include "../kernel/app.h"
 #include "../kernel/kshell.h"
 #include "../drivers/timer.h"
-#include "../kernel/sysreg.h"
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
 #include "../fs/vfs.h"
 #include <malloc.h>
+#include "../arch/aarch64/cpu.h"
 // アプリ用のヘッダー（Linux と同じ形。picolibc のものを置き換える）を、カーネルも同じものを読むようにパスで
 #include "../api/include/sys/resource.h"
 #include "../api/include/dlfcn.h"
@@ -95,7 +95,7 @@ void posix_app_begin(PosixApp *outer)
     setlocale(LC_ALL, "C");     // Linux の新しいプロセスと同じく「C」から（前のアプリの setlocale は残さない）
     locale_names_reset("C");
     // 31 ビットの正の数。0・1 は避ける（1 は picolibc の getpid が返していた値）
-    uint64_t t = read_sysreg(cntpct_el0);
+    uint64_t t = cpu_counter();
     t ^= t >> 17;
     t *= 0x9E3779B97F4A7C15ULL;
     app_pid = (pid_t)(t >> 33) | 2;
@@ -849,7 +849,7 @@ time_t app_timegm(AppTm *tm)
 
 static uint64_t cpu_busy_us(void)
 {
-    uint64_t now = timer_now_us(), busy = 0, f = read_sysreg(cntfrq_el0);
+    uint64_t now = timer_now_us(), busy = 0, f = cpu_counter_hz();
     for (int c = 0; c < 4; c++) {
         uint64_t idle;
         if (c == 0) {
@@ -1056,18 +1056,16 @@ int usleep(useconds_t us)
 // コアを 1 つ使い続けた）。止める合図（メールボックスの割り込み）でも起きる。サービスのコアはもとから入っている
 static int sleep_other_core(uint64_t end)
 {
-    uint64_t kctl;
-    __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(kctl));
-    bool had = kctl & (1UL << 2);
+    bool had = cpu_event_stream_on();
     if (!had)
         cpu_event_stream(true);
-    __asm__ volatile("sevl\n\twfe" ::: "memory");     // 溜まったイベントを消す
+    cpu_clear_events();     // 溜まったイベントを消す
     for (uint64_t t0 = timer_count(); t0 + timer_freq() / 1000 < end;) {
         if (sched_yield_wait()) {       // 同じコアのほかのスレッドに交代した（os/kernel/sched.c）
             t0 = timer_count();
             continue;
         }
-        __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory");
+        cpu_wait_event_fresh();
         uint64_t t1 = timer_count();
         cpu_idle_account(t1 - t0);      // 起きるたびに足す（眠ったまま止められても、それまでの分は top・time に出る）
         t0 = t1;

@@ -16,6 +16,7 @@
 #include "lwip/tcp.h"
 #include "../drivers/timer.h"
 #include "../kernel/svc.h"
+#include "../arch/aarch64/cpu.h"
 
 #define MAX_CONNS   16
 #define RX_SIZE     (128 * 1024)     // 受信の窓（lwipopts.h の TCP_WND、128KB 近く）が入る大きさ
@@ -67,7 +68,7 @@ static int alloc_conn(int owner)
 // 待っているほかのコア（pthread のスレッドの cpu_wait の wfe）を起こす（2026-12-04）
 static inline void wake_waiters(void)
 {
-    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+    cpu_wake_others();
 }
 
 static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)

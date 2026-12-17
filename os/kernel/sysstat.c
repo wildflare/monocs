@@ -5,12 +5,12 @@
 #include "app.h"
 #include "smp.h"
 #include "svc.h"
-#include "sysreg.h"
 #include "memory.h"
 #include "../drivers/timer.h"
 #include "../drivers/mailbox.h"
 #include "../fs/vfs.h"
 #include "../libc/heap.h"
+#include "../arch/aarch64/cpu.h"
 
 extern uint64_t irq_counts[4];
 
@@ -22,7 +22,7 @@ static uint64_t to_us(uint64_t ticks, uint64_t freq)
 void sysstat_get(MonocsSysStat *st)
 {
     memset(st, 0, sizeof *st);
-    uint64_t freq = read_sysreg(cntfrq_el0);
+    uint64_t freq = cpu_counter_hz();
     st->uptime_us = timer_now_us();
     // コア 0: アプリかシェル。眠っていた時間は cpu_idle が数える
     st->core[0].state = app_user_running() ? MONOCS_CORE_APP : MONOCS_CORE_SHELL;
