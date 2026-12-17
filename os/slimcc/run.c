@@ -48,6 +48,7 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "timer.h"
 #include "debug.h"
 #include "../kernel/apptls.h"
+#include "../kernel/svc.h"
 #include "cpu.h"
 
 #define CODE_ALIGN 4096
@@ -811,10 +812,16 @@ static SlimccObj **compile_program(const char *path, const char *src, const char
     return objs;
 }
 
-// app: アプリとしてつなぐ（TLS の変数を、今のアプリの TLS の後ろに置ける。os/kernel/apptls.c）。サービスは false
-static SlimccImage *link_objs(SlimccObj **objs, int n, bool app)
+// TLS の変数を置き始める位置（TP から）。アプリなら今のアプリの TLS の後ろ（os/kernel/apptls.c）、サービスなら
+// svc_tls_base（コア 3 の TLS の、ほかのサービスの後ろ。2026-12-18）
+static int64_t tls_base_for(bool service)
 {
-    slimcc_link_tls_base(app ? apptls_next_base() : -1);
+    return service ? svc_tls_base() : apptls_next_base();
+}
+
+static SlimccImage *link_objs(SlimccObj **objs, int n, bool service)
+{
+    slimcc_link_tls_base(tls_base_for(service));
     if (n == 1)
         return slimcc_link(objs[0], resolve, nullptr, alloc_code, free_code);
     return slimcc_link_many(objs, n, resolve, nullptr, alloc_code, free_code);
@@ -913,7 +920,7 @@ static char *read_whole(const char *path, size_t *len)
     return buf;
 }
 
-static SlimccImage *load_executable(const char *path, bool app)
+static SlimccImage *load_executable(const char *path, bool service)
 {
     size_t size = 0;
     char *buf = read_whole(path, &size);
@@ -955,7 +962,7 @@ static SlimccImage *load_executable(const char *path, bool app)
                 atomic_store(&job.failed, true);
         ok = !atomic_load(&job.failed);
         if (ok)
-            img = link_objs(objs, (int)cnt, app);
+            img = link_objs(objs, (int)cnt, service);
     }
     if (!ok)
         fprintf(stderr, "%s: broken executable\n", path);
@@ -974,7 +981,7 @@ bool slimcc_make_executable(const char *path, const char *const *flags, const ch
     if (!objs)
         return false;
     // つながるか（足りない関数がないか）を先に確かめる（Linux の ld の undefined reference と同じ時に知らせる）
-    SlimccImage *img = link_objs(objs, n, true);
+    SlimccImage *img = link_objs(objs, n, false);
     bool ok = img && write_executable(out, objs, n);
     if (img)
         slimcc_free_image(img);
@@ -1004,7 +1011,7 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
     free_libs(&ls);
     if (!objs)
         return false;
-    SlimccImage *img = link_objs(objs, n, true);
+    SlimccImage *img = link_objs(objs, n, false);
     ok = img && write_executable(out, objs, n);
     if (img)
         slimcc_free_image(img);
@@ -1019,12 +1026,12 @@ SlimccImage *slimcc_load_program(const char *path, bool service)
     if (slimcc_plan_hook)
         slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
     if (slimcc_is_executable(path))
-        return load_executable(path, !service);
+        return load_executable(path, service);
     int n;
     SlimccObj **objs = compile_program(path, nullptr, nullptr, true, &n);
     if (!objs)
         return nullptr;
-    SlimccImage *img = link_objs(objs, n, !service);
+    SlimccImage *img = link_objs(objs, n, service);
     free_objs(objs, n);
     return img;
 }
@@ -1696,7 +1703,7 @@ int slimcc_run_program(const char *path, int argc, char **argv)
     }
     AppMark start;
     app_mark(&start);
-    SlimccImage *img = load_executable(path, true);
+    SlimccImage *img = load_executable(path, false);
     app_slow_log("start", path, &start);
     if (!img)
         return -1;
@@ -1743,7 +1750,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
             atomic_store(&prog.done, n);
             progress_write("linking");
         }
-        img = objs ? link_objs(objs, n, true) : nullptr;
+        img = objs ? link_objs(objs, n, false) : nullptr;
         if (shown)
             fputs("\r\033[K", stderr);
         uint64_t t2 = timer_now_us();

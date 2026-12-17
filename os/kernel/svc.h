@@ -11,6 +11,8 @@
 int svc_start(const char *path, int argc, char **argv);
 // 名前（ファイル名から .c を除いたもの）のサービスを止める。成功なら 0
 int svc_stop(const char *name);
+// 次に読み込むサービスの _Thread_local の変数を置き始める位置（TP から。os/slimcc/run.c がつなぐときに使う）
+int64_t svc_tls_base(void);
 // 一覧を表示する
 void svc_list(void);
 // 起動時に /etc/services.txt（古い SD カードは /services.txt）に書いたサービスを始める

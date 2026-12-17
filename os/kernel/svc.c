@@ -11,6 +11,9 @@
 // アプリが終わっても止めない）。コア 3 では、すべてのサービスの service_poll を順に呼び続ける（協調型）。
 // どのサービスも仕事をしなかったら wfe で眠る（コア 0 の割り込みのたびに sev で起こす。os/drivers/irq.c）。
 // サービスが開いたファイルと TCP の接続は持ち主（svc_owner）を付け、アプリが終わっても閉じない。
+// サービスの _Thread_local の変数（2026-12-18）: サービスはみなコア 3 の 1 本のスレッドで動くので、コア 3 の TLS の
+// カーネルの分の後ろに、サービスごとに重ならない場所を取る（svc_tls_base。つなぐときに位置が決まる）。初期値は
+// service_start の前に 1 回だけコア 3 で写す（apptls_fill）。サービスはスレッドを作れないので、写すのはここだけ
 // サービスの関数（service_start・poll・stop）の中で例外が起きたとき、また SVC_LIMIT_SEC 秒たっても戻らない
 // ときは、そのサービスだけを止める（2026-12-04。止まったサービスがコア 3 の ssh・HTTP・Wi-Fi の受信まで止め、
 // Wi-Fi だけでつないでいると SD カードを直すしかなくなるため）。runner は関数を呼ぶ前に setjmp し（call_guarded）、
@@ -47,6 +50,8 @@
 #include "../slimcc/run.h"
 #include "../../cc/libslimcc.h"
 #include "cpu.h"
+#include "apptls.h"
+#include "tls.h"
 
 typedef int (*start_fn)(int argc, char **argv);
 typedef int (*poll_fn)(void);
@@ -69,7 +74,20 @@ static struct {
     uint64_t max_out_ticks; // そのうち OS のロックの外の時間がいちばん長かった 1 回（見張りが数える時間）
     volatile int failed;    // 止めた理由（SVC_FAULT・SVC_STUCK）。コア 0 が記録して片付ける
     uint64_t failed_pc;     // 止めたときの番地
+    bool has_tls;           // _Thread_local の変数がある（tls はコア 3 の TLS の中の場所と初期値）
+    AppTls tls;
 } svcs[SVC_MAX];
+
+// 次に読み込むサービスの TLS の変数を置き始める位置（TP から）: 動いているサービスの TLS のいちばん後ろの、
+// 64 バイト（memlink が許す境界の上限）にそろえた所。なければカーネルの TLS の後ろ（os/slimcc/run.c）
+int64_t svc_tls_base(void)
+{
+    size_t end = tls_block_size();
+    for (int i = 0; i < SVC_MAX; i++)
+        if (svcs[i].used && svcs[i].has_tls && svcs[i].tls.off + svcs[i].tls.size > end)
+            end = svcs[i].tls.off + svcs[i].tls.size;
+    return (int64_t)((end + 63) & ~(size_t)63);
+}
 
 // サービスの関数を見張る（call_guarded・svc_tick・svc_redirect）
 #define SVC_LIMIT_SEC 5     // これより長く戻らないサービスは止める
@@ -189,6 +207,8 @@ static void runner(void *arg)
             int i = cmd_idx;
             current = i + 1;
             if (cmd == CMD_START) {
+                if (svcs[i].has_tls)
+                    apptls_fill(&svcs[i].tls);  // このコアの TLS に、サービスの _Thread_local の初期値
                 int r = call_guarded(i, 0);
                 svcs[i].active = r == 0;
                 cmd_result = r;
@@ -419,6 +439,13 @@ int svc_start(const char *path, int argc, char **argv)
         slimcc_unload_program(img);
         return -1;
     }
+    AppTls tls;
+    bool has_tls = slimcc_image_tls(img, &tls.init, &tls.init_size, &tls.size, &tls.off);
+    if (has_tls && ((int64_t)tls.off < svc_tls_base() || tls.off + tls.size > apptls_limit())) {
+        printf("svc: %s: thread-local variables are too large (%zu bytes)\n", path, tls.size);
+        slimcc_unload_program(img);
+        return -1;
+    }
     svcs[i].used = true;
     snprintf(svcs[i].name, sizeof(svcs[i].name), "%s", name);
     snprintf(svcs[i].path, sizeof(svcs[i].path), "%s", path);
@@ -426,6 +453,8 @@ int svc_start(const char *path, int argc, char **argv)
     svcs[i].start = (start_fn)slimcc_program_symbol(img, "service_start");
     svcs[i].poll = poll;
     svcs[i].stop = (stop_fn)slimcc_program_symbol(img, "service_stop");
+    svcs[i].has_tls = has_tls;
+    svcs[i].tls = tls;
     // 引数は、サービスが動いている間とっておく
     svcs[i].argv = calloc(argc + 1, sizeof(char *));
     svcs[i].argc = argc;

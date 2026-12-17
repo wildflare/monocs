@@ -28,7 +28,7 @@ Linux のプログラムで当たりやすい順に並べています。
   - （済み、2026-12-18）mDNS（`monocs.local` の名前でつながる。lwIP の apps/mdns。名前は `/etc/hostname`）
 - （済み、2026-12-18）**ハードウェア**: SPI・softuart も、名前で選ぶ関数（`spi_device_open("spi0.0", …)`・`softuart_port_open("GPIO17", …)`）。GPIO・I2C・PWM・SPI・softuart のすべて
 - **言語・コンパイラ**:
-  - サービスが定義する `_Thread_local` の変数
+  - （済み、2026-12-18）サービスが定義する `_Thread_local` の変数（コア 3 の TLS の中にサービスごとの場所。os/kernel/svc.c）
   - `long double` を中間表現で扱う
   - 整数の複素数（`_Complex int`）・`_Imaginary`
 - **そのほか**:

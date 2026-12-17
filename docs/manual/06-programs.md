@@ -140,7 +140,7 @@ Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hel
 ## 6.4 知っておくこと
 
 - **既定の規格は gnu23**（C23 と GNU の拡張）。宣言していない関数を呼ぶとエラーです（警告ではない）。
-- C23 の主なものは使えます。`_Complex`（`<complex.h>`）、アプリの `_Thread_local`（サービスでは使えない）、`<endian.h>`・`<byteswap.h>`（`be32toh`・`bswap_32` など）、OpenMP（`-fopenmp`）も Linux と同じです。ないもの（C++、`long double` の計算の一部など）は [第 14 章](14-appendix.md) にあります。
+- C23 の主なものは使えます。`_Complex`（`<complex.h>`）、`_Thread_local`（アプリでもサービスでも）、`<endian.h>`・`<byteswap.h>`（`be32toh`・`bswap_32` など）、OpenMP（`-fopenmp`）も Linux と同じです。ないもの（C++、`long double` の計算の一部など）は [第 14 章](14-appendix.md) にあります。
 - **コンパイルのエラー**は GCC と同じ形（`ファイル:行:桁: error: …`、行番号付きの行と `^` の印）で、最初の 1 つで止まります。「;」の書き忘れは前の行の終わりを指し、名前の打ちまちがいには `did you mean`、`#include` の忘れには足りないヘッダーを案内します。
 - **使える関数は OS の関数表（`os/api/api.def`、約 1,030 個）にあるものだけ**です。ないものは動かすときに
   `link error: undefined symbol 'fork'` のようになります。
