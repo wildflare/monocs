@@ -129,7 +129,13 @@ static int read_byte_wait(void)
 {
     unsigned char c;
     for (;;) {
+        // 待つ間は /dev/tty を閉じておく（その間に ssh の exec の行が動く。Monocs の fd の番号は動かすプログラムと
+        // 分け合うので、開いたままだとそのプログラムの open の番号が 3 からにならない）。端末の設定は fd ではなく端末のもの
+        close(tty);
         monocs_shell_wait_input();
+        tty = open("/dev/tty", O_RDWR);
+        if (tty < 0)
+            return 0x04;    // 開けない（fd が足りない）: 行頭の Ctrl-D と同じに
         ssize_t n = read(tty, &c, 1);
         if (n == 1)
             return c;
