@@ -112,7 +112,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   ├── curses/      curses（ncurses 互換の小さなもの。ヘッダーは api/include/curses.h）
 │   ├── slimcc/      slimcc-a64 のつなぎ込み（実行 run.c、コマンド cmd.c: シェルの cc・ld）
 │   ├── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
-│   └── shell/       シェル（行の編集 lineedit.c、性能カウンタの perf.c、wifi コマンド wifi_cmd.c）
+│   └── shell/       性能カウンタの perf.c、wifi コマンド wifi_cmd.c（シェルは bin/sh = /usr/bin/sh。2026-12-15 から。カーネルのコマンドは os/kernel/kcmd.c、起動の最後と system() は os/kernel/kshell.c）
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。中間表現のコード生成は ir.inc（ターゲットに依存しない）と ir_a64.inc・ir_a64_emit.inc（AArch64）。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
 ├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）

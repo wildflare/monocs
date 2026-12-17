@@ -148,7 +148,7 @@ os/net/       lwIP のつなぎ込み、TCP・UDP・DNS の API
 os/libc/      picolibc のつなぎ込み、malloc（TLSF）、termios、浮動小数点と 10 進の変換
 os/slimcc/    組み込みのコンパイラの呼び出し（run、cc、キャッシュ）
 os/api/       OS API の表（api.def）と、アプリ用のヘッダー（include/）
-os/shell/     シェル、行の編集、perf、wifi コマンド
+os/shell/     perf・wifi のコマンド（シェルは bin/sh = /usr/bin/sh。カーネルのコマンドは os/kernel/kcmd.c）
 cc/           slimcc-a64（コンパイラ・アセンブラ・リンカ）
 bin/ services/ lib/ samples/    SD カードの同じ名前のフォルダに入るもの（C のソース）
 third_party/  picolibc、FatFs、slimcc、lwIP、bearssl、firmware

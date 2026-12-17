@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include <time.h>
 #include "../libc/heap.h"
-#include "../shell/shell.h"
+#include "kshell.h"
 #include "../slimcc/plan.h"
 #include "../libc/env.h"
 #include "../drivers/bcm2837.h"
@@ -51,7 +51,6 @@
 #include "../slimcc/cmd.h"
 #include "../slimcc/run.h"
 #include "../slimcc/cache.h"
-#include "../shell/lineedit.h"
 #include "../shell/wifi_cmd.h"
 #include "../libc/console.h"
 #include "../kernel/term.h"
@@ -64,8 +63,8 @@
 
 #define LINE_MAX_LEN    1024
 #define SOURCE_MAX      (256 * 1024)
-#define READ_EOF        LINE_EDIT_EOF       // 行頭で Ctrl-D
-#define READ_CANCEL     LINE_EDIT_CANCEL    // Ctrl-C
+#define READ_EOF        KSHELL_EOF          // 行頭で Ctrl-D
+#define READ_CANCEL     KSHELL_CANCEL       // Ctrl-C
 
 // エラーは stderr へ（リダイレクトしても画面に出る。GNU と同じ）
 static void report_errno(const char *what)
@@ -85,7 +84,7 @@ char *kcmd_read_text(void)
     char line[LINE_MAX_LEN];
     printf("(\".\" だけの行か Ctrl-D で終わり、Ctrl-C で取り消し)\n");
     for (;;) {
-        int n = line_edit("> ", line, sizeof(line), nullptr, false);
+        int n = kshell_read_line("> ", line, sizeof(line));
         if (n == READ_CANCEL) {
             free(text);
             return nullptr;
@@ -858,22 +857,28 @@ const char *kcmd_group(int group)
 // アプリ（シェル）の中から、カーネルのコマンド・プログラムを動かす前後（system() と同じ）: 解析・コンパイルの間は
 // Ctrl-C を後回しにし（app_call が、子のアプリの間だけ受け付ける）、コンパイラとカーネルのコマンドの確保は
 // シェルのヒープに入れない
-static bool kernel_side_begin(void)
+// アプリがなければ（非常用のシェル）そのまま
+static bool kernel_side_begin(bool *in_app)
 {
-    if (cpu_id() != 0 || !app_is_running()) {
+    if (cpu_id() != 0) {
         errno = ENOSYS;
         return false;
     }
+    *in_app = app_is_running();
     fflush(stdout);
     fflush(stderr);
-    abort_defer_begin();
-    malloc_kernel_begin();
+    if (*in_app) {
+        abort_defer_begin();
+        malloc_kernel_begin();
+    }
     return true;
 }
 
-static void kernel_side_end(void)
+static void kernel_side_end(bool in_app)
 {
     fflush(stdout);
+    if (!in_app)
+        return;
     malloc_kernel_end();
     abort_defer_end();
     // 外側の timeout の期限が過ぎていたら（子が止められて戻ってきた）、呼んだアプリ（入れ子のシェル）も止める。
@@ -889,19 +894,21 @@ int kcmd_call(int argc, char **argv)
     const KCmd *k = argc > 0 ? kcmd_find(argv[0]) : nullptr;
     if (!k)
         return -1;
-    if (!kernel_side_begin())
+    bool in_app;
+    if (!kernel_side_begin(&in_app))
         return 1;
     int r = k->fn(argc, argv);
-    kernel_side_end();
+    kernel_side_end(in_app);
     return r < 0 ? 1 : r & 0xFF;
 }
 
 int kcmd_run_program(const char *path, int argc, char **argv)
 {
-    if (!kernel_side_begin())
+    bool in_app;
+    if (!kernel_side_begin(&in_app))
         return -1;
     int r = slimcc_run_source(path, nullptr, nullptr, argc, argv);
-    kernel_side_end();
+    kernel_side_end(in_app);
     return r;
 }
 
@@ -951,7 +958,7 @@ void kcmd_rexec_poll(void)
 }
 
 // 端末から読めるまで待つ。待つ間に、遅らせている SD カードへの書き込み、サービスのコアの見張り、記録・時刻の保存、
-// ssh の exec の行を進める（前は os/shell/lineedit.c の read_byte_wait がしていたこと）
+// ssh の exec の行を進める（前はカーネルの中のシェルの行の編集がしていたこと）
 void kcmd_wait_input(void)
 {
     while (!tty_input_ready()) {
@@ -961,5 +968,25 @@ void kcmd_wait_input(void)
         svc_check();
         kcmd_rexec_poll();
         uart_wait_input();      // 次の割り込み（キー入力か、タイマー）まで眠る
+    }
+}
+
+// .monocs-plan が古い・ないフォルダなら、/usr/bin/make --plan DIR で書き直す（os/slimcc/plan.c の slimcc_plan_hook。
+// Makefile を読むのは /usr/bin/make。2026-12-15、docs/simplify.md の A2。前はシェルが make --plan の行を動かしていた）
+void kcmd_plan_refresh(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode) || !plan_has_makefile(path) || plan_fresh(path))
+        return;
+    char *argv[] = {"make", "--plan", (char *)path, nullptr};
+    bool in_app = cpu_id() == 0 && app_is_running();
+    if (in_app) {
+        abort_defer_begin();
+        malloc_kernel_begin();
+    }
+    slimcc_run_source("/usr/bin/make", nullptr, nullptr, 3, argv);
+    if (in_app) {
+        malloc_kernel_end();
+        abort_defer_end();
     }
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
 # シェルの書き方（展開・if・for・case・関数・ヒアドキュメント・sh FILE など）を bash と比べ、timeout・dmesg・止められたときの終了の値を確かめる（QEMU）。
 #   sh tools/test/shell.sh [KERNEL]   （既定は標準の slimcc 版 build/kslim/kernel8.img。GCC 版は build/kernel8.img。先に make sdimage）
+#   SH_START=/usr/bin/sh sh tools/test/shell.sh   最初にそのシェルを動かし、その中で同じことを確かめる
 # 1. tools/test/shell/lines.sh の各行を、bash と Monocs で流して、o.txt に書かれたものを比べる
 # 2. timeout（終わらないアプリ、system() の中の timeout、外の timeout が入れ子のアプリをまとめて止める）、
 #    例外・Ctrl-C で止まったアプリの $?（139・130）、timeout のシグナル（TERM を関数で受ける・無視して -k・
@@ -26,7 +27,9 @@ while IFS= read -r line; do
     case "$line" in ''|'#'*) continue ;; esac
     keys="$keys$(printf '%s' "$line" | sed 's/\\/\\\\/g')\\r"
 done < "$D/lines.sh"
-python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' \
+start=""
+[ -n "$SH_START" ] && start="keys:$SH_START\r"
+python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' ${start:+"$start"} ${start:+'until:/> :300'} \
     'keys:cd /root/test; for p in spin nest exit7 crash args term ignore; do cc -o $p $p.c; done; echo done""-cc\r' 'until:done-cc:300' \
     "keys:$keys" 'keys:echo done""-lines\r' 'until:done-lines:600' \
     'keys:timeout 1 ./spin; echo spin $? > t.txt\r' 'until:/root/test> :120' \

@@ -45,6 +45,7 @@ static int out_len;
 static int out_buf_fd = -1;     // out_buf の中身を書く先（out_fd か、dup2(fd, 1) の fd）
 static char in_buf[REDIR_BUF];
 static int in_len, in_pos;
+static int in_buf_fd = -1;     // in_buf の中身を読んだ先（dup2(fd, 0) の枠。違う枠を読むときは捨てる）
 // アプリは複数のコアから printf することがある。カーネルのロック（持っている間は Ctrl-C・timeout で止めるのを後回しに
 // する。os/kernel/lock.c）にする（2026-11-19。前はただのフラグで、ssh の exec の出力の輪がいっぱいで待つ間に
 // timeout・Ctrl-C でアプリが止められると、持ったまま残り、シェルが次の出力で止まった）
@@ -84,7 +85,12 @@ void console_flush_for(int fd)
 
 void console_fd_changing(int fd)
 {
-    (void)fd;
+    if (fd == 0) {
+        // 0 の向け先が変わる: 前の向け先から先読みした残りは捨てる（同じ番号の枠が別のファイルに使い回されても
+        // 読まないように。Linux でも、プログラムの stdio の読み残しはそのプログラムのもの）
+        in_len = in_pos = 0;
+        in_buf_fd = -1;
+    }
     fflush(stdout);
     fflush(stderr);
     OUT_LOCK();
@@ -208,6 +214,9 @@ static int err_default_putc(char c)
 // in_buf を fd から満たして 1 文字
 static int buffered_getc(int fd)
 {
+    if (in_buf_fd != fd)
+        in_len = in_pos = 0;    // ほかのファイルの読み残し（2026-12-17。/usr/bin/sh の dup2 で、前の段の残りを読んだ）
+    in_buf_fd = fd;
     if (in_pos == in_len) {
         ssize_t n = read(fd, in_buf, sizeof(in_buf));
         if (n < 0)

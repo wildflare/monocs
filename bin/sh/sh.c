@@ -1,7 +1,9 @@
-// シェル: 1 行ずつコマンドを読んで実行する
-// C のプログラムは run（ファイル）または cc（その場で入力）で、slimcc-a64 でコンパイルして実行する。
-
-// カーネルは -std=c23（ISO）でビルドするので、POSIX の宣言（strdup、strcasecmp など）を見えるようにする
+// sh: Monocs のシェル（2026-12-15 にカーネルの中から /usr/bin/sh に出した。docs/simplify.md の 7）。
+// 言語（字句・構文の木・展開・if・for・関数・リダイレクト・パイプ）、行の編集（lineedit.c）、組み込みのコマンド。
+// カーネルのコマンド（run・cc・svc・mem・reboot など）とプログラムの実行は、カーネルの関数で（monocs_shell.h）。
+//   sh [-l]            対話（-l・argv[0] が - で始まるときは /root/.profile を先に。カーネルが起動の最後に動かす）
+//   sh -c CMD [ARG...] 1 つの文を動かす（system()・popen・ssh の exec）
+//   sh FILE [ARG...]   スクリプト
 #define _DEFAULT_SOURCE
 #include <dirent.h>
 #include <fnmatch.h>
@@ -18,49 +20,17 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #include <time.h>
-#include "../libc/heap.h"
-#include "shell.h"
-#include "../slimcc/plan.h"
-#include "../libc/env.h"
-#include "../drivers/bcm2837.h"
-#include "../drivers/mmio.h"
-#include "../drivers/irq.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
-#include "../drivers/mailbox.h"
-#include "../drivers/led.h"
-#include "../drivers/usb.h"
-#include "../net/net.h"
-#include "../kernel/svc.h"
-#include "../kernel/contap.h"
-#include "../kernel/rexec.h"
-#include "../kernel/tryboot.h"
-#include "../kernel/watchdog.h"
-#include "../kernel/smp.h"
-#include "../kernel/klog_file.h"
-#include "../libc/console.h"
-#include "../kernel/app.h"
-#include "../kernel/qpu.h"
-#include "../kernel/version.h"
-#include "../kernel/lock.h"
-#include "../kernel/sysreg.h"
-#include "../net/tcp_api.h"
-#include "../drivers/sd.h"
-#include "../fs/writeback.h"
-#include "../kernel/memory.h"
-#include "../fs/vfs.h"
-#include "../slimcc/cmd.h"
-#include "../slimcc/run.h"
-#include "../slimcc/cache.h"
+#include <poll.h>
+#include <glob.h>
+#include <locale.h>
+#include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/utsname.h>
+#include <termios.h>
+#include <monocs_shell.h>
 #include "lineedit.h"
-#include "wifi_cmd.h"
-#include "../libc/console.h"
-#include "../kernel/term.h"
-#include "../kernel/clock.h"
-#include "../kernel/klog.h"
-#include "../api/include/glob.h"
-#include "../net/wbtrace.h"
-#include "../kernel/kcmd.h"
+
+static int run_command(int argc, char **argv);
 
 #define LINE_MAX_LEN    1024
 #define TEXT_MAX        8192    // 続きの行をつないだ文の長さ
@@ -74,6 +44,59 @@
 static void report_errno(const char *what)
 {
     fprintf(stderr, "%s: %s\n", what, strerror(errno));
+}
+
+typedef MonocsKcmd KCmd;
+enum { H_NONE = MONOCS_KCMD_NONE, H_PROG, H_FILE, H_SHELL, H_SYS, H_DEV, H_GROUPS };
+
+static uint64_t now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000 + (uint64_t)ts.tv_nsec / 1000;
+}
+
+// 端末の桁数（パイプ・ファイルに向けていても端末の幅。help | less）
+static int term_cols(void)
+{
+    struct winsize ws;
+    for (int fd = 0; fd < 3; fd++)
+        if (ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+            return ws.ws_col;
+    return 80;
+}
+
+#define SOURCE_MAX      (256 * 1024)
+
+// "." だけの行か Ctrl-D までを読み、malloc した文字列で返す（write）
+static char *read_text(void)
+{
+    char *text = malloc(SOURCE_MAX);
+    if (!text) {
+        printf("out of memory\n");
+        return nullptr;
+    }
+    size_t len = 0;
+    char line[LINE_MAX_LEN];
+    printf("(\".\" だけの行か Ctrl-D で終わり、Ctrl-C で取り消し)\n");
+    for (;;) {
+        int n = line_edit("> ", line, sizeof(line), nullptr, false);
+        if (n == READ_CANCEL) {
+            free(text);
+            return nullptr;
+        }
+        if (n == READ_EOF || strcmp(line, ".") == 0)
+            break;
+        if (len + n + 2 > SOURCE_MAX) {
+            printf("too long\n");
+            break;
+        }
+        memcpy(text + len, line, n);
+        len += n;
+        text[len++] = '\n';
+    }
+    text[len] = '\0';
+    return text;
 }
 
 // --- コマンド ---------------------------------------------------------
@@ -112,7 +135,7 @@ static int cmd_write(int argc, char **argv)
         printf("usage: write FILE\n");
         return 1;
     }
-    char *text = kcmd_read_text();
+    char *text = read_text();
     if (!text)
         return 1;   // 取り消し
     FILE *f = fopen(argv[1], "w");
@@ -162,9 +185,11 @@ static int take_exit(int status)
     return exit_status;
 }
 
+static bool interactive;        // 端末で打ち込んでいる、いちばん外のシェル（sh -c・スクリプトでない）
+
 static int cmd_exit(int argc, char **argv)
 {
-    if (rexec_running() || nest > 0 || subshell_depth > 0) {
+    if (!interactive || nest > 0 || subshell_depth > 0) {
         // 入れ子のシェル（ssh の exec の行、system()、sh FILE・sh -c、$(...)、( … )）の中: そのシェルを終わらせ、
         // その終了の値にする（ssh host 'exit 3'・system("exit 3")・sh -c 'exit 3' は 3。bash と同じ。2026-11-27 に
         // system()・sh・$(...)・( … ) も。前は「system console」と出して 0 だった）
@@ -172,7 +197,7 @@ static int cmd_exit(int argc, char **argv)
         exit_pending = true;
         return exit_status;
     }
-    if (contap_request_hangup())
+    if (monocs_console_logout())
         printf("logout\n");
     else
         printf("exit: this is the system console (exit closes a telnet or ssh session)\n");
@@ -232,7 +257,104 @@ static const KCmd commands[] = {
 
 
 
-// ---- PATH のアプリの一覧（Tab の補完と help）。探し方は os/kernel/kcmd.c の kcmd_find_app ----
+// ---- PATH のアプリ（Linux と同じ）----
+// 組み込みのコマンドにない名前は、環境変数 PATH のディレクトリから順に探して動かす:
+//   名前 → ディレクトリ/名前（フォルダのアプリ・実行ファイル）か ディレクトリ/名前.c
+// 既定の PATH は /root/apps:/usr/bin（自分のものが先。同じ名前なら自分のものが使われる）。
+// 組み込みのコマンドがいちばん先（同じ名前のアプリは隠れる）
+
+// PATH のディレクトリを順に（区切りは :）。fn が true を返したら止めて true
+static bool for_each_path(bool (*fn)(const char *dir, void *arg), void *arg)
+{
+    const char *path = getenv("PATH");
+    if (!path)
+        path = "/root/apps:/usr/bin";
+    while (*path) {
+        const char *end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        char dir[LINE_MAX_LEN];
+        if (n > 0 && n < sizeof(dir)) {
+            memcpy(dir, path, n);
+            dir[n] = '\0';
+            if (fn(dir, arg))
+                return true;
+        }
+        path += n + (end ? 1 : 0);
+    }
+    return false;
+}
+
+// 実行ファイル（cc -o が作るもの。先頭の印 MONOCSX。FAT には実行の許可の印がない）
+static bool is_executable(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+        return false;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    char m[8];
+    bool ok = fread(m, 1, 8, f) == 8 && !memcmp(m, "MONOCSX", 8);
+    fclose(f);
+    return ok;
+}
+
+typedef struct {
+    const char *name;
+    char *path;
+    size_t size;
+} FindApp;
+
+static bool find_in(const char *dir, void *arg)
+{
+    FindApp *f = arg;
+    struct stat st;
+    snprintf(f->path, f->size, "%s/%s", dir, f->name);
+    if (stat(f->path, &st) == 0 && (S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && is_executable(f->path))))
+        return true;    // アプリのフォルダか、実行ファイル
+    snprintf(f->path, f->size, "%s/%s.c", dir, f->name);
+    return stat(f->path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+// / を含む名前（/root/apps/mi、./tool、sub/app）は PATH を探さず、その場所を動かす（Linux と同じ）: アプリのフォルダ、
+// .c のファイル、実行ファイル、Makefile のプログラム、名前に .c を足したファイルの順。Makefile のプログラムは、
+// Linux で make した後にソースのフォルダの中のプログラムを動かす形（./mi）: そのフォルダの Makefile が作る
+// プログラムの名前なら、フォルダを動かす（.monocs-plan。monocs_program_name）。同じ名前の .c（Lua の lua.c）より先
+static bool find_path_app(const char *name, char *path, size_t size)
+{
+    struct stat st;
+    if (stat(name, &st) == 0) {
+        size_t n = strlen(name);
+        if (!S_ISDIR(st.st_mode) && (n < 2 || strcmp(name + n - 2, ".c")) && !is_executable(name))
+            return false;   // C のソースでも実行ファイルでもないファイル
+        snprintf(path, size, "%s", name);
+        return true;
+    }
+    const char *slash = strrchr(name, '/');
+    char dir[LINE_MAX_LEN], prog[128];
+    if (slash == name)
+        snprintf(dir, sizeof dir, "/");
+    else
+        snprintf(dir, sizeof dir, "%.*s", (int)(slash - name), name);
+    if (slash[1] && monocs_program_name(dir, prog, sizeof prog) && !strcmp(prog, slash + 1)) {
+        snprintf(path, size, "%s", dir);
+        return true;
+    }
+    snprintf(path, size, "%s.c", name);
+    return stat(path, &st) == 0 && !S_ISDIR(st.st_mode);
+}
+
+static bool find_app(const char *name, char *path, size_t size)
+{
+    if (!name[0])
+        return false;
+    if (strchr(name, '/'))
+        return find_path_app(name, path, size);
+    FindApp f = {name, path, size};
+    return for_each_path(find_in, &f);
+}
+
+// ---- PATH のアプリの一覧（Tab の補完と help）----
 #define MAX_APPS        512     // Tab の補完と help に出すコマンドの名前（128 では、それより後を黙って出さなかった）
 
 static char app_names[MAX_APPS][64];
@@ -277,26 +399,27 @@ static bool add_apps_in(const char *dir, void *)
 static void load_apps(void)
 {
     napps = 0;
-    kcmd_for_each_path(add_apps_in, nullptr);
+    for_each_path(add_apps_in, nullptr);
 }
 
 // 補完に使うコマンドの名前（os/shell/lineedit.c）: 組み込みのコマンド、続けて PATH のアプリ
 #define NSHELL_CMDS ((int)(sizeof(commands) / sizeof(commands[0])))
 
-// 組み込みのコマンドの通し番号: シェルのもの、続けてカーネルのもの（kcmd_table）
+// 組み込みのコマンドの通し番号: シェルのもの、続けてカーネルのもの（monocs_kcmd_list。os/kernel/kcmd.c）
+static const KCmd *kcmds;
+static int nkcmds;
+
 static int ncmds(void)
 {
-    return NSHELL_CMDS + kcmd_count;
+    if (!kcmds)
+        kcmds = monocs_kcmd_list(&nkcmds);
+    return NSHELL_CMDS + nkcmds;
 }
 
 static const KCmd *cmd_at(int i)
 {
-    return i < NSHELL_CMDS ? &commands[i] : &kcmd_table[i - NSHELL_CMDS];
-}
-
-static bool find_app(const char *name, char *path, size_t size)
-{
-    return kcmd_find_app(name, path, size);
+    ncmds();
+    return i < NSHELL_CMDS ? &commands[i] : &kcmds[i - NSHELL_CMDS];
 }
 
 static int find_builtin(const char *name)
@@ -505,13 +628,13 @@ static int cmd_timeout(int argc, char **argv)
         sec = 1e9;
     if (kill_after > 1e9)
         kill_after = 1e9;
-    int slot = app_timeout_push(timer_now_us() + (uint64_t)(sec * 1e6), sig, (uint64_t)(kill_after * 1e6));
+    int slot = monocs_timeout_push(sec, sig, kill_after);
     if (slot < 0) {
         fprintf(stderr, "timeout: too many nested timeouts\n");
         return 125;
     }
     int status = run_command(argc - i, argv + i);
-    bool fired = app_timeout_pop(slot);
+    bool fired = monocs_timeout_pop(slot);
     if (fired && verbose)
         fprintf(stderr, "timeout: sending signal %d to command '%s'\n", sig, argv[i]);
     return fired && !preserve ? 124 : status;
@@ -645,7 +768,7 @@ static int cmd_help(int argc, char **argv)
     }
     int desc_col = 2 + ucol + 2;
     for (int g = 1; g < H_GROUPS; g++) {
-        printf(color ? "\n\x1b[1m%s\x1b[0m\n" : "\n%s\n", kcmd_groups[g]);
+        printf(color ? "\n\x1b[1m%s\x1b[0m\n" : "\n%s\n", monocs_kcmd_group(g));
         for (int i = 0; i < n; i++) {
             if (cmd_at(i)->group != g || !cmd_at(i)->usage)
                 continue;
@@ -2059,29 +2182,20 @@ static Node *parse_command(Parser *P)
 // 分けて数えない。どちらも EL1）
 typedef struct {
     uint64_t us;
-    uint64_t idle[4];
+    uint64_t user;      // getrusage の ru_utime（Monocs: シェルを始めてからの、アプリのコアの眠っていなかった時間）
 } TimeMark;
 
 static void time_mark(TimeMark *t)
 {
-    t->us = timer_now_us();
-    t->idle[0] = timer_idle_us();
-    uint64_t f = read_sysreg(cntfrq_el0);
-    for (int c = 1; c < 4; c++) {
-        uint64_t k = smp_idle_ticks(c);
-        t->idle[c] = k / f * 1000000 + k % f * 1000000 / f;
-    }
+    t->us = now_us();
+    struct rusage ru;
+    getrusage(RUSAGE_SELF, &ru);
+    t->user = (uint64_t)ru.ru_utime.tv_sec * 1000000 + (uint64_t)ru.ru_utime.tv_usec;
 }
 
 static void time_report(const TimeMark *a, const TimeMark *b, bool posix_fmt)
 {
-    uint64_t real = b->us - a->us, user = 0;
-    for (int c = 0; c < 4; c++) {
-        if (c > 0 && (smp_core_state(c) == 0 || smp_core_state(c) == 4))
-            continue;   // 起きていない・サービスのコア
-        uint64_t idle = b->idle[c] - a->idle[c];
-        user += idle < real ? real - idle : 0;
-    }
+    uint64_t real = b->us - a->us, user = b->user - a->user;
     fflush(stdout);
     if (posix_fmt) {
         fprintf(stderr, "real %llu.%02llu\nuser %llu.%02llu\nsys 0.00\n", (unsigned long long)(real / 1000000),
@@ -2317,6 +2431,105 @@ static void set_var(const char *name, const char *value)
         svar_set(name, value);
 }
 
+
+// ---- 0〜2 の付け替え（2026-12-15。カーネルの中のシェルのときは、カーネルの向け先の仕組みだった）----
+// Linux のシェルと同じく dup2 で。段（redir_push）ごとに今の 0〜2 を dup で控え、redir_end でその段の始めに戻し、
+// redir_pop で前の段に戻す。動かすプログラムは付け替えを受け継ぐ（カーネルが、終わったら戻す）
+#define REDIR_MAX 64
+static int redir_saved[REDIR_MAX][3];
+static int redir_n;
+
+static void redir_flush(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+}
+
+static bool redir_push(void)
+{
+    if (redir_n == REDIR_MAX) {
+        errno = EMFILE;
+        return false;
+    }
+    redir_flush();
+    for (int k = 0; k < 3; k++)
+        redir_saved[redir_n][k] = dup(k);   // 閉じていれば -1
+    redir_n++;
+    return true;
+}
+
+static void redir_restore(int level)
+{
+    redir_flush();
+    for (int k = 0; k < 3; k++) {
+        if (redir_saved[level][k] >= 0)
+            dup2(redir_saved[level][k], k);
+        else
+            close(k);
+    }
+    clearerr(stdin);    // 前のコマンドが stdin を終わりまで読んだ印を消す
+}
+
+// 今の段の始めに戻す（そのコマンドだけの向け先を外す）
+static void redir_end(void)
+{
+    if (redir_n > 0)
+        redir_restore(redir_n - 1);
+}
+
+static void redir_pop(void)
+{
+    if (redir_n == 0)
+        return;
+    redir_n--;
+    redir_restore(redir_n);
+    for (int k = 0; k < 3; k++)
+        if (redir_saved[redir_n][k] >= 0)
+            close(redir_saved[redir_n][k]);
+}
+
+static bool redir_file(int fd, const char *path, int flags)
+{
+    redir_flush();
+    int f = open(path, flags, 0644);
+    if (f < 0)
+        return false;
+    if (f != fd) {
+        dup2(f, fd);
+        close(f);
+    }
+    if (fd == 0)
+        clearerr(stdin);
+    return true;
+}
+
+static bool redir_in(const char *path)
+{
+    return redir_file(0, path, O_RDONLY);
+}
+
+static bool redir_out(const char *path, bool append)
+{
+    return redir_file(1, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
+}
+
+// path が NULL なら 2>&1
+static bool redir_err(const char *path, bool append)
+{
+    if (!path) {
+        redir_flush();
+        return dup2(1, 2) == 2;
+    }
+    return redir_file(2, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
+}
+
+// 一時ファイルの名前（パイプ・ヒアドキュメント・$(...)）。シェルが入れ子で動く（system() の sh -c など）ので、
+// getpid（Monocs ではプログラムを動かすたびに変わる）でも分ける
+static void tmp_name(char *buf, size_t size, const char *kind, int n)
+{
+    snprintf(buf, size, "/tmp/.%s%d-%d", kind, (int)getpid(), n);
+}
+
 static int run_text(const char *text);
 
 // $(...): cmd を入れ子で動かし、標準出力を一時ファイル（/.subN）に取って返す（malloc。終わりの改行は除く）。
@@ -2325,22 +2538,22 @@ static int subst_status = -1;   // このコマンドで最後に動かした $(
 
 static char *capture(const char *cmd)
 {
-    char path[24];
-    snprintf(path, sizeof path, "/tmp/.sub%d", nest);
+    char path[48];
+    tmp_name(path, sizeof path, "sub", nest);
     char cwd[512];
     bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
     ShellSaved saved;
     shell_save(&saved, true, true);
     int outer_subst = subst_status;
     int st = 1;
-    if (console_redirect_push()) {
-        if (console_redirect_out(path, false) && console_redirect_push()) {
+    if (redir_push()) {
+        if (redir_out(path, false) && redir_push()) {
             nest++;
             st = take_exit(run_text(cmd));
             nest--;
-            console_redirect_pop();
+            redir_pop();
         }
-        console_redirect_pop();
+        redir_pop();
     }
     shell_restore(&saved);
     if (have_cwd)
@@ -3409,19 +3622,22 @@ static char *expand_single(const Token *t, bool pattern)
 // 1 つのコマンドを動かす（組み込みのコマンド、/apps のアプリ）。perf からも使う（shell.h）
 static int call_function(int fi, int argc, char **argv);
 
-int run_command(int argc, char **argv)
+static int run_command(int argc, char **argv)
 {
     int f = func_find(argv[0]);     // 関数がいちばん先（bash と同じ）
     if (f >= 0)
         return call_function(f, argc, argv);
     int i = find_builtin(argv[0]);
-    if (i >= 0)
-        return cmd_at(i)->fn(argc, argv);
+    if (i >= 0) {
+        fflush(stdout);
+        // カーネルのコマンドはカーネルの関数で（確保・Ctrl-C の扱いをカーネルが決める。os/kernel/kcmd.c）
+        return i < NSHELL_CMDS ? cmd_at(i)->fn(argc, argv) : monocs_kcmd(argc, argv);
+    }
     char path[LINE_MAX_LEN];
     if (find_app(argv[0], path, sizeof(path))) {
-        // argv[0] は打った名前のまま（Linux のシェルと同じ: awk のエラーの文は「awk: …」。2026-11-27 まではパスを
-        // 渡していて「/usr/bin/awk: …」になった）。プログラムの場所は path で渡す
-        return slimcc_run_source(path, nullptr, nullptr, argc, argv);   // ソースならその場でコンパイル（キャッシュあり）
+        // argv[0] は打った名前のまま（Linux のシェルと同じ: awk のエラーの文は「awk: …」）。プログラムの場所は path で渡す
+        fflush(stdout);
+        return monocs_run(path, argc, argv);    // ソースならその場でコンパイル（キャッシュあり）
     }
     fprintf(stderr, "%s: コマンドがありません（help で一覧）\n", argv[0]);
     return 127;
@@ -3439,13 +3655,13 @@ typedef struct {
 
 // 繰り返しと中断: break・continue の残りの段数、動いている繰り返しの深さ、Ctrl-C
 static int loop_depth, brk_count, cont_count;
-static uint32_t intr_mark;      // この行を始めたときの、アプリのないときの Ctrl-C の数（uart_shell_interrupts）
+static unsigned intr_mark;      // この行を始めたときの、アプリのないときの Ctrl-C の数（monocs_interrupt_count）
 
 // 行を途中でやめるか: break・continue の途中、アプリのないときの Ctrl-C（組み込みのコマンドだけの繰り返しも
 // 止められるように）、Ctrl-C で止められたアプリ（130・131。bash と同じく、行の残りも動かさない）
 static bool stop_now(void)
 {
-    return brk_count || cont_count || ret_pending || exit_pending || uart_shell_interrupts() != intr_mark || last_status == 130 ||
+    return brk_count || cont_count || ret_pending || exit_pending || monocs_interrupt_count() != intr_mark || last_status == 130 ||
            last_status == 131;
 }
 
@@ -3520,7 +3736,7 @@ static int run_pipeline(Parser *P, Node *n)
         stages[ns++] = n;
     }
     int status = 0;
-    char tmp[MAX_STAGES][16];
+    char tmp[MAX_STAGES][48];
     for (int i = 0; i < ns; i++) {
         Node *c = stages[i];
         // 語は、その段を動かす直前に展開する
@@ -3532,11 +3748,11 @@ static int run_pipeline(Parser *P, Node *n)
         int m = expand_tokens(P->t + a, b - a, &ex, &mem);
         Stage s = {0};
         int r = m < 0 ? 1 : build_stage(ex, m, &s);
-        snprintf(tmp[i], sizeof(tmp[i]), "/tmp/.pipe%d", i + nest * MAX_STAGES);   // 入れ子の中のパイプは別の名前
-        char here[24] = "";
+        tmp_name(tmp[i], sizeof tmp[i], "pipe", i + nest * MAX_STAGES);   // 入れ子の中のパイプは別の名前
+        char here[48] = "";
         if (r == 0 && s.heredoc) {
             // ヒアドキュメント: 本文を一時ファイルに書いて、標準入力にする
-            snprintf(here, sizeof here, "/tmp/.here%d", i + nest * MAX_STAGES);
+            tmp_name(here, sizeof here, "here", i + nest * MAX_STAGES);
             FILE *hf = fopen(here, "w");
             if (!hf || fputs(s.heredoc, hf) < 0) {
                 fprintf(stderr, "%s: %s\n", here, strerror(errno));
@@ -3558,15 +3774,15 @@ static int run_pipeline(Parser *P, Node *n)
         const char *in = s.in ? s.in : i > 0 ? tmp[i - 1] : nullptr;
         const char *out = s.out ? s.out : i + 1 < ns ? tmp[i] : nullptr;
         bool ok = true;
-        if (in && !console_redirect_in(in)) {
+        if (in && !redir_in(in)) {
             fprintf(stderr, "%s: %s\n", in, strerror(errno));
             ok = false;
         }
-        if (ok && out && !console_redirect_out(out, s.out && s.append)) {
+        if (ok && out && !redir_out(out, s.out && s.append)) {
             fprintf(stderr, "%s: %s\n", out, strerror(errno));
             ok = false;
         }
-        if (ok && (s.err || s.err_to_out) && !console_redirect_err(s.err_to_out ? nullptr : s.err, s.err_append)) {
+        if (ok && (s.err || s.err_to_out) && !redir_err(s.err_to_out ? nullptr : s.err, s.err_append)) {
             fprintf(stderr, "%s: %s\n", s.err, strerror(errno));
             ok = false;
         }
@@ -3574,9 +3790,9 @@ static int run_pipeline(Parser *P, Node *n)
             status = 1;
         } else if (c->kind != N_SIMPLE) {
             // if・for・while: リダイレクトを土台にして中を動かす（中のコマンドが終わっても、この向け先に戻る）
-            if (console_redirect_push()) {
+            if (redir_push()) {
                 status = exec_compound(P, c);
-                console_redirect_pop();
+                redir_pop();
             } else {
                 status = 1;
             }
@@ -3603,9 +3819,9 @@ static int run_pipeline(Parser *P, Node *n)
             // 向け先を変えたときは、それを土台にして動かす（関数・sh・source の中のコマンドが終わっても、
             // この向け先に戻るように）
             if (in || out || s.err || s.err_to_out) {
-                if (console_redirect_push()) {
+                if (redir_push()) {
                     status = run_command(s.argc, s.argv);
-                    console_redirect_pop();
+                    redir_pop();
                 } else {
                     status = 1;
                 }
@@ -3623,7 +3839,7 @@ static int run_pipeline(Parser *P, Node *n)
                 free(saved[k]);
             }
         }
-        console_redirect_end();
+        redir_end();
         if (here[0])
             unlink(here);
         stage_free(&s);
@@ -4072,30 +4288,6 @@ static void parsed_free(Parsed *pd)
 }
 
 // 文（1 行か、改行を含む複数の行）を動かす。最後の終了状態
-// .monocs-plan が古い・ないフォルダなら、make --plan DIR で書き直させる（os/slimcc/plan.c の slimcc_plan_hook。
-// Makefile を読むのは /usr/bin/make。2026-12-15、docs/simplify.md の A2）。$? は変えない
-static void plan_refresh(const char *path)
-{
-    struct stat st;
-    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode) || !plan_has_makefile(path) || plan_fresh(path))
-        return;
-    char cmd[LINE_MAX_LEN] = "make --plan '";
-    size_t n = strlen(cmd);
-    for (const char *c = path; *c && n + 6 < sizeof cmd; c++) {
-        if (*c == '\'') {
-            memcpy(cmd + n, "'\\''", 4);
-            n += 4;
-        } else {
-            cmd[n++] = *c;
-        }
-    }
-    cmd[n++] = '\'';
-    cmd[n] = '\0';
-    int saved = last_status;
-    run_text(cmd);
-    last_status = saved;
-}
-
 static int run_text(const char *text)
 {
     Parsed pd;
@@ -4111,11 +4303,11 @@ static int run_text(const char *text)
     } else if (root) {
         // 繰り返し・中断の状態は、この文の中だけ（入れ子の $(...)・system() は外のものを持ち越さない）
         int depth = loop_depth, brk = brk_count, cont = cont_count;
-        uint32_t mark = intr_mark;
+        unsigned mark = intr_mark;
         loop_depth = brk_count = cont_count = 0;
-        intr_mark = uart_shell_interrupts();
+        intr_mark = monocs_interrupt_count();
         status = exec_node(&pd.p, root);
-        if (uart_shell_interrupts() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
+        if (monocs_interrupt_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
             printf("^C\n");
             status = last_status = 130;
         }
@@ -4360,237 +4552,41 @@ static int cmd_continue(int argc, char **argv)
     return n < 0 ? 1 : 0;
 }
 
-// POSIX の system(): アプリの中からコマンドの行を動かして、終わるまで待つ（OS API 表の system）。
-// シェルの行と同じ書き方（パイプ、リダイレクト、&&・||・;、組み込みのコマンド、PATH のアプリ）。
-// Monocs にはプロセスがないので、アプリの中で、シェルの行の実行を入れ子で呼ぶ（アプリの入れ子は os/kernel/app.c）。
-//   - 終わったら、カレントディレクトリと環境変数を元に戻す（Linux で、子のプロセスの cd・export が親に効かない
-//     のと同じ。環境変数は os/libc/env.c）
-//   - 戻り値は Linux と同じ形（終了の値 << 8。WEXITSTATUS で取り出す）。終了の値はシェルの $? と同じ（動かせな
-//     かった 1、ないコマンド 127、例外 139、Ctrl-C 130、timeout 124）。cmd が NULL なら 1（シェルがある）
-//   - 子のコマンドの解析・コンパイルの間は、Ctrl-C を後回しにする（外側のアプリが止まらないように）。子のアプリの
-//     間の Ctrl-C は子だけを止める
-//   - コア 0 のアプリからだけ使える（ほかのコアの仕事からは -1、errno は ENOSYS）
-//   - in_path・out_path（popen。os/libc/posix.c）: 行全体の標準入力・標準出力をそのファイルに向ける（NULL なら
-//     外側のまま）。行の中のリダイレクトのほうが勝つ
-int shell_system_redirect(const char *cmd, const char *in_path, const char *out_path)
+// /root/.profile（ログインのシェル: sh -l か、argv[0] が - で始まる。カーネルが起動の最後に動かすもの）: コマンドとして
+// 動かす（export PATH=... など。Linux の .profile と同じ。# は注釈。if・for などは複数の行にまたがってよい）
+static void run_profile(void)
 {
-    if (!cmd)
-        return 1;
-    if (cpu_id() != 0 || !app_is_running()) {
-        errno = ENOSYS;
-        return -1;
-    }
-    char cwd[512];
-    bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
-    fflush(stdout);
-    fflush(stderr);
-    abort_defer_begin();
-    malloc_kernel_begin();      // シェルとコンパイラの確保は、外側のアプリのヒープに入れない
-    env_app_begin();            // 行の export は、終わったら戻す
-    env_snapshot_now();
-    int status = 1;
-    if (console_redirect_push()) {
-        // 行全体のリダイレクト: もう 1 段積んで、子のコマンドの土台にする（行の中の各コマンドは、終わると土台に戻る）
-        bool ok = (!out_path || console_redirect_out(out_path, false)) && (!in_path || console_redirect_in(in_path));
-        bool pushed = ok && (in_path || out_path) ? console_redirect_push() : ok;
-        if (pushed) {
-            int outer_status = last_status;   // 子のシェルの $? は 0 から（Linux の sh -c と同じ）
-            last_status = 0;
-            ShellSaved vars;
-            shell_save(&vars, false, false);  // export していない変数は子に見えない（環境変数は env_app_end が戻す）
-            nest++;
-            status = take_exit(run_line(cmd));
-            nest--;
-            shell_restore(&vars);
-            last_status = outer_status;
-            if (in_path || out_path)
-                console_redirect_pop();
-        }
-        console_redirect_pop();
-    }
-    env_app_end();
-    if (have_cwd)
-        chdir(cwd);
-    malloc_kernel_end();
-    abort_defer_end();
-    // 外側の timeout の期限が過ぎていたら（子が止められて戻ってきた）、このアプリも止める。タイマー割り込みを
-    // 待つと、その間（10ms まで）に呼んだアプリが動き続ける
-    if (lock_depth(0) == 0 && app_timeout_due()) {
-        term_modes_restore_base();
-        app_abort_timeout();
-    }
-    return (status < 0 ? 1 : status & 0xFF) << 8;
-}
-
-int shell_system(const char *cmd)
-{
-    return shell_system_redirect(cmd, nullptr, nullptr);
-}
-
-int shell_last_status(void)
-{
-    return kcmd_shell_status();
-}
-
-// ssh の exec（`ssh monocs 'ls /'`。os/kernel/rexec.c）: プロンプトで入力を待つ間に、頼まれた行を動かす。
-// 行の標準出力・標準エラーは exec の出力の輪へ、標準入力は exec の入力の輪から（行の中のリダイレクトが勝つ）。
-// サブシェル（( … )）と同じく、cd・変数・関数は終わったら戻す。$? と、打ち込んだ行の続き（行の編集）は変えない。
-// 画面には何も出さない（アプリが直接書く例外の表示などを除く）
-static void shell_rexec_poll(void)
-{
-    const char *cmd = rexec_take();
-    if (!cmd)
+    FILE *profile = fopen("/root/.profile", "r");
+    if (!profile)
         return;
-    line_edit_set_idle(nullptr);    // 行の中で行の編集を使っても、入れ子にしない
-    fflush(stdout);
-    char cwd[512];
-    bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
-    ShellSaved saved;
-    shell_save(&saved, true, true);
-    int outer_last = last_status, outer_shell = kcmd_shell_status();
-    last_status = 0;
-    int st = 1;
-    if (console_redirect_push()) {
-        console_redirect_rexec();
-        if (console_redirect_push()) {
-            nest++;
-            st = take_exit(run_text(cmd));      // exit N
-            nest--;
-            ret_pending = false;
-            fflush(stdout);
-            fflush(stderr);
-            console_redirect_pop();
+    static char text[TEXT_MAX];
+    char pl[LINE_MAX_LEN];
+    text[0] = '\0';
+    while (fgets(pl, sizeof(pl), profile)) {
+        pl[strcspn(pl, "\r\n")] = '\0';
+        if (strlen(text) + strlen(pl) + 2 > sizeof text) {
+            fprintf(stderr, "/root/.profile: too long\n");
+            text[0] = '\0';
+            continue;
         }
-        console_redirect_pop();
-    }
-    shell_restore(&saved);
-    if (have_cwd)
-        chdir(cwd);
-    last_status = outer_last;
-    kcmd_set_shell_status(outer_shell);
-    rexec_done(st < 0 ? 1 : st);
-    line_edit_set_idle(shell_rexec_poll);
-}
-
-// path の中身を消す（フォルダは中から。path そのものは残す）。起動のときの /tmp 用
-static void clear_dir(const char *path, int depth)
-{
-    for (;;) {  // 読みながら消すと読み飛ばしうるので、名前を少しずつ集めてから消す（開き直して繰り返す）
-        DIR *d = opendir(path);
-        if (!d)
-            return;
-        char names[32][256];    // 入れ子で呼ぶので static にしない
-        int n = 0;
-        struct dirent *e;
-        while (n < 32 && (e = readdir(d)))
-            if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
-                snprintf(names[n++], sizeof names[0], "%s", e->d_name);
-        closedir(d);
-        if (n == 0)
-            return;
-        int removed = 0;
-        for (int i = 0; i < n; i++) {
-            char p[512];
-            snprintf(p, sizeof p, "%s/%s", path, names[i]);
-            struct stat st;
-            if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) {
-                if (depth < 8)
-                    clear_dir(p, depth + 1);
-                removed += rmdir(p) == 0;
-            } else {
-                removed += remove(p) == 0;
-            }
+        if (text[0])
+            strcat(text, "\n");
+        strcat(text, pl);
+        if (!text_incomplete(text)) {
+            run_line(text);
+            text[0] = '\0';
         }
-        if (removed == 0)
-            return;     // 消せないものしか残っていない（止まらないように）
     }
+    if (text[0])
+        run_line(text);     // 閉じていないまま終わった（誤りを表示する）
+    fclose(profile);
 }
 
-// /etc/os-release（2026-12-15。Linux と同じく、プログラム・スクリプトが OS と版を見分ける）。Monocs はカーネルと
-// 付いてくるものが 1 つなので、カーネルの版から作り、起動のときに違っていれば書き直す（カーネルを入れ替えても合う）
-static void write_os_release(void)
-{
-    // VERSION_ID は決まり（os-release(5)）で使える文字が 0-9a-z._- だけなので、リリースの日付の部分（"+" の前）
-    int idlen = (int)strcspn(monocs_version, "+");
-    char want[512];
-    int n = snprintf(want, sizeof want,
-                     "NAME=\"Monocs\"\n"
-                     "ID=monocs\n"
-                     "VERSION=\"%s\"\n"
-                     "VERSION_ID=\"%.*s\"\n"
-                     "PRETTY_NAME=\"Monocs %s\"\n"
-                     "HOME_URL=\"https://github.com/wildflare/monocs\"\n",
-                     monocs_version, idlen, monocs_version, monocs_version);
-    char have[512];
-    size_t got = 0;
-    FILE *f = fopen("/etc/os-release", "r");
-    if (f) {
-        got = fread(have, 1, sizeof have, f);
-        fclose(f);
-        if (got == (size_t)n && memcmp(have, want, got) == 0)
-            return;
-    }
-    mkdir("/etc", 0755);
-    f = fopen("/etc/os-release", "w");
-    if (f) {
-        fwrite(want, 1, (size_t)n, f);
-        fclose(f);
-    }
-}
-
-[[noreturn]] void shell_main(void)
+// 対話: プロンプトを出して 1 行ずつ読んで動かす（終わらない。telnet・ssh の exit はカーネルが接続を閉じる）
+[[noreturn]] static void interactive_loop(void)
 {
     char line[LINE_MAX_LEN];
     static char text[TEXT_MAX];     // 続きの行（if・for の中、閉じていない引用符、行の終わりの \）をつないだもの
-
-    clear_dir("/tmp", 0);  // 起動のたびに /tmp を空にする（Linux の tmpfs と同じく、前の起動の一時ファイルを残さない）
-    mkdir("/tmp", 0777);   // /tmp はいつもある（パイプの一時ファイル、mkstemp("/tmp/…") など）
-    mkdir("/root", 0755);  // ホーム（HOME=/root。.profile・.shell_history・.ssh など）
-    write_os_release();
-    // /root/.profile があれば、コマンドとして動かす（export PATH=... など。Linux の .profile と同じ。# は注釈。
-    // if・for などは複数の行にまたがってよい）
-    slimcc_plan_hook = plan_refresh;    // Makefile のフォルダを動かす前に .monocs-plan を確かめる
-    FILE *profile = fopen("/root/.profile", "r");
-    if (profile) {
-        char pl[LINE_MAX_LEN];
-        text[0] = '\0';
-        while (fgets(pl, sizeof(pl), profile)) {
-            pl[strcspn(pl, "\r\n")] = '\0';
-            if (strlen(text) + strlen(pl) + 2 > sizeof text) {
-                fprintf(stderr, "/root/.profile: too long\n");
-                text[0] = '\0';
-                continue;
-            }
-            if (text[0])
-                strcat(text, "\n");
-            strcat(text, pl);
-            if (!text_incomplete(text)) {
-                run_line(text);
-                text[0] = '\0';
-            }
-        }
-        if (text[0])
-            run_line(text);     // 閉じていないまま終わった（誤りを表示する）
-        fclose(profile);
-    }
-
-    // /services.txt に書いたサービスを始める（os/kernel/svc.c）
-    clock_restore();    // 前に覚えた時刻（/etc/fake-hwclock.data）から始める（os/kernel/clock.c）
-    svc_autostart();
-
-    // SD カードに /autorun.c があれば、起動時にコンパイルして動かす（実機の確かめ用のイメージ。tools/mkimg.sh）
-    struct stat ast;
-    if (stat("/autorun.c", &ast) == 0) {
-        printf("running /autorun.c\n");
-        char *args[] = { "/autorun.c", nullptr };
-        slimcc_run_source("/autorun.c", nullptr, nullptr, 1, args);
-    }
-
-    line_edit_set_idle(shell_rexec_poll);   // プロンプトで待つ間に ssh の exec の行を動かす（read_text などの行の編集は
-                                            // コマンドの中なので、そこでは動かさない: 下で外す）
-    printf("\nMonocs %s shell. \"help\" でコマンドの一覧を表示します\n", monocs_version);
-    klog_boot_done();   // ここまでの表示（起動の様子）は dmesg に残る。この先は、できごとだけを記録する
-    klog_file_boot();   // SD カードの /var/log/dmesg にも残す（前の起動のものは dmesg.1。os/kernel/klog_file.c）
     for (;;) {
         char cwd[LINE_MAX_LEN], prompt[LINE_MAX_LEN + 4];
         if (!getcwd(cwd, sizeof(cwd)))
@@ -4600,7 +4596,7 @@ static void write_os_release(void)
 
         static const LineCompleter completer = {command_name};
         int n = line_edit(prompt, line, sizeof(line), &completer, true);
-        if (n == LINE_EDIT_EOF && contap_request_hangup())
+        if (n == LINE_EDIT_EOF && monocs_console_logout())
             printf("logout\n");     // 行頭の Ctrl-D: telnet・ssh なら exit と同じ（bash と同じ）。シリアルでは何もしない
         if (n < 0)
             continue;
@@ -4616,7 +4612,7 @@ static void write_os_release(void)
             if (m == LINE_EDIT_EOF) {
                 fprintf(stderr, "syntax error: unexpected end of file\n");
                 last_status = 2;
-                kcmd_set_shell_status(2);
+                monocs_shell_set_status(2);
                 text[0] = '\0';
                 break;
             }
@@ -4629,10 +4625,82 @@ static void write_os_release(void)
             strcat(text, "\n");
             strcat(text, line);
         }
-        if (text[0]) {
-            line_edit_set_idle(nullptr);
-            kcmd_set_shell_status(run_line(text));
-            line_edit_set_idle(shell_rexec_poll);
-        }
+        if (text[0])
+            monocs_shell_set_status(run_line(text));
     }
+}
+
+// 標準入力（端末でないとき）を全部読む
+static char *read_all_stdin(void)
+{
+    SBuf b = {0};
+    char buf[4096];
+    size_t k;
+    while ((k = fread(buf, 1, sizeof buf, stdin)) > 0)
+        if (!sb_add(&b, buf, k))
+            break;
+    if (!sb_add(&b, "", 1))
+        return nullptr;
+    return b.p;
+}
+
+int main(int argc, char **argv)
+{
+    setlocale(LC_ALL, "");
+    redir_push();   // 土台の段（いちばん外の redir_end が戻す先）
+    bool login = argv[0] && argv[0][0] == '-';
+    int i = 1;
+    while (i < argc && argv[i][0] == '-' && argv[i][1] && strcmp(argv[i], "-c") && strcmp(argv[i], "--")) {
+        if (!strcmp(argv[i], "-l") || !strcmp(argv[i], "--login"))
+            login = true;
+        else if (strcmp(argv[i], "-i") && strcmp(argv[i], "-s")) {
+            fprintf(stderr, "sh: %s: invalid option\n", argv[i]);
+            return 2;
+        }
+        i++;
+    }
+    if (i < argc && !strcmp(argv[i], "--"))
+        i++;
+    if (i < argc) {
+        // sh -c CMD [ARG0 ARG...] か sh FILE [ARG...]
+        char *text;
+        int first;
+        if (!strcmp(argv[i], "-c")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "sh: -c: option requires an argument\n");
+                return 2;
+            }
+            text = strdup(argv[i + 1]);
+            first = i + 3;      // sh -c CMD ARG0 ARG1...（$1 は ARG1）
+        } else {
+            text = read_script(argv[0], argv[i]);
+            first = i + 1;
+        }
+        if (!text)
+            return 127;
+        if (login)
+            run_profile();
+        if (argc > first)
+            pos_set(argc - first, argv + first, nullptr, nullptr);
+        int status = take_exit(run_text(text));
+        free(text);
+        fflush(stdout);
+        return status;
+    }
+    if (!isatty(0)) {
+        // 端末でない標準入力（パイプ・ファイル）: スクリプトとして全部読んで動かす
+        char *text = read_all_stdin();
+        if (!text)
+            return 1;
+        if (login)
+            run_profile();
+        int status = take_exit(run_text(text));
+        free(text);
+        fflush(stdout);
+        return status;
+    }
+    interactive = true;
+    if (login)
+        run_profile();
+    interactive_loop();
 }

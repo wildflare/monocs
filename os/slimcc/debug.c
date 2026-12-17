@@ -27,7 +27,7 @@
 #include "../kernel/smp.h"
 #include "../kernel/sysreg.h"
 #include "../drivers/uart.h"
-#include "../shell/lineedit.h"
+#include "../kernel/kshell.h"
 
 void __clear_cache(void *begin, void *end);
 
@@ -1444,8 +1444,8 @@ static int read_command(char *buf, int size)
         uart_set_raw(true);     // Ctrl-C はキーとして（行を捨てる）
         int n;
         do
-            n = line_edit("(mdb) ", buf, size, nullptr, false);
-        while (n == LINE_EDIT_CANCEL);
+            n = kshell_read_line("(mdb) ", buf, size);
+        while (n == KSHELL_CANCEL);
         uart_set_raw(raw);
         return n;
     }
@@ -1453,7 +1453,7 @@ static int read_command(char *buf, int size)
     fflush(stdout);
     if (!fgets(buf, size, stdin)) {
         printf("\n");
-        return LINE_EDIT_EOF;
+        return KSHELL_EOF;
     }
     buf[strcspn(buf, "\n")] = '\0';
     printf("%s\n", buf);
@@ -1611,7 +1611,7 @@ static int repl(bool stopped)
     char line[256];
     for (;;) {
         int n = read_command(line, sizeof line);
-        if (n == LINE_EDIT_EOF)
+        if (n == KSHELL_EOF)
             return R_QUIT;
         int r = do_command(line, stopped);
         if (r != R_STAY)

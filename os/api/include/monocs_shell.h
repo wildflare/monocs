@@ -32,5 +32,8 @@ unsigned monocs_interrupt_count(void);
 int monocs_timeout_push(double seconds, int sig, double kill_after);
 bool monocs_timeout_pop(int slot);
 
+// フォルダの Makefile が作るプログラムの名前（.monocs-plan。古ければ make --plan で書き直してから）。なければ false
+bool monocs_program_name(const char *dir, char *name, unsigned long size);
+
 void monocs_shell_set_status(int status);  // 最後に動かした行の終了の値（httpd の /.status。nos.py cmd）
 bool monocs_console_logout(void);           // telnet・ssh の接続を閉じる（シリアルのコンソールなら false）

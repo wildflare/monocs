@@ -31,7 +31,7 @@
 #include "signal_os.h"
 #include "heap.h"
 #include "../kernel/app.h"
-#include "../shell/shell.h"
+#include "../kernel/kshell.h"
 #include "../drivers/timer.h"
 #include "../kernel/sysreg.h"
 #include "../kernel/smp.h"

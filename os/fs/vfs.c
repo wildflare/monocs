@@ -1603,6 +1603,8 @@ void vfs_fd_console_restore(const int16_t saved[3])
         changed = changed || vfs_fd_map[i] != saved[i];
     if (!changed)
         return;
+    if (vfs_fd_map[0] != saved[0])
+        console_fd_changing(0);
     console_fd_changing(1);
     FC_LOCK();
     for (int i = 0; i < FD_CONSOLE_COUNT; i++) {

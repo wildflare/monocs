@@ -20,8 +20,18 @@
 2. **`os/boot/boot.S`**: コア 0 以外を待たせ、EL2 から EL1 に降り、FP/SIMD を使えるようにし、スタックを決め、BSS を 0 にして `kernel_main` へ。
 3. **`os/kernel/main.c` の `kernel_main`**: UART → LED → 例外のベクタ → MMU → TLS（コアごとの変数）→ メモリ → 割り込み → タイマー →
    試しの起動の確かめ（tryboot）→ ウォッチドッグ → USB・ネットワーク → コア 1〜3 を起こす → SD カードをマウント → シェル。
-4. **`os/shell/shell.c` の `shell_main`**: `/tmp` を空にし、`/root/.profile` を動かし、時刻を `/etc/fake-hwclock.data` から読み、
-   サービスを始め（`/etc/services.txt`）、`/autorun.c` があれば動かして、プロンプトを出す。
+4. **`os/kernel/kshell.c` の `kshell_main`**: `/tmp` を空にし、時刻を `/etc/fake-hwclock.data` から読み、サービスを始め
+   （`/etc/services.txt`）、`/autorun.c` があれば動かして、**シェル `/usr/bin/sh`**（bin/sh。ふつうの C のプログラム）を
+   ログインのシェル（`-sh`）として動かし続ける。sh が `/root/.profile` を動かしてプロンプトを出す（2026-12-15 から。前は
+   シェルがカーネルの中にあった）。sh を読み込めないとき（消した・コンパイルの誤り）は、カーネルの非常用のシェル
+   （`rescue>`。カーネルのコマンドとプログラムのパスだけ）になる。
+   - カーネルは sh に「シェル」の印を付け、sh が動かすプログラムを外側のアプリとして扱う（`os/kernel/app.c` の
+     app_user_running）。sh には Ctrl-C を効かせない（sh が数を見て while などを止める）。
+   - sh がカーネルを使う口は `monocs_shell.h`（約束の外）: カーネルのコマンド（`monocs_kcmd`。run・cc・svc・mem・reboot
+     など。`os/kernel/kcmd.c`）、プログラムの実行（`monocs_run`）、入力の待ち（`monocs_shell_wait_input`: 待つ間に ssh の
+     exec の行・記録・時刻・SD カードの書き出し・サービスの見張りを進める）など。リダイレクト・パイプは Linux と同じく
+     `dup2`。
+   - `system()`・`popen`・ssh の exec は `/usr/bin/sh -c 行`。
 
 ## 12.3 メモリの配置
 
@@ -177,7 +187,7 @@ run hello.c / 名前 / make
 | `os/libc/` | C ライブラリのつなぎ込み、malloc（TLSF）、POSIX の補い、ソケット、pthread、OpenMP、シグナル、termios など |
 | `os/slimcc/` | 組み込みのコンパイラの呼び出し（run、cc、キャッシュ、Makefile） |
 | `os/api/` | OS の関数表（`api.def`）と、アプリ用のヘッダー（`include/`） |
-| `os/shell/` | シェル（言語と組み込みのコマンド）、行の編集、perf、wifi コマンド |
+| `os/shell/` | perf・wifi のコマンド（シェルは `bin/sh` の /usr/bin/sh） |
 | `cc/` | slimcc-a64（コンパイラ・アセンブラ・リンカ） |
 | `bin/`・`services/`・`lib/`・`samples/` | SD カードの `/usr/bin`・`/usr/sbin`・`/usr/lib`・`/usr/share/samples` に入るもの |
 | `third_party/` | picolibc、FatFs、lwIP、BearSSL、slimcc（元のもの）、Wi-Fi のファームウェア（どれも無改造） |

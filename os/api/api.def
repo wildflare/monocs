@@ -256,6 +256,7 @@ API_AS(monocs_shell_wait_input, kcmd_wait_input)
 API_AS(monocs_interrupt_count, uart_shell_interrupts)
 API_AS(monocs_timeout_push, kcmd_timeout_push)
 API_AS(monocs_timeout_pop, app_timeout_pop)
+API_AS(monocs_program_name, plan_program_name)
 API_AS(monocs_shell_set_status, kcmd_set_shell_status)
 API_AS(monocs_console_logout, contap_request_hangup)
 API_AS(monocs_klog_read, klog_read)           // カーネルの記録（dmesg。httpd の /.log。os/kernel/klog.c）

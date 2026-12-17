@@ -10,7 +10,7 @@
 #include "sysreg.h"
 #include "tls.h"
 #include "../fs/vfs.h"
-#include "../shell/shell.h"
+#include "kshell.h"
 #include "../drivers/irq.h"
 #include "../drivers/led.h"
 #include "../drivers/timer.h"
@@ -74,5 +74,5 @@ void kernel_main(uint64_t boot_el)
         led_set_blink(TIMER_HZ / 10);   // SD カードが使えないことを、速い点滅で知らせる
     }
 
-    shell_main();
+    kshell_main();
 }

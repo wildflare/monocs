@@ -12,7 +12,7 @@
 // 問い合わせる。os/kernel/term.c）。端末の幅を越えて折り返した行は、linenoise の複数行の方式と同じ計算で
 // 書き直す（出典: linenoise の refreshMultiLine。行の数とカーソルの行を表示幅から求める）。
 
-// カーネルは -std=c23（ISO）でビルドするので、POSIX の宣言（strdup、strncasecmp など）を見えるようにする
+// /usr/bin/sh の中（2026-12-15。前はカーネルの中）。端末（/dev/tty）を 1 文字ずつ・エコーなしにして読み書きする
 #define _DEFAULT_SOURCE
 #include <dirent.h>
 #include <stdio.h>
@@ -21,15 +21,13 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <wchar.h>
-#include "../kernel/clock.h"
+#include <fcntl.h>
+#include <poll.h>
+#include <termios.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <monocs_shell.h>
 #include "lineedit.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
-#include "../fs/vfs.h"
-#include "../kernel/contap.h"
-#include "../kernel/svc.h"
-#include "../kernel/term.h"
-#include "../kernel/klog_file.h"
 
 int wcwidth(wchar_t c);
 
@@ -56,15 +54,17 @@ typedef struct {
 
 // ---- 出力 ----
 
-static void out(const char *s)
-{
-    uart_puts(s);
-}
+static int tty = -1;    // /dev/tty（標準入力・出力のリダイレクトに関係なく端末）
 
 static void outn(const char *s, int n)
 {
-    for (int i = 0; i < n; i++)
-        uart_putc(s[i]);
+    if (n > 0)
+        write(tty, s, (size_t)n);
+}
+
+static void out(const char *s)
+{
+    outn(s, (int)strlen(s));
 }
 
 static void outf(const char *fmt, int v)
@@ -120,38 +120,30 @@ static int next_char(const Edit *e, int p)
 
 // ---- 入力 ----
 
-static void (*idle_fn)(void);
-
-void line_edit_set_idle(void (*fn)(void))
+void line_edit_set_idle(void (*)(void))
 {
-    idle_fn = fn;
 }
 
+// 入力を待つ間に、カーネルが ssh の exec の行・記録・時刻・SD カードの書き出し・サービスの見張りを進める
 static int read_byte_wait(void)
 {
-    // 入力を待つ間に、遅らせている SD カードへの書き込みと、サービスのコアの見張りを進める
-    while (!uart_has_input()) {
-        klog_file_sync(false);  // 記録を /var/log/dmesg に書き足す（5 秒に 1 回まで）
-        clock_save(false);      // 今の時刻を覚える（60 秒に 1 回まで。os/kernel/clock.c）
-        vfs_sync(false);
-        svc_check();
-        if (idle_fn)
-            idle_fn();
-        uart_wait_input();  // 次の割り込み（キー入力か、タイマー）まで眠る
+    unsigned char c;
+    for (;;) {
+        monocs_shell_wait_input();
+        ssize_t n = read(tty, &c, 1);
+        if (n == 1)
+            return c;
     }
-    return (unsigned char)uart_getc();
 }
 
 // 続きのバイトを少しだけ待つ。来なければ -1
 static int read_byte_soon(void)
 {
-    uint64_t end = timer_now_us() + ESC_WAIT_US;
-    while (!uart_has_input()) {
-        if (timer_now_us() >= end)
-            return -1;
-        uart_wait_input();
-    }
-    return (unsigned char)uart_getc();
+    struct pollfd p = {.fd = tty, .events = POLLIN};
+    unsigned char c;
+    if (poll(&p, 1, ESC_WAIT_US / 1000) <= 0 || read(tty, &c, 1) != 1)
+        return -1;
+    return c;
 }
 
 // キーを 1 つ読む（エスケープシーケンスは K_* に。知らないものは K_NONE）
@@ -201,15 +193,11 @@ static int read_key(void)
 
 static void ensure_cols(Edit *e)
 {
-    int rows, cols;
-    if (contap_size(&rows, &cols) && cols > 0) {    // telnet: 知らされた大きさ（変わることがある）
-        e->cols = cols;
-        return;
-    }
-    if (e->cols)
-        return;
-    term_size(&rows, &cols);
-    e->cols = cols > 0 ? cols : 80;
+    struct winsize ws;
+    if (ioctl(tty, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+        e->cols = ws.ws_col;    // telnet・ssh は知らされた大きさ、ほかはカーネルが問い合わせたもの
+    else if (!e->cols)
+        e->cols = 80;
 }
 
 static void refresh(Edit *e)
@@ -487,7 +475,7 @@ static void list_cands(Edit *e, Cands *c)
             out("\n");
         else
             for (; l < w; l++)
-                uart_putc(' ');
+                out(" ");
     }
     redraw_fresh(e);
 }
@@ -577,7 +565,34 @@ static void complete(Edit *e, const LineCompleter *lc)
 
 // ---- 1 行を読む ----
 
+static int line_edit_raw(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history);
+
+// 端末を 1 文字ずつ・エコーなし・Ctrl-C はキーにして読み、終わったら戻す
 int line_edit(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history)
+{
+    if (tty < 0)
+        tty = open("/dev/tty", O_RDWR);
+    if (tty < 0)
+        return LINE_EDIT_EOF;
+    fflush(stdout);
+    fflush(stderr);
+    struct termios old, raw;
+    bool have = tcgetattr(tty, &old) == 0;
+    if (have) {
+        raw = old;
+        raw.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
+        raw.c_iflag &= ~ICRNL;
+        raw.c_cc[VMIN] = 1;
+        raw.c_cc[VTIME] = 0;
+        tcsetattr(tty, TCSANOW, &raw);
+    }
+    int r = line_edit_raw(prompt, buf, size, lc, use_history);
+    if (have)
+        tcsetattr(tty, TCSANOW, &old);
+    return r;
+}
+
+static int line_edit_raw(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history)
 {
     Edit e = {.prompt = prompt, .buf = buf, .size = size};
     buf[0] = '\0';

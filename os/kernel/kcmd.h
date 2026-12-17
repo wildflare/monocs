@@ -43,3 +43,5 @@ void kcmd_set_shell_status(int status);
 int kcmd_shell_status(void);
 // ssh の exec の行を、シェル（/usr/bin/sh -c）で動かす（待つ間に。頼まれていなければ何もしない）
 void kcmd_rexec_poll(void);
+// .monocs-plan が古い・ないフォルダなら、/usr/bin/make --plan DIR で書き直す（os/slimcc/plan.c の slimcc_plan_hook）
+void kcmd_plan_refresh(const char *path);

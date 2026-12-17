@@ -96,8 +96,9 @@ void sysstat_get(MonocsSysStat *st);
 #include "../libc/omp_os.h"
 #include "../net/tcp_api.h"
 #include "../fs/vfs.h"
-#include "../shell/shell.h"
+#include "../kernel/kshell.h"
 #include "../kernel/kcmd.h"
+#include "../slimcc/plan.h"
 
 // ヘッダーにない関数は、アドレスだけ使うので型を問わない宣言にする
 #define API(name)

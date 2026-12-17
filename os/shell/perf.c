@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "shell.h"
+#include "../kernel/kshell.h"
 #include "../kernel/pmu.h"
 #include "../kernel/ksym.h"
 
@@ -92,7 +92,7 @@ static int perf_stat(int argc, char **argv)
         nums[k] = sel[k]->num;
 
     pmu_begin(nums, nsel);
-    int status = run_command(argc - i, argv + i);
+    int status = kshell_run_argv(argc - i, argv + i);
     PmuResult r;
     pmu_end(&r);
 
@@ -294,7 +294,7 @@ static int perf_record(int argc, char **argv)
         fprintf(stderr, "perf: this CPU does not count '%s'; nothing will be recorded\n", ev->name);
 
     pmu_record_begin(ev->num, (uint32_t)every);
-    int status = run_command(argc - i, argv + i);
+    int status = kshell_run_argv(argc - i, argv + i);
     PmuResult r;
     pmu_end(&r);
 
