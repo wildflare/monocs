@@ -34,8 +34,8 @@ int ioctl(int fd, unsigned long op, ...);
 #include "console.h"
 
 int wcwidth(wchar_t c);    // os/libc/wcwidth.c（picolibc の wchar.h は POSIX のときだけ宣言する）
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "timer.h"
+#include "uart.h"
 #include "../kernel/term.h"
 
 #define CTRL(c)     ((c) & 0x1F)

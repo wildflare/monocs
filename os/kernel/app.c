@@ -14,10 +14,10 @@
 #include "app.h"
 #include "lock.h"
 #include "smp.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "timer.h"
+#include "uart.h"
 #include "../libc/signal_os.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 // atexit で登録された関数（アプリごと。POSIX は 32 個以上を求める）。main から戻ったとき・exit のときに、
 // 登録の逆の順に呼ぶ（例外・Ctrl-C で止まったときは呼ばない。_Exit・abort も呼ばない）。

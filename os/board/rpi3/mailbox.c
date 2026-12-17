@@ -6,7 +6,7 @@
 #include "mailbox.h"
 #include "bcm2837.h"
 #include "mmio.h"
-#include "../kernel/lock.h"
+#include "../../kernel/lock.h"
 
 #define MBOX_FULL           0x80000000U
 #define MBOX_EMPTY          0x40000000U

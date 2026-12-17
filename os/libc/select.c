@@ -21,7 +21,7 @@
 #include "epoll_os.h"
 #include "signal_os.h"
 #include "termios_os.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../fs/vfs.h"
 
 typedef struct {

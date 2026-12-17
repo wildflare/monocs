@@ -14,11 +14,11 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../board.h"
+#include "board.h"
 #include "sched.h"
 #include "smp.h"
 #include "lock.h"
-#include "sysreg.h"
+#include "cpu.h"
 #include "tls.h"
 #include "apptls.h"
 #include "mmu.h"
@@ -44,22 +44,13 @@ static atomic_flag zlock;
 static void *zombies[256];          // 終わったスレッドのスタック（ふつうの文脈で返す）
 static int nzombies;
 
-static inline uint64_t irq_save(void)
-{
-    uint64_t d = read_sysreg(daif);
-    __asm__ volatile("msr daifset, #2" ::: "memory");
-    return d;
-}
-
-static inline void irq_restore(uint64_t d)
-{
-    __asm__ volatile("msr daif, %0" ::"r"(d) : "memory");
-}
+static inline uint64_t irq_save(void) { return cpu_irq_save(); }
+static inline void irq_restore(uint64_t d) { cpu_irq_restore(d); }
 
 static void take(atomic_flag *l)
 {
     while (atomic_flag_test_and_set_explicit(l, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
 }
 
 static void give(atomic_flag *l)
@@ -70,14 +61,10 @@ static void give(atomic_flag *l)
 // このコアのタイマー（CNTP）。2 本以上のときだけ入れる
 static void timer_set(bool on)
 {
-    if (on) {
-        uint64_t f = read_sysreg(cntfrq_el0);
-        write_sysreg(cntp_cval_el0, read_sysreg(cntpct_el0) + f / SLICE_HZ);
-        write_sysreg(cntp_ctl_el0, 1);
-    } else {
-        write_sysreg(cntp_ctl_el0, 0);
-    }
-    isb();
+    if (on)
+        cpu_timer_set(cpu_counter() + cpu_counter_hz() / SLICE_HZ);
+    else
+        cpu_timer_stop();
 }
 
 static void kick(int core)
@@ -95,8 +82,8 @@ static void host_main(void *p)
     (void)p;
     int core = cpu_id();
     SchedThread *h = &rq[core].host;
-    rq[core].core_tp = read_sysreg(tpidr_el0);
-    rq[core].core_el1 = read_sysreg(tpidr_el1);
+    rq[core].core_tp = cpu_thread_pointer();
+    rq[core].core_el1 = cpu_stack_guard();
     h->ctx.tpidr_el0 = rq[core].core_tp;
     h->ctx.tpidr_el1 = rq[core].core_el1;
     h->fn(h->arg);
@@ -108,9 +95,9 @@ static void host_main(void *p)
         give(&rq[core].lock);
         irq_restore(d);
         if (!sched_yield_wait()) {
-            uint64_t t0 = read_sysreg(cntpct_el0);
-            __asm__ volatile("sevl\n\twfe\n\twfe" ::: "memory");
-            smp_add_idle(core, read_sysreg(cntpct_el0) - t0);
+            uint64_t t0 = cpu_counter();
+            cpu_wait_event_fresh();
+            smp_add_idle(core, cpu_counter() - t0);
         }
         d = irq_save();
         take(&rq[core].lock);
@@ -161,7 +148,7 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
 
 [[noreturn]] void sched_thread_main(SchedThread *t)
 {
-    __asm__ volatile("msr daifclr, #2" ::: "memory");   // 割り込みを受ける（時間で交代、中断の知らせ）
+    cpu_irq_on();   // 割り込みを受ける（時間で交代、中断の知らせ）
     t->fn(t->arg);
     // 終わり: 輪から外して次へ（戻らない）。スタックは、次に動くもののふつうの文脈で返す（sched_reap）
     int core = t->core;
@@ -230,7 +217,7 @@ bool sched_add(int core, void (*fn)(void *), void *arg, size_t stack)
     rq[core].idle_round = 0;
     give(&rq[core].lock);
     irq_restore(d);
-    __asm__ volatile("dsb ish\n\tsev" ::: "memory");
+    cpu_wake_others();
     kick(core);
     return true;
 }
@@ -332,9 +319,8 @@ void sched_core_reset(int core)
         return;
     timer_set(false);
     if (rq[core].core_tp) {
-        write_sysreg(tpidr_el0, rq[core].core_tp);
-        write_sysreg(tpidr_el1, rq[core].core_el1);
-        isb();
+        cpu_set_thread_pointer(rq[core].core_tp);
+        cpu_set_stack_guard(rq[core].core_el1);
     }
     atomic_flag_clear(&rq[core].lock);
     rq[core].active = false;

@@ -23,8 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "writeback.h"
-#include "../drivers/sd.h"
-#include "../drivers/timer.h"
+#include "sd.h"
+#include "timer.h"
 
 static DSTATUS status = STA_NOINIT;
 

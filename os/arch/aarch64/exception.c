@@ -1,23 +1,23 @@
 // 例外の振り分けと、同期例外の表示
 // 出典: ARM DDI 0487 D13.2.37（ESR_EL1）
 
-#include "../board.h"
-#include "../slimcc/run.h"
-#include "klog.h"
+#include "board.h"
+#include "../../slimcc/run.h"
+#include "../../kernel/klog.h"
 #include <stddef.h>
 #include <stdatomic.h>
-#include "contap.h"
+#include "../../kernel/contap.h"
 #include "exception.h"
-#include "watchdog.h"
-#include "lock.h"
-#include "memory.h"
+#include "../../kernel/watchdog.h"
+#include "../../kernel/lock.h"
+#include "../../kernel/memory.h"
 #include "mmu.h"
 #include "pmu.h"
-#include "app.h"
-#include "smp.h"
+#include "../../kernel/app.h"
+#include "../../kernel/smp.h"
 #include "sysreg.h"
-#include "../drivers/irq.h"
-#include "../drivers/uart.h"
+#include "irq.h"
+#include "uart.h"
 #include "fault.h"
 
 uint64_t irq_counts[4];     // コアごとに受けた割り込みの数（top。os/kernel/sysstat.c）

@@ -27,10 +27,10 @@
 #include "pipe_os.h"
 #include "heap.h"
 #include "../fs/vfs.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 int fd_poll_events(int fd);     // os/libc/select.c
 

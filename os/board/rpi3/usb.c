@@ -17,15 +17,15 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
-#include "../kernel/klog.h"
+#include "../../kernel/klog.h"
 #include "usb.h"
 #include "bcm2837.h"
 #include "mailbox.h"
 #include "mmio.h"
 #include "timer.h"
 #include "uart.h"
-#include "../kernel/sysreg.h"
-#include "../net/net.h"
+#include "sysreg.h"
+#include "../../net/net.h"
 
 #define USB_BASE        0x3F980000UL    // バスアドレス 0x7E980000
 

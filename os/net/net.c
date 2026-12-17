@@ -19,10 +19,10 @@
 #include "lwip/priv/tcp_priv.h"
 #include "lwip/timeouts.h"
 #include "netif/ethernet.h"
-#include "../drivers/timer.h"
-#include "../drivers/usb.h"
-#include "../drivers/wifi.h"
-#include "../arch/aarch64/cpu.h"
+#include "timer.h"
+#include "usb.h"
+#include "wifi.h"
+#include "cpu.h"
 
 static struct netif usb_netif;
 static struct netif wifi_netif;

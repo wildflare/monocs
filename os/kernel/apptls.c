@@ -9,7 +9,7 @@
 #include <string.h>
 #include "apptls.h"
 #include "tls.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 _Thread_local const AppTls *apptls_cur;
 

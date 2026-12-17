@@ -32,12 +32,12 @@
 #include "heap.h"
 #include "../kernel/app.h"
 #include "../kernel/kshell.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
 #include "../fs/vfs.h"
 #include <malloc.h>
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 // アプリ用のヘッダー（Linux と同じ形。picolibc のものを置き換える）を、カーネルも同じものを読むようにパスで
 #include "../api/include/sys/resource.h"
 #include "../api/include/dlfcn.h"

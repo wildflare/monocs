@@ -4,7 +4,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-#include "../../kernel/sysreg.h"
+#include "sysreg.h"
 
 // ---- コア ----
 // cpu_id() は sysreg.h（このコアの番号 0〜3）
@@ -74,5 +74,25 @@ static inline void cpu_cache_flush(const void *p) { __asm__ volatile("dc civac, 
 // MMU（とキャッシュ）が動いているか（前は排他アクセスを使えない）
 static inline bool cpu_mmu_on(void) { return (read_sysreg(sctlr_el1) & 1) != 0; }
 
-// ---- スレッドの番地（TLS の土台）----
+// ---- このコアのタイマー（CNTP。割り込みはこのコアに。スレッドを時間で交代する os/kernel/sched.c）----
+// at（cpu_counter の値）に割り込みを上げる・止める
+static inline void cpu_timer_set(uint64_t at)
+{
+    write_sysreg(cntp_cval_el0, at);
+    write_sysreg(cntp_ctl_el0, 1);
+    isb();
+}
+static inline void cpu_timer_stop(void)
+{
+    write_sysreg(cntp_ctl_el0, 0);
+    isb();
+}
+
+// ---- スレッドの番地（TLS の土台）と、このコアのスタックの基準（あふれの確かめ。os/arch/aarch64/vectors.S）----
 static inline uint64_t cpu_thread_pointer(void) { return read_sysreg(tpidr_el0); }
+static inline void cpu_set_thread_pointer(uint64_t v) { write_sysreg(tpidr_el0, v); }
+static inline uint64_t cpu_stack_guard(void) { return read_sysreg(tpidr_el1); }
+static inline void cpu_set_stack_guard(uint64_t v) { write_sysreg(tpidr_el1, v); isb(); }
+
+// システム制御レジスタ（起動の表示）
+static inline uint64_t cpu_system_control(void) { return read_sysreg(sctlr_el1); }

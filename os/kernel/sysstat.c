@@ -1,16 +1,16 @@
 // システムの様子をまとめて返す（OS API の monocs_sysstat。/bin/top が使う）
 #include <stdio.h>
 #include <string.h>
-#include "../board.h"
+#include "board.h"
 #include "../api/include/monocs_sysstat.h"
 #include "app.h"
 #include "smp.h"
 #include "svc.h"
 #include "memory.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../fs/vfs.h"
 #include "../libc/heap.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 extern uint64_t irq_counts[4];
 

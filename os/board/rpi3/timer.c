@@ -2,15 +2,15 @@
 // 出典: ARM DDI 0487 D11（Generic Timer）、D13.8（CNTP_CTL_EL0 など）
 
 #include "timer.h"
-#include "../kernel/smp.h"
-#include "../kernel/tryboot.h"
-#include "../kernel/watchdog.h"
-#include "../kernel/svc.h"
-#include "../kernel/sched.h"
+#include "../../kernel/smp.h"
+#include "../../kernel/tryboot.h"
+#include "../../kernel/watchdog.h"
+#include "../../kernel/svc.h"
+#include "../../kernel/sched.h"
 #include "led.h"
 #include "uart.h"
-#include "../kernel/sysreg.h"
-#include "../libc/signal_os.h"
+#include "sysreg.h"
+#include "../../libc/signal_os.h"
 
 // DAIF の I（IRQ を止めている）。Arm ARM の PSTATE.DAIF（MRS で読むとビット 7）
 #define DAIF_I (1u << 7)

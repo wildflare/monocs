@@ -12,9 +12,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../kernel/kshell.h"
-#include "../kernel/pmu.h"
-#include "../kernel/ksym.h"
+#include "../../kernel/kshell.h"
+#include "pmu.h"
+#include "../../kernel/ksym.h"
 
 #define LINE_MAX_LEN 1024
 

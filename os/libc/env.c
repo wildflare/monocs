@@ -13,7 +13,7 @@
 #include "env.h"
 #include "heap.h"
 #include "../kernel/app.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 extern char **environ;
 

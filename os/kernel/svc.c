@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../board.h"
+#include "board.h"
 #include "klog.h"
 #include "../net/udp_api.h"
 #include "svc.h"
@@ -37,16 +37,16 @@
 #include "../libc/heap.h"
 #include "smp.h"
 #include "contap.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "exception.h"
 #include "ksym.h"
 #include "lock.h"
-#include "../drivers/wifi.h"
+#include "wifi.h"
 #include "../fs/vfs.h"
 #include "../net/tcp_api.h"
 #include "../slimcc/run.h"
 #include "../../cc/libslimcc.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 typedef int (*start_fn)(int argc, char **argv);
 typedef int (*poll_fn)(void);

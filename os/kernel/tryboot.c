@@ -18,10 +18,10 @@
 
 #include <stdatomic.h>
 #include <string.h>
-#include "../board.h"
+#include "board.h"
 #include "tryboot.h"
 #include "klog.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "watchdog.h"
 
 #define TRYBOOT_LIMIT   90                  // 確認を待つ秒数（Wi-Fi がつながるまで約 10 秒、ssh まで 15 秒ほど）

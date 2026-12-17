@@ -22,12 +22,12 @@
 #include "epoll_os.h"
 #include "../fs/vfs.h"
 #include "signal_os.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
 #include "heap.h"
 #include "../api/include/sys/socket.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 #include <unistd.h>
 
 #ifndef PIPE_BUF

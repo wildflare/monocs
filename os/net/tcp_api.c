@@ -14,9 +14,9 @@
 #include "dns_api.h"
 #include "lwip/ip_addr.h"
 #include "lwip/tcp.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 #define MAX_CONNS   16
 #define RX_SIZE     (128 * 1024)     // 受信の窓（lwipopts.h の TCP_WND、128KB 近く）が入る大きさ

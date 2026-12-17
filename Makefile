@@ -12,7 +12,12 @@ IMG     := $(BUILD)/kernel8.img
 # 標準のカーネル（slimcc 版。下の「カーネルを slimcc-a64 でビルドする」）。規則の前提で使うので先に決める
 KSLIM          := $(BUILD)/kslim
 KSLIM_IMG      := $(KSLIM)/kernel8.img
-LDSCRIPT := os/boot/linker.ld
+# CPU と基板（docs/board.md）。カーネルの中の CPU に頼る部分は os/arch/$(ARCH)、基板に頼る部分は os/board/$(BOARD)。
+# ほかの部分は、そこのヘッダーを名前だけで読む（下の BOARD_INC。セルフホストの tools/selfhost/build.c も同じ）
+ARCH     := aarch64
+BOARD    := rpi3
+BOARD_INC := -Ios/arch/$(ARCH) -Ios/board/$(BOARD) -Ios/board
+LDSCRIPT := os/board/$(BOARD)/linker.ld
 
 # picolibc（third_party/picolibc を build/ 以下でビルドしてインストールする）
 PICOLIBC_SRC   := third_party/picolibc
@@ -65,7 +70,7 @@ CFLAGS  := -std=c23 -mcpu=cortex-a53 -ffreestanding -nostdlib -nostartfiles \
            -fno-pie -fno-stack-protector -mno-outline-atomics \
            -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns \
            -nostdinc -isystem $(PICOLIBC)/include -isystem $(shell $(CC) -print-file-name=include) \
-           -I$(FATFS) $(LWIP_INC) \
+           -I$(FATFS) $(LWIP_INC) $(BOARD_INC) \
            -MMD -MP
 ASFLAGS := -mcpu=cortex-a53 -g -MMD -MP
 # --no-warn-rwx-segments: 単一アドレス空間なので RWX は意図どおり
@@ -127,9 +132,9 @@ $(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(SLIMCC)/slimcc.h $(SLIMCC)/libslimcc.h $(SL
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -std=c23 -Wextra,$(CFLAGS)) -std=gnu17 -Wno-switch -DSLIMCC_LIBRARY -c -o $@ $<
 
-# os/slimcc と、それを使う os/shell は cc/libslimcc.h を使う
+# os/slimcc と、それを使うもの（デバッガー・perf・kcmd）は cc/libslimcc.h を使う
 $(BUILD)/os/slimcc/%.o: CFLAGS += -I$(SLIMCC)
-$(BUILD)/os/shell/%.o: CFLAGS += -I$(SLIMCC)
+$(BUILD)/os/arch/%.o: CFLAGS += -I$(SLIMCC)
 $(BUILD)/os/kernel/kcmd.o: CFLAGS += -I$(SLIMCC)
 
 $(BUILD)/%.o: %.S
@@ -158,7 +163,7 @@ sdcard: $(KSLIM_IMG)
 # SD カードイメージ（QEMU 用。実機用に Rufus などで書き込むこともできる）
 sdimage: $(SDIMG)
 
-$(SDIMG): $(KSLIM_IMG) os/boot/config.txt tools/mksd.sh tools/mkimg.sh LICENSE THIRD_PARTY.md $(wildcard os/api/include/*.h os/api/include/*/*.h) $(wildcard samples/*) $(wildcard samples/*/*) $(wildcard bin/*) $(wildcard bin/*/*) $(wildcard third_party/awk/*) tools/awk/mkawk.sh tools/ncurses/mkncurses.sh tools/curl/mkcurl.sh tools/port/sysroot.sh tools/tls/mklib.sh $(wildcard lib/*/*) $(wildcard cc/slimcc_headers/include/*) $(wildcard cc/slimcc_headers/include/*/*) $(wildcard services/*) $(wildcard services/*/*) $(wildcard $(MI_SRC)/*.c $(MI_SRC)/*.h $(MI_SRC)/Makefile $(MI_SRC)/LICENSE)
+$(SDIMG): $(KSLIM_IMG) os/board/$(BOARD)/config.txt tools/mksd.sh tools/mkimg.sh LICENSE THIRD_PARTY.md $(wildcard os/api/include/*.h os/api/include/*/*.h) $(wildcard samples/*) $(wildcard samples/*/*) $(wildcard bin/*) $(wildcard bin/*/*) $(wildcard third_party/awk/*) tools/awk/mkawk.sh tools/ncurses/mkncurses.sh tools/curl/mkcurl.sh tools/port/sysroot.sh tools/tls/mklib.sh $(wildcard lib/*/*) $(wildcard cc/slimcc_headers/include/*) $(wildcard cc/slimcc_headers/include/*/*) $(wildcard services/*) $(wildcard services/*/*) $(wildcard $(MI_SRC)/*.c $(MI_SRC)/*.h $(MI_SRC)/Makefile $(MI_SRC)/LICENSE)
 	tools/mksd.sh
 	tools/mkimg.sh
 
@@ -210,7 +215,7 @@ cc:
 
 # カーネルを slimcc-a64 でビルドする（セルフホストの準備）
 # 生成物は build/kslim/。C と .S をすべて cc/slimcc-monocs（Monocs 向けのクロスコンパイラ）でコンパイルし、
-# cc/slimld（自作のリンカ。配置は os/boot/linker.ld と同じ）で kernel8.img を作る
+# cc/slimld（自作のリンカ。配置は os/board/rpi3/linker.ld と同じ）で kernel8.img を作る
 KSLIM          := $(BUILD)/kslim
 KSLIM_CC       := cc/slimcc-monocs
 KSLIM_INC      := -nostdinc -isystem $(SLIMCC)/slimcc_headers/include -isystem $(PICOLIBC)/include
@@ -268,7 +273,7 @@ KSLIM_DEP       = -MMD -MP -MF $(@:.o=.d) -MT $@
 
 $(KSLIM)/%.o: %.c $(KSLIM_CC) | $(PICOLIBC_LIB) $(FATFS_STAMP)
 	@mkdir -p $(dir $@)
-	$(KSLIM_CC) -std=c23 $(KSLIM_INC) -I$(FATFS) -I$(SLIMCC) $(LWIP_INC) $(KSLIM_DEP) -c -o $@ $<
+	$(KSLIM_CC) -std=c23 $(KSLIM_INC) -I$(FATFS) -I$(SLIMCC) $(LWIP_INC) $(BOARD_INC) $(KSLIM_DEP) -c -o $@ $<
 
 $(KSLIM)/%.o: %.S $(KSLIM_CC)
 	@mkdir -p $(dir $@)

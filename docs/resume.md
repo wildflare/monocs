@@ -140,15 +140,11 @@ reboot
 ## 7. どこに何があるか
 
 ```
-os/boot/      起動（boot.S、linker.ld、config.txt）
-os/kernel/    例外、MMU、メモリ、マルチコア、ロック、TLS、アプリの実行、サービス、時計、性能カウンタ、コンソールの写し
-os/drivers/   uart、usb、sd（sdhost）、sdio・wifi・wifi_auto（内蔵 Wi-Fi）、timer、irq、mailbox、led、rng
-os/fs/        VFS、FatFs のつなぎ込み、SD カードの読み書きのまとめ
-os/net/       lwIP のつなぎ込み、TCP・UDP・DNS の API
-os/libc/      picolibc のつなぎ込み、malloc（TLSF）、termios、浮動小数点と 10 進の変換
-os/slimcc/    組み込みのコンパイラの呼び出し（run、cc、キャッシュ）
-os/api/       OS API の表（api.def）と、アプリ用のヘッダー（include/）
-os/shell/     perf・wifi のコマンド（シェルは bin/sh = /usr/bin/sh。カーネルのコマンドは os/kernel/kcmd.c）
+os/arch/aarch64/  CPU に頼る部分（boot.S、vectors.S、例外、MMU、TLS、pmu・perf、デバッガー、cpu.h）
+os/board/board.h  基板に頼む関数の一覧（docs/board.md）
+os/board/rpi3/    Zero 2 W に頼る部分（uart、usb、sdhost、sdio・wifi、timer、irq、mailbox、led、rng、qpu、
+                  cores・power・info、clock・wifi のコマンド、linker.ld、config.txt）
+os/kernel/    メモリ、マルチコア、ロック、アプリの実行、サービス、時計、記録、カーネルのコマンド（番地・アセンブリなし）
 cc/           slimcc-a64（コンパイラ・アセンブラ・リンカ）
 bin/ services/ lib/ samples/    SD カードの同じ名前のフォルダに入るもの（C のソース）
 third_party/  picolibc、FatFs、slimcc、lwIP、bearssl、firmware

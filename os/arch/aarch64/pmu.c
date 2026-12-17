@@ -10,12 +10,12 @@
 
 #include <stdatomic.h>
 #include <string.h>
-#include "../board.h"
+#include "board.h"
 #include "pmu.h"
-#include "smp.h"
+#include "../../kernel/smp.h"
 #include "mmu.h"
 #include "sysreg.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 
 #define PMCR_E          (1UL << 0)  // 数える
 #define PMCR_P          (1UL << 1)  // イベントカウンタを 0 に

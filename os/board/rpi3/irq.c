@@ -9,8 +9,8 @@
 #include "uart.h"
 #include "usb.h"
 #include "wifi.h"
-#include "../net/net.h"
-#include "../kernel/pmu.h"
+#include "../../net/net.h"
+#include "pmu.h"
 
 // CORE0_TIMER_IRQCNTL / CORE0_IRQ_SOURCE のビット
 // EL2 から EL1 に降りて非セキュアで動くため、物理タイマーは CNTPNSIRQ を使う

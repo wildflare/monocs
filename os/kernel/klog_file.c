@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #include "klog.h"
 #include "klog_file.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 
 #define LOG_DIR     "/var/log"
 #define LOG_PATH    "/var/log/dmesg"

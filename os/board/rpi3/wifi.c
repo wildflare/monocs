@@ -16,10 +16,10 @@
 #include "sdio.h"
 #include "timer.h"
 #include "irq.h"
-#include "../kernel/sysreg.h"
-#include "../kernel/klog.h"
-#include "../kernel/smp.h"
-#include "../kernel/svc.h"
+#include "sysreg.h"
+#include "../../kernel/klog.h"
+#include "../../kernel/smp.h"
+#include "../../kernel/svc.h"
 
 // 機能 1 のレジスタ（brcmfmac の sdio.h）
 #define SBSDIO_FUNC1_SBADDRLOW      0x1000A

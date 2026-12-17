@@ -12,7 +12,7 @@
 #include "dns_api.h"
 #include "net.h"
 #include "lwip/dns.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 
 #define SLOTS 8
 

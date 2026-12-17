@@ -12,8 +12,8 @@
 #include <string.h>
 #include "rexec.h"
 #include "lock.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "timer.h"
+#include "uart.h"
 
 #define CMD_MAX     8192
 #define OUT_SIZE    (64 * 1024)

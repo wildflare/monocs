@@ -2,10 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../board.h"
-#include "../../arch/aarch64/cpu.h"
-#include "../../drivers/mailbox.h"
-#include "../../drivers/timer.h"
+#include "board.h"
+#include "cpu.h"
+#include "mailbox.h"
+#include "timer.h"
 
 // CPU のサイクルカウンタ（PMCCNTR_EL0）を動かす（ARM ARM D7.10 PMU。PMCR_EL0.E、PMCNTENSET_EL0.C）
 static uint64_t read_cycles(void)

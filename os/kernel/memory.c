@@ -5,14 +5,14 @@
 
 #include <errno.h>
 #include <unistd.h>
-#include "../board.h"
+#include "board.h"
 #include "memory.h"
 #include "mmu.h"
 #include "klog.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../libc/heap.h"
-#include "../drivers/uart.h"
-#include "../arch/aarch64/cpu.h"
+#include "uart.h"
+#include "cpu.h"
 
 // linker.ld で定義
 extern char __heap_start[];

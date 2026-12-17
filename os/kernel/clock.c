@@ -13,7 +13,7 @@
 #include <time.h>
 #include "clock.h"
 #include "../libc/heap.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 
 #define BOOT_EPOCH_US   (1767225600LL * 1000000)   // 2026-01-01 00:00:00 UTC
 

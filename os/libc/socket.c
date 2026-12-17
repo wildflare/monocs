@@ -32,7 +32,7 @@
 #include "../kernel/lock.h"
 #include "../fs/vfs.h"
 #include "signal_os.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
 #include "../net/tcp_api.h"
 #include "../net/udp_api.h"
@@ -40,7 +40,7 @@
 #include "../api/include/sys/uio.h"
 #include "epoll_os.h"
 #include "pipe_os.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 #include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };

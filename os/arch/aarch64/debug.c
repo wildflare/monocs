@@ -19,15 +19,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "../kernel/app.h"
-#include "../kernel/exception.h"
-#include "../kernel/lock.h"
-#include "../kernel/memory.h"
-#include "../kernel/mmu.h"
-#include "../kernel/smp.h"
-#include "../kernel/sysreg.h"
-#include "../drivers/uart.h"
-#include "../kernel/kshell.h"
+#include "../../kernel/app.h"
+#include "exception.h"
+#include "../../kernel/lock.h"
+#include "../../kernel/memory.h"
+#include "mmu.h"
+#include "../../kernel/smp.h"
+#include "sysreg.h"
+#include "uart.h"
+#include "../../kernel/kshell.h"
 
 void __clear_cache(void *begin, void *end);
 

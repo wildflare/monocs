@@ -14,7 +14,7 @@
 #include "lwip/ip_addr.h"
 #include "lwip/pbuf.h"
 #include "lwip/raw.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
 
 #define MAX_SOCKS   4       // lwIP の MEMP_NUM_RAW_PCB（既定 4）まで

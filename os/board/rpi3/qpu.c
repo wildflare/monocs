@@ -18,9 +18,9 @@
 #include <stdatomic.h>
 
 #include "qpu.h"
-#include "svc.h"
-#include "../drivers/mailbox.h"
-#include "../drivers/timer.h"
+#include "../../kernel/svc.h"
+#include "mailbox.h"
+#include "timer.h"
 
 #define V3D_BASE      0x3FC00000UL      // 周辺機器 0x3F000000 + 0xC00000（hello_fft の 0xC00000 の位置）
 #define V3D_IDENT0    0x000

@@ -10,8 +10,8 @@
 #include <sys/lock.h>
 #include "lock.h"
 #include "smp.h"
-#include "../drivers/uart.h"
-#include "../arch/aarch64/cpu.h"
+#include "uart.h"
+#include "cpu.h"
 
 struct __lock {
     struct klock k;

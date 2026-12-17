@@ -13,12 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "wifi_cmd.h"
-#include "../drivers/timer.h"
-#include "../drivers/wifi.h"
-#include "../kernel/svc.h"
-#include "../drivers/wifi_auto.h"
-#include "../drivers/wifi_conf.h"
-#include "../net/net.h"
+#include "timer.h"
+#include "wifi.h"
+#include "../../kernel/svc.h"
+#include "wifi_auto.h"
+#include "wifi_conf.h"
+#include "../../net/net.h"
 
 static bool ensure_started(bool verbose)
 {

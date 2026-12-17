@@ -12,11 +12,11 @@
 #include "contap.h"
 #include "svc.h"
 #include "app.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
-#include "../drivers/usb.h"
+#include "timer.h"
+#include "uart.h"
+#include "usb.h"
 #include "../libc/signal_os.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 #define TAP_SIZE (64 * 1024)
 static uint8_t buf[TAP_SIZE];

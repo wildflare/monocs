@@ -53,7 +53,7 @@ import zlib
 
 BLOCK = 4096        # UART で 1 回に送る量（受信バッファ 64KB に十分収まる）
 USB_BLOCK = 32768   # USB で 1 回に送る量（recv の上限）
-# USB の機器の名前（os/drivers/usb.c）
+# USB の機器の名前（os/board/rpi3/usb.c）
 USB_PORTS = ['/dev/serial/by-id/usb-Monocs_Monocs_console-if00']
 USB_PORT = USB_PORTS[0]
 

@@ -17,7 +17,7 @@
 
 1. **GPU のファームウェア**（`bootcode.bin`・`start.elf`）が `config.txt` を読み、`/boot/kernel8.img` を 0x80000 に置く。
    コア 1〜3 はスピンテーブル（0xD8 + 8n 番地）で待たせる。
-2. **`os/boot/boot.S`**: コア 0 以外を待たせ、EL2 から EL1 に降り、FP/SIMD を使えるようにし、スタックを決め、BSS を 0 にして `kernel_main` へ。
+2. **`os/arch/aarch64/boot.S`**: コア 0 以外を待たせ、EL2 から EL1 に降り、FP/SIMD を使えるようにし、スタックを決め、BSS を 0 にして `kernel_main` へ。
 3. **`os/kernel/main.c` の `kernel_main`**: UART → LED → 例外のベクタ → MMU → TLS（コアごとの変数）→ メモリ → 割り込み → タイマー →
    試しの起動の確かめ（tryboot）→ ウォッチドッグ → USB・ネットワーク → コア 1〜3 を起こす → SD カードをマウント → シェル。
 4. **`os/kernel/kshell.c` の `kshell_main`**: `/tmp` を空にし、時刻を `/etc/fake-hwclock.data` から読み、サービスを始め
@@ -137,7 +137,7 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
 ## 12.10 ネットワーク
 
 - lwIP（`third_party/lwip`）は、1 つのロック（`net_lock`。割り込みを止めて取る）の中からだけ呼ぶ（NO_SYS、raw API）。呼ぶのは受信の割り込み、10ms ごとのタイマー割り込み、送信。
-- 口は 2 つ: USB イーサネット（`os/drivers/usb.c` の CDC-ECM）と Wi-Fi（`os/drivers/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
+- 口は 2 つ: USB イーサネット（`os/board/rpi3/usb.c` の CDC-ECM）と Wi-Fi（`os/board/rpi3/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
 - アプリ向け: `os/net/tcp_api.c`・`udp_api.c`・`dns_api.c`（Monocs の API）、その上に `os/libc/socket.c`・`select.c`・`netdb.c`（Linux と同じソケット）。
 
 ## 12.11 プログラムを動かす仕組み
@@ -223,15 +223,15 @@ sftp で戻して直した）。
 
 | フォルダ | 中身 |
 |---|---|
-| `os/boot/` | 起動のアセンブリ、リンカのスクリプト、config.txt |
-| `os/kernel/` | 例外、MMU、メモリ、マルチコア、ロック、TLS、アプリの実行、サービス、時計、記録、ウォッチドッグ、性能カウンタ、カーネルのコマンド（kcmd.c: run・cache・mem・reboot など。シェルは名前で呼ぶ） |
-| `os/drivers/` | uart、usb、sd（sdhost）、sdio・wifi、timer、irq、mailbox、led、rng |
+| `os/arch/aarch64/` | CPU に頼る部分: 起動（boot.S）、例外の入口（vectors.S）、例外、MMU、TLS、性能カウンタ（pmu・perf）、デバッガー、スレッドの切り替え、CPU の小さな操作（cpu.h） |
+| `os/board/` | 基板に頼む関数の一覧（board.h） |
+| `os/board/rpi3/` | Zero 2 W（BCM2837）に頼る部分: uart、usb、sd（sdhost）、sdio・wifi、timer、irq、mailbox、led、rng、GPU（qpu）、コアの起こし方・知らせ（cores.c）、ウォッチドッグ・リセット（power.c）、ファームウェアに聞く情報（info.c）、clock・wifi のコマンド、リンカのスクリプト、config.txt |
+| `os/kernel/` | メモリ、マルチコア、ロック、アプリの実行、サービス、時計、記録、ウォッチドッグ、カーネルのコマンド（kcmd.c: run・cache・mem・reboot など。シェルは名前で呼ぶ）。周辺機器の番地・アセンブリは持たない（`tools/test/board_check.sh` が確かめる） |
 | `os/fs/` | VFS、FatFs のつなぎ込み、SD カードの読み書きのまとめ |
 | `os/net/` | lwIP のつなぎ込み、TCP・UDP・DNS の API |
 | `os/libc/` | C ライブラリのつなぎ込み、malloc（TLSF）、POSIX の補い、ソケット、pthread、OpenMP、シグナル、termios など |
 | `os/slimcc/` | 組み込みのコンパイラの呼び出し（run、cc、キャッシュ、Makefile） |
 | `os/api/` | OS の関数表（`api.def`）と、アプリ用のヘッダー（`include/`） |
-| `os/shell/` | perf・wifi のコマンド（シェルは `bin/sh` の /usr/bin/sh） |
 | `cc/` | slimcc-a64（コンパイラ・アセンブラ・リンカ） |
 | `bin/`・`services/`・`lib/`・`samples/` | SD カードの `/usr/bin`・`/usr/sbin`・`/usr/lib`・`/usr/share/samples` に入るもの |
 | `third_party/` | picolibc、FatFs、lwIP、BearSSL、slimcc（元のもの）、Wi-Fi のファームウェア（どれも無改造） |

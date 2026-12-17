@@ -11,7 +11,7 @@
 // CPUECTLR_EL1.SMPEN に頼る。
 
 #include <setjmp.h>
-#include "../board.h"
+#include "board.h"
 #include "klog.h"
 #include "smp.h"
 #include "pmu.h"
@@ -20,13 +20,13 @@
 #include "lock.h"
 #include "app.h"
 #include "mmu.h"
-#include "sysreg.h"
+#include "cpu.h"
 #include "tls.h"
 #include "apptls.h"
 #include "svc.h"
 #include "sched.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "timer.h"
+#include "uart.h"
 
 
 enum { CORE_OFFLINE, CORE_IDLE, CORE_RUNNING, CORE_DONE, CORE_FAILED };
@@ -45,8 +45,8 @@ static struct {
 
 extern char secondary_entry[];
 
-static void sev(void) { __asm__ volatile("dsb sy\n\tsev" ::: "memory"); }
-static void wfe(void) { __asm__ volatile("wfe" ::: "memory"); }
+static void sev(void) { cpu_wake_others(); }
+static void wfe(void) { cpu_wait_event(); }
 
 // コア 1〜3 が眠っていた（仕事を待っていた）時間（カウント。top。コア 0 は timer.c の cpu_idle が数える）
 static _Atomic uint64_t idle_ticks[SMP_MAX_CORES];
@@ -54,9 +54,7 @@ static _Atomic uint64_t idle_since[SMP_MAX_CORES];     // 今待っているな�
 
 static inline uint64_t ticks_now(void)
 {
-    uint64_t v;
-    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(v));
-    return v;
+    return cpu_counter();
 }
 
 void smp_add_idle(int core, uint64_t ticks)
@@ -84,7 +82,7 @@ int smp_core_state(int core)
         return 1;
     return cores[core].thread ? 3 : 2;
 }
-static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
+static void dmb(void) { cpu_barrier(); }
 
 // コア 1〜3 の C の入口（boot.S の secondary_entry から）
 [[noreturn]] void secondary_main(uint64_t core)
@@ -97,7 +95,7 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
     sev();
 
     setjmp(cores[core].idle);
-    irq_disable();
+    cpu_irq_off();
     for (;;) {
         cpu_event_stream(false);    // 仕事の途中で止められたとき（pthread の時間切れのある待ちなど）に残さない
         uint64_t t0 = ticks_now();
@@ -107,12 +105,12 @@ static void dmb(void) { __asm__ volatile("dmb ish" ::: "memory"); }
         idle_since[core] = 0;
         idle_ticks[core] += ticks_now() - t0;
         dmb();
-        irq_enable(); // 仕事中だけ、中断の割り込みを受ける
+        cpu_irq_on(); // 仕事中だけ、中断の割り込みを受ける
         malloc_kernel_reset();  // 前の仕事が malloc_kernel_begin の中で止められていても戻す
         pmu_job_begin();
         apptls_enter(cores[core].apptls);   // アプリの TLS の変数を初期値に（なければ外すだけ）
         cores[core].fn(cores[core].arg);
-        irq_disable();
+        cpu_irq_off();
         apptls_cur = nullptr;
         pmu_job_end();
         dmb();
@@ -250,7 +248,7 @@ static int abort_result[SMP_MAX_CORES];
 [[noreturn]] static void abort_return(void)
 {
     int core = cpu_id();
-    irq_disable();
+    cpu_irq_off();
     lock_release_all(core); // 同期例外のときは、ロックを持ったまま止まっていることがある
     sched_core_reset(core); // 交代で動かしていたスレッドを捨て、コアの TLS・スタックの基準に戻す
     pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/kernel/pmu.c）
@@ -286,7 +284,7 @@ void smp_handle_irq(uint64_t *elr)
     }
     if (src & BOARD_IRQ_TIMER) {    // このコアのタイマー: スレッドを時間で交代（os/kernel/sched.c）
         if (cores[core].abort && cores[core].state == CORE_RUNNING)
-            write_sysreg(cntp_ctl_el0, 0);
+            cpu_timer_stop();
         else
             sched_handle_irq(core, true, false);
     }

@@ -444,8 +444,8 @@ void omp_unset_nest_lock(omp_nest_lock_t *l)
 #include <strings.h>
 #ifndef MONOCS_OMP_LINUX
 #include <errno.h>
-#include "../kernel/qpu.h"
-#include "../arch/aarch64/cpu.h"
+#include "qpu.h"
+#include "cpu.h"
 #endif
 
 #define TARGET_MIN_ITERS 8192    // これより少ない繰り返しは CPU（GPU を動かす手間のほうが大きい。実機で 4096 回は CPU、16384 回は GPU が速い）

@@ -14,7 +14,7 @@
 // QEMU にはそのタグがないので、そのときは自分で計算する。データモードの 3 ビットの分周では足りないので、
 // SLOW_CARD でいつも 11 ビットの分周を使う（Linux と同じ）。
 
-#include "../kernel/klog.h"
+#include "../../kernel/klog.h"
 #include "sd.h"
 #include "bcm2837.h"
 #include "mailbox.h"

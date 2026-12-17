@@ -1,7 +1,7 @@
 // 基板の情報（ファームウェアのメールボックスで聞く。os/board.h）
 #include <string.h>
-#include "../../board.h"
-#include "../../drivers/mailbox.h"
+#include "board.h"
+#include "mailbox.h"
 
 bool board_ram(uint64_t *base, uint64_t *size)
 {

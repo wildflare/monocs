@@ -9,14 +9,14 @@
 // 受信: 受信割り込み（FIFO が半分たまったとき、受信が途切れたとき）で FIFO を 64KB の受信バッファに移す
 // （uart_poll_rx。3Mbps では 16 文字の FIFO が 53μs であふれるため。タイマー割り込みでも念のため移す）。
 
-#include "../kernel/klog.h"
-#include "../kernel/contap.h"
+#include "../../kernel/klog.h"
+#include "../../kernel/contap.h"
 #include "uart.h"
-#include "../libc/termios_os.h"
-#include "../libc/signal_os.h"
+#include "../../libc/termios_os.h"
+#include "../../libc/signal_os.h"
 #include "bcm2837.h"
 #include "mmio.h"
-#include "../kernel/sysreg.h"
+#include "sysreg.h"
 #include "timer.h"
 
 #include <stdatomic.h>

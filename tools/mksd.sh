@@ -26,7 +26,7 @@ rm -rf "$OUT"
 # カーネル・dtb・overlays は boot/（config.txt の os_prefix=boot/。boot/overlays/README があると、overlays も
 # boot/overlays/ から読む）
 mkdir -p "$OUT/boot/overlays"
-cp "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" os/boot/config.txt "$OUT/"
+cp "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" os/board/rpi3/config.txt "$OUT/"
 cp "$FW/bcm2710-rpi-zero-2-w.dtb" "$FW/LICENCE.broadcom" "$OUT/boot/"
 cp "$KERNEL" "$OUT/boot/kernel8.img"
 cp "$FW/overlays/disable-bt.dtbo" "$OUT/boot/overlays/"

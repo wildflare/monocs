@@ -1,10 +1,10 @@
 // リセット・止める・ウォッチドッグ（BCM2837 の PM。os/board.h）
 // 手順は Linux の drivers/watchdog/bcm2835_wdt.c（bcm2835_wdt_start・stop・bcm2835_power_off）による。
 // PM_RSTS のパーティション 63（0x555）は、ファームウェアへの「止まる」の印（資料になく、Linux による）
-#include "../../board.h"
-#include "../../arch/aarch64/cpu.h"
-#include "../../drivers/bcm2837.h"
-#include "../../drivers/mmio.h"
+#include "board.h"
+#include "cpu.h"
+#include "bcm2837.h"
+#include "mmio.h"
 
 #define WDOG_TICKS      0xFFFFFU            // 1/65536 秒単位。20 ビットの最大 = 約 16 秒
 #define PM_RSTC_RESET   0x00000102U         // ウォッチドッグを止める（Linux の PM_RSTC_RESET）

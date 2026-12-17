@@ -13,9 +13,9 @@
 #include "lwip/ip_addr.h"
 #include "lwip/pbuf.h"
 #include "lwip/udp.h"
-#include "../drivers/timer.h"
+#include "timer.h"
 #include "../kernel/svc.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 
 #define MAX_SOCKS   8
 #define UDP_SLOTS   8

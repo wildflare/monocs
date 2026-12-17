@@ -7,15 +7,15 @@
 #include "memory.h"
 #include "mmu.h"
 #include "smp.h"
-#include "sysreg.h"
+#include "cpu.h"
 #include "tls.h"
 #include "../fs/vfs.h"
 #include "kshell.h"
-#include "../drivers/irq.h"
-#include "../drivers/led.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
-#include "../drivers/usb.h"
+#include "irq.h"
+#include "led.h"
+#include "timer.h"
+#include "uart.h"
+#include "usb.h"
 #include "../net/net.h"
 #include "tryboot.h"
 #include "version.h"
@@ -37,7 +37,7 @@ void kernel_main(uint64_t boot_el)
     memory_init();
 
     printf("boot EL %llu, SCTLR_EL1 %#llx\n",
-           (unsigned long long)boot_el, (unsigned long long)read_sysreg(sctlr_el1));
+           (unsigned long long)boot_el, (unsigned long long)cpu_system_control());
     printf("heap %#lx-%#lx (%lu MB)\n",
            (unsigned long)memory_heap_start(), (unsigned long)memory_heap_end(),
            (unsigned long)((memory_heap_end() - memory_heap_start()) >> 20));
@@ -52,7 +52,7 @@ void kernel_main(uint64_t boot_el)
     watchdog_init();        // 固まったら約 16 秒で再起動（os/kernel/watchdog.c）
     // 動作中の目印として ACT LED を 1 秒周期で点滅させる（UART なしで実機の起動を確認できる）
     led_set_blink(TIMER_HZ / 2);
-    irq_enable();
+    cpu_irq_on();
     printf("timer: CNTFRQ %llu Hz, tick %d Hz\n",
            (unsigned long long)timer_freq(), TIMER_HZ);
 

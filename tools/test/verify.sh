@@ -1,6 +1,7 @@
 #!/bin/sh
 # 検証一式（QEMU だけで行う。実機は hwcheck.sh）。リポジトリの一番上で:  sh tools/test/verify.sh [quick]
 #
+#   0. board_check.sh（kernel などが番地・アセンブリを持たない。docs/board.md）
 #   1. make cc-test（slimcc-a64 のテスト一式）
 #   2. picolibc を slimcc でビルドし直し、変わったかを表示（コード生成を変えたときは変わってよい。
 #      変わったら 6 の libctest の一致で確かめる）
@@ -30,6 +31,7 @@ if [ "$G" = 1 ]; then
 else
     make all 2>&1 | grep -E '\berror\b'
 fi
+sh tools/test/board_check.sh     # ハードウェアに頼る部分が os/arch・os/board だけにあるか（docs/board.md）
 make cc-test > "$T/cctest.log" 2>&1; echo "cc-test exit=$?"
 grep -E 'すべて成功|  NG|FAIL' "$T/cctest.log" | head -5
 

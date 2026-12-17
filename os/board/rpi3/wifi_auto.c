@@ -13,14 +13,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#include "../kernel/klog.h"
+#include "../../kernel/klog.h"
 #include "sdio.h"
 #include "wifi.h"
 #include "wifi_conf.h"
 #include "wifi_auto.h"
 #include "timer.h"
-#include "../kernel/sysreg.h"
-#include "../net/net.h"
+#include "sysreg.h"
+#include "../../net/net.h"
 
 // ファームウェアの置き場所: /usr/lib/firmware/brcm/（2026-11-17 から。Linux の /lib/firmware と同じもの）。なければ前の /lib/firmware/brcm/
 #define WIFI_FW_DIR     "/usr/lib/firmware/brcm/"

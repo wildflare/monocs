@@ -5,8 +5,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "../drivers/timer.h"
-#include "../arch/aarch64/cpu.h"
+#include "timer.h"
+#include "cpu.h"
 
 #define KLOG_SIZE   (64 * 1024)
 #define CORES       4

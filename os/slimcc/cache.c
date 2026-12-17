@@ -38,7 +38,7 @@
 #include "cache.h"
 #include "../libc/heap.h"
 #include "../fs/vfs.h"
-#include "../arch/aarch64/cpu.h"
+#include "cpu.h"
 #include "../../build/gen/compiler_id.h"     // 中のコンパイラの識別（tools/compiler_id.sh）
 
 #define CACHE_ROOT      "/var/cache"

@@ -22,10 +22,10 @@
 #include "../libc/pipe_os.h"
 #include "../libc/epoll_os.h"
 #include "../libc/heap.h"
-#include "../drivers/uart.h"
+#include "uart.h"
 #include "../kernel/lock.h"
 #include "writeback.h"
-#include "../drivers/sd.h"
+#include "sd.h"
 #include "../kernel/svc.h"
 // コンパイルのキャッシュが覚えたハッシュを忘れさせる（os/slimcc/cache.c。cache.h はコンパイラのヘッダーを読むので宣言だけ）
 void cache_file_changed(const char *key);

@@ -11,8 +11,8 @@
 
 #include <stdint.h>
 #include "term.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "timer.h"
+#include "uart.h"
 #include "contap.h"
 
 #define REPLY_TIMEOUT_US    300000  // 答えを待つ時間

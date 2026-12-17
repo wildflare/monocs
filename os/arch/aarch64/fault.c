@@ -1,7 +1,7 @@
 // アプリが止まった場所の記録（os/kernel/fault.h）
 #include "fault.h"
 #include "exception.h"
-#include "memory.h"
+#include "../../kernel/memory.h"
 #include "sysreg.h"
 #include "mmu.h"
 #include <string.h>

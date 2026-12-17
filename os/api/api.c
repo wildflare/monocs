@@ -65,23 +65,23 @@ int app_getopt_long_only(void);
 extern char app_localtime[], app_localtime_r[], app_gmtime[], app_gmtime_r[], app_mktime[], app_timegm[];
 extern char gnu_strerror_r[] __asm__("strerror_r");
 extern char gnu_qsort_r[] __asm__("qsort_r");
-#include "../kernel/exception.h"
+#include "exception.h"
 #include "../kernel/app.h"
 #include "../libc/env.h"
 #include "../kernel/clock.h"
 #include "../net/udp_api.h"
 #include "../net/dns_api.h"
 #include "../net/net.h"
-#include "../kernel/qpu.h"
-#include "../drivers/wifi_auto.h"
+#include "qpu.h"
+#include "wifi_auto.h"
 #include "api.h"
 #include "include/ftw.h"
 
 // picolibc の wchar.h は XSI（_XOPEN_SOURCE）のときだけ宣言する。カーネルは -std=c23 なので自分で書く
 int wcwidth(wchar_t c);
-#include "../drivers/led.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "led.h"
+#include "timer.h"
+#include "uart.h"
 #include "../slimcc/cmd.h"
 #include "../kernel/lock.h"
 #include "../kernel/smp.h"

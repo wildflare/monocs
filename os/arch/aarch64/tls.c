@@ -11,7 +11,7 @@
 #include <string.h>
 #include "tls.h"
 #include "sysreg.h"
-#include "../drivers/uart.h"
+#include "uart.h"
 
 #define TLS_BLOCK_SIZE 0x100000
 #define TLS_TCB_SIZE   16

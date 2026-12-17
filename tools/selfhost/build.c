@@ -52,6 +52,9 @@ static int compile(const char *src, const char *obj, int kind)
         argv[argc++] = "-Icc";
         argv[argc++] = "-Ithird_party/lwip/src/include";
         argv[argc++] = "-Ios/net/port";
+        argv[argc++] = "-Ios/arch/aarch64";     // Makefile の BOARD_INC と同じ（docs/board.md）
+        argv[argc++] = "-Ios/board/rpi3";
+        argv[argc++] = "-Ios/board";
         break;
     case KIND_LWIP:
         argv[argc++] = "-std=c23";

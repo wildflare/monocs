@@ -10,10 +10,10 @@
 #include <stdatomic.h>
 #include "watchdog.h"
 #include "klog.h"
-#include "../arch/aarch64/cpu.h"
-#include "../board.h"
-#include "../drivers/timer.h"
-#include "../drivers/uart.h"
+#include "cpu.h"
+#include "board.h"
+#include "timer.h"
+#include "uart.h"
 
 #define HALT_DELAY_S    5                   // 止まってから再起動するまで（UART の表示を読む間）
 

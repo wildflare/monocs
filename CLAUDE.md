@@ -103,16 +103,14 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 ├── CLAUDE.md
 ├── Makefile
 ├── os/
-│   ├── boot/        boot.S、linker.ld
-│   ├── kernel/      例外、MMU、メモリ管理、OS API 表
-│   ├── drivers/     uart、timer、irq、mailbox、sd（sdhost・sd_emmc・sd_test）、usb、sdio・wifi（内蔵 Wi-Fi）
+│   ├── arch/aarch64/ CPU に頼る部分（boot.S、vectors.S、sched_switch.S、例外、MMU、TLS、pmu・perf、デバッガー、cpu.h）。2026-12-17 から（docs/board.md）
+│   ├── board/       board.h（カーネルが基板に頼む関数の一覧）と rpi3/（Zero 2 W に頼る部分: uart、timer、irq、mailbox、sd（sdhost）、usb、sdio・wifi、led、rng、qpu、cores・power・info、clock・wifi のコマンド、linker.ld、config.txt）
+│   ├── kernel/      メモリ管理、マルチコア、ロック、アプリ、サービス、カーネルのコマンド kcmd.c、起動の最後と system() の kshell.c。周辺機器の番地・アセンブリは持たない（tools/test/board_check.sh）
 │   ├── fs/          VFS、FatFs のつなぎ込み
 │   ├── net/         ネットワーク（USB イーサネットの上の IPv4。lwIP、TCP・UDP の API）
 │   ├── libc/        picolibc のつなぎ込み（syscall スタブ、POSIX の補い posix.c、wcwidth.c、malloc.c、ldtoa.c）
-│   ├── curses/      curses（ncurses 互換の小さなもの。ヘッダーは api/include/curses.h）
 │   ├── slimcc/      slimcc-a64 のつなぎ込み（実行 run.c、コマンド cmd.c: シェルの cc・ld）
-│   ├── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
-│   └── shell/       性能カウンタの perf.c、wifi コマンド wifi_cmd.c（シェルは bin/sh = /usr/bin/sh。2026-12-15 から。カーネルのコマンドは os/kernel/kcmd.c、起動の最後と system() は os/kernel/kshell.c）
+│   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。中間表現のコード生成は ir.inc（ターゲットに依存しない）と ir_a64.inc・ir_a64_emit.inc（AArch64）。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
 ├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
@@ -144,7 +142,7 @@ gcc --version   # GCC 14 以降なら -std=c23 が使える。13 以前なら -s
 - **`-mcpu=cortex-a53` を必ず指定する**。`-march=native` は禁止（Pi 5 の Cortex-A76 にしかない命令が混入する）。
 - **`-mstrict-align`**：MMU を有効にする前は全メモリがデバイスメモリ扱いになり、非整列アクセスで例外になるため。
 - 割り込み・例外ハンドラの経路にある C コードは `-mgeneral-regs-only` でビルドするか、ベクタで FP/SIMD レジスタを退避する。
-- リンクは `ld -T os/boot/linker.ld`、イメージは `objcopy -O binary` で `build/kernel8.img` を作る。
+- リンクは `ld -T os/board/rpi3/linker.ld`、イメージは `objcopy -O binary` で `build/kernel8.img` を作る。
 
 ### Make ターゲット
 
@@ -172,7 +170,7 @@ gcc --version   # GCC 14 以降なら -std=c23 が使える。13 以前なら -s
 
 ### 実機用 `config.txt`（SD カードの FAT 領域）
 
-実体は `os/boot/config.txt`。以下は最低限の内容。
+実体は `os/board/rpi3/config.txt`。以下は最低限の内容。
 
 ```ini
 arm_64bit=1
@@ -1235,4 +1233,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - 段階 3・4 は完了（上の「セルフホスト」）。
     - 計画（ユーザーと合意、2026-11-04）: 2. 自前のリンカ（ELF の .o と .a から kernel8.img を直接作る）、3. Monocs 上でのビルド（.o を SD カードに書き、リンクする。ビルドの手順は C のスクリプトを `run` で動かす）、4. Monocs 上で作った kernel8.img が Linux 上のクロスビルドと一致することの確認。picolibc と libgcc は当面 GCC でビルドした .a を使う。
   - TODO: 名前のないビットフィールドの扱いは GCC の動作に合わせた。AAPCS64 の該当条項を確認して `cc/parse.c` の struct_decl に出典を書く。
+- ハードウェアに頼る部分を 1 か所に（2026-12-17。ユーザーと合意。設計と段は docs/board.md）: CPU に頼る部分を os/arch/aarch64、基板に頼る部分を os/board/rpi3 に移した。kernel・fs・net・libc・slimcc・api はアセンブリ・システムレジスタ・周辺機器の番地・メールボックスを直接使わず、cpu.h の関数（cpu_relax・cpu_wake_others・cpu_irq_save など）と board.h の関数（board_ipi_send・board_watchdog_*・board_reset_soon・board_ram・board_sensors など）を使う（tools/test/board_check.sh、verify.sh の最初）。ヘッダーは名前だけで読む（Makefile の BOARD_INC、tools/selfhost/build.c も同じ -I）。抽象化の層・関数の表は作らない（実装は 1 つ）。**この文書のこれより前の記録にある os/drivers/・os/boot/・os/shell/、os/kernel/ の mmu・exception・pmu・tls・qpu などのパスは、今は os/board/rpi3/・os/arch/aarch64/ にある**。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

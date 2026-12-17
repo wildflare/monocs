@@ -21,8 +21,8 @@
 #include "../kernel/app.h"
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
-#include "../drivers/timer.h"
-#include "../arch/aarch64/cpu.h"
+#include "timer.h"
+#include "cpu.h"
 
 #define MAX_THREADS 64
 

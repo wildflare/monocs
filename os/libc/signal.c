@@ -27,9 +27,9 @@
 #include "signal_os.h"
 #include "../kernel/app.h"
 #include "../kernel/lock.h"
-#include "../arch/aarch64/cpu.h"
-#include "../drivers/uart.h"
-#include "../drivers/timer.h"
+#include "cpu.h"
+#include "uart.h"
+#include "timer.h"
 
 static struct sigaction acts[NSIG];
 static sigset_t blocked;
