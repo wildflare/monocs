@@ -18,10 +18,10 @@ Linux のプログラムで当たりやすい順に並べています。
 
 - （済み、2026-12-18）`iconv`（os/libc/iconv.c。日本語・欧州・Unicode の符号を glibc と同じ動きで。中国語・韓国語はない）
 - **ネットワーク**:
-  - IPv6。lwIP は対応しているが、Monocs のソケット・名前解決・TCP と UDP の API がすべて IPv4 だけの作りで、Wi-Fi のマルチキャスト・SLAAC・ICMPv6 も要る。カーネルに大きく手が入るので、別の仕事として計画してから（curl も IPv6 なし）。
+  - IPv6。lwIP は対応しているが、Monocs のソケット・名前解決・TCP と UDP の API がすべて IPv4 だけの作りで、Wi-Fi のマルチキャスト・SLAAC・ICMPv6 も要る。カーネルに大きく手が入るので、別の仕事として計画してから（curl も IPv6 なし）。2026-12-18 にユーザーと相談して保留（いちばん大きく、今困っていない。使いたい場面が出てから）。
   - （済み、2026-12-18）127.0.0.1 以外の 127.x.x.x（127.0.0.2 など）にもつながる（Linux と同じく 127.0.0.0/8 のどれも lo が受け取る。os/net/net.c の loop_poll）
   - （済み、2026-12-18）名前を付けた AF_UNIX の SOCK_STREAM（`bind`・`listen`・`accept`・`connect`。os/libc/pipe.c）。SOCK_DGRAM・SOCK_SEQPACKET はない
-  - curl の HTTP/2: nghttp2（C だけ、MIT）を third_party に足して `--with-nghttp2` で作り直す（tools/curl/mkcurl.sh）。2026-12-13 に保留（おすすめ）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS、`--compressed` は zlib で使える）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。
+  - curl の HTTP/2: nghttp2（C だけ、MIT）を third_party に足して `--with-nghttp2` で作り直す（tools/curl/mkcurl.sh）。2026-12-13・12-18 に保留（小さな仕事だが、HTTP/1.1 で困っていない）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS、`--compressed` は zlib で使える）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。
   - curl の brotli・zstd の展開（どちらも C だけ。brotli は MIT、zstd は BSD）。ほとんどのサーバーは gzip も返すので効き目は小さく、初回のコンパイルが延びる。2026-12-13 に保留（見送りぎみ）
   - curl の日本語のドメイン名（IDN）。curl が使えるのは libidn2 だけで、さらに GNU の libunistring（大きい、どちらも LGPL）が要る。2026-12-13 に保留（見送りぎみ）
   - （済み、2026-12-18）ssh の Ed25519 の鍵（ログインする鍵。署名の確かめは services/sshd/ed25519.c に自分で書いた。RFC 8032）
@@ -29,8 +29,8 @@ Linux のプログラムで当たりやすい順に並べています。
 - （済み、2026-12-18）**ハードウェア**: SPI・softuart も、名前で選ぶ関数（`spi_device_open("spi0.0", …)`・`softuart_port_open("GPIO17", …)`）。GPIO・I2C・PWM・SPI・softuart のすべて
 - **言語・コンパイラ**:
   - （済み、2026-12-18）サービスが定義する `_Thread_local` の変数（コア 3 の TLS の中にサービスごとの場所。os/kernel/svc.c）
-  - `long double` を中間表現で扱う
-  - 整数の複素数（`_Complex int`）・`_Imaginary`
+  - `long double` を中間表現で扱う（2026-12-18 に保留。カーネルで中間表現を通らない 70 関数のうち約 50 が long double のため（softfp128・ldtoa・strtold・コンパイラの定数の計算）。速くなるのは long double を使うところだけ。進めるなら先に printf などの速さを測る）
+  - 整数の複素数（`_Complex int`。GCC の拡張、使うプログラムをほとんど見ない。2026-12-18 に保留）。`_Imaginary` は GCC も受け付けないので作らない
 - **そのほか**:
   - （済み、2026-12-18）system() の結果の `WIFSIGNALED`: シェルがシグナルで終わった・Ctrl-C で子を止めたときは Linux（dash）と同じくシグナルの形。
   - 端末の大きさの変更が、USB シリアル・UART には伝わりません（telnet・ssh は伝わります）。
