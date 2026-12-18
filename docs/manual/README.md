@@ -1,6 +1,6 @@
 # Monocs リファレンスマニュアル
 
-日本語 | [English](../en/manual/README.md)（第 1〜3 章）
+日本語 | [English](../en/manual/README.md)
 
 Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル OS「Monocs」の使い方と仕組みを、初めて使う人にもわかるようにまとめたものです。
 しばらく触っていなくて使い方や作りを忘れたときも、ここから読めば思い出せるようにしています。

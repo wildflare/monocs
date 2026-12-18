@@ -1,5 +1,7 @@
 # 13. コマンド一覧
 
+日本語 | [English](../en/manual/13-commands.md)
+
 シェルの `help` でも一覧が出ます。Linux と同じ名前のものは、書き方と出力をできるだけ同じにしています。
 
 ## 13.1 シェルに組み込みのコマンド
@@ -128,14 +130,18 @@
 
 ## 13.3 /root/apps にあるもの（今の実機）
 
+Release のイメージには `fd` と `nano`（と `/usr/bin/mi`）が入っています。ほかは手で置いたものです。
+
 | 名前 | 中身 |
 |---|---|
 | `mi` | 端末のエディタ（Ctrl-S で保存、Ctrl-Q で終わる） |
 | `fd` | ファイルマネージャー |
+| `nano` | GNU nano 9.3 |
 | `lua` | Lua 5.4.9 |
 | `sqlite3` | SQLite 3.54.1 |
 | `vim` | vim 9.2 |
 | `qjs` | QuickJS（JavaScript） |
+| `telescope` | Telescope 0.11（Gemini・Gopher のブラウザ） |
 
 ## 13.4 Pi 5 の道具（tools/）
 

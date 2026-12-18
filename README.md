@@ -12,7 +12,7 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-The first three chapters of the manual are available in English ([docs/en/manual](docs/en/manual/README.md)); the rest of the manual and the other documents are in Japanese.
+The reference manual is available in English ([docs/en/manual](docs/en/manual/README.md)); the other documents are in Japanese.
 
 ## Features
 
@@ -105,8 +105,8 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 
 | Document | Contents |
 |---|---|
-| [docs/en/manual/](docs/en/manual/README.md) | The reference manual in English (chapters 1–3 so far) |
-| [docs/manual/](docs/manual/README.md) | The reference manual (Japanese, all chapters) |
+| [docs/en/manual/](docs/en/manual/README.md) | The reference manual in English. Start here |
+| [docs/manual/](docs/manual/README.md) | The reference manual (Japanese original) |
 | [docs/tutorial/](docs/tutorial/README.md) | A tutorial (Japanese), from your first C program to LEDs, sensors, cores and the GPU |
 | [docs/programming-guide.md](docs/programming-guide.md) | A guide to writing programs (Japanese) |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |

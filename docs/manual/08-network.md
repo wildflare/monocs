@@ -1,5 +1,7 @@
 # 8. ネットワーク
 
+日本語 | [English](../en/manual/08-network.md)
+
 ## 8.1 口とアドレス
 
 | 口 | Monocs | 相手 | 使い道 |
@@ -9,7 +11,7 @@
 | ループバック（lo） | 127.0.0.1/8 | Monocs 自身 | 同じ機械の中のプログラムどうし |
 
 - IPv4 だけです（IPv6 はありません）。
-- 127.0.0.1（`localhost`）と、自分のアドレスあては Monocs の中で折り返します（Linux と同じ。2026-12-11 から）。アプリから自分のサービス（`curl http://127.0.0.1/` で httpd など）や、同じアプリのスレッドどうしでつなげます。折り返したものは Monocs の中のプログラムからなので、USB と同じくパスワードを聞きません。
+- 127.0.0.1（`localhost`）・ほかの 127.x.x.x と、自分のアドレスあては Monocs の中で折り返します（Linux と同じ。2026-12-11 から）。アプリから自分のサービス（`curl http://127.0.0.1/` で httpd など）や、同じアプリのスレッドどうしでつなげます。折り返したものは Monocs の中のプログラムからなので、USB と同じくパスワードを聞きません。
 - 両方つながっているときは、外（インターネット）へは Wi-Fi を使います。
 - 中身は lwIP（TCP/IP の部品）です。状態は `usb`（USB 側と、TCP の接続の一覧）と `wifi status` で見られます。
 - 口・アドレス・経路は `ip addr`・`ip link`・`ip route`（Linux の iproute2 と同じ形。`-br` で短く、`-s` で数も）、
@@ -85,6 +87,7 @@ run -lcurl get.c https://example.com/      # Makefile なら LDLIBS = -lcurl
 `sendmsg`・`recvmsg`・`select`・`poll`・`getaddrinfo`・`setsockopt`（`SO_RCVTIMEO` など）・`fcntl(O_NONBLOCK)`。TCP と UDP
 （AF_INET）と、ping のソケット（`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく ICMP の echo を送って応答を
 受ける。`IP_RECVTTL` で TTL も）。
+名前を付けた AF_UNIX の SOCK_STREAM（パスに `bind`・`listen`・`accept`・`connect`）と `socketpair` も使えます。
 `bind(INADDR_ANY)` は USB・Wi-Fi・ループバック（127.0.0.1）のどれからも受けます。
 
 **epoll・timerfd**（`<sys/epoll.h>`・`<sys/timerfd.h>`。2026-12-04）も Linux と同じ形と値で使えます。epoll はソケット・パイプ・

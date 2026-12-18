@@ -1,5 +1,7 @@
 # 14. 付録
 
+日本語 | [English](../en/manual/14-appendix.md)
+
 ## 14.1 上限の数
 
 | もの | 上限 |
@@ -64,6 +66,7 @@
 | 文書 | 中身 |
 |---|---|
 | `docs/programming-guide.md` | Monocs でプログラムを書くための詳しい手引き |
+| `docs/tutorial/` | 入門（はじめての C から LED・センサー・コア・GPU まで） |
 | `docs/hardware-test.md` | 実機を最初に確かめたときの手順（LED、配線） |
 | `docs/resume.md` | 開発を再開するときの手引き |
 | `docs/slimcc-codegen.md`・`slimcc-compile-speed.md` | コンパイラを良くする作業 |
@@ -79,7 +82,7 @@
   著作権の表示とライセンスの文を残せば、誰でも自由に使う・直す・配ることができます。保証はありません。
 - 他のプロジェクトから来たものは、それぞれのライセンスに従います（一覧は `THIRD_PARTY.md`）:
   slimcc（MIT。`cc/` は slimcc を書き換えたもので、`cc/LICENSE` の作者の表示を残す）、picolibc（BSD 系）、
-  FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの
+  FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT）、curl（curl のライセンス）、mbedTLS（Apache-2.0 か GPL-2.0-or-later）、zlib、XZ Utils、Zstandard、ncurses、libevent、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの
   再配布の許諾。変更・逆アセンブルは禁止）、Raspberry Pi のファームウェア（Broadcom の再配布の許諾）。
 - カーネルには slimcc・picolibc・FatFs・lwIP が入っているので、カーネルや SD カードのイメージを配るときは、
   これらのライセンスの文も一緒に配ります。SD カードのイメージには `/usr/share/licenses/名前/` に入れてあります（`tools/mksd.sh`）。

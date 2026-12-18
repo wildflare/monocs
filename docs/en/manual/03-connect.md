@@ -195,7 +195,7 @@ Special paths:
 |---|---|
 | `/.status` | Whether an application is running (`app 0|1`), whether a telnet or ssh connection is open (`remote 0|1`), the last exit status |
 | `/.log` | The kernel log (the same as `dmesg`) |
-| `/.sdcard/fat.img` | The whole SD card partition (for diagnosing and repairing damage: [chapter 11](../../manual/11-troubleshooting.md), Japanese) |
+| `/.sdcard/fat.img` | The whole SD card partition (for diagnosing and repairing damage: [chapter 11](11-troubleshooting.md)) |
 
 ## 3.10 About terminal programs
 

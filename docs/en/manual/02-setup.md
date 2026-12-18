@@ -55,7 +55,7 @@ Use one of these two methods.
 **Method A: write the image** (the easiest)
 
 Write `build/sdcard.img` or a released image to the SD card with Raspberry Pi Imager ("Use custom"), Rufus, `dd` or a similar tool.
-Everything on the card is erased. The image is 64 MB, so the partition is 64 MB even on a large card (to grow it, see [chapter 5](../../manual/05-files.md), 5.7, Japanese).
+Everything on the card is erased. The image is 64 MB, so the partition is 64 MB even on a large card (to grow it, see [chapter 5](05-files.md), 5.7).
 
 **Method B: copy the files**
 
@@ -106,7 +106,7 @@ The table below is for connecting to the GPIO pins of a Pi 5. On a PC, connect t
 ### Wi-Fi only
 
 Once Wi-Fi is set up ([chapter 3](03-connect.md), 3.4), you need only power (through PWR IN or USB). Development is mostly done this way now.
-However, if you send a kernel that stops very early in the boot, the only fix is to put the SD card in a PC and repair it ([chapter 11](../../manual/11-troubleshooting.md), Japanese).
+However, if you send a kernel that stops very early in the boot, the only fix is to put the SD card in a PC and repair it ([chapter 11](11-troubleshooting.md)).
 
 ## 2.5 Preparing the PC (the first time)
 
@@ -123,7 +123,7 @@ It is handy to create an SSH key and register it with Monocs ([chapter 3](03-con
 ## 2.6 Checking the boot
 
 After power-on, the boot proceeds as below. The times are counted from the start of the kernel (the times in `dmesg`, measured on the board on 2026-11-26).
-Before that, the firmware takes about 2.8 s to start the kernel (reading `start.elf` and other files from the SD card; measured on 2026-12-05 from the firmware's log on the UART. It takes longer with a large partition and small clusters: [chapter 5](../../manual/05-files.md), 5.7, Japanese). From power-on until the shell is usable over USB takes about 4.3 s.
+Before that, the firmware takes about 2.8 s to start the kernel (reading `start.elf` and other files from the SD card; measured on 2026-12-05 from the firmware's log on the UART. It takes longer with a large partition and small clusters: [chapter 5](05-files.md), 5.7). From power-on until the shell is usable over USB takes about 4.3 s.
 
 | Time | What happens |
 |---|---|

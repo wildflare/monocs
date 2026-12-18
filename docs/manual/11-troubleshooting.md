@@ -1,5 +1,7 @@
 # 11. 調べる・困ったとき
 
+日本語 | [English](../en/manual/11-troubleshooting.md)
+
 ## 11.1 様子を見る道具
 
 | コマンド | わかること |
@@ -134,3 +136,4 @@ cache clear              # 全部
 3. 直したイメージは `curl -T fat.img http://192.168.7.2/.sdcard/fat.img` で書き戻せます（区画と同じ大きさのときだけ。書いたら再起動する）。
 
 SD カードを PC に差して `fsck.vfat` をかけてもかまいません。控え（`build/sd-backup/`）は残しておきます。
+Monocs にも `fsck.fat` があります（`fsck.fat -n` で調べる、`fsck.fat -a` でどのファイルにも属さないクラスタなどの害のない残りを動いたまま直す）。

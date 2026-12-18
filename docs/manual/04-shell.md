@@ -1,5 +1,7 @@
 # 4. シェル
 
+日本語 | [English](../en/manual/04-shell.md)
+
 Monocs のシェルは、bash（POSIX の sh）とほぼ同じ書き方ができます。プロンプトは今のフォルダの後に `> ` です。
 
 ```

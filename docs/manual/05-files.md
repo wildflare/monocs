@@ -1,5 +1,7 @@
 # 5. ファイルとフォルダ
 
+日本語 | [English](../en/manual/05-files.md)
+
 ## 5.1 フォルダの役割
 
 フォルダの並びは Linux（FHS）に合わせています。**`/usr` は Monocs に付いてくるもの（更新で入れ替わる）、
@@ -31,6 +33,7 @@
 | `/etc/services.txt` | 起動時に始めるサービス（[第 7 章](07-services.md)） |
 | `/etc/wpa_supplicant.conf` | Wi-Fi のネットワーク（[第 3 章](03-connect.md)） |
 | `/etc/htdigest` | Wi-Fi から入るときのユーザー名とパスワード（`passwd` で作る） |
+| `/etc/hostname` | mDNS の名前（`名前.local`）。なければ `monocs` |
 | `/etc/ssh/monocs_host_key` | SSH のホスト鍵（最初の起動で作る） |
 | `/etc/ssl/certs/ca-certificates.crt` | HTTPS の認証局 |
 | `/etc/fake-hwclock.data` | 最後に覚えた時刻（再起動の後、ネットで合わせるまでの仮の時刻） |
@@ -47,7 +50,7 @@ SD カードは FAT32 です。Linux のファイルシステムと違うとこ�
   属性は `fatattr +h FILE`・`fatattr -h FILE` で変えます。
 - 同時に開けるファイルは、ソケットなどと合わせて 253 個（fd 3〜255）です。
 
-`/dev/null` は開けます（書いたものは捨て、読むとすぐ終わり）。ほかの `/dev` はありません。
+`/dev/null` は開けます（書いたものは捨て、読むとすぐ終わり）。`/dev/tty` は端末です。ほかの `/dev` はありません。
 
 ## 5.3 読み出しは速く、書き込みは少し遅れる
 

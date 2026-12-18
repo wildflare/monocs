@@ -29,9 +29,9 @@ These points do not follow Linux, because they are the design of Monocs itself.
 - **The OS and applications run at the same privilege level (EL1) in the same address space.** Applications can touch the hardware and the OS memory directly.
   Common accidents (a NULL dereference, writing to OS code, a stack overflow) are caught as exceptions; only the application is stopped and you are back at the shell.
 - **There is no virtual memory.** The MMU is used, but every address equals the physical address (an identity map), and there are no per-process address spaces and no swap.
-  The MMU is used to enable caching and to protect pages so that the accidents above are caught. It protects only against bugs, not against malicious programs ([chapter 12](../../manual/12-internals.md), 12.5, Japanese).
+  The MMU is used to enable caching and to protect pages so that the accidents above are caught. It protects only against bugs, not against malicious programs ([chapter 12](12-internals.md), 12.5).
 - **There are no system calls.** Applications call OS functions (including `printf`, `open` and `read`) directly, as ordinary functions.
-  A call costs the same as an ordinary function call ([chapter 12](../../manual/12-internals.md), 12.6, Japanese).
+  A call costs the same as an ordinary function call ([chapter 12](12-internals.md), 12.6).
 - **Multicore means "the application borrows cores".** Of the four cores, core 3 is for background services, and applications
   can use the three cores 0–2. pthreads give each thread a whole core while free cores remain;
   when there are not enough, the threads take turns on cores 1 and 2 (there is no switching on core 0, where main runs, or on core 3, the services' core).
@@ -72,7 +72,7 @@ It has been tested only on a real Zero 2 W and on QEMU's `raspi3b`.
 - `dlopen` of shared libraries
 - An HDMI screen, a USB keyboard, Bluetooth, sound
 
-A detailed list is in [chapter 14](../../manual/14-appendix.md) (Japanese).
+A detailed list is in [chapter 14](14-appendix.md).
 
 ## 1.7 Compared with Linux (strengths and weaknesses)
 
@@ -99,7 +99,7 @@ Because nothing interrupts it, **you can write, as ordinary C loops, things that
 Linux can do these too, with a real-time kernel (PREEMPT_RT), settings that keep cores free (isolcpus and others), kernel drivers,
 or DMA and hardware features (pigpio and others). They need setup and knowledge of how those mechanisms work.
 
-Time-critical work is best **run on cores 1 and 2** (`monocs_core_start`, [chapter 6](../../manual/06-programs.md), 6.6, Japanese).
+Time-critical work is best **run on cores 1 and 2** (`monocs_core_start`, [chapter 6](06-programs.md), 6.6).
 Core 0 receives the 10 ms timer and the USB, UART and Wi-Fi interrupts, but cores 1 and 2 receive no interrupts while they work,
 except when they are being stopped. Memory accesses from other cores can still cause cache misses that shift timing by tens to hundreds of ns.
 
@@ -107,7 +107,7 @@ except when they are being stopped. Memory accesses from other cores can still c
 
 | Task | Monocs | Linux (estimate) |
 |---|---|---|
-| Heavy computation | Code from slimcc-a64 is 1.0–1.3 times slower than GCC's ([chapter 6](../../manual/06-programs.md), 6.9) | GCC, clang |
+| Heavy computation | Code from slimcc-a64 is 1.0–1.3 times slower than GCC's ([chapter 6](06-programs.md), 6.9) | GCC, clang |
 | SD card | The CPU moves one word at a time (PIO). About 22 MB/s for large reads | Uses DMA |
 | Wi-Fi | TCP on the same LAN: 3.6–5 MB/s receiving, 2.3–3 MB/s sending (2.4 GHz, 65–72 Mbps link; limited by the radio. SDIO at 50 MHz, PIO) | The radio is the same, so probably not much different (not measured) |
 | Doing many things at once | One application at a time (services run in the background on core 3) | Many processes |
@@ -138,4 +138,4 @@ Linux suits large computations, reading and writing large amounts of data, and u
    microSD card (/boot, /usr, /root, /etc …)
 ```
 
-The details of how it works are in [chapter 12](../../manual/12-internals.md) (Japanese).
+The details of how it works are in [chapter 12](12-internals.md).

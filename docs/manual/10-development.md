@@ -1,5 +1,7 @@
 # 10. Pi 5 からの開発
 
+日本語 | [English](../en/manual/10-development.md)
+
 OS そのものを直して実機で試すときの手順です。作業は Pi 5 のリポジトリ（`~/dev/c/monocs`）の一番上で行います。
 
 ## 10.1 ビルド
@@ -94,8 +96,8 @@ python3 tools/uart/nos.py pushdir build/selfsrc /usr/src/kernel
 
 # 実機で
 cd /usr/src/kernel
-run buildlibc.c          # C ライブラリ（picolibc の 1,012 ファイル）。約 41 秒
-run build.c              # カーネル。約 10 秒 → build/kslim/kernel8.img
+cc -o buildlibc buildlibc.c && ./buildlibc       # C ライブラリ（picolibc の約 1,080 ファイル）。3 コアで約 60 秒
+cc -o build-kernel build.c && ./build-kernel     # カーネル。約 13 秒 → build/kslim/kernel8.img
 ```
 
 起動に使うなら、`/boot/kernel8.img` を控えてから写し、`sync`・`reboot` します。

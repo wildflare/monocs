@@ -1,5 +1,7 @@
 # 6. プログラムを作って動かす
 
+日本語 | [English](../en/manual/06-programs.md)
+
 Monocs の中にはコンパイラ（slimcc-a64）が入っていて、**C のソースをその場でコンパイルして動かします**。Pi 5 は要りません。
 詳しい書き方・使える関数・落とし穴は `docs/programming-guide.md` にあります。この章はその入口です。
 
@@ -164,6 +166,7 @@ Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hel
 | `-lz` | zlib 1.4（圧縮と展開。Linux と同じ） |
 | `-llzma` | XZ Utils 5.8.5 の liblzma（.xz・.lzma の圧縮と展開。`#include <lzma.h>`。Linux と同じ） |
 | `-lzstd` | Zstandard 1.6.0（`#include <zstd.h>`。Linux と同じ） |
+| `-lcurl` | libcurl 8.24.0（HTTPS は mbedTLS。Linux と同じ） |
 | `-levent` | libevent 2.1.12（[第 8 章](08-network.md) の 8.5） |
 | `-lncursesw` | ncurses 6.6（本物。窓・スクロールなど全部。`-lncurses`・`-ltinfo` も同じ）。付けなければ Monocs の小さな curses（stdscr だけ） |
 | `-lqpu` | GPU（QPU）のアセンブラと実行（Zero 2 W のための関数。[第 9 章](09-hardware.md) の 9.7） |
@@ -184,7 +187,7 @@ Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hel
 ## 6.7 Linux のソフトを動かす
 
 Linux 用のソースと Makefile を、変えずにフォルダごと `/root/apps/名前/` に置いて動かせることを目指しています。
-今は次のものが動きます（ソースは実機にだけ置いてあります）。
+今は次のものが動きます（mi・fd・nano は Release のイメージに入っています。ほかは実機にだけ置いてあります）。
 
 | ソフト | 動かし方 | メモ |
 |---|---|---|
