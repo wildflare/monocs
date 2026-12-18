@@ -715,3 +715,22 @@ sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方
 Pi 5 の命令の数（百万、前 → 後、GCC -O2）: blur 206 → 152（122）、crc 384 → 321（294）、primes 1,069 → 863（803）、strops 374 → 354（315）。ほかは同じ。出力はすべて GCC と同じ。make cc-test、verify.sh（すべて一致）、QEMU の shell・linuxapi・pthread・openmp。
 
 実機（appbench.sh -p 4、前のカーネル（94932c9 の後）と新しいカーネルを交互に 2 回ずつ。置き場所 4 通りの最速、百万サイクル）: blur 160 → 117（-27%）、crc 384 → 340（-11%）、primes 4,197 → 4,065（-3%）、list 1,580 → 1,525（-3%）、strhash 4,379 → 4,351（-0.6%）。ほかは同じ（strops・vm は最速が同じで、遅い置き場所が少し速い）。primes は命令が 19% 減ったが、時間の大部分はふるいの本体（メモリの待ち）。実機の compat_dev.sh すべて ok、primes 44ms・primes_mc 494ms。
+
+## 29. カーネルの中のコンパイラを速くする続き（2026-12-18）
+
+ユーザーが「コンパイルを速くする」の道として「出すコードを良くする」を選んだ（docs/slimcc-compile-speed.md の 6）。探し方:
+Pi 5 で、slimcc が作った slimcc（cc の `make slimcc-stage2`）と、GCC で `-O2 -fno-inline -fno-lto` で作った slimcc（関数を
+取り込まないので関数ごとに並べられる）に同じファイルをコンパイルさせ、`perf record -e instructions` の関数ごとの数を比べる。
+codegen.c で slimcc 版 702.7M、GCC（取り込みなし）581.7M、GCC（ふつう、LTO あり）468.2M 命令。差は広く散らばる。
+
+- b71d3cd（入れた）: ビットフィールドの読み出しを ubfx・sbfx（`(x << a) >> b` を ir_fold_bfx で 1 命令に。前は lsl・lsr に
+  加えて先に位置だけ lsr していた）、1 ビットなら tbz・tbnz、x の形のずらしは 63 まで即値（前は 32 未満だけで、量をレジスタに
+  作ってループの外に出していた）。2 世代目の命令の数 parse.c 546.8 → 545.3M、codegen.c 705.1 → 703.5M（-0.25%）。試験
+  gccmatch/bitfield_read.c（まとめたずらしを「ずらした入力」として別の命令が取り込み、内側の lsl を落とす誤りを見つけた）。
+- 試して戻したもの:
+  - ループの戻りの値（h++ など）を、phi を最後に使う命令の後ろへ動かす（戻りの mov をなくす）: 戻る前の mov は 1,427 → 1,421 と
+    ほとんど減らず、命令は 703.5 → 707.0M と増えた。mov の多くは、呼び出しをまたぐ値（x19〜 に置く）など別の理由。
+  - 条件がメモリを読むループも反転する（ir_dup_ok に ND_DEREF・ND_MEMBER）: 703.5 → 711.4M と増えた。`while (v->repl) v = v->repl;`
+    で、本体が条件で読んだばかりの値を読み直す（読み出しの除去が戻りの辺をまたがない）。反転を効かせるには、phi をまたいで
+    読んだ値を覚える（ループの頭で前任ごとに読み出しを phi にする）仕組みが要る。
+- 残る差の例（get_entry_h）: GCC は早く戻る道では退避をしない（shrink-wrapping）。slimcc は入口でいつも全部を退避する。
