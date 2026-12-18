@@ -75,7 +75,7 @@ network={
 - 暗号なしのネットワークは `key_mgmt=NONE` と書きます。日本語の SSID も使えます。
 - このファイルがあれば、**起動して約 10 秒で自動でつながります**（サービス `wifid`）。切れたら 3 秒後につなぎ直し、
   つながらないときは 30 秒ごとにやり直します。
-- アドレスは DHCP でもらいます（今の家のルーターでは 192.168.3.96）。変わることがあるので、ルーターで固定すると楽です。
+- アドレスは DHCP でもらいます（例: 192.168.1.50）。変わることがあるので、ルーターで固定すると楽です。
 
 手で操作するときは `wifi` コマンドです。
 
@@ -110,15 +110,15 @@ passwd -d           # 消す（Wi-Fi からの HTTP・telnet・SSH のパスワ�
 ## 3.6 SSH（ふだん使うつなぎ方）
 
 ```sh
-ssh monocs@192.168.3.96                              # パスワード
-ssh -i ~/.ssh/id_ecdsa_monocs monocs@192.168.3.96    # 鍵
+ssh monocs@192.168.1.50                              # パスワード
+ssh -i ~/.ssh/id_ecdsa_monocs monocs@192.168.1.50    # 鍵
 ```
 
 Pi 5 では `~/.ssh/config` に次のように書いてあるので、`ssh monocs` だけで入れます。
 
 ```
 Host monocs
-    HostName 192.168.3.96
+    HostName 192.168.1.50
     User monocs
     IdentityFile ~/.ssh/id_ecdsa_monocs
 ```
@@ -167,7 +167,7 @@ ssh monocs@192.168.7.2 'mkdir -p /root/.ssh; cat /tmp/key.pub >> /root/.ssh/auth
 
 ```sh
 telnet 192.168.7.2       # USB から（すぐシェル）
-telnet 192.168.3.96      # Wi-Fi から（「Monocs login:」「Password:」と聞かれる）
+telnet 192.168.1.50      # Wi-Fi から（「Monocs login:」「Password:」と聞かれる）
 ```
 
 - 画面の大きさが伝わります（ウィンドウを変えるとアプリにも伝わる）。
@@ -182,7 +182,7 @@ telnet 192.168.3.96      # Wi-Fi から（「Monocs login:」「Password:」と�
 curl http://192.168.7.2/etc/services.txt                    # 読む（フォルダなら一覧の HTML。ブラウザでも見られる）
 curl -T hello.c http://192.168.7.2/root/apps/hello.c        # 書く（PUT。フォルダも作る）
 curl -X DELETE http://192.168.7.2/tmp/old.txt               # 消す
-curl --digest -u monocs http://192.168.3.96/etc/services.txt  # Wi-Fi から（ダイジェスト認証）
+curl --digest -u monocs http://192.168.1.50/etc/services.txt  # Wi-Fi から（ダイジェスト認証）
 ```
 
 特別なパス:

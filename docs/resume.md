@@ -37,16 +37,16 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 
 - Zero 2 W の「USB」端子（内側）を Pi 5 につなぐ（電源もここから。PWR IN は空ける）。UART（GPIO14/15 ⇔ Pi 5 の `/dev/ttyAMA0`、3Mbps）もつないだままにする（起動の表示と、動かなくなったときの復旧に使う）
 - Pi 5 からは: USB シリアル `/dev/serial/by-id/usb-Monocs_Monocs_console-if00`、USB イーサネット `192.168.7.2`（Pi 5 は 192.168.7.1）
-- Wi-Fi: `/etc/wpa_supplicant.conf`（Linux と同じ形）があれば、起動して約 10 秒でつながる。アドレスは DHCP（今の家のルーターでは 192.168.3.96）
+- Wi-Fi: `/etc/wpa_supplicant.conf`（Linux と同じ形）があれば、起動して約 10 秒でつながる。アドレスは DHCP（例: 192.168.1.50）
 - 入り方: `ssh monocs@192.168.7.2`（USB。パスワードなし）、`ssh ユーザー名@Wi-Fi のアドレス`、`telnet`、`picocom -b 3000000 /dev/ttyACM0`
   - Windows からは ssh か、端末ソフトの RLogin（telnet.exe は mi の画面が崩れる）
   - ファイル（2026-11-16 から）: `scp FILE monocs@アドレス:/tmp/`、`sftp monocs@アドレス`、`sshfs monocs@アドレス:/ ~/monocs`（Monocs のファイルを手元の
     エディタで直接編集する。外すのは `fusermount -u ~/monocs`）。WinSCP・FileZilla（SFTP）も使える。鍵は ssh と同じ
-- Pi 5 の `~/.ssh/config`（2026-11-21）に `Host monocs`（HostName 192.168.3.96、User monocs、IdentityFile ~/.ssh/id_ecdsa_monocs）。
-  `ssh monocs`・`scp FILE monocs:/tmp/`・`sftp monocs` だけで入れる。Wi-Fi のアドレスが変わったら HostName を直す
-- **Wi-Fi だけで開発する**（2026-11-16 から。USB・UART の線なしで。電源は PWR IN から）: `export NOS_HOST=192.168.3.96` にすると、
+- Pi 5 の `~/.ssh/config`（2026-11-21）に `Host monocs`（HostName は実機の Wi-Fi のアドレスか monocs.local、User monocs、IdentityFile ~/.ssh/id_ecdsa_monocs）。
+  `ssh monocs`・`scp FILE monocs:/tmp/`・`sftp monocs` だけで入れる。アドレスで書いたときは、Wi-Fi のアドレスが変わったら HostName を直す
+- **Wi-Fi だけで開発する**（2026-11-16 から。USB・UART の線なしで。電源は PWR IN から）: `export NOS_HOST=monocs.local` にすると、
   nos.py は ssh（鍵 `~/.ssh/id_ecdsa_monocs`。Monocs の `/root/.ssh/authorized_keys` に登録済み）で操作する。コマンドは ssh の exec
-  （`ssh -i ~/.ssh/id_ecdsa_monocs monocs@192.168.3.96 'ls /'` と同じ。シェルの 1 行を、プロンプトで待つ間に動かす。打ち込まないので
+  （`ssh -i ~/.ssh/id_ecdsa_monocs monocs@192.168.1.50 'ls /'` と同じ。シェルの 1 行を、プロンプトで待つ間に動かす。打ち込まないので
   使っている最中でもよい）、ファイルはふつうの sftp（約 2〜3MB/s）、kernel・reboot は ssh がまたつながるまで待つ（約 11 秒）。
   - カーネルの入れ替え（2026-11-16 から）: `nos.py kernel` は試しの起動をする（新しいカーネルを /boot/kernel8.trial.img に
     置き、reboot tryboot。ssh が通って tryboot confirm できたら kernel8.img にする。90 秒たっても確認されない・固まったときは、
@@ -71,7 +71,7 @@ python3 tools/uart/nos.py push FILE /path             # ファイルを送る
 python3 tools/uart/nos.py pushdir DIR /path           # フォルダを送る
 python3 tools/uart/nos.py run samples/hello.c         # 送って作って動かす
 python3 tools/uart/nos.py poweroff                    # 書き出して止める（シェルの poweroff。電源を入れ直すまで動かない）
-# Wi-Fi だけ: export NOS_HOST=192.168.3.96（上の 3）。同じ書き方で ssh を使う（打ち込まないので、下の「止まる」もない）
+# Wi-Fi だけ: export NOS_HOST=monocs.local（上の 3）。同じ書き方で ssh を使う（打ち込まないので、下の「止まる」もない）
 #   コンソールでアプリ（top など）が動いていると、終わるまで待つ（2 秒で知らせが出る）。--stop-app を付けると止めてから動かす
 # nos.py は、実機が使われている（アプリが動いている・telnet・ssh でつながっている）と、打ち込まずに止まる。
 # 続けるなら --force（試験のスクリプトは NOS_FORCE=1）。様子は curl http://192.168.7.2/.status

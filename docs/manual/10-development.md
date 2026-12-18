@@ -21,7 +21,7 @@ OS そのものを直して実機で試すときの手順です。作業は Pi 5
 `tools/uart/nos.py` で、Pi 5 から実機を操作します。USB・UART・Wi-Fi のどれでも同じ書き方です。
 
 ```sh
-export NOS_HOST=192.168.3.96          # Wi-Fi のとき（ssh を使う）。なければ USB、それもなければ UART
+export NOS_HOST=monocs.local          # Wi-Fi のとき（ssh を使う）。なければ USB、それもなければ UART
 
 python3 tools/uart/nos.py cmd 'ls /'                   # コマンド（終了の値も返る）
 python3 tools/uart/nos.py push FILE /path              # ファイルを送る

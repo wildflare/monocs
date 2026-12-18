@@ -43,7 +43,7 @@ GCC 版と交互に 2 回ずつ）:
 
 ```sh
 make && make kernel-gcc
-export NOS_HOST=192.168.3.96
+export NOS_HOST=monocs.local
 N="python3 tools/uart/nos.py"
 $N cmd ' perf record -e inst -p 20000 -n 400 cc -c -o /dev/null /usr/src/kernel/cc/codegen.c' > slim.txt
 $N kernel build/kernel8.img; sleep 25
@@ -81,7 +81,7 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 - `git stash` で前のコンパイラと比べた後は、作り直しが漏れることがある（古いコンパイラの結果で「誤り」に見えた）。
   `touch cc/ir.inc` してから `make -C cc slimcc slimcc-monocs`。
 - verify.sh はコンパイラを作り直すので、流している間に cc/ を書き換えない（直しは別のファイルに用意しておく）。
-- 実機は Wi-Fi だけ（NOS_HOST=192.168.3.96）。前のカーネルは build の外（作業用のフォルダ）に写してから比べる。
+- 実機は Wi-Fi だけ（NOS_HOST=monocs.local）。前のカーネルは build の外（作業用のフォルダ）に写してから比べる。
 
 ## 0.1 ターゲットに依存するところ（2026-11-27。別の CPU を足すときの手がかり）
 

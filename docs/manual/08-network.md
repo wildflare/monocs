@@ -7,7 +7,7 @@
 | 口 | Monocs | 相手 | 使い道 |
 |---|---|---|---|
 | USB イーサネット（CDC-ECM、usb0） | 192.168.7.2（固定） | Pi 5 の 192.168.7.1 | 開発（パスワードなし） |
-| 内蔵 Wi-Fi（wlan0） | DHCP（今は 192.168.3.96） | 家の LAN とインターネット | 線なしで使う、外へ出る |
+| 内蔵 Wi-Fi（wlan0） | DHCP（例: 192.168.1.50） | 家の LAN とインターネット | 線なしで使う、外へ出る |
 | ループバック（lo） | 127.0.0.1/8 | Monocs 自身 | 同じ機械の中のプログラムどうし |
 
 - IPv4 だけです（IPv6 はありません）。
@@ -18,8 +18,8 @@
   相手に届くかは `ping HOST`（Linux の iputils と同じ。`-c`・`-i`・`-W`・`-w`・`-s`・`-t`・`-q`。Ctrl-C で止めると数を出す）。
 
 ```sh
-ip -br a                 # lo  UNKNOWN  127.0.0.1/8 / usb0  UP  192.168.7.2/24 / wlan0  UP  192.168.3.96/24
-ip route                 # default via 192.168.3.1 dev wlan0 proto dhcp src 192.168.3.96
+ip -br a                 # lo  UNKNOWN  127.0.0.1/8 / usb0  UP  192.168.7.2/24 / wlan0  UP  192.168.1.50/24
+ip route                 # default via 192.168.1.1 dev wlan0 proto dhcp src 192.168.1.50
 ping -c 3 example.com
 ```
 
