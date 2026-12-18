@@ -1047,7 +1047,15 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
       a = aWof(a);
       d = aWof(d);
     }
-    if (imm_b && in->op == IR_MUL) {
+    if ((in->op == IR_SHR || in->op == IR_SAR) && in->bshift) {
+      // (a << l) >> r（ir_fold_bfx。x の形）
+      int l = in->bshift & 63, r = (int)in->b->imm;
+      bool u = in->op == IR_SHR;
+      if (r >= l)
+        E4(u ? "ubfx" : "sbfx", d, a, aI(r - l), aI(64 - r));
+      else
+        E4(u ? "ubfiz" : "sbfiz", d, a, aI(l - r), aI(64 - l));
+    } else if (imm_b && in->op == IR_MUL) {
       int k, m;
       if (ir_mul_shape(in->b->imm, &k, &m, NULL) > 0) {
         E4("add", d, a, a, aShift("lsl", k));             // a × (2^k + 1)
@@ -1624,7 +1632,8 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     static const char *const bcc[] = {"b.eq", "b.ne", "b.lt", "b.le", "b.gt", "b.ge", "b.lo", "b.ls",
                                       "b.hi", "b.hs", "b.mi", "b.ls", "b.gt", "b.ge", "b.pl"};
     _Static_assert(sizeof(bcc) / sizeof(*bcc) == sizeof(cc_name) / sizeof(*cc_name), "bcc");
-    if (ir_fused[in->a->id] && (in->a->op == IR_CALL || in->a->op == IR_AND)) {
+    if (ir_fused[in->a->id] && (in->a->op == IR_CALL || in->a->op == IR_AND || in->a->op == IR_SHR ||
+                                in->a->op == IR_SAR)) {
       // tbz・tbnz（大きな関数では、出力の前に ir_relax_tbz が届く形に直す）
       AOp r;
       int k;
@@ -1676,6 +1685,9 @@ static void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
 
 // x & 2^k（定数）なら k、ほかは -1
 static int ir_tbz_bit(IrInst *c) {
+  // 1 ビットの取り出し（ir_fold_bfx の (x << l) >> 63）も、0 かどうかだけを見るなら x のビット 63 - l（2026-12-18）
+  if ((c->op == IR_SHR || c->op == IR_SAR) && c->bshift && c->b->imm == 63)
+    return 63 - (c->bshift & 63);
   if (c->op != IR_AND || c->fp || !c->b || c->b->op != IR_CONST || c->a->op == IR_CONST)
     return -1;
   uint64_t m = (uint64_t)c->b->imm;
@@ -1701,7 +1713,8 @@ static bool ir_user_w(IrInst *in) {
 }
 
 static bool ir_foldable_shift(IrInst *user, IrInst *s) {
-  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->uses != 1 || s->bb != user->bb ||
+  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->bshift || s->uses != 1 ||
+      s->bb != user->bb ||
       !s->b || s->b->op != IR_CONST || s->b->imm < 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp)
     return false;
   bool w = ir_user_w(user);
@@ -1712,11 +1725,34 @@ static bool ir_foldable_shift(IrInst *user, IrInst *s) {
   return s->op == IR_SHL || !ir_shift_x_form(s);
 }
 
+// (x << a) >> b（定数。x の形）を ubfx・sbfx・ubfiz・sbfiz の 1 命令に（2026-12-18。ビットフィールドの読み出し
+// ir_bf_extend の形）。SHR・SAR の a を x にして、bshift に a の量を置く（上の 2 ビットは 1 = lsl）
+static bool ir_fold_bfx(IrInst *in) {
+  if ((in->op != IR_SHR && in->op != IR_SAR) || in->fp || !in->b || in->b->op != IR_CONST ||
+      in->b->imm < 0 || in->b->imm >= 64 || !ir_shift_x_form(in))
+    return false;
+  IrInst *s = in->a;
+  if (s->op != IR_SHL || s->fp || s->uses != 1 || s->bb != in->bb || !s->b || s->b->op != IR_CONST ||
+      s->b->imm <= 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp || !ir_shift_x_form(s))
+    return false;
+  in->a = s->a;
+  if (!ir_shift_x_form(in)) {     // 入力の low32 の印で形が変わる（まとめない）
+    in->a = s;
+    return false;
+  }
+  in->bshift = (uint8_t)(1 << 6 | s->b->imm);
+  s->uses = 0;
+  ir_remove(s);
+  return true;
+}
+
 static void ir_fold_shifted(void) {
   ir_count_uses();
   for (int bi = 0; bi < ir_nblocks; bi++)
     for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
       if (in->fp || in->bshift || !in->b)
+        continue;
+      if (ir_fold_bfx(in))
         continue;
       bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
       if (!comm && in->op != IR_SUB)
@@ -1757,7 +1793,8 @@ static void ir_mark_fused(void) {
       ir_fused[c->id] = true;
     if (ir_tbz_bit(c) >= 0 && c->next == br && c->uses == 1) {
       ir_fused[c->id] = true;
-      c->b->uses--;     // 定数を作らない
+      if (c->op == IR_AND)
+        c->b->uses--;     // 定数を作らない（ずらす量の定数は、もう即値として数えてある）
     }
   }
   // cset にする IR_SELECT の定数は作らない

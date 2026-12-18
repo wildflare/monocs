@@ -1238,8 +1238,11 @@ static IrInst *ir_bitfield_load(Node *node, IrInst *addr) {
   ir_emit(ld);
   if (mem->bit_width == sz * 8)
     return ld;
-  IrInst *v = mem->bit_offset ? ir_bin(IR_SHR, ld, ir_const(mem->bit_offset)) : ld;
-  return ir_bf_extend(v, mem->bit_width, sign);
+  // (ld << (64 - 幅 - 位置)) >> (64 - 幅)（2026-12-18。前は先に位置だけ右へずらしていて、3 命令になった。
+  // ir_fold_bfx が 1 命令の ubfx・sbfx にする）
+  int l = 64 - mem->bit_width - mem->bit_offset;
+  IrInst *v = l ? ir_bin(IR_SHL, ld, ir_const(l)) : ld;
+  return ir_bin(sign ? IR_SAR : IR_SHR, v, ir_const(64 - mem->bit_width));
 }
 
 // 書き込み、式の値（書いた値を幅で切り詰めて拡張したもの）を返す

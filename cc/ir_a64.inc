@@ -171,6 +171,8 @@ static bool ir_bitmask_imm(uint64_t v, int width) {
   return false;
 }
 
+static bool ir_shift_x_form(IrInst *s);
+
 static bool ir_imm_operand(IrInst *user, IrInst *v) {
   if (user->op == IR_FCMP && user->b == v && v->op == IR_FCONST && v->imm == 0)
     return true; // fcmp d, #0.0
@@ -187,7 +189,9 @@ static bool ir_imm_operand(IrInst *user, IrInst *v) {
   case IR_SHL:
   case IR_SHR:
   case IR_SAR:
-    return v->imm >= 0 && v->imm < 32;   // lsl・lsr・asr #n（w の形でも使える範囲。2026-11-21）
+    // lsl・lsr・asr #n（2026-11-21）。x の形なら 63 まで（2026-12-18。前は w の形に合わせて 32 未満だけで、ビット
+    // フィールドを読む x << 63 などの量をレジスタに作り、ループの外に出していた）
+    return v->imm >= 0 && v->imm < (ir_shift_x_form(user) ? 64 : 32);
   case IR_AND:
   case IR_OR:
   case IR_XOR:
