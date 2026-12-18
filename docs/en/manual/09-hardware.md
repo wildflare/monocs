@@ -197,7 +197,7 @@ run -lqpu /usr/share/samples/qpu_mandel.c     # Mandelbrot set (compares QPU and
 run -lqpu /usr/share/samples/qpu_vec.c        # computation on a float array
 ```
 
-How to write it: [the GPU guide](../qpu.md) and the top of `/usr/lib/qpu/monocs_qpu.h`. These functions are specific to the Zero 2 W and do not work on other hardware.
+How to write it: [the GPU guide](../qpu.md) (and the top of `/usr/lib/qpu/monocs_qpu.h`, whose comments are in Japanese). These functions are specific to the Zero 2 W and do not work on other hardware.
 
 ## 9.8 Things to watch out for
 

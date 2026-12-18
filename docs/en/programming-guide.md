@@ -6,7 +6,7 @@ This is a guide for people and AIs writing programs that run on Monocs (a simple
 It gathers in one place where Monocs differs from ordinary Linux (its quirks and pitfalls), why, and what to do about it.
 It has been written up since 2026-11-12, and what it describes has been checked on the real board and in QEMU. When the OS changes, this guide is changed too. The detailed history of how things came to be is in `CLAUDE.md` in the repository (Japanese).
 
-This English version is a translation of the Japanese guide, which is the original. When the two differ, the Japanese version is the newer one. The dates in parentheses say when a feature was added or changed.
+This English version is a translation of the Japanese guide, which is the original. When the two differ, the Japanese version is the newer one. The dates in parentheses say when a feature was added or changed. Comments in the source code, including the headers, are in Japanese; this guide describes what you need from them.
 
 ---
 
@@ -773,7 +773,7 @@ void service_stop(void)                    // when stopping (optional)
 | What you want to know | File |
 |---|---|
 | The list of usable functions | `os/api/api.def` |
-| Descriptions of Monocs's own API | `os/api/include/monocs.h` |
+| Descriptions of Monocs's own API | 5.3 of this guide, and `os/api/include/monocs.h` (comments in Japanese) |
 | Samples | `samples/` (hello, primes_mc, libc_mc, tcp_echo, http_get, tui, curses_demo, crash, tutorial/) |
 | Bundled applications (examples of how to write them) | `bin/` (ls, less, grep and others) |
 | Service examples | `services/` (httpd, telnetd, sntp, wifid, sshd) |

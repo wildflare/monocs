@@ -6,7 +6,7 @@ This manual explains how to use Monocs, a simple bare-metal OS for the Raspberry
 It is written for first-time users, and also as a refresher if you come back after a while.
 
 This English version is a translation of the Japanese manual, which is the original. When the two differ, the Japanese version
-is the newer one. The other documents the manual mentions (CLAUDE.md and so on) are in Japanese, except the [tutorial](../tutorial/README.md) the [programming guide](../programming-guide.md) and the [GPU guide](../qpu.md).
+is the newer one. Comments in the source code (including the headers in `/usr/include` and `/usr/lib`) are in Japanese. The other documents the manual mentions (CLAUDE.md and so on) are in Japanese, except the [tutorial](../tutorial/README.md) the [programming guide](../programming-guide.md) and the [GPU guide](../qpu.md).
 
 ## Contents
 

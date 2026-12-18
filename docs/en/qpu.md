@@ -83,7 +83,7 @@ qpu_close();
 
 ## Writing the assembly
 
-One instruction per line. Everything after `#` or `//` is a comment, and `NAME:` is a label. The complete list is at the top of `/usr/lib/qpu/monocs_qpu.h`.
+One instruction per line. Everything after `#` or `//` is a comment, and `NAME:` is a label. The sections below cover what you need; a complete list of the syntax is at the top of `/usr/lib/qpu/monocs_qpu.h` (its comments are in Japanese).
 
 ```
 mov ra0, unif                  # read one uniform
