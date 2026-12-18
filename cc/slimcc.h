@@ -231,6 +231,7 @@ extern TLS bool free_alloc;
 typedef struct {
   const char *key;
   int keylen;
+  uint32_t hash;    // fnv_hash の下位 32 ビット（引くときに memcmp の前に比べる、作り直しで計算し直さない。2026-12-18）
   void *val;
 } HashEntry;
 

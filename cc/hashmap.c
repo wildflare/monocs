@@ -18,6 +18,8 @@ static uint64_t fnv_hash(const char *s, int len) {
   return hash;
 }
 
+static HashEntry *insert_h(HashMap *map, const char *key, int keylen, uint64_t hash);
+
 // Make room for new entries in a given hashmap by removing
 // tombstones and possibly extending the bucket size.
 static void rehash(HashMap *map) {
@@ -42,7 +44,7 @@ static void rehash(HashMap *map) {
   for (int i = 0; i < map->capacity; i++) {
     HashEntry *ent = &map->buckets[i];
     if (ent->key && ent->key != TOMBSTONE)
-      hashmap_put2(&map2, ent->key, ent->keylen, ent->val);
+      insert_h(&map2, ent->key, ent->keylen, ent->hash)->val = ent->val;
   }
 
   assert(map2.used == nkeys);
@@ -77,6 +79,7 @@ static HashEntry *get_entry_h(HashMap *map, const char *key, int keylen, uint64_
 
   uint64_t msk = map->capacity - 1;
   HashEntry *buckets = map->buckets;
+  uint32_t h32 = (uint32_t)hash;
 
   for (;;) {
     HashEntry *ent = &buckets[hash++ & msk];
@@ -86,7 +89,7 @@ static HashEntry *get_entry_h(HashMap *map, const char *key, int keylen, uint64_
       return NULL;
     }
     default:
-      if (ent->keylen == keylen && !memcmp(ent->key, key, keylen))
+      if (ent->hash == h32 && ent->keylen == keylen && !memcmp(ent->key, key, keylen))
         return ent;
     case TOMBSTONE_CASE: {
       break;
@@ -103,9 +106,14 @@ HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
     rehash(map);
   }
 
-  uint64_t hash = fnv_hash(key, keylen);
+  return insert_h(map, key, keylen, fnv_hash(key, keylen));
+}
+
+// 表の大きさは呼ぶ側が用意してある（hash は fnv_hash の値か、その下位 32 ビット）
+static HashEntry *insert_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
   uint64_t msk = map->capacity - 1;
   HashEntry *buckets = map->buckets;
+  uint32_t h32 = (uint32_t)hash;
 
   for (;;) {
     HashEntry *ent = &buckets[hash++ & msk];
@@ -114,10 +122,11 @@ HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
     case 0:
       ent->key = key;
       ent->keylen = keylen;
+      ent->hash = h32;
       map->used++;
       return ent;
     default:
-      if (ent->keylen == keylen && !memcmp(ent->key, key, keylen))
+      if (ent->hash == h32 && ent->keylen == keylen && !memcmp(ent->key, key, keylen))
         return ent;
     case TOMBSTONE_CASE: {
       break;
