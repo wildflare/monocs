@@ -338,22 +338,21 @@ Token *skip_tk(Token *tok, TokenKind kind) {
 
 static Token *new_token(TokenKind kind, const char *start, const char *end) {
   Token *tok;
-  if ((tok = tok_freelist)) {
+  if ((tok = tok_freelist))
     tok_freelist = tok->next;
-    memset(tok, 0, sizeof(Token));
-  } else {
-    tok = calloc(1, sizeof(Token));
-  }
-  tok->kind = kind;
-  tok->loc = start;
-  tok->len = end - start;
-  tok->file = current_file;
-
-  tok->at_bol = at_bol;
-  tok->has_space = has_space;
+  else
+    tok = malloc(sizeof(Token));
+  // 0 にしてから書く代わりに、まとめて書く（memset・calloc を呼ばない。2026-12-18）
+  *tok = (Token){
+    .kind = kind,
+    .loc = start,
+    .len = end - start,
+    .file = current_file,
+    .at_bol = at_bol,
+    .has_space = has_space,
+    .alloc_next = last_alloc_tok,
+  };
   at_bol = has_space = false;
-
-  tok->alloc_next = last_alloc_tok;
   last_alloc_tok = tok;
   return tok;
 }
@@ -1209,6 +1208,9 @@ static void add_line_numbers(Token *tok, File *file, SlashDelta *dlt) {
   int idx = 0;
   for (; tok; tok = tok->next) {
     const char *loc = tok->loc;
+    // 前の字句との間に空白がなければ、間は前の字句そのもの（字句は改行を含まない）なので数えない（2026-12-18）
+    if (!tok->at_bol && !tok->has_space && p <= loc)
+      p = loc;
     for (; p < loc; p++)
       n += *p == '\n';
     while (delta_pos && delta_pos <= loc) {

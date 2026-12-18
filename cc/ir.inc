@@ -5476,24 +5476,46 @@ static void ir_dfs_order(IrBlock *bb, bool *seen) {
 }
 
 // 値が使われる・定義される場所を、ブロックの集合 use と def に記録する
-static void ir_block_use_def(IrBlock *bb, uint64_t *use, uint64_t *def) {
+// 集合に初めて入れた値の番号を並べる（ir_liveness が、使った所だけ集合を 0 に戻す。2026-12-18。前はブロックごとに
+// 値の数の幅の集合を 0 にしてから全部の語をたどっていて、ブロックの数 × 値の数だった）
+typedef struct {
+  uint64_t *set;
+  int *ids;
+  int n;
+} IrBitList;
+
+static void ir_bitlist_add(IrBitList *l, int i) {
+  uint64_t bit = 1ULL << (i % 64);
+  if (!(l->set[i / 64] & bit)) {
+    l->set[i / 64] |= bit;
+    l->ids[l->n++] = i;
+  }
+}
+
+static void ir_bitlist_clear(IrBitList *l) {
+  for (int k = 0; k < l->n; k++)
+    l->set[l->ids[k] / 64] = 0;
+  l->n = 0;
+}
+
+static void ir_block_use_def(IrBlock *bb, IrBitList *use, IrBitList *def) {
   for (IrInst *in = bb->first; in; in = in->next) {
     IrInst *ops[3] = {in->a, in->op == IR_COPY ? NULL : in->b, NULL};
     for (int i = 0; i < 2; i++) {
       IrInst *v = ops[i];
-      if (ir_needs_reg(v) && !ir_get_bit(def, v->id))
-        ir_set_bit(use, v->id);
+      if (ir_needs_reg(v) && !ir_get_bit(def->set, v->id))
+        ir_bitlist_add(use, v->id);
     }
-    if (in->c && ir_needs_reg(in->c) && !ir_get_bit(def, in->c->id))
-      ir_set_bit(use, in->c->id);
+    if (in->c && ir_needs_reg(in->c) && !ir_get_bit(def->set, in->c->id))
+      ir_bitlist_add(use, in->c->id);
     if (in->op != IR_PHI)
       for (int i = 0; i < in->nargs; i++)
-        if (ir_needs_reg(in->args[i]) && !ir_get_bit(def, in->args[i]->id))
-          ir_set_bit(use, in->args[i]->id);
+        if (ir_needs_reg(in->args[i]) && !ir_get_bit(def->set, in->args[i]->id))
+          ir_bitlist_add(use, in->args[i]->id);
     if (in->op == IR_COPY && in->b)
-      ir_set_bit(def, in->b->id);
+      ir_bitlist_add(def, in->b->id);
     else if (ir_defines(in))
-      ir_set_bit(def, in->id);
+      ir_bitlist_add(def, in->id);
   }
 }
 
@@ -5513,16 +5535,16 @@ TLS static int ir_nlive;
 
 static void ir_liveness(void) {
   int words = IR_SET_WORDS(ir_nvals);
-  uint64_t *u = ir_alloc(8 * words), *d = ir_alloc(8 * words);
+  IrBitList u = {ir_alloc(8 * words), ir_alloc_nz(sizeof(int) * (ir_nvals + 1)), 0};
+  IrBitList d = {ir_alloc(8 * words), ir_alloc_nz(sizeof(int) * (ir_nvals + 1)), 0};
   int *map = ir_alloc(sizeof(int) * (ir_nvals + 1));
   // 1 回目: use に入る値を選ぶ
   for (int i = 0; i < ir_norder; i++) {
-    memset(u, 0, 8 * words);
-    memset(d, 0, 8 * words);
-    ir_block_use_def(ir_order[i], u, d);
-    for (int w = 0; w < words; w++)
-      for (uint64_t m = u[w]; m; m &= m - 1)
-        map[w * 64 + ir_ctz(m)] = 1;
+    ir_block_use_def(ir_order[i], &u, &d);
+    for (int k = 0; k < u.n; k++)
+      map[u.ids[k]] = 1;
+    ir_bitlist_clear(&u);
+    ir_bitlist_clear(&d);
   }
   ir_live_ids = ir_alloc(sizeof(int) * (ir_nvals + 1));
   ir_nlive = 0;
@@ -5538,18 +5560,16 @@ static void ir_liveness(void) {
     def[bb->id] = ir_alloc(8 * cw);
     bb->live_in = ir_alloc(8 * cw);
     bb->live_out = ir_alloc(8 * cw);
-    memset(u, 0, 8 * words);
-    memset(d, 0, 8 * words);
-    ir_block_use_def(bb, u, d);
-    for (int w = 0; w < words; w++) {
-      for (uint64_t m = u[w]; m; m &= m - 1)
-        ir_set_bit(use[bb->id], map[w * 64 + ir_ctz(m)]);
-      for (uint64_t m = d[w]; m; m &= m - 1) {
-        int c = map[w * 64 + ir_ctz(m)];
-        if (c >= 0)
-          ir_set_bit(def[bb->id], c);
-      }
+    ir_block_use_def(bb, &u, &d);
+    for (int k = 0; k < u.n; k++)
+      ir_set_bit(use[bb->id], map[u.ids[k]]);
+    for (int k = 0; k < d.n; k++) {
+      int c = map[d.ids[k]];
+      if (c >= 0)
+        ir_set_bit(def[bb->id], c);
     }
+    ir_bitlist_clear(&u);
+    ir_bitlist_clear(&d);
   }
   for (bool changed = true; changed;) {
     changed = false;

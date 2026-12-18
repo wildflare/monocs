@@ -2138,7 +2138,9 @@ static Token *preprocess3(Token *tok) {
 
   while (tok->kind != TK_EOF) {
     Token *start = tok;
-    if (equal(tok, "__attribute__") || equal(tok, "__attribute")) {
+    // 字句ごとに比べるので、識別子で長さが合うときだけ（2026-12-18）
+    if (tok->kind == TK_IDENT && (tok->len == 13 || tok->len == 11) &&
+        (equal(tok, "__attribute__") || equal(tok, "__attribute"))) {
       tok = skip_tk(tok->next, TK_LPAREN);
       tok = skip_tk(tok, TK_LPAREN);
       Token *list = split_paren(&tok, tok);
