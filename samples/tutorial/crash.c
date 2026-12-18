@@ -1,4 +1,4 @@
-// 2 章: 落ちたときに（run -g crash.c で変数も見る）
+// Chapter 2: when it crashes (run -g crash.c to see variables too)
 #include <stdio.h>
 #include <string.h>
 
@@ -24,6 +24,6 @@ int main(void)
     for (int i = 0; i < 3; i++)
         if (strcmp(shop[i].name, "cheese") == 0)
             found = &shop[i];
-    printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+    printf("cheese costs %d\n", found->price);   // found is NULL if not found
     return 0;
 }

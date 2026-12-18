@@ -1,4 +1,4 @@
-// 2 章: 終わらないプログラムを Ctrl-C で止める
+// Chapter 2: stopping a program that never ends with Ctrl-C
 #include <stdio.h>
 
 static unsigned long step(unsigned long x)
@@ -9,7 +9,7 @@ static unsigned long step(unsigned long x)
 int main(void)
 {
     unsigned long x = 1, n = 0;
-    for (;;) {               // 終わらない
+    for (;;) {               // never ends
         x = step(x);
         n++;
     }

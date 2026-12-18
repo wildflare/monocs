@@ -1,4 +1,4 @@
-// 1 章: はじめての C（run hello.c）
+// Chapter 1: your first C (run hello.c)
 #include <stdio.h>
 
 int main(void)

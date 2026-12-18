@@ -26,10 +26,8 @@ total = 550
 
 *** program stopped by exception
   at main+0x164 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
-
-(The comment at the end of the line is shown as written in the sample file, in Japanese: "found is NULL if it is not found".)
 
 - `at main+0x164 (crash.c:27)` means "it stopped in the function `main`, at line 27 of `crash.c`".
 - That line is shown below it.
@@ -47,7 +45,7 @@ total = 550
 
 *** program stopped by exception
   at main+0x208 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```
@@ -125,7 +123,7 @@ total = 550
 
 Program received an exception (SIGSEGV).
 main at crash.c:27
-27	    printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+27	    printf("cheese costs %d\n", found->price);   // found is NULL if not found
 The program cannot continue; 'quit' or 'continue' ends it.
 (mdb) p found
 $3 = 0x0
@@ -133,7 +131,7 @@ $3 = 0x0
 
 *** program stopped by exception
   at main+0x208 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```

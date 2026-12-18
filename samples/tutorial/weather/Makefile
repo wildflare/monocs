@@ -1,4 +1,4 @@
-# 10・11 章: センサーの値をブラウザで見せる（Linux の make と同じ書き方）
+# Chapters 10 and 11: showing sensor readings in a browser (written the same way as for Linux's make)
 CFLAGS = -std=gnu17 -O2 -Wall
 LDLIBS = -li2c -lm
 

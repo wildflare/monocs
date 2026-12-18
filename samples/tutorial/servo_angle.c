@@ -1,13 +1,13 @@
-// 5 章: サーボを角度で動かす（run -lpwm servo_angle.c [角度...]）
-// つなぎ方（SG90）: 茶 → GND（6 番）、赤 → 5V（2 番）、橙 → GPIO18（12 番）
+// Chapter 5: moving a servo by angle (run -lpwm servo_angle.c [angle...])
+// Wiring (SG90): brown → GND (pin 6), red → 5V (pin 2), orange → GPIO18 (pin 12)
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <monocs_pwm.h>
 
-#define SERVO_PIN "GPIO18"   // PWM を出せるピン
+#define SERVO_PIN "GPIO18"   // a pin that can output PWM
 
-// 角度（0〜180 度）→ パルスの幅（SG90 はおよそ 500µs で 0 度、2400µs で 180 度。個体で少し違う）
+// angle (0–180 degrees) → pulse width (an SG90 is about 500 µs at 0 and 2400 µs at 180; varies slightly per unit)
 static int pulse_of(int deg)
 {
     return 500 + (2400 - 500) * deg / 180;
@@ -31,8 +31,8 @@ int main(int argc, char **argv)
         printf("%3d degrees (%d us)\n", deg, pulse_of(deg));
         pwm_servo_us(servo, pulse_of(deg));
         struct timespec t = {1, 0};
-        nanosleep(&t, NULL);     // 動き終わるまで待つ
+        nanosleep(&t, NULL);     // wait until it has moved
     }
-    pwm_close(servo);            // パルスを止める（サーボは力を抜く）
+    pwm_close(servo);            // stop the pulses (the servo goes limp)
     return 0;
 }

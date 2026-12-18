@@ -1,5 +1,5 @@
-// 5 章: 決まった周期で動かす（run period.c）
-// 1ms ごとに仕事をする（1000 回 = 1 秒のはず）を、2 つの書き方で比べる
+// Chapter 5: running on a fixed period (run period.c)
+// Compare two ways of doing work every 1 ms (1000 times should take 1 s)
 #include <stdio.h>
 #include <time.h>
 
@@ -13,7 +13,7 @@ static long long now_ns(void)
     return t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
-// 仕事のつもり（0.2ms ほど計算する）
+// pretend work (compute for about 0.2 ms)
 static volatile unsigned sink;
 static void work(void)
 {
@@ -33,7 +33,7 @@ static void add_ns(struct timespec *t, long ns)
 
 int main(void)
 {
-    // 1. 仕事のたびに 1ms 眠る: 仕事の時間の分だけ遅れていく
+    // 1. sleep 1 ms after each piece of work: falls behind by the time of the work
     long long start = now_ns();
     for (int i = 0; i < COUNT; i++) {
         work();
@@ -42,7 +42,7 @@ int main(void)
     }
     printf("sleep 1ms each time : %4lld ms for %d periods\n", (now_ns() - start) / 1000000, COUNT);
 
-    // 2. 次に起きる時刻を決めて、その時刻まで眠る: 遅れがたまらない
+    // 2. decide the next wake-up time and sleep until it: delays do not build up
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     start = now_ns();
@@ -50,7 +50,7 @@ int main(void)
     for (int i = 0; i < COUNT; i++) {
         add_ns(&next, PERIOD_NS);
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-        long long late = now_ns() - (next.tv_sec * 1000000000LL + next.tv_nsec);   // 決めた時刻からの遅れ
+        long long late = now_ns() - (next.tv_sec * 1000000000LL + next.tv_nsec);   // delay from the scheduled time
         if (late > worst)
             worst = late;
         work();

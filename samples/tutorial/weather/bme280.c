@@ -1,4 +1,4 @@
-// BME280 を I2C で読む。式は Bosch の BME280 のデータシート（BST-BME280-DS002）の 4.2.3 と 8.1
+// Reads a BME280 over I2C. The formulas are from 4.2.3 and 8.1 of Bosch's BME280 datasheet (BST-BME280-DS002)
 #include <errno.h>
 #include <stdint.h>
 #include <time.h>
@@ -7,7 +7,7 @@
 
 static i2c_device *dev;
 
-// 補正の値（チップごとに工場で書き込まれている）
+// calibration values (written into each chip at the factory)
 static struct {
     uint16_t t1;
     int16_t t2, t3;
@@ -23,7 +23,7 @@ static int read_calibration(i2c_device *s)
     uint8_t a[26], b[7];
     if (i2c_device_read_regs(s, 0x88, a, 26) < 0 || i2c_device_read_regs(s, 0xE1, b, 7) < 0)
         return -1;
-#define U16(p) (uint16_t)((p)[0] | (p)[1] << 8)      // 下位のバイトが先
+#define U16(p) (uint16_t)((p)[0] | (p)[1] << 8)      // low byte first
     cal.t1 = U16(a + 0);
     cal.t2 = (int16_t)U16(a + 2);
     cal.t3 = (int16_t)U16(a + 4);
@@ -34,13 +34,13 @@ static int read_calibration(i2c_device *s)
     cal.h1 = a[25];
     cal.h2 = (int16_t)U16(b + 0);
     cal.h3 = b[2];
-    cal.h4 = (int16_t)(b[3] << 4 | (b[4] & 0x0F));   // 12 ビット
+    cal.h4 = (int16_t)(b[3] << 4 | (b[4] & 0x0F));   // 12 bits
     cal.h5 = (int16_t)(b[5] << 4 | b[4] >> 4);
     cal.h6 = (int8_t)b[6];
     return 0;
 }
 
-// 生の値（adc_*）から、温度（℃）・気圧（hPa）・湿度（%）を計算する
+// compute temperature (°C), pressure (hPa) and humidity (%) from the raw values (adc_*)
 static void compensate(int32_t adc_t, int32_t adc_p, int32_t adc_h, double *temp, double *press, double *hum)
 {
     double v1 = (adc_t / 16384.0 - cal.t1 / 1024.0) * cal.t2;
@@ -80,7 +80,7 @@ int bme280_open(const char *bus, int addr)
     int id = i2c_device_read_reg(dev, 0xD0);
     if (id != 0x60 || read_calibration(dev) < 0) {
         if (id >= 0 && id != 0x60)
-            errno = ENODEV;      // 答えたが BME280 ではない
+            errno = ENODEV;      // it answered, but it is not a BME280
         i2c_device_close(dev);
         dev = NULL;
         return -1;
@@ -94,8 +94,8 @@ int bme280_read(double *temp, double *hum, double *press)
         errno = EBADF;
         return -1;
     }
-    i2c_device_write_reg(dev, 0xF2, 0x01);     // 湿度 x1
-    i2c_device_write_reg(dev, 0xF4, 0x25);     // 温度 x1、気圧 x1、forced（1 回だけ測る）
+    i2c_device_write_reg(dev, 0xF2, 0x01);     // humidity x1
+    i2c_device_write_reg(dev, 0xF4, 0x25);     // temperature x1, pressure x1, forced (measure once)
     struct timespec t = {0, 10000000};
     nanosleep(&t, NULL);
     uint8_t d[8];

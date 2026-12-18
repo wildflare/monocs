@@ -1,13 +1,13 @@
-// 5 章: 1kHz の矩形波をソフトウェアで出す（run -lgpio square.c）
-// 0.5ms ごとに GPIO17 を切り替える（LED は速すぎて点滅が見えず、半分の明るさに見える）。
-// 切り替えはスレッド（ほかのコア）で動かし、決めた時刻からどれだけ遅れたかを測る
+// Chapter 5: a 1 kHz square wave in software (run -lgpio square.c)
+// Toggles GPIO17 every 0.5 ms (too fast to see the LED blink; it looks half as bright).
+// The toggling runs in a thread (on another core) and measures how late it is relative to the scheduled times
 #include <pthread.h>
 #include <stdio.h>
 #include <time.h>
 #include <monocs_gpio.h>
 
 #define LED_PIN "GPIO17"
-#define HALF_NS 500000L      // 半周期 0.5ms（1 周期 1ms = 1kHz）
+#define HALF_NS 500000L      // half period 0.5 ms (period 1 ms = 1 kHz)
 #define SECONDS 5
 
 static gpio_line *led;

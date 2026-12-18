@@ -26,7 +26,7 @@ total = 550
 
 *** program stopped by exception
   at main+0x164 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
 
 - `at main+0x164 (crash.c:27)` は「関数 `main` の中、`crash.c` の 27 行目で止まった」です。
@@ -45,7 +45,7 @@ total = 550
 
 *** program stopped by exception
   at main+0x208 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```
@@ -123,7 +123,7 @@ total = 550
 
 Program received an exception (SIGSEGV).
 main at crash.c:27
-27	    printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+27	    printf("cheese costs %d\n", found->price);   // found is NULL if not found
 The program cannot continue; 'quit' or 'continue' ends it.
 (mdb) p found
 $3 = 0x0
@@ -131,7 +131,7 @@ $3 = 0x0
 
 *** program stopped by exception
   at main+0x208 (crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // 見つからないと found は NULL
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```

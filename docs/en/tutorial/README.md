@@ -6,7 +6,7 @@ A hands-on tutorial that starts with writing and running C programs on Monocs, g
 
 - Who it is for: people who can write a little C (who know `printf`, `for`, functions and pointers). You do not need to know Monocs or electronics on the Raspberry Pi.
 - Each chapter takes about 15–30 minutes, and in each one you build and run one thing.
-- The sample sources are in `/usr/share/samples/tutorial/` on the SD card (`samples/tutorial/` in the repository). Their comments and a few messages are in Japanese; the listings in this English tutorial have English comments.
+- The sample sources are in `/usr/share/samples/tutorial/` on the SD card (`samples/tutorial/` in the repository). Their comments are in English.
 - The details are in the [reference manual](../manual/README.md). Programming quirks and pitfalls are in the [programming guide](../programming-guide.md).
 
 This English version is a translation of the Japanese tutorial, which is the original. When the two differ, the Japanese version is the newer one.

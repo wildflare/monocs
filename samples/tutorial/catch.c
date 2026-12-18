@@ -1,28 +1,28 @@
-// 9 章: 落ちてくる星を受けるゲーム（run -lncursesw catch.c）
-// ← → で動く。* を受けると 1 点、X に当たると 1 つ減る（3 つ減ったら終わり）。q で終わる
+// Chapter 9: a game of catching falling stars (run -lncursesw catch.c)
+// Move with ← →. Catching * scores 1, hitting X loses a life (the game ends after 3). q quits
 #include <curses.h>
 #include <locale.h>
 #include <stdlib.h>
 #include <time.h>
 
 #define MAX_DROPS 32
-#define TICK_MS 50               // 1 コマの長さ
+#define TICK_MS 50               // length of one frame
 
 struct drop {
     int x, y;
-    int bad;                     // 1 なら X（よけるもの）
+    int bad;                     // 1 for X (something to avoid)
     int alive;
 };
 
 int main(void)
 {
-    setlocale(LC_ALL, "");    // ncurses が UTF-8 で出すように（Linux と同じ）
+    setlocale(LC_ALL, "");    // so ncurses outputs UTF-8 (the same as Linux)
     initscr();
-    cbreak();                    // キーを 1 つずつ（Enter を待たない）
-    noecho();                    // 打ったキーを表示しない
-    keypad(stdscr, TRUE);        // 矢印キーを KEY_LEFT などで受け取る
-    curs_set(0);                 // カーソルを隠す
-    timeout(TICK_MS);            // getch はキーを TICK_MS ミリ秒まで待つ（なければ ERR）
+    cbreak();                    // keys one at a time (do not wait for Enter)
+    noecho();                    // do not show typed keys
+    keypad(stdscr, TRUE);        // receive arrow keys as KEY_LEFT and so on
+    curs_set(0);                 // hide the cursor
+    timeout(TICK_MS);            // getch waits up to TICK_MS ms for a key (ERR if none)
     if (has_colors()) {
         start_color();
         use_default_colors();
@@ -46,20 +46,20 @@ int main(void)
         if (key == KEY_RIGHT && px < cols - 2)
             px++;
 
-        if (frame % 6 == 0) {                         // ときどき新しく落とす
+        if (frame % 6 == 0) {                         // drop a new one now and then
             for (int i = 0; i < MAX_DROPS; i++)
                 if (!drops[i].alive) {
                     drops[i] = (struct drop){1 + rand() % (cols - 2), 1, rand() % 4 == 0, 1};
                     break;
                 }
         }
-        if (frame % 3 == 0) {                         // 3 コマに 1 回、1 段落ちる
+        if (frame % 3 == 0) {                         // fall one row every 3 frames
             for (int i = 0; i < MAX_DROPS; i++) {
                 struct drop *d = &drops[i];
                 if (!d->alive)
                     continue;
                 d->y++;
-                if (d->y == rows - 1 && abs(d->x - px) <= 1) {   // 受けた（幅 3）
+                if (d->y == rows - 1 && abs(d->x - px) <= 1) {   // caught (3 wide)
                     if (d->bad)
                         lives--;
                     else
@@ -71,7 +71,7 @@ int main(void)
             }
         }
 
-        erase();                                      // 描き直す（送るのは前と違うところだけ）
+        erase();                                      // redraw (only the differences are sent)
         mvprintw(0, 0, "score %d  lives %d  (left/right to move, q to quit)", score, lives);
         for (int i = 0; i < MAX_DROPS; i++)
             if (drops[i].alive) {

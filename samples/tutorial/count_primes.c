@@ -1,14 +1,14 @@
-// 7 章: 素数を数える（1 コア、pthread、OpenMP）
-//   run count_primes.c               1 コアで
-//   run count_primes.c threads       pthread で、使えるコアに分けて
-//   run -fopenmp count_primes.c omp  OpenMP で
+// Chapter 7: counting primes (1 core, pthreads, OpenMP)
+//   run count_primes.c               on 1 core
+//   run count_primes.c threads       with pthreads, split across the available cores
+//   run -fopenmp count_primes.c omp  with OpenMP
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
-#define N 3000000              // 2 から N までの素数を数える
+#define N 3000000              // count the primes from 2 to N
 
 static int is_prime(int n)
 {
@@ -20,7 +20,7 @@ static int is_prime(int n)
     return 1;
 }
 
-// 1 コア
+// 1 core
 static long count_simple(void)
 {
     long count = 0;
@@ -29,7 +29,7 @@ static long count_simple(void)
     return count;
 }
 
-// pthread: スレッドごとに数を飛び飛びに受け持つ（start, start + step, ...）
+// pthreads: each thread takes every step-th number (start, start + step, ...)
 struct job {
     int start, step;
     long count;
@@ -45,25 +45,25 @@ static void *worker(void *arg)
 
 static long count_threads(int *used)
 {
-    int cores = (int)sysconf(_SC_NPROCESSORS_ONLN);   // このプログラムが使えるコアの数
+    int cores = (int)sysconf(_SC_NPROCESSORS_ONLN);   // the number of cores this program can use
     if (cores > 8)
         cores = 8;
     pthread_t t[8];
     struct job jobs[8];
     int made = 0;
-    for (int i = 1; i < cores; i++) {                  // main のほかに cores - 1 本
+    for (int i = 1; i < cores; i++) {                  // cores - 1 threads besides main
         jobs[i] = (struct job){2 + i, cores, 0};
         if (pthread_create(&t[i], NULL, worker, &jobs[i]) != 0)
             break;
         made++;
     }
-    int step = made + 1;                               // 作れた数で受け持ちを決め直す
+    int step = made + 1;                               // redo the shares by the number actually created
     if (step != cores) {
-        printf("only %d threads were made\n", made);  // （ふつうは起きない）
+        printf("only %d threads were made\n", made);  // (does not normally happen)
         return -1;
     }
     jobs[0] = (struct job){2, step, 0};
-    worker(&jobs[0]);                                  // main も働く
+    worker(&jobs[0]);                                  // main works too
     long count = jobs[0].count;
     for (int i = 1; i < step; i++) {
         pthread_join(t[i], NULL);
@@ -73,7 +73,7 @@ static long count_threads(int *used)
     return count;
 }
 
-// OpenMP: for に印を付けるだけ。分け方と足し合わせはコンパイラとライブラリがする
+// OpenMP: just mark the for; the compiler and library do the splitting and the summing
 static long count_omp(void)
 {
     long count = 0;

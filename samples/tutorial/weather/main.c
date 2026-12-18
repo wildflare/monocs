@@ -1,8 +1,8 @@
-// 10 章: センサーの値をブラウザで見る小さな HTTP サーバー
-//   run weather              BME280 の値を http://(Monocs のアドレス):8080/ で見せる
-//   run weather --demo       センサーなしで、作った値で
-//   svc start weather [--demo]  サービスとして裏で（コア 3 で）動かす（11 章）
-// ページは 5 秒ごとに自分で読み直す。/data は同じ値を JSON で返す
+// Chapter 10: a small HTTP server for viewing sensor readings in a browser
+//   run weather              show BME280 readings at http://(Monocs's address):8080/
+//   run weather --demo       without a sensor, with made-up values
+//   svc start weather [--demo]  run in the background as a service (on core 3) (chapter 11)
+// The page reloads itself every 5 s. /data returns the same values as JSON
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <math.h>
@@ -24,7 +24,7 @@ static int demo;
 
 static int measure(double *t, double *h, double *p)
 {
-    if (demo) {                                    // それらしい値を作る（ゆっくり変わる）
+    if (demo) {                                    // make plausible values (changing slowly)
         double s = (double)time(NULL) / 60.0;
         *t = 22.0 + 2.0 * sin(s);
         *h = 45.0 + 5.0 * cos(s / 2);
@@ -47,7 +47,7 @@ static void reply(int c, const char *type, const char *body)
 static void handle(int c)
 {
     char req[1024];
-    int n = read(c, req, sizeof req - 1);          // 要求の頭の行だけ見る（"GET /path HTTP/1.1"）
+    int n = read(c, req, sizeof req - 1);          // look only at the first line of the request ("GET /path HTTP/1.1")
     if (n <= 0)
         return;
     req[n] = 0;
@@ -82,7 +82,7 @@ static void handle(int c)
     reply(c, "text/html; charset=utf-8", body);
 }
 
-// センサーを開き、ポート 8080 で待ち受ける。待ち受けのソケットか -1
+// open the sensor and listen on port 8080; returns the listening socket or -1
 static int open_server(int argc, char **argv)
 {
     demo = argc > 1 && strcmp(argv[1], "--demo") == 0;
@@ -111,7 +111,7 @@ int main(int argc, char **argv)
     for (;;) {
         struct sockaddr_in from;
         socklen_t fl = sizeof from;
-        int c = accept(s, (struct sockaddr *)&from, &fl);   // つないでくるまで待つ
+        int c = accept(s, (struct sockaddr *)&from, &fl);   // wait for a connection
         if (c < 0)
             continue;
         char ip[INET_ADDRSTRLEN];
@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     }
 }
 
-// ---- サービスとして動かすとき（11 章。svc start weather）。main は使わず、この 3 つが呼ばれる ----
+// ---- when running as a service (chapter 11; svc start weather): main is not used, these three are called ----
 static int server = -1;
 
 int service_start(int argc, char **argv)
@@ -130,20 +130,20 @@ int service_start(int argc, char **argv)
     server = open_server(argc, argv);
     if (server < 0)
         return 1;
-    fcntl(server, F_SETFL, O_NONBLOCK);        // accept で待たない（ほかのサービスを止めないため）
+    fcntl(server, F_SETFL, O_NONBLOCK);        // do not wait in accept (so the other services are not held up)
     return 0;
 }
 
 int service_poll(void)
 {
-    int c = accept(server, NULL, NULL);        // つないできていなければ、すぐ -1
+    int c = accept(server, NULL, NULL);        // -1 at once if nobody is connecting
     if (c < 0)
-        return 0;                              // 仕事はなかった
-    struct timeval limit = {1, 0};             // 要求が 1 秒届かなければあきらめる
+        return 0;                              // there was no work
+    struct timeval limit = {1, 0};             // give up if no request arrives within 1 s
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
     handle(c);
     close(c);
-    return 1;                                  // 仕事をした
+    return 1;                                  // did some work
 }
 
 void service_stop(void)

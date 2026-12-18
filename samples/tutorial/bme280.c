@@ -1,16 +1,16 @@
-// 6 章: BME280 で温度・湿度・気圧を読む（run -li2c bme280.c [回数]）
-// つなぎ方: VCC(VIN) → 1 番（3.3V）、GND → 9 番（GND）、SDA → 3 番（GPIO2）、SCL → 5 番（GPIO3）
-// 計算の式は Bosch の BME280 のデータシート（BST-BME280-DS002）の 4.2.3 と 8.1（浮動小数点の版）
+// Chapter 6: reading temperature, humidity and pressure from a BME280 (run -li2c bme280.c [count])
+// Wiring: VCC(VIN) → pin 1 (3.3V), GND → pin 9 (GND), SDA → pin 3 (GPIO2), SCL → pin 5 (GPIO3)
+// The formulas are from 4.2.3 and 8.1 (floating-point version) of Bosch's BME280 datasheet (BST-BME280-DS002)
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <monocs_i2c.h>
 
-#define BME280_BUS NULL      // その基板のふつうの I2C のバス（Zero 2 W では "i2c-1"）
-#define BME280_ADDR 0x76     // SDO を 3.3V につないだモジュールは 0x77
+#define BME280_BUS NULL      // the board's usual I2C bus ("i2c-1" on the Zero 2 W)
+#define BME280_ADDR 0x76     // 0x77 for modules with SDO connected to 3.3V
 
-// 補正の値（チップごとに工場で書き込まれている）
+// calibration values (written into each chip at the factory)
 static struct {
     uint16_t t1;
     int16_t t2, t3;
@@ -26,7 +26,7 @@ static int read_calibration(i2c_device *s)
     uint8_t a[26], b[7];
     if (i2c_device_read_regs(s, 0x88, a, 26) < 0 || i2c_device_read_regs(s, 0xE1, b, 7) < 0)
         return -1;
-#define U16(p) (uint16_t)((p)[0] | (p)[1] << 8)      // 下位のバイトが先
+#define U16(p) (uint16_t)((p)[0] | (p)[1] << 8)      // low byte first
     cal.t1 = U16(a + 0);
     cal.t2 = (int16_t)U16(a + 2);
     cal.t3 = (int16_t)U16(a + 4);
@@ -37,13 +37,13 @@ static int read_calibration(i2c_device *s)
     cal.h1 = a[25];
     cal.h2 = (int16_t)U16(b + 0);
     cal.h3 = b[2];
-    cal.h4 = (int16_t)(b[3] << 4 | (b[4] & 0x0F));   // 12 ビット
+    cal.h4 = (int16_t)(b[3] << 4 | (b[4] & 0x0F));   // 12 bits
     cal.h5 = (int16_t)(b[5] << 4 | b[4] >> 4);
     cal.h6 = (int8_t)b[6];
     return 0;
 }
 
-// 生の値（adc_*）から、温度（℃）・気圧（hPa）・湿度（%）を計算する
+// compute temperature (°C), pressure (hPa) and humidity (%) from the raw values (adc_*)
 static void compensate(int32_t adc_t, int32_t adc_p, int32_t adc_h, double *temp, double *press, double *hum)
 {
     double v1 = (adc_t / 16384.0 - cal.t1 / 1024.0) * cal.t2;
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
         perror("i2c_device_open");
         return 1;
     }
-    int id = i2c_device_read_reg(s, 0xD0);       // チップの番号（BME280 は 0x60）
+    int id = i2c_device_read_reg(s, 0xD0);       // chip ID (0x60 for the BME280)
     if (id < 0) {
         perror("no answer from 0x76 (check the wiring, or try 0x77)");
         return 1;
@@ -97,10 +97,10 @@ int main(int argc, char **argv)
         return 1;
     }
     for (int i = 0; i < count; i++) {
-        // 1 回だけ測る（forced mode）。湿度・温度・気圧とも 1 回ずつ（オーバーサンプリング x1）
-        i2c_device_write_reg(s, 0xF2, 0x01);     // ctrl_hum（ctrl_meas より先に書く）
-        i2c_device_write_reg(s, 0xF4, 0x25);     // ctrl_meas: 温度 x1、気圧 x1、forced
-        struct timespec t = {0, 10000000};       // 測り終わるまで（最大 9.3ms）
+        // measure once (forced mode): humidity, temperature and pressure once each (oversampling x1)
+        i2c_device_write_reg(s, 0xF2, 0x01);     // ctrl_hum (write before ctrl_meas)
+        i2c_device_write_reg(s, 0xF4, 0x25);     // ctrl_meas: temperature x1, pressure x1, forced
+        struct timespec t = {0, 10000000};       // until the measurement is done (at most 9.3 ms)
         nanosleep(&t, NULL);
         uint8_t d[8];
         if (i2c_device_read_regs(s, 0xF7, d, 8) < 0) {

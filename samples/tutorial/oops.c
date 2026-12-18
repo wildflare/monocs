@@ -1,4 +1,4 @@
-// 1 章: エラーの読み方（わざと ; を忘れている）
+// Chapter 1: reading errors (a ; is missing on purpose)
 #include <stdio.h>
 
 int main(void)

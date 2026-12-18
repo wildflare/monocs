@@ -6,7 +6,7 @@ Monocs で C のプログラムを書いて動かすところから、LED・ボ�
 
 - 読む人: C は少し書ける人（`printf`・`for`・関数・ポインタがわかる）。Monocs も、Raspberry Pi の電子工作も初めてでかまいません。
 - 1 つの章は 15〜30 分ぐらいです。章ごとに 1 つ、作って動かすものがあります。
-- サンプルのソースは SD カードの `/usr/share/samples/tutorial/` にあります（リポジトリでは `samples/tutorial/`）。
+- サンプルのソースは SD カードの `/usr/share/samples/tutorial/` にあります（リポジトリでは `samples/tutorial/`）。サンプルの注釈は英語です（この入門に載せたソースの抜き出しでは、注釈を日本語にしています）。
 - 詳しいことは [リファレンスマニュアル](../manual/README.md) に、プログラムを書くときのクセや落とし穴は [手引き](../programming-guide.md) にあります。
 
 ## 目次

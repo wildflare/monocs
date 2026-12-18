@@ -1,10 +1,10 @@
-// 3 章: LED を点滅させる（run -lgpio blink.c）
-// つなぎ方: ヘッダーの 11 番（GPIO17）→ 330Ω → LED の長い足、LED の短い足 → 9 番（GND）
+// Chapter 3: blinking an LED (run -lgpio blink.c)
+// Wiring: header pin 11 (GPIO17) → 330Ω → LED long leg, LED short leg → pin 9 (GND)
 #include <stdio.h>
 #include <time.h>
 #include <monocs_gpio.h>
 
-#define LED_PIN "GPIO17"     // ほかのピンにつないだら、ここを変える
+#define LED_PIN "GPIO17"     // change this if you used another pin
 
 static void sleep_ms(int ms)
 {
@@ -20,9 +20,9 @@ int main(void)
         return 1;
     }
     for (int i = 0; i < 10; i++) {
-        gpio_set(led, 1);    // つける
+        gpio_set(led, 1);    // on
         sleep_ms(500);
-        gpio_set(led, 0);    // 消す
+        gpio_set(led, 0);    // off
         sleep_ms(500);
     }
     gpio_close(led);
