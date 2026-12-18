@@ -80,7 +80,7 @@
 
 - **Monocs 自身は MIT ライセンス**です（リポジトリの一番上の `LICENSE`、Copyright (c) 2026 asamizu）。
   著作権の表示とライセンスの文を残せば、誰でも自由に使う・直す・配ることができます。保証はありません。
-- 他のプロジェクトから来たものは、それぞれのライセンスに従います（一覧は `THIRD_PARTY.md`）:
+- 他のプロジェクトから来たものは、それぞれのライセンスに従います（一覧は `THIRD_PARTY.ja.md`。英語版は `THIRD_PARTY.md`）:
   slimcc（MIT。`cc/` は slimcc を書き換えたもので、`cc/LICENSE` の作者の表示を残す）、picolibc（BSD 系）、
   FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT）、curl（curl のライセンス）、mbedTLS（Apache-2.0 か GPL-2.0-or-later）、zlib、XZ Utils、Zstandard、ncurses、libevent、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの
   再配布の許諾。変更・逆アセンブルは禁止）、Raspberry Pi のファームウェア（Broadcom の再配布の許諾）。

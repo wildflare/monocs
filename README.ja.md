@@ -111,6 +111,6 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 
 ## ライセンス
 
-Monocs 自身は [MIT ライセンス](LICENSE)です（Copyright (c) 2026 asamizu）。ほかのプロジェクトから来たもの（slimcc、picolibc、FatFs、lwIP、BearSSL など）はそれぞれのライセンスに従います。一覧は [THIRD_PARTY.md](THIRD_PARTY.md) にあります。
+Monocs 自身は [MIT ライセンス](LICENSE)です（Copyright (c) 2026 asamizu）。ほかのプロジェクトから来たもの（slimcc、picolibc、FatFs、lwIP、BearSSL など）はそれぞれのライセンスに従います。一覧は [THIRD_PARTY.ja.md](THIRD_PARTY.ja.md) にあります。
 
 作者: asamizu（GitHub [wildflare](https://github.com/wildflare)）。Anthropic の Claude と一緒に作っています。

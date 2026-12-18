@@ -1,5 +1,7 @@
 # 起きる時刻の精度: Monocs と Linux の比べ（2026-12-03）
 
+日本語 | [English](en/timing.md)
+
 「決まった時刻に起きて仕事をする」プログラム（制御・計測）で、予定の時刻からどれだけ遅れて起きるかを、
 同じ Raspberry Pi Zero 2 W の Monocs と Linux（Raspberry Pi OS Lite）で比べた。
 

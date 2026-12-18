@@ -77,7 +77,7 @@ A detailed list is in [chapter 14](14-appendix.md).
 ## 1.7 Compared with Linux (strengths and weaknesses)
 
 This compares Monocs with Raspberry Pi OS (Linux) on the same Zero 2 W. The Monocs numbers were measured on the real board.
-On the Linux side, only the wake-up timing precision was measured side by side on the same board (the "Not interrupted" row below and [docs/timing.md](../../timing.md), Japanese). The rest are **estimates that have not been measured**.
+On the Linux side, only the wake-up timing precision was measured side by side on the same board (the "Not interrupted" row below and [docs/en/timing.md](../timing.md)). The rest are **estimates that have not been measured**.
 
 ### What Monocs is good at
 
@@ -85,7 +85,7 @@ On the Linux side, only the wake-up timing precision was measured side by side o
 |---|---|---|
 | Booting | About 1.5 s from the start of the kernel to the shell (over USB), about 6 s until you can ssh over Wi-Fi. Before that, the firmware takes about 2.8 s (about 4.3 s from power-on to the shell) | Several tens of seconds is usual on a Zero 2 W |
 | Write and run right away | The compiler is inside the OS and links in memory. A small program takes about 0.1 s, about 0.01 s from the second time | gcc on a Zero 2 W should take about 1 s even for hello.c |
-| Not interrupted | The application has its cores to itself; there are no other processes and no scheduler. A task that wakes up every 1 ms is late by less than 1 µs at most, even while receiving a file by scp over Wi-Fi (measured on the board) | Measured on the same board: about 5 ms at most as is, and about 78 µs even with a raised priority and an isolated core ([docs/timing.md](../../timing.md)) |
+| Not interrupted | The application has its cores to itself; there are no other processes and no scheduler. A task that wakes up every 1 ms is late by less than 1 µs at most, even while receiving a file by scp over Wi-Fi (measured on the board) | Measured on the same board: about 5 ms at most as is, and about 78 µs even with a raised priority and an isolated core ([docs/en/timing.md](../timing.md)) |
 | Close to the hardware | GPIO and other registers are read and written directly, with no system call | Each access goes through the kernel (or directly through `/dev/gpiomem`) |
 
 Because nothing interrupts it, **you can write, as ordinary C loops, things that on Linux need special settings or mechanisms**:

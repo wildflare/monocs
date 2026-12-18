@@ -1,29 +1,33 @@
-# 他のプロジェクトから来たもの（Third-party components）
+# Third-party components
 
-Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）です。次のものは、それぞれのライセンスに従います。
-カーネル（`kernel8.img`）と SD カードのイメージには、このうち slimcc（`cc/`）・picolibc・FatFs・lwIP が入っています。
-BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
-SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
+English | [日本語](THIRD_PARTY.ja.md)
 
-エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
-イメージを作るときに、Makefile の `MI_SRC`・`tools/port/apps.sh` の `FD_SRC` のフォルダから写します。リポジトリには入れていないので、そのフォルダがなければ入らないイメージになります。
+Monocs itself is under the MIT License (`LICENSE`, Copyright (c) 2026 asamizu). The components below follow their own licenses.
+Of these, slimcc (`cc/`), picolibc, FatFs and lwIP are inside the kernel (`kernel8.img`) and the SD card image.
+On the SD card, BearSSL goes in `/usr/lib/bearssl`, mbedTLS in `/usr/lib/mbedtls`, zlib in `/usr/lib/z`, libcurl in `/usr/lib/curl`, the curl command in `/usr/bin/curl`, libevent in `/usr/lib/event`, ncurses in `/usr/lib/ncursesw`, XZ Utils in `/usr/lib/lzma` and `/usr/lib/xzcli`, Zstandard in `/usr/lib/zstd` and `/usr/lib/zstdcli` (all as source), awk in `/usr/bin/awk` (as source), and the Wi-Fi firmware in `/usr/lib/firmware/brcm`.
+The SD card image contains each license text in `/usr/share/licenses/NAME/` (`tools/mksd.sh`).
 
-Release のイメージ（`make sdimage-release`。`docs/release.md`）には、エディタ GNU nano 9.3 も入ります。nano は GPLv3 です。`/root/apps/nano` にソースのまま、ライセンスの文 `COPYING` と一緒に入れています（`tools/port/nano.sh` が gnu.org から取ってきて署名を確かめる。リポジトリには入れていない）。nano は別のプログラムとして並べて入れているだけで、Monocs 自身のライセンスは MIT のままです。
+The editor mi and the file manager fd are separate projects by the same author, under the same MIT License as Monocs (Copyright (c) 2026 asamizu). They go into the SD card image as source, together with their `LICENSE`, at `/usr/bin/mi` and `/root/apps/fd` (fd only in the Release image).
+They are copied, when the image is built, from the folders named by `MI_SRC` in the Makefile and `FD_SRC` in `tools/port/apps.sh`. They are not in the repository, so if those folders are absent, the image is built without them.
 
-| もの | 場所 | ライセンス | ライセンスの文 |
+The Release image (`make sdimage-release`; `docs/release.md`) also contains the editor GNU nano 9.3. nano is GPLv3. It is placed as source in `/root/apps/nano`, together with its license text `COPYING` (`tools/port/nano.sh` downloads it from gnu.org and checks the signature; it is not in the repository). nano is only placed alongside as a separate program; Monocs itself stays under the MIT License.
+
+| Component | Location | License | License text |
 |---|---|---|---|
-| slimcc（コンパイラ slimcc-a64 の元） | `cc/`（書き換えたもの）、`third_party/slimcc`（元のまま） | MIT（Copyright (c) 2019 Rui Ueyama、2023-2026 Hsiang-Ying Fu） | `cc/LICENSE` |
-| picolibc（C ライブラリ） | `third_party/picolibc` | BSD 系（ファイルごとに複数） | `third_party/picolibc/COPYING.picolibc` |
-| FatFs（FAT ファイルシステム） | `third_party/fatfs` | FatFs のライセンス（BSD 1 条項相当） | `third_party/fatfs/LICENSE.txt` |
-| lwIP（TCP/IP） | `third_party/lwip` | BSD 3 条項 | `third_party/lwip/COPYING` |
-| BearSSL（TLS・暗号） | `third_party/bearssl` | MIT | `third_party/bearssl/LICENSE.txt` |
-| curl・libcurl（8.24.0。HTTP・HTTPS などの転送。2026-12-13 に、それまでの自作の小さな curl と置き換えた） | `third_party/curl`（元のまま。configure と版の番号は `tools/curl/mkcurl.sh`） | curl のライセンス（MIT 型） | `third_party/curl/COPYING` |
-| Mbed TLS（TLS・暗号。3.6.8、長期サポート版。curl の TLS） | `third_party/mbedtls`（元のまま。設定は `lib/mbedtls/mbedtls_config.h`） | Apache-2.0 か GPL-2.0-or-later（Monocs は Apache-2.0 で使う） | `third_party/mbedtls/LICENSE` |
-| zlib（圧縮と展開。1.4。curl の `--compressed` と `-lz`） | `third_party/zlib`（元のまま。zconf.h は zlib の configure と同じ書き換えを `tools/tls/mklib.sh` がする） | zlib のライセンス | `third_party/zlib/LICENSE` |
-| libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |
-| ncurses（端末の画面のライブラリ。6.6。作者の公式のリポジトリ ThomasDickey/ncurses-snapshots の v6_6。GNU の配布物と中身が同じことを確かめた） | `third_party/ncurses`（元のまま。configure と生成するソースは `tools/ncurses/mkncurses.sh`） | X11 型（MIT 相当） | `third_party/ncurses/COPYING` |
-| The One True Awk（awk。上流の bsd-features 版 20250804 を FreeBSD の contrib/one-true-awk（b45a181a）から写した。上流の github.com/onetrue-awk/awk は 2026-11-27 に取れなかった） | `third_party/awk`（元のまま） | Lucent Technologies の許諾（MIT 相当） | `third_party/awk/LICENSE` |
-| Wi-Fi のファームウェア（CYW43436s） | `third_party/firmware` | Synaptics・Cypress のバイナリの再配布の許諾（変更・逆アセンブルは禁止） | `third_party/firmware/brcm/LICENCE.cypress`・`LICENCE.synaptics`、`third_party/firmware/README.md` |
-| Raspberry Pi のファームウェア・デバイスツリー | SD カードのルートと `/boot`（イメージを作る Pi 5 の `/boot/firmware` から写す。リポジトリには入れない） | Broadcom の再配布の許諾 | `/boot/LICENCE.broadcom` |
-| GNU nano（エディタ。9.3。Release のイメージだけ） | SD カードの `/root/apps/nano`（ソースのまま。`tools/port/nano.sh`。リポジトリには入れない） | GPLv3 | `/root/apps/nano/COPYING` |
-| 認証局の証明書 | SD カードの `/etc/ssl/certs/ca-certificates.crt`（イメージを作る機械のものを写す。リポジトリには入れない） | Mozilla の一覧（MPL 2.0） | Debian の ca-certificates |
+| slimcc (the base of the compiler slimcc-a64) | `cc/` (modified), `third_party/slimcc` (original) | MIT (Copyright (c) 2019 Rui Ueyama, 2023-2026 Hsiang-Ying Fu) | `cc/LICENSE` |
+| picolibc (C library) | `third_party/picolibc` | BSD-style (several, per file) | `third_party/picolibc/COPYING.picolibc` |
+| FatFs (FAT file system) | `third_party/fatfs` | The FatFs license (equivalent to 1-clause BSD) | `third_party/fatfs/LICENSE.txt` |
+| lwIP (TCP/IP) | `third_party/lwip` | 3-clause BSD | `third_party/lwip/COPYING` |
+| BearSSL (TLS and cryptography) | `third_party/bearssl` | MIT | `third_party/bearssl/LICENSE.txt` |
+| curl and libcurl (8.24.0; HTTP, HTTPS and other transfers; replaced Monocs's own small curl on 2026-12-13) | `third_party/curl` (unmodified; configure and the version number are handled by `tools/curl/mkcurl.sh`) | The curl license (MIT-style) | `third_party/curl/COPYING` |
+| Mbed TLS (TLS and cryptography; 3.6.8, long-term support; curl's TLS) | `third_party/mbedtls` (unmodified; configuration in `lib/mbedtls/mbedtls_config.h`) | Apache-2.0 or GPL-2.0-or-later (Monocs uses it under Apache-2.0) | `third_party/mbedtls/LICENSE` |
+| zlib (compression and decompression; 1.4; curl's `--compressed` and `-lz`) | `third_party/zlib` (unmodified; `tools/tls/mklib.sh` makes the same change to zconf.h as zlib's configure) | The zlib license | `third_party/zlib/LICENSE` |
+| libevent (event library; 2.1.12) | `third_party/libevent` (unmodified) | 3-clause BSD | `third_party/libevent/LICENSE` |
+| ncurses (terminal screen library; 6.6; v6_6 of the author's official repository ThomasDickey/ncurses-snapshots, checked to be identical to the GNU release) | `third_party/ncurses` (unmodified; configure and generated sources by `tools/ncurses/mkncurses.sh`) | X11-style (equivalent to MIT) | `third_party/ncurses/COPYING` |
+| XZ Utils (xz, unxz, xzcat and liblzma; 5.8.5) | `third_party/xz` (unmodified; config.h and the file lists in `lib/lzma` and `lib/xzcli`) | liblzma is 0BSD. The xz command is 0BSD, with some parts GPLv2+ and LGPLv2.1+ | `third_party/xz/COPYING`, `COPYING.0BSD`, `COPYING.GPLv2` |
+| Zstandard (zstd, unzstd, zstdcat and libzstd; 1.6.0) | `third_party/zstd` (unmodified) | 3-clause BSD or GPLv2 (dual license) | `third_party/zstd/LICENSE`, `COPYING` |
+| The One True Awk (awk; the upstream bsd-features version 20250804, copied from FreeBSD's contrib/one-true-awk (b45a181a); upstream github.com/onetrue-awk/awk could not be fetched on 2026-11-27) | `third_party/awk` (unmodified) | Lucent Technologies permission (equivalent to MIT) | `third_party/awk/LICENSE` |
+| Wi-Fi firmware (CYW43436s) | `third_party/firmware` | Synaptics and Cypress permission to redistribute the binary (modification and disassembly prohibited) | `third_party/firmware/brcm/LICENCE.cypress`, `LICENCE.synaptics`, `third_party/firmware/README.md` |
+| Raspberry Pi firmware and device trees | The root of the SD card and `/boot` (copied from `/boot/firmware` of the Pi 5 that builds the image; not in the repository) | Broadcom permission to redistribute | `/boot/LICENCE.broadcom` |
+| GNU nano (editor; 9.3; Release image only) | `/root/apps/nano` on the SD card (as source; `tools/port/nano.sh`; not in the repository) | GPLv3 | `/root/apps/nano/COPYING` |
+| CA certificates | `/etc/ssl/certs/ca-certificates.crt` on the SD card (copied from the machine that builds the image; not in the repository) | The Mozilla list (MPL 2.0) | Debian's ca-certificates |

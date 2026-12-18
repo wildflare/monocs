@@ -48,7 +48,7 @@ This is written the same way on Linux (POSIX functions), and it is the basic way
 
 `late by 260 ns at most` is "the largest delay between the scheduled time and the time it actually woke up". Out of 1000 times, the worst was 0.26 microseconds.
 
-Here is a comparison with Linux (Raspberry Pi OS) on the same Zero 2 W, measured the same way ([docs/timing.md](../../timing.md), Japanese; the largest delay over 30 s at 1 ms intervals, in microseconds).
+Here is a comparison with Linux (Raspberry Pi OS) on the same Zero 2 W, measured the same way ([docs/en/timing.md](../timing.md); the largest delay over 30 s at 1 ms intervals, in microseconds).
 
 | | Idle | Sending files over Wi-Fi continuously |
 |---|---|---|
