@@ -1,5 +1,7 @@
 # 8. GPU で計算する
 
+日本語 | [English](../en/tutorial/08-gpu.md)
+
 Zero 2 W には、CPU のほかに GPU（VideoCore IV）があります。GPU の中には、小さな計算の部品（QPU）が 12 個あり、それぞれが 16 個の数を一度に計算します。この章では、C の for に 1 行足して、計算を GPU に任せます。
 
 部品: なし。
@@ -28,7 +30,7 @@ for (int y = 0; y < H; y++)
 7 章と同じく `-fopenmp` を付けて動かします。
 
 ```
-/root/tut$ run -fopenmp mandel.c
+/root/tut> run -fopenmp mandel.c
                                                    .
                                                    ....
                                                 ++.+#+++
@@ -65,7 +67,7 @@ GPU は CPU 3 コアの 14 倍速く計算しました。
 GPU を使うかどうかは、Monocs が決めます。繰り返しの数が少ない（8192 回より少ない。collapse で 2 重のときは内側も掛けた数）、計算に比べて読み書きが多い、GPU で動かせない書き方がある、のどれかなら CPU（3 コア）で動かします。どちらで動いたかは、環境変数 `MONOCS_OMP_REPORT=1` で出ます。
 
 ```
-/root/tut$ MONOCS_OMP_REPORT=1 run -fopenmp mandel.c
+/root/tut> MONOCS_OMP_REPORT=1 run -fopenmp mandel.c
 omp target mandel.c:16: GPU 480 of 480 iterations on 12 QPUs (23.611 ms)
 ...
 ```

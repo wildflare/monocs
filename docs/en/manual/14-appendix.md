@@ -68,7 +68,7 @@ These are in Japanese.
 | Document | Contents |
 |---|---|
 | `docs/programming-guide.md` | A detailed guide to writing programs for Monocs |
-| `docs/tutorial/` | A tutorial, from your first C program to LEDs, sensors, cores and the GPU |
+| [`docs/en/tutorial/`](../tutorial/README.md) | The tutorial (in English), from your first C program to LEDs, sensors, cores and the GPU |
 | `docs/hardware-test.md` | The steps used when the board was first checked (LED, wiring) |
 | `docs/resume.md` | Notes for resuming development |
 | `docs/slimcc-codegen.md`, `slimcc-compile-speed.md` | Work on improving the compiler |

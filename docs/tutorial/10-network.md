@@ -1,5 +1,7 @@
 # 10. ネットワークにつなぐ
 
+日本語 | [English](../en/tutorial/10-network.md)
+
 この章では、6 章のセンサーの値を、PC やスマートフォンのブラウザで見られるようにします。小さな HTTP サーバー（Web サーバー）を C で書きます。
 
 部品: 6 章の BME280（なくても `--demo` で試せます）。
@@ -30,15 +32,15 @@ run weather               # BME280 の値で
 まず、Monocs のアドレスを調べます。
 
 ```
-/root/tut$ ip -br addr
+/root/tut> ip -br addr
 usb0             DOWN           192.168.7.2/24
 wlan0            UP             192.168.x.y/24
 ```
 
-`wlan0` のアドレスが Wi-Fi のアドレスです。`run weather --demo` を動かしたまま、同じネットワークの PC・スマートフォンのブラウザで `http://192.168.x.y:8080/` を開きます。
+`wlan0` のアドレスが Wi-Fi のアドレスです。`run weather --demo` を動かしたまま、同じネットワークの PC・スマートフォンのブラウザで `http://192.168.x.y:8080/` を開きます（mDNS の名前を引ける機器なら `http://monocs.local:8080/` でも）。
 
 ```
-/root/tut$ run weather --demo
+/root/tut> run weather --demo
 open http://<address of this Monocs>:8080/ in a browser (Ctrl-C to stop)
 request from 192.168.x.z
 request from 192.168.x.z

@@ -1,5 +1,7 @@
 # 11. ずっと動かす
 
+日本語 | [English](../en/tutorial/11-service.md)
+
 10 章の `weather` は、`run weather` と打っている間だけ動きます。この章では、これを「電源を入れたら動き、ずっと値を見せ続ける装置」にします。最後の章です。
 
 部品: 6 章の BME280（なくても `--demo` で試せます）。
@@ -9,13 +11,13 @@
 自分のプログラムは `/root/apps` に置きます。ここに置いたものは、名前だけで動かせます（環境変数 `PATH` に入っているため。Linux の `/usr/local/bin` に当たります）。
 
 ```
-/root/tut$ cp -r /usr/share/samples/tutorial/weather /root/apps/
-/root/tut$ cd /root/apps/weather
-/root/apps/weather$ make
+/root/tut> cp -r /usr/share/samples/tutorial/weather /root/apps/
+/root/tut> cd /root/apps/weather
+/root/apps/weather> make
 make: compiling 'weather' (2 files)
 make: 'weather' is ready (run it with ./weather)
-/root/apps/weather$ cd /
-/$ weather --demo
+/root/apps/weather> cd /
+/> weather --demo
 open http://<address of this Monocs>:8080/ in a browser (Ctrl-C to stop)
 ```
 
@@ -71,8 +73,8 @@ void service_stop(void)
 動かしてみます。
 
 ```
-/$ svc start /root/apps/weather --demo
-/$ svc
+/> svc start /root/apps/weather --demo
+/> svc
   httpd        /usr/sbin/httpd.c
   telnetd      /usr/sbin/telnetd.c
   sshd         /usr/sbin/sshd
@@ -89,7 +91,7 @@ app cores: 3 (core 3 runs the services)
 起動するときに始めるサービスは、`/etc/services.txt` に 1 行ずつ書いてあります。最後に 1 行足します（センサーがあるなら `--demo` は付けません）。
 
 ```sh
-mi /etc/services.txt
+nano /etc/services.txt
 ```
 
 ```

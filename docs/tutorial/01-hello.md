@@ -1,5 +1,7 @@
 # 1. はじめての C
 
+日本語 | [English](../en/tutorial/01-hello.md)
+
 この章では、C のプログラムを書いて動かし、エラーの読み方と「保存するたびに動かし直す」使い方を覚えます。
 
 ## 1.1 動かす
@@ -24,7 +26,7 @@ int main(void)
 `run` で動かします。
 
 ```
-/root/tut$ run hello.c
+/root/tut> run hello.c
 Hello, Monocs!
   1  2  3  4  5  6  7  8  9
   2  4  6  8 10 12 14 16 18
@@ -48,7 +50,7 @@ cc -o hello hello.c
 `main` の戻り値は、終了の値としてシェルの `$?` に入ります。
 
 ```
-/root/tut$ run hello.c > /dev/null; echo $?
+/root/tut> run hello.c > /dev/null; echo $?
 0
 ```
 
@@ -57,7 +59,7 @@ cc -o hello hello.c
 `oops.c` には、わざと 1 か所まちがいがあります。
 
 ```
-/root/tut$ run oops.c
+/root/tut> run oops.c
 oops.c:8:19: error: expected ';' before 'printf'
     8 |         total += i
       |                   ^
@@ -77,7 +79,7 @@ oops.c:8:19: error: expected ';' before 'printf'
 `run -w` は、ファイルを保存するたびに、コンパイルして動かし直します。
 
 ```
-/root/tut$ run -w hello.c
+/root/tut> run -w hello.c
 Hello, Monocs!
 ...
 run -w: exited with status 0; waiting for changes (Ctrl-C to quit)

@@ -1,5 +1,7 @@
 # 4. ボタンを読む
 
+日本語 | [English](../en/tutorial/04-button.md)
+
 この章では、ボタン（タクトスイッチ）をつないで、押した回数を数えます。ピンを「入力」として使う方法と、ボタンに付きもののクセ（チャタリング）を覚えます。
 
 部品: 3 章の LED と抵抗、タクトスイッチ 1 個、ジャンパー線 2 本。
@@ -58,7 +60,7 @@ while (count < 5) {
 ```
 
 ```
-/root/tut$ run -lgpio button.c
+/root/tut> run -lgpio button.c
 press the button 5 times (Ctrl-C to quit)
 pressed 1
 pressed 2

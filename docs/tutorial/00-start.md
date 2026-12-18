@@ -1,5 +1,7 @@
 # 0. 始める前に
 
+日本語 | [English](../en/tutorial/00-start.md)
+
 この章では、Monocs を起動して PC からつなぎ、作業のフォルダを用意します。
 
 ## 0.1 要るもの
@@ -16,16 +18,16 @@
 ssh monocs@192.168.7.2
 ```
 
-Wi-Fi でつなぐときは、先に USB でつないで Wi-Fi の設定とパスワードを決めておきます（[マニュアルの 3 章](../manual/03-connect.md)）。Monocs のアドレスは `wifi status` でわかります。
+Wi-Fi でつなぐときは、先に USB でつないで Wi-Fi の設定とパスワードを決めておきます（[マニュアルの 3 章](../manual/03-connect.md)）。Monocs のアドレスは `wifi status` でわかります。`monocs.local` の名前でもつながります。
 
 ```sh
-ssh monocs@Monocsのアドレス
+ssh monocs@monocs.local
 ```
 
 つながると、プロンプトが出ます。
 
 ```
-/root$
+/root>
 ```
 
 ここで打つのは Monocs のシェルのコマンドです。使い方は Linux の bash とほぼ同じです（`ls`、`cd`、`cat`、`|`、`>` など）。
@@ -49,7 +51,7 @@ ls
 
   ```sh
   mkdir -p ~/monocs
-  sshfs monocs@Monocsのアドレス:/ ~/monocs
+  sshfs monocs@monocs.local:/ ~/monocs
   # ~/monocs/root/tut/ のファイルを、ふだんのエディタで開く
   ```
 

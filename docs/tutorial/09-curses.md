@@ -1,5 +1,7 @@
 # 9. 画面のあるプログラム
 
+日本語 | [English](../en/tutorial/09-curses.md)
+
 この章では、端末の画面全体を使うプログラムを作ります。題材は、落ちてくる星を受ける小さなゲームです。画面を描き直す・キーを待たずに読む、を覚えます。
 
 部品: なし。
@@ -9,7 +11,7 @@
 端末の好きな位置に文字を書いたり、色を付けたりするには、curses というライブラリを使います。Monocs の curses は Linux と同じ本物の ncurses で、Linux と同じく `-lncursesw` を付けてつなぎます（最初の 1 回は ncurses のコンパイルで十数秒かかり、2 回目からはすぐ動きます）。
 
 ```
-/root/tut$ run -lncursesw catch.c
+/root/tut> run -lncursesw catch.c
 ```
 
 ```

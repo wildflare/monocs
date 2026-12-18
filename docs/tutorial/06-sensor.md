@@ -1,5 +1,7 @@
 # 6. センサーを読む
 
+日本語 | [English](../en/tutorial/06-sensor.md)
+
 この章では、温度・湿度・気圧のセンサー BME280 を I2C でつないで、値を読みます。I2C は、2 本の線（SDA・SCL）に何台もの機器をつなげる、センサーでよく使う通信の方式です。
 
 部品: BME280 のモジュール（3.3V で動くもの）、ジャンパー線 4 本。
@@ -77,7 +79,7 @@ run -li2c bme280.c 60     # 60 回
 センサーをつながずに動かすと、こう出て終わります（実機で確かめた出力）。
 
 ```
-/root/tut$ run -li2c bme280.c
+/root/tut> run -li2c bme280.c
 no answer from 0x76 (check the wiring, or try 0x77): No such device or address
 ```
 

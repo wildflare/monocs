@@ -1,5 +1,7 @@
 # 5. 正確な周期で動かす
 
+日本語 | [English](../en/tutorial/05-timing.md)
+
 センサーを 1 秒に 100 回読む、モーターを決まった間隔で動かす。こういう「決まった周期の仕事」は、電子工作でよく出てきます。この章では、周期を正確に守る書き方と、Monocs がそれを得意とする理由を見ます。
 
 部品: 3 章の LED。5.4 はサーボ SG90。
@@ -9,7 +11,7 @@
 `period.c` は、「0.2ms の仕事をして、1ms 待つ」を 1000 回、2 つの書き方で繰り返します。1 秒で終わるはずです。
 
 ```
-/root/tut$ run period.c
+/root/tut> run period.c
 sleep 1ms each time : 1200 ms for 1000 periods
 sleep until the time: 1000 ms for 1000 periods (late by 260 ns at most)
 ```
@@ -83,7 +85,7 @@ pthread_join(t, NULL);
 ```
 
 ```
-/root/tut$ run -lgpio square.c
+/root/tut> run -lgpio square.c
 1 kHz on GPIO17 for 5 seconds...
 each edge was late by 468 ns at most
 ```
@@ -123,12 +125,12 @@ pwm_close(servo);                       // パルスを止める（サーボは�
 ```
 
 ```
-/root/tut$ run -lpwm servo_angle.c
+/root/tut> run -lpwm servo_angle.c
  90 degrees (1450 us)
   0 degrees (500 us)
 180 degrees (2400 us)
  90 degrees (1450 us)
-/root/tut$ run -lpwm servo_angle.c 45 135
+/root/tut> run -lpwm servo_angle.c 45 135
 ```
 
 PWM を出せるピンは決まっています（Zero 2 W では GPIO12・GPIO13・GPIO18・GPIO19）。PWM の波は、プログラムが終わっても止まりません。止めるときは `pwm_close` か、シェルの `pwm 18 off` です。

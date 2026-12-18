@@ -1,5 +1,7 @@
 # 2. 落ちたとき
 
+日本語 | [English](../en/tutorial/02-crash.md)
+
 プログラムはよくまちがえます。この章では、落ちたプログラムと終わらないプログラムで、どこで何が起きたかを見る方法を覚えます。
 
 Monocs では、プログラムが落ちても OS は止まりません。落ちた場所を出して、シェルに戻ります。
@@ -19,7 +21,7 @@ printf("cheese costs %d\n", found->price);   // 見つからないと found は 
 cheese は売っていないので、`found` は NULL のままです。NULL の指す先を読むと、プログラムは落ちます。
 
 ```
-/root/tut$ run crash.c
+/root/tut> run crash.c
 total = 550
 
 *** program stopped by exception
@@ -38,7 +40,7 @@ total = 550
 どの行かがわかっても、なぜ落ちたかはわからないことがあります。`run -g` で動かすと、落ちたときの変数の値も出ます。
 
 ```
-/root/tut$ run -g crash.c
+/root/tut> run -g crash.c
 total = 550
 
 *** program stopped by exception
@@ -73,13 +75,13 @@ for (;;) {               // 終わらない
 動かして、少し待ってから Ctrl-C を押します。
 
 ```
-/root/tut$ run -g loop.c
+/root/tut> run -g loop.c
 ^C
   at main+0x50 (loop.c:13)
      13 |         x = step(x);
   local variables:
     main: x = 9098735375942114722 (unsigned long), n = 232974599 (unsigned long)
-/root/tut$ echo $?
+/root/tut> echo $?
 130
 ```
 
@@ -94,7 +96,7 @@ for (;;) {               // 終わらない
 落ちた後の値だけでは足りないときは、`run -d` でデバッガーを使います。好きなところでプログラムを止め、1 行ずつ進めながら変数を見られます（コマンドは Linux の gdb と同じ名前です）。
 
 ```
-/root/tut$ run -d crash.c
+/root/tut> run -d crash.c
 mdb: debugging crash.c (14 lines). 'run' starts it, 'help' shows the commands.
 (mdb) break total_price
 Breakpoint 1 at 0x3e43040: total_price at crash.c:12.

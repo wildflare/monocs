@@ -1,5 +1,7 @@
 # 7. コアを全部使う
 
+日本語 | [English](../en/tutorial/07-cores.md)
+
 Zero 2 W の CPU には、コアが 4 つあります。ふつうに書いたプログラムが使うのは、そのうち 1 つです。この章では、同じ計算を複数のコアに分けて速くします。
 
 部品: なし。
@@ -31,7 +33,7 @@ static long count_simple(void)
 ```
 
 ```
-/root/tut$ run count_primes.c
+/root/tut> run count_primes.c
 simple: 216816 primes up to 3000000, 3929 ms
 ```
 
@@ -66,7 +68,7 @@ for (int i = 1; i < cores; i++) {
 ```
 
 ```
-/root/tut$ run count_primes.c threads
+/root/tut> run count_primes.c threads
 threads: 216816 primes up to 3000000, 1952 ms (3 cores)
 ```
 
@@ -98,7 +100,7 @@ static long count_omp(void)
 `-fopenmp` を付けて動かします。
 
 ```
-/root/tut$ run -fopenmp count_primes.c omp
+/root/tut> run -fopenmp count_primes.c omp
 omp: 216816 primes up to 3000000, 1320 ms
 ```
 
@@ -115,7 +117,7 @@ OpenMP は GCC・clang と同じ書き方です。`-fopenmp` を付けないと�
 シェルの `time` で、かかった時間と、コアが働いた時間の合計がわかります（bash と同じ表示）。
 
 ```
-/root/tut$ time run -fopenmp count_primes.c omp
+/root/tut> time run -fopenmp count_primes.c omp
 omp: 216816 primes up to 3000000, 1321 ms
 
 real	0m1.322s
