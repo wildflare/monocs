@@ -134,6 +134,6 @@ You have now written and run C, fixed it when it crashed, used pins, sensors, co
 
 From here, make whatever you want to make, with these at hand:
 
-- Available functions and quirks: the [programming guide](../../programming-guide.md) (Japanese)
+- Available functions and quirks: the [programming guide](../programming-guide.md)
 - The whole of Monocs: the [reference manual](../manual/README.md)
 - More examples: `/usr/share/samples`

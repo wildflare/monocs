@@ -1,5 +1,7 @@
 # Monocs でプログラムを書くための手引き
 
+日本語 | [English](en/programming-guide.md)
+
 Monocs（Raspberry Pi Zero 2 W の、C で書いたシンプルなベアメタル OS）の上で動くプログラムを書く人・AI のための手引きです。
 ふつうの Linux と違うところ（クセ・注意点）と、その理由・対処を、これだけ読めばわかるようにまとめています。
 内容は 2026-11-12 の時点から書き足してきたもの（2026-11-21 に、全部ソースのままの形と今のフォルダの構成に合わせて見直した）で、実機と QEMU で動きを確かめたものです。OS の仕様を変えたら、この手引きも直します。仕組みの詳しい経緯は、リポジトリの `CLAUDE.md` にあります。
@@ -9,9 +11,9 @@ Monocs（Raspberry Pi Zero 2 W の、C で書いたシンプルなベアメタ�
 ## 0. まず押さえる 15 のこと
 
 1. **ソースのまま動かす**。C のソースを置いて `run hello.c`、または名前だけ（PATH の `/root/apps`・`/usr/bin` にある `名前.c` か `名前/` のフォルダ）で、その場でコンパイルして動かす。2 回目からはコンパイルのキャッシュ（`/var/cache/slimcc`）で速い。付いてくるコマンドもサービスもソースのまま。Linux と同じく `make`・`cc -o` で実行ファイルを作って `./hello` で動かすこともできる（2026-11-17〜）。コンパイラは Monocs の上で動く（Pi 5 は要らない）。実行ファイルは Monocs 独自の形で、動かすたびに OS の関数とつなぐ（カーネルを入れ替えても作り直さなくてよい）。
-2. **同時に動くプログラムは 1 つだけ**（シングルタスク）。プロセス、fork、exec、パイプの同時実行、シグナルはない。ただし `system("コマンド")` で別のプログラムを動かして、終わるのを待つことはできる（2026-11-14。→ 6.4）。
+2. **同時に動くプログラムは 1 つだけ**（シングルタスク）。プロセス、fork、exec、パイプの同時実行はない。ただし `system("コマンド")` で別のプログラムを動かして、終わるのを待つことはできる（2026-11-14。→ 6.4）。シグナルはプログラムの中で使える（→ 6.5）。
 3. **OS もアプリも同じ特権（EL1）・同じアドレス空間**で動く。アプリはハードウェアも OS のメモリも触れる。バグで OS を壊しうるが、よくある事故（NULL、カーネルのコードへの書き込み、スタックのあふれ）は例外で止まってシェルに戻る。
-4. **使える C ライブラリの関数は「OS API の表」（`os/api/api.def`）にあるものだけ**。ヘッダー（picolibc）に宣言があっても、表になければ実行のときに `link error: undefined symbol 'fork'` のようになる。`fork`・`exec`、`aligned_alloc` などはない（→ 5 章）。
+4. **使える C ライブラリの関数は「OS API の表」（`os/api/api.def`）にあるものだけ**。ヘッダー（picolibc）に宣言があっても、表になければ実行のときに `link error: undefined symbol 'fork'` のようになる。`fork`・`exec` はいつも失敗する形だけ（→ 5 章）。
 5. **宣言していない関数を呼ぶとエラー**（警告ではない。既定の規格が C23 のため）。必要なヘッダーを必ず `#include` する（例: `isatty` は `<unistd.h>`）。
 6. **キー入力は Linux の端末と同じ**（2026-11-12 から）。既定では打った文字が表示され、Backspace で直せ、Enter で 1 行が `'\n'` 付きで届く（`fgets`・`scanf` がそのまま使える）。キーを 1 つずつ受け取りたいときは、Linux と同じく `tcsetattr` で `ICANON`・`ECHO` を外す（→ 8.2）。画面の大きさは `ioctl(1, TIOCGWINSZ, &ws)`。
 7. **Ctrl-C でアプリは止まり、シェルに戻る**（curses の `raw()` の間と、termios で `ISIG` を外した間は、Ctrl-C はキーとして届き、Ctrl-\ で止まる。`signal(SIGINT, 関数)` を登録すると、Ctrl-C で止まらずにその関数が呼ばれる（→ 6.5）。Ctrl-\ はいつも止める）。Ctrl-C で止まったときは、`atexit` で登録した関数は呼ばれない。
@@ -20,7 +22,7 @@ Monocs（Raspberry Pi Zero 2 W の、C で書いたシンプルなベアメタ�
 10. **`_Thread_local`（`thread_local`・`__thread`）の変数は使える**（アプリは 2026-12-11、サービスは 2026-12-18 から。スレッドごとに別の値、初期値から）。errno などの C ライブラリの状態は、OS がスレッドごとに持っている。
 11. **ファイルシステムは FAT32**（SD カード）。大文字と小文字を区別しない、パーミッションも所有者もない、同時に開けるファイルは、ソケット・パイプと合わせて 253 個（fd 3〜255）。書き込みは最大約 1 秒遅れて SD カードに書かれる（その間に電源が切れると失われる）。
 12. **時計（RTC）がない**。日時は Pi 5 から合わせてもらう（SNTP のサービス、または nos.py がつなぐたびに送る）。合うまでは「起動を 2026-01-01 00:00 UTC」として数える。
-13. **ネットワークは USB でつないだ Pi 5（192.168.7.1）と、内蔵 Wi-Fi の先（インターネット）**と話せる（Monocs は USB では 192.168.7.2、Wi-Fi は DHCP）。IPv4 だけ。Wi-Fi がつながっていれば名前（DNS）も、HTTPS（`curl`、ライブラリ `-ltls`。11 章）も使える。Linux と同じソケット（`socket`・`connect`・`select`・`getaddrinfo` など。2026-11-14 から）と、Monocs 独自の待つ形の API（`monocs_tcp_*`・`monocs_udp_*`）のどちらも使える。
+13. **ネットワークは USB でつないだ Pi 5（192.168.7.1）と、内蔵 Wi-Fi の先（インターネット）**と話せる（Monocs は USB では 192.168.7.2、Wi-Fi は DHCP）。IPv4 だけ。Wi-Fi がつながっていれば名前（DNS と、mDNS の `名前.local`）も、HTTPS（`curl`、libcurl の `-lcurl`。11 章）も使える。Linux と同じソケット（`socket`・`connect`・`select`・`getaddrinfo` など。2026-11-14 から）と、Monocs 独自の待つ形の API（`monocs_tcp_*`・`monocs_udp_*`）のどちらも使える。
 14. **マルチコアは、pthread（空いたコアがあればスレッド 1 つに 1 つ、足りなければコア 1・2 で交代）か、コアに関数を任せる形**（`monocs_core_start`）。コアより多くのスレッドも作れる（2026-12-04 から。→ 10 章）。サービスがあるとコア 3 はサービス用で、アプリには 3 コアに見える。
 15. **コンパイラは自作の slimcc-a64**（GCC ではない）。最適化はそれなりにするが、ベクトル化はしない。速さを調べるときは、シェルの `perf`・`perf record` で実機で測る。
 
@@ -60,7 +62,7 @@ int main(int argc, char **argv)
 - Monocs のシェルで: `cc -o hello /usr/share/samples/hello.c && ./hello a b`（`argv[0]` は打ったとおり（`./hello`。PATH の名前で動かしたものは名前だけ。Linux と同じ）、`argv[1]` から引数）。`make hello`（今のフォルダの hello.c から）でもよい。
 - Pi 5 から送って動かす: `python3 tools/uart/nos.py run hello.c a b`（`/tmp` に送り、作って動かす）。
 - 送るだけ: `nos.py push LOCAL /tmp/hello.c`、フォルダごと: `nos.py pushdir DIR /root/apps/名前`（/root/apps に置けば名前で動く）。
-- Monocs の上で直接書く: エディタ `mi`（`mi /root/apps/hello.c`）。
+- Monocs の上で直接書く: エディタ `nano`・`mi`（`nano /root/apps/hello.c`）。
 - `main` の戻り値（または `exit` の引数）が終了状態になり、シェルの `&&`・`||` で使える。
 
 ---
@@ -181,8 +183,8 @@ tests/
 | `int` / `long` / ポインタ / `long long` | 4 / 8 / 8 / 8 バイト（LP64） |
 | `long double` | 16 バイト（binary128。ソフトウェアで計算するので遅い） |
 | `wchar_t` | 4 バイト、符号なし |
-| 定義されるもの | `__aarch64__`、`__unix__`、`__ELF__`、`__MONOCS__`、`__GNUC__`=4・`__GNUC_MINOR__`=2・`__GNUC_PATCHLEVEL__`=1（picolibc のため。GCC の新しい機能はない）、`__STDC_NO_COMPLEX__` |
-| 定義されないもの | `__linux__`、`__SIZEOF_INT128__`、`__ARM_NEON` |
+| 定義されるもの | `__aarch64__`、`__unix__`、`__ELF__`、`__MONOCS__`、`__GNUC__`=4・`__GNUC_MINOR__`=2・`__GNUC_PATCHLEVEL__`=1（picolibc のため。GCC の新しい機能はない） |
+| 定義されないもの | `__linux__`、`__SIZEOF_INT128__`、`__ARM_NEON`、`__STDC_NO_COMPLEX__`（複素数は使える） |
 
 Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
@@ -233,7 +235,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 ### 5.1 ある（主なもの）
 
 - **stdio**: printf 系（`printf` `fprintf` `sprintf` `snprintf` と v 版）、scanf 系、`puts` `fputs` `putchar` `fputc` `getchar` `fgetc` `fgets` `ungetc`、`fopen` `fdopen` `freopen` `fclose` `fread` `fwrite` `fflush` `fseek` `ftell` `rewind` `fgetpos` `fsetpos` `feof` `ferror` `clearerr` `fileno`、`remove` `rename` `perror` `setvbuf` `setbuf`、`getline` `getdelim`
-- **stdlib**: `malloc` `calloc` `realloc` `free`、`atoi` 系、`strto*`（`strtold` まで）、`abs` 系、`div` 系、`qsort` `bsearch` `rand` `srand`、`exit` `_Exit` `abort` `atexit`（32 個まで） `getenv`
+- **stdlib**: `malloc` `calloc` `realloc` `free` `aligned_alloc` `posix_memalign`、`atoi` 系、`strto*`（`strtold` まで）、`abs` 系、`div` 系、`qsort` `bsearch` `rand` `srand`、`exit` `_Exit` `abort` `atexit`（32 個まで） `getenv`
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
 - **ctype**、**math**（double・float・一部の long double）、`isnan` などのマクロ
 - **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_getres` `clock_settime` `settimeofday` `nanosleep` `clock_nanosleep`
@@ -278,7 +280,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、`fork` `exec*`、`<threads.h>`、`aligned_alloc` `memalign` `posix_memalign`（→ 7.3）、`times`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、`fork`・`exec`（形だけ。→ 5.1）、IPv6・名前を付けた Unix ドメインのソケット（→ 11.1）。
+`ualarm`、本物の `fork`・`exec*`（形だけ。→ 5.1）、`<threads.h>`、`memalign`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、IPv6、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 
@@ -325,18 +327,17 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 - ほかのコアで動かした関数を止める。
 - 開いたままのファイル・ディレクトリ・TCP/UDP の接続を閉じる（サービスのものは閉じない）。
-- SD カードへの書き込みを済ませる。
 - 端末のモード（代わりの画面、マウスなど）を、アプリが始まったときのものに戻す（endwin を呼ばずに終わっても）。
 - **アプリ用のヒープを丸ごと捨てる**（7.2）。
 
 `atexit` で登録した関数は、`main` から戻ったとき・`exit` のときに、登録の逆の順に呼ばれる（32 個まで。2026-11-14 から）。例外・Ctrl-C で止まったとき、`_Exit`・`abort` のときは呼ばれない。
 
-しないこと: 開いた FILE のバッファは書き出されないことがある（書いたファイルは自分で `fclose` か `fflush` すること）。
+しないこと: 開いた FILE のバッファは書き出されないことがある（書いたファイルは自分で `fclose` か `fflush` すること）。SD カードへの書き出しも待たない（約 1 秒後。→ 9.3）。
 
 ### 6.4 プロセスがないことの帰結
 
 - `fork`・`exec` は使えない。
-- `popen("コマンド", "r")`・`popen("コマンド", "w")`（2026-11-14）: Monocs のパイプと同じく一時ファイル（`/.popenN`）を使う。`"r"` はその場でコマンドを最後まで動かして出力を読む（コマンドと同時には動かない）。`"w"` は書いたものを `pclose` のときにコマンドの標準入力にして動かす。`pclose` は `system()` と同じ形の終了状態。
+- `popen("コマンド", "r")`・`popen("コマンド", "w")`（2026-11-14）: Monocs のパイプと同じく一時ファイル（`/tmp/.popenN`）を使う。`"r"` はその場でコマンドを最後まで動かして出力を読む（コマンドと同時には動かない）。`"w"` は書いたものを `pclose` のときにコマンドの標準入力にして動かす。`pclose` は `system()` と同じ形の終了状態。
 - `system("コマンド")`（2026-11-14）: シェルの 1 行（`ls -l`、`less +g -- 'FILE'`、`a | b`、`&&`、リダイレクトなど）を動かし、終わるまで待つ。戻り値は Linux と同じ形（`WEXITSTATUS(r)` で終了の値。例外で止まったときは 139、Ctrl-C は 130、コマンドがないときは 127。2026-11-15 までは止まったときは 1）。`system(NULL)` は 1。
   - 動かしたプログラム（子）は、呼んだアプリ（親）の中で入れ子に動く。親の malloc したもの・開いたファイル・curses の画面・端末の設定・カレントディレクトリはそのまま残り、子が終わると戻る（子の chdir は親に残らない）。子のメモリ・ファイル・接続は子が終わると捨てる。入れ子は 8 段まで。
   - curses のアプリは ncurses と同じく `def_prog_mode(); endwin(); system(...); reset_prog_mode(); refresh();` で画面を明け渡して戻る。
@@ -344,14 +345,14 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
   - 子の `cd`・`export`・`setenv` は、親に残らない。
   - コア 0 のアプリからだけ（ほかのコアの仕事・サービスからは -1、errno は ENOSYS）。
 - アプリが `chdir` しても、終わるとシェルのカレントディレクトリは元に戻る（Linux と同じ。2026-11-14 から。それまではシェルに残った）。
-- シェルのパイプ（`a | b`）は、a を最後まで動かして一時ファイル（`/.pipe0` など）に書き、それを b が読む（MS-DOS と同じ）。同時には動かない。
-- アプリが `setenv` などで変えた環境変数は、アプリが終わると元に戻る（シェルには残らない。Linux と同じ）。今あるのは `PATH`（`/root/apps:/usr/bin`）、`HOME`（`/`）、`TZ`（例 `JST-9`）など。`TZ` はいつも POSIX の形（`JST-9`）で入っている（Linux はふつう `TZ` がなく /etc/localtime）。IANA の名前（`Asia/Tokyo`）だけを読むプログラム（QuickJS の Intl など）は、`TZ` がそのまま名前として使われて違う時刻になるので、`env -u TZ` で動かす（そのときは UTC）。シェルの `export` で変え、残すなら `/root/.profile` に書く。
+- シェルのパイプ（`a | b`）は、a を最後まで動かして一時ファイル（`/tmp` の中）に書き、それを b が読む（MS-DOS と同じ）。同時には動かない。
+- アプリが `setenv` などで変えた環境変数は、アプリが終わると元に戻る（シェルには残らない。Linux と同じ）。今あるのは `PATH`（`/root/apps:/usr/bin`）、`HOME`（`/root`）、`TZ`（例 `JST-9`）など。`TZ` はいつも POSIX の形（`JST-9`）で入っている（Linux はふつう `TZ` がなく /etc/localtime）。IANA の名前（`Asia/Tokyo`）だけを読むプログラム（QuickJS の Intl など）は、`TZ` がそのまま名前として使われて違う時刻になるので、`env -u TZ` で動かす（そのときは UTC）。シェルの `export` で変え、残すなら `/root/.profile` に書く。
 - アプリの static・グローバルの変数は、動かすたびに初期値から始まる（前の実行の値は残らない）。残したいものはファイルに書く。
 
 ### 6.5 シグナル（2026-11-14）
 
 - `signal`・`sigaction` で関数を登録できる。アプリを始めるときはすべて `SIG_DFL`（`system()` の子が終わったら親の登録に戻る）。
-- 届くもの: Ctrl-C（SIGINT。raw でないとき）、telnet・ssh で画面の大きさが変わったとき（SIGWINCH）、`raise`・`kill(getpid(), sig)`（その場で）。時間のシグナル（`alarm`）、子の終わり（SIGCHLD）、ほかから送られるものはない。
+- 届くもの: Ctrl-C（SIGINT。raw でないとき）、telnet・ssh で画面の大きさが変わったとき（SIGWINCH）、`raise`・`kill(getpid(), sig)`（その場で）、`alarm`・`setitimer`（SIGALRM）、`timeout`（SIGTERM など）。子の終わり（SIGCHLD）、ほかから送られるものはない。
 - **関数が呼ばれるのは、アプリが待っているところ**（キー入力・`sleep`・ネットワークの待ちなど）。割り込みの中からは呼ばない。待たずに計算し続けるアプリには、Ctrl-C を押しても届かない（Ctrl-\ で止める）。
 - 待っていた読み込み（`read`・`getchar`・`fgets` など）は、関数を呼んだ後も読み続ける（glibc の `signal()` の既定の SA_RESTART と同じ）。`sleep`・`nanosleep` は Linux と同じく、関数を呼んだら残りを返して早く戻る（`nanosleep` は -1、EINTR）。
 - `SIG_IGN` にすると、Ctrl-C を無視する。Ctrl-\ は、登録に関係なくいつもアプリを止める（Linux の SIGQUIT の既定と同じ。逃げ道）。
@@ -378,7 +379,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 7.3 境界をそろえた確保
 
-`aligned_alloc`・`memalign`・`posix_memalign` は表にない。必要なら余分に取ってそろえる:
+`aligned_alloc`・`posix_memalign` は使える（2026-12-04 から）。`memalign` はない。使わないなら余分に取ってそろえる:
 
 ```c
 void *raw = malloc(size + 63);
@@ -552,14 +553,14 @@ GCC と同じく `-fopenmp` を付けたときだけ `#pragma omp` が効き、`
   - 選び方: GPU はメモリの読み書きの速さで決まるので、繰り返しが 8192 より少ないか、配列の読み書き 1 回あたりの演算が 2 個より少なければ CPU（ばらばらの番地への書き込みは 1 回を 16 回と数える）。`OMP_TARGET_OFFLOAD=DISABLED` でいつも CPU、`MANDATORY` で（形が合えば）いつも GPU（合わなければ止まる）、`MONOCS_OMP_REPORT=1` でどちらで動いたか・CPU にした理由を標準エラーに。
   - `omp_get_num_devices()` は 0（GPU は CPU とメモリを共有し、ループの一部を代わりに計算するだけなので、デバイスとしては数えない）。
 - `omp for` の繰り返しは `for (int i = A; i < B; i++)` の形（比べるのは < <= > >= !=、増やし方は ++ -- += -= `i = i + s`）。繰り返しの変数は整数（ポインタは使えない）。
-- ない: `sections`、`threadprivate`、`copyin`、`ordered` の中身、`task` の依存、`#pragma omp` の行の中のマクロの展開、parallel の外の関数の中の VLA を中で使うこと。
+- ない: `sections`、`threadprivate`、`copyin`、`ordered` の中身、`task` の依存、parallel の外の関数の中の VLA を中で使うこと。
 - 例: `samples/primes_omp.c`（`#pragma omp parallel for reduction(+ : count) schedule(dynamic, 1000)`。実機で 3 スレッド 391ms、1 スレッドの 3.0 倍。pthread で均等に分けた primes_pthread.c の 497ms より速い）。
 
 ---
 
 ## 11. ネットワーク
 
-- つながる相手は、USB でつないだ Pi 5（192.168.7.1。Monocs は 192.168.7.2）と、内蔵 Wi-Fi（2.4GHz、WPA2。アドレスは DHCP）の先（家の LAN とインターネット）。IPv4 だけ。Wi-Fi がつながっていれば名前（DNS）も使える（下）。外から Monocs へは、USB からはそのまま、Wi-Fi からはパスワードを確かめて受ける（HTTP・telnet のサービス。パスワードは Monocs の `passwd` で決める。決めるまでは Wi-Fi からは断る）。暗号化（TLS・SSH）はないので、中身は Wi-Fi の中をそのまま流れる。
+- つながる相手は、USB でつないだ Pi 5（192.168.7.1。Monocs は 192.168.7.2）と、内蔵 Wi-Fi（2.4GHz、WPA2。アドレスは DHCP）の先（家の LAN とインターネット）。IPv4 だけ。Wi-Fi がつながっていれば名前（DNS）も使える（下）。外から Monocs へは、USB からはそのまま、Wi-Fi からはパスワードを確かめて受ける（HTTP・telnet のサービス。パスワードは Monocs の `passwd` で決める。決めるまでは Wi-Fi からは断る）。SSH は暗号化されるが、telnet・HTTP は暗号化しないので、中身は Wi-Fi の中をそのまま流れる。
 - Linux と同じソケットが使える（→ 11.1）。下は Monocs 独自の、待つ形の API（`timeout_ms`: 0 = 待たない、負 = いつまでも）。短く書けるので、Monocs のためだけのプログラムには便利。
 
 ```c
@@ -601,10 +602,10 @@ if (h >= 0) {
 - `alarm` も使える（SIGALRM。ほかのシグナルと同じく、アプリが待っているところで届く）。
 - `uname`（`<sys/utsname.h>`。2026-11-27）: sysname "Monocs"、nodename "monocs"、release は Monocs の版（2026-12-15 から。`0.1.4` の形（セマンティック バージョニング）、リリースの後のビルドなら `0.1.4+17.g65295e4`）、machine "aarch64"。Makefile の `$(shell uname)` は前から Monocs。
 - ping のソケット（2026-11-27）: `socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく、ICMP の頭（`<netinet/ip_icmp.h>` の `struct icmphdr`。type は `ICMP_ECHO` だけ、ほかは EINVAL）と中身を `sendto` で送り、識別子（`bind` の `sin_port`。なければ空いている番号。`getsockname` で見られる）の合う echo の応答を `recvfrom`・`recvmsg` で受け取る（IP の頭は除く）。識別子とチェックサムはソケットが入れる。`IP_TTL` で送る TTL、`IP_RECVTTL` で受けた TTL（`recvmsg` の制御の情報）。例: `/usr/bin/ping.c`。同時に 4 つまで。
-- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、名前を付けた Unix ドメインのソケット（`socketpair` は使える → 9 章の socketpair）、`SOCK_RAW`、マルチキャスト。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
+- ないもの: IPv6（`AF_INET6` のソケットは EAFNOSUPPORT）、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（`SOCK_STREAM` と `socketpair` は使える → 5.1）、`SOCK_RAW`、マルチキャスト。数の上限は上の Monocs の API と同じ（TCP 16・UDP 8。サービスと分け合う）。
 - `<endian.h>` の `be32toh`・`htobe16` など、`<byteswap.h>` の `bswap_32` などは Linux と同じに使える（2026-12-11 から。slimcc の `__builtin_bswap16・32・64`。定数を渡せば定数の式になり、`static` の初期化子や `case` にも書ける）。
 - 確かめ方: `sh tools/test/netapi.sh`（相手のいらないもの。実機で Linux と出力を比べる）、`python3 tools/test/sockets/run.py example.com`（Pi 5 を相手に TCP・UDP・select のサーバー・DNS と HTTP）。
-- 使われているポート: 80（HTTP のサービス）、23（telnet のサービス）、22（SSH のサービス。`ssh ユーザー名@アドレス`。USB からはパスワードなし、Wi-Fi からは `passwd` のパスワードか `/root/.ssh/authorized_keys` の公開鍵（ECDSA・RSA））、7（カーネルの TCP エコー）。123（SNTP）は問い合わせる側。
+- 使われているポート: 80（HTTP のサービス）、23（telnet のサービス）、22（SSH のサービス。`ssh ユーザー名@アドレス`。USB からはパスワードなし、Wi-Fi からは `passwd` のパスワードか `/root/.ssh/authorized_keys` の公開鍵（ECDSA・RSA・Ed25519））、5353（mDNS）、7（カーネルの TCP エコー）。123（SNTP）は問い合わせる側。
 - アプリが終わると、開いたままの接続は閉じる。
 - 速さの目安（実機）: TCP で片方向 約 15〜18MB/s。
 - 例: `samples/tcp_echo.c`（サーバー）、`samples/http_get.c`（クライアント）。
@@ -644,12 +645,11 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 }
 ```
 
-- `main` の代わりに上の 3 つを書く。`svc start FILE.c [引数]`（またはフォルダ）で始め、`svc stop 名前`（ファイル名から .c を除いたもの）で止める、`svc` で一覧。起動時に始めるものは `/usr/sbin.txt` に 1 行ずつ（`/usr/sbin/httpd.c` のように。引数も書ける。`#` で始まる行は飛ばす）。
+- `main` の代わりに上の 3 つを書く。`svc start FILE.c [引数]`（またはフォルダ）で始め、`svc stop 名前`（ファイル名から .c を除いたもの）で止める、`svc` で一覧。起動時に始めるものは `/etc/services.txt` に 1 行ずつ（`/usr/sbin/httpd.c` のように。引数も書ける。`#` で始まる行は飛ばす）。
 - **`service_poll` の中で待たない**（ほかのサービスが止まる）。TCP・UDP は `timeout_ms` を 0 にして使う。
 - サービスの関数が 5 秒たっても戻らないとき、またその中で例外が起きたときは、Monocs がそのサービスだけを止める（`dmesg` に場所。2026-12-04）。カーネルのロックを持っている間（`printf`・ファイル・`malloc` の中）は止められない。どれだけ待っているかは `svc` の longest poll で見られる。
 - サービスのメモリは、止めるまで残る（アプリのように捨てられない）。free を忘れると、そのまま減っていく。
 - サービスが開いたファイル・接続は、そのサービスを止めたときに閉じる（アプリの終わりでは閉じない）。
-- サービスで例外が起きると、すべてのサービスが止まる（シェルの入力待ちのときに気づいて後始末する）。
 - サービスの出力（printf）は画面に出るが、シェルの行に割り込むので、ふだんは出さない。
 - 例: `services/httpd.c`、`services/telnetd.c`、`services/sntp.c`、`services/wifid.c`（内蔵 Wi-Fi に自動でつなぐ）。
 
@@ -741,7 +741,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 
 - [ ] キーを 1 つずつ読みたいのに、既定のまま `getchar` している → Enter を押すまで届かない（行の単位）。`tcsetattr` で `ICANON`・`ECHO` を外す（8.2）。
 - [ ] ヘッダーを `#include` していない関数がある → エラー。
-- [ ] `fork`・`alarm`・`socket`・`aligned_alloc` などを使っている → `undefined symbol`。5.2。
+- [ ] `fork`・`exec`・`memalign` などを使っている → `undefined symbol` か、いつも失敗する形だけ。5.2。
 - [ ] SIGINT の関数を登録して、待たずに計算し続けている → Ctrl-C が届かない。Ctrl-\ で止める（6.5）。
 - [ ] POSIX の関数の宣言が見えない → `-D_DEFAULT_SOURCE` を `compile_flags.txt` に。
 - [ ] `atexit` に後始末を任せている → Ctrl-C・例外で止まったときは呼ばれない（`main` から戻る・`exit` のときは呼ばれる）。
@@ -751,11 +751,9 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 - [ ] テスト用の main が同じフォルダにある → Makefile があればそれに従う。なければ `.runignore` に書く。
 - [ ] ファイル名の大文字・小文字で区別しようとしている → FAT は区別しない。
 - [ ] 書いたらすぐ電源を切る → 最大 1 秒分失われる。`sync`。
-- [ ] `/dev/null` をアプリで開いている → 開けない。
-- [ ] ホスト名でつなごうとしている → DNS はない。IP アドレスで。インターネットには出られない。
 - [ ] サービスの `service_poll` の中で待っている → ほかのサービスが止まる（5 秒を超えると、そのサービスが止められる）。
 - [ ] `__DATE__`・`__TIME__` を使っている → 毎回コンパイルし直すので起動が遅い。
-- [ ] 同時に 13 個を超えるファイルを開いている → 開けない。
+- [ ] 同時に 253 個を超えるファイルを開いている → 開けない（EMFILE）。
 - [ ] 実行のたびに前の値が残ると思って static 変数を使っている → 毎回初期値から。ファイルに書く。
 
 ---
@@ -781,3 +779,5 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 | サービスの例 | `services/`（httpd、telnetd、sntp、wifid） |
 | 仕組みと経緯 | `CLAUDE.md` |
 | 実機の手順 | `docs/hardware-test.md` |
+| OS の全体 | [リファレンスマニュアル](manual/README.md) |
+| 順に学ぶ | [入門](tutorial/README.md) |

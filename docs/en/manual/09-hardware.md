@@ -201,7 +201,7 @@ How to write it: `docs/qpu.md` (in the repository, Japanese) and the top of `/us
 
 ## 9.8 Things to watch out for
 
-- The OS and applications run at the same privilege level, so you can also touch registers directly without the libraries (`docs/programming-guide.md`, chapter 14, Japanese).
+- The OS and applications run at the same privilege level, so you can also touch registers directly without the libraries ([programming guide](../programming-guide.md), chapter 14).
   But changing the Wi-Fi pins (GPIO34–41) or the SD card pins (GPIO48–53) stops the OS from working.
 - There is no way yet to receive interrupts (edges are waited for by polling the event flag).
 - A framework for resident drivers (sound, screens and so on) is planned to be built together with the first such driver (`/drivers`).

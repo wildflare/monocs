@@ -12,7 +12,7 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-The reference manual and the tutorial are available in English ([docs/en/manual](docs/en/manual/README.md), [docs/en/tutorial](docs/en/tutorial/README.md)); the other documents are in Japanese.
+The reference manual, the tutorial and the programming guide are available in English ([docs/en/manual](docs/en/manual/README.md), [docs/en/tutorial](docs/en/tutorial/README.md), [docs/en/programming-guide.md](docs/en/programming-guide.md)); the other documents are in Japanese.
 
 ## Features
 
@@ -108,7 +108,7 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/en/manual/](docs/en/manual/README.md) | The reference manual in English. Start here |
 | [docs/manual/](docs/manual/README.md) | The reference manual (Japanese original) |
 | [docs/en/tutorial/](docs/en/tutorial/README.md) | A hands-on tutorial in English, from your first C program to LEDs, sensors, cores, the GPU and a device that starts at power-on |
-| [docs/programming-guide.md](docs/programming-guide.md) | A guide to writing programs (Japanese) |
+| [docs/en/programming-guide.md](docs/en/programming-guide.md) | A guide to writing programs: available functions, quirks and pitfalls |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |
 | [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records (Japanese) |
 

@@ -3,7 +3,7 @@
 [日本語](../../manual/06-programs.md) | English
 
 Monocs contains a compiler (slimcc-a64) and **compiles and runs C source on the spot**. You do not need a Pi 5.
-The details of how to write programs, the available functions and the pitfalls are in `docs/programming-guide.md` (Japanese). This chapter is the entry point to it.
+The details of how to write programs, the available functions and the pitfalls are in the [programming guide](../programming-guide.md). This chapter is the entry point to it.
 
 ## 6.1 Four ways to run a program
 
