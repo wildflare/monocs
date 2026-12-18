@@ -1,5 +1,7 @@
 # 3. つなぎ方
 
+日本語 | [English](../en/manual/03-connect.md)
+
 Monocs には画面もキーボードもないので、PC や Pi 5 からつないで使います。つなぎ方は 5 つあり、どれも同じシェルにつながります
 （どこから打った文字もシェルに届き、シェルの表示はつながっているすべてに出ます）。
 
@@ -159,7 +161,7 @@ scp ~/.ssh/id_ed25519_monocs.pub monocs@192.168.7.2:/tmp/key.pub
 ssh monocs@192.168.7.2 'mkdir -p /root/.ssh; cat /tmp/key.pub >> /root/.ssh/authorized_keys'
 ```
 
-使える鍵は ECDSA（nistp256）と RSA（2048 ビット以上）です。公開鍵で入るときは、ユーザー名は見ません。
+使える鍵は Ed25519、ECDSA（nistp256）、RSA（2048 ビット以上）です。公開鍵で入るときは、ユーザー名は見ません。
 
 ## 3.8 telnet
 

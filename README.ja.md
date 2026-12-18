@@ -103,7 +103,7 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 
 | 文書 | 中身 |
 |---|---|
-| [docs/manual/](docs/manual/README.md) | リファレンスマニュアル。まずここから |
+| [docs/manual/](docs/manual/README.md) | リファレンスマニュアル。まずここから（第 1〜3 章は英語版 [docs/en/manual](docs/en/manual/README.md) も） |
 | [docs/tutorial/](docs/tutorial/README.md) | 入門（はじめての C から LED・センサー・コア・GPU まで） |
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |

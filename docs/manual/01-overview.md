@@ -1,5 +1,7 @@
 # 1. Monocs とは
 
+日本語 | [English](../en/manual/01-overview.md)
+
 ## 1.1 ひとことで
 
 Monocs は、Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル OS です。電源を入れるとすぐシェルが出て、その場で C を書き、
@@ -55,8 +57,8 @@ Monocs は、Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベ�
 |---|---|
 | シェル | bash に近い書き方（パイプ、リダイレクト、変数、`if`・`for`・`while`・`case`・関数、`$(...)`、`*` の展開）、行の編集・履歴・Tab の補完 |
 | プログラム | C23 の C をその場でコンパイル（`run`）、名前で動かす、`make`・`cc -o`、共有のライブラリ、pthread、OpenMP、curses |
-| Linux のソフト | Lua、SQLite、vim、QuickJS、ファイルマネージャー fd、エディタ mi を、ソースのまま動かしています |
-| ネットワーク | USB イーサネット、内蔵 Wi-Fi（WPA2、起動時に自動でつなぐ）、DNS、NTP、HTTP・HTTPS（`curl`）、Linux と同じソケット |
+| Linux のソフト | Lua、SQLite、vim、nano、QuickJS、curl、xz、zstd、ファイルマネージャー fd、エディタ mi を、ソースのまま動かしています |
+| ネットワーク | USB イーサネット、内蔵 Wi-Fi（WPA2、起動時に自動でつなぐ）、DNS、mDNS（`名前.local`）、NTP、HTTP・HTTPS（`curl`）、Linux と同じソケット |
 | 入り方 | USB シリアル、UART、telnet、SSH（sftp・scp・sshfs も）、HTTP でファイルの読み書き |
 | ハードウェア | GPIO、I2C、SPI、ソフトウェアの UART、PWM（ライブラリとコマンド） |
 | 守り | 止まったら自動で再起動（ウォッチドッグ）、新しいカーネルは試しに起動してだめなら前のものに戻る（tryboot） |

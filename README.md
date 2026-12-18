@@ -12,7 +12,7 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-The manual and the other documents are in Japanese.
+The first three chapters of the manual are available in English ([docs/en/manual](docs/en/manual/README.md)); the rest of the manual and the other documents are in Japanese.
 
 ## Features
 
@@ -101,15 +101,16 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
 
 On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
 
-## Documents (in Japanese)
+## Documents
 
 | Document | Contents |
 |---|---|
-| [docs/manual/](docs/manual/README.md) | The reference manual. Start here |
-| [docs/tutorial/](docs/tutorial/README.md) | A tutorial, from your first C program to LEDs, sensors, cores and the GPU |
-| [docs/programming-guide.md](docs/programming-guide.md) | A guide to writing programs |
-| [docs/resume.md](docs/resume.md) | Notes for resuming development |
-| [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records |
+| [docs/en/manual/](docs/en/manual/README.md) | The reference manual in English (chapters 1–3 so far) |
+| [docs/manual/](docs/manual/README.md) | The reference manual (Japanese, all chapters) |
+| [docs/tutorial/](docs/tutorial/README.md) | A tutorial (Japanese), from your first C program to LEDs, sensors, cores and the GPU |
+| [docs/programming-guide.md](docs/programming-guide.md) | A guide to writing programs (Japanese) |
+| [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |
+| [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records (Japanese) |
 
 ## License
 
