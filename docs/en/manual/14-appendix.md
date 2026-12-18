@@ -68,6 +68,7 @@ These are in Japanese.
 | Document | Contents |
 |---|---|
 | [`docs/en/programming-guide.md`](../programming-guide.md) | A detailed guide to writing programs for Monocs (in English) |
+| [`docs/en/qpu.md`](../qpu.md) | Computing on the GPU (QPU): OpenMP target and QPU assembly (in English) |
 | [`docs/en/tutorial/`](../tutorial/README.md) | The tutorial (in English), from your first C program to LEDs, sensors, cores and the GPU |
 | `docs/hardware-test.md` | The steps used when the board was first checked (LED, wiring) |
 | `docs/resume.md` | Notes for resuming development |

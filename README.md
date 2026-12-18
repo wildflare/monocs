@@ -12,7 +12,7 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-The reference manual, the tutorial and the programming guide are available in English ([docs/en/manual](docs/en/manual/README.md), [docs/en/tutorial](docs/en/tutorial/README.md), [docs/en/programming-guide.md](docs/en/programming-guide.md)); the other documents are in Japanese.
+The reference manual, the tutorial, the programming guide and the GPU guide are available in English ([docs/en/manual](docs/en/manual/README.md), [docs/en/tutorial](docs/en/tutorial/README.md), [docs/en/programming-guide.md](docs/en/programming-guide.md), [docs/en/qpu.md](docs/en/qpu.md)); the other documents are in Japanese.
 
 ## Features
 
@@ -25,7 +25,7 @@ The reference manual, the tutorial and the programming guide are available in En
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS, mDNS (reach it as `NAME.local`) |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
-| **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/qpu.md](docs/qpu.md)) |
+| **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |
 
 ## Getting started
 

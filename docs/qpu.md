@@ -1,5 +1,7 @@
 # GPU（QPU）で計算する
 
+日本語 | [English](en/qpu.md)
+
 Zero 2 W の GPU（VideoCore IV）には、QPU という計算用のプロセッサが 12 個あります。1 個の QPU は 1 命令で 16 個の値をまとめて計算します（16 要素の SIMD）。Monocs では、C のループに OpenMP の `#pragma omp target` を付けて GPU に任せるか、QPU のアセンブリを書いて C のプログラムから動かします（2026-12-04）。
 
 **アセンブリで書く関数（monocs_qpu.h）は Zero 2 W のための関数です。** Monocs の約束（C の規格と約束した関数だけを使ったコードは、ほかのハードウェアでもそのまま動く）の外にあります。QPU はこの GPU にしかありません。
@@ -116,7 +118,7 @@ nop
 ## しくみ
 
 - 電源はメールボックスのタグ 0x30012 で入れます（raspberrypi/userland の hello_fft の mailbox.c による。ファームウェアの公式の一覧にはない）。
-- 実行は V3D のレジスタ（0x3FC00000）から直接行います: SRQUL・SRQUA・SRQPC に QPU ごとの要求を入れ、SRQCS の「終わった数」を待ちます（hello_fft の gpu_fft_base_exec_direct と同じ手順）。OS の関数 `monocs_qpu_open`・`close`・`execute`（os/kernel/qpu.c）。
+- 実行は V3D のレジスタ（0x3FC00000）から直接行います: SRQUL・SRQUA・SRQPC に QPU ごとの要求を入れ、SRQCS の「終わった数」を待ちます（hello_fft の gpu_fft_base_exec_direct と同じ手順）。OS の関数 `monocs_qpu_open`・`close`・`execute`（os/board/rpi3/qpu.c）。
 - メモリは ARM の RAM をそのまま使います。GPU からの番地はキャッシュを通らない別名（物理アドレス | 0xC0000000）です。
 - アセンブラ（`lib/qpu/qpu_asm.c`）は Monocs の中で動く C で、Linux でも試せます（`sh tools/qpu/test.sh`）。
 - 確かめるのは `samples/qpu_vec.c`・`qpu_mandel.c` と OpenMP の target の試験（`tools/test/openmp/target.c`）です（シェルの `qputest` は 2026-12-15 に消しました。docs/simplify.md）。
