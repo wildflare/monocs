@@ -712,4 +712,6 @@ sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方
 - ir_unroll_ok が、ループの終わりに定数の式（`x < W - 1`）も受け付ける（前は数か変数だけで、展開もされていなかった）。
 - 試験: gccmatch の shift_operand.c・range_check.c・loop_idiom.c（GCC と同じ出力。loop_idiom.c は置き換えない形も）。
 
-Pi 5 の命令の数（百万、前 → 後、GCC -O2）: blur 206 → 152（122）、crc 384 → 321（294）、primes 1,069 → 863（803）、strops 374 → 354（315）。ほかは同じ。出力はすべて GCC と同じ。make cc-test、verify.sh（すべて一致）、QEMU の shell・linuxapi・pthread・openmp。実機ではまだ測っていない。
+Pi 5 の命令の数（百万、前 → 後、GCC -O2）: blur 206 → 152（122）、crc 384 → 321（294）、primes 1,069 → 863（803）、strops 374 → 354（315）。ほかは同じ。出力はすべて GCC と同じ。make cc-test、verify.sh（すべて一致）、QEMU の shell・linuxapi・pthread・openmp。
+
+実機（appbench.sh -p 4、前のカーネル（94932c9 の後）と新しいカーネルを交互に 2 回ずつ。置き場所 4 通りの最速、百万サイクル）: blur 160 → 117（-27%）、crc 384 → 340（-11%）、primes 4,197 → 4,065（-3%）、list 1,580 → 1,525（-3%）、strhash 4,379 → 4,351（-0.6%）。ほかは同じ（strops・vm は最速が同じで、遅い置き場所が少し速い）。primes は命令が 19% 減ったが、時間の大部分はふるいの本体（メモリの待ち）。実機の compat_dev.sh すべて ok、primes 44ms・primes_mc 494ms。
