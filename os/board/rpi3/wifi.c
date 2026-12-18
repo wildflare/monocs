@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "wifi.h"
+#include "cpu.h"
 #include "sdio.h"
 #include "timer.h"
 #include "irq.h"
@@ -711,7 +712,7 @@ static void bus_lock(void)
     while (!atomic_compare_exchange_weak_explicit(&bus_owner, &expected, me, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = -1;
-        __asm__ volatile("yield");
+        cpu_relax();
     }
     bus_taken();
 }

@@ -9,8 +9,12 @@
 // ---- コア ----
 // cpu_id() は sysreg.h（このコアの番号 0〜3）
 
-// 回って待つ間の 1 回（ほかのハードウェアスレッドに譲る。A53 では何もしない）
-static inline void cpu_relax(void) { __asm__ volatile("yield"); }
+// 回って待つ間の 1 回（ほかのハードウェアスレッドに譲る。A53 では何もしない）。
+// 同じ所で 2 秒以上回り続けたら、そのコアが場所と主なロックの持ち主を記録に書く（spin_note。os/kernel/watchdog.c。
+// 2026-12-19、実機が固まる件の調べ）
+void spin_note(const char *file, int line);
+static inline void cpu_relax_at(const char *file, int line) { spin_note(file, line); __asm__ volatile("yield"); }
+#define cpu_relax() cpu_relax_at(__FILE__, __LINE__)
 
 // ---- メモリの順番 ----
 // コアどうしの読み書きの順番を守る（内側の共有の範囲）

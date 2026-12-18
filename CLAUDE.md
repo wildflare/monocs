@@ -1250,4 +1250,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - tar: 中身の頭で gzip・xz・zstd を決める（J・--zstd・--xz などは読み捨て）。続けて並んだもの・.lzma（xz の自動）も。
   - 限り: xz の -9 は圧縮に約 674MB 要るので失敗する（RAM 512MB。-6 は約 94MB）。
   - 確かめる: `sh tools/test/xzzst/run.sh [KERNEL]`（QEMU。解いたものの SHA-256・終了の値・壊れた・切れたものの 128 行が Pi 5 の xz・zstd と同じ、Monocs で圧縮したものを Linux で解いて一致）、`sh tools/inflate/tartest.sh`（Linux。tar が .tar.xz・.tar.zst・続けて並んだもの・-9e・--long を GNU tar と同じに展開、切れた・壊れたものは失敗）、linuxapi.c（フォルダの open・unlinkat・setpriority）。
+- 固まったときの手がかり（2026-12-19。ユーザーが fd を使っていると実機がときどき固まり、ウォッチドッグがリセットした。割り込みまで止まり記録が残らなかった）: cpu_relax（os/arch/aarch64/cpu.h）が場所を spin_note（os/kernel/watchdog.c）に渡し、同じ所で 2 秒以上回り続けたコアが「stall: core N spinning at FILE:LINE」と主なロック（net・vfs・vfs_fc・malloc）の持ち主・コア 0 が最後の割り込みのときにいた番地を記録に書く。サービスのコアの core0_stall_check が、コア 0 のタイマーが 2 秒進まなければ「stall: core 0 took no timer interrupt」を書く。記録は再起動をまたいで /var/log/dmesg.crash に残る（実機で watchdog test hang で確かめた）。UART の tx_lock と Wi-Fi の bus_lock の回り方も cpu_relax に。原因はまだわかっていない: 実機で fd の操作を USB・Wi-Fi の ssh で 9 回繰り返して再現せず（最初の試験では 1 回固まった。fd の起動から十数秒以内のこともあった）。次に固まったら dmesg.crash の stall の行を、kernel8.sym で番地を関数に直して調べる。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

@@ -39,6 +39,7 @@ static uint64_t rx_bytes, tx_bytes, wifi_rx_bytes, wifi_tx_bytes;   // ip -s lin
 // ---- ロック ----
 
 static atomic_int lock_owner = -1;
+int net_lock_owner(void) { return atomic_load_explicit(&lock_owner, memory_order_relaxed); }
 static int lock_depth;
 // 折り返したパケットを渡している間（net_input_kind: 自分の中から届いたもの）
 static bool in_loop_poll;

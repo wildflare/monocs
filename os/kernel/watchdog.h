@@ -7,5 +7,6 @@ void watchdog_tick(void);       // コア 0 のタイマー割り込みから（
 void watchdog_starve(void);     // 餌をやめる（約 16 秒でリセット。試しの起動の期限）
 void watchdog_set(bool on);     // シェルの watchdog on・off
 bool watchdog_enabled(void);
+void core0_stall_check(void);  // サービスのコアから（コア 0 のタイマーが止まったら記録に書く）
 // カーネルが止まる: why を表示し、記録に残して、数秒後に再起動する（watchdog off なら止まったまま）
 [[noreturn]] void kernel_halt(const char *why);

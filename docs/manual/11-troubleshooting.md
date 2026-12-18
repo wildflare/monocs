@@ -70,6 +70,8 @@ NULL の参照などで例外が起きると、内容と止まった関数を出
 | `previous boot: ended by reboot` | ふつうの再起動 |
 | `… the kernel halted` | カーネルが止まった（止まる直前の行が `/var/log/dmesg.crash` に） |
 | `reset without a reboot (a hang and the watchdog?)` | 固まってウォッチドッグがリセットした |
+| `stall: core N spinning at FILE:LINE for 2 s (…)` | コア N が、ロックなどを待って 2 秒抜けられなかった（固まる手がかり。`dmesg.crash` に残る。括弧の中は主なロックを持っているコアと、コア 0 が最後にいた番地） |
+| `stall: core 0 took no timer interrupt for 2 s (…)` | コア 0 が割り込みを止めたまま 2 秒動かない（同じく手がかり） |
 | `no log left in RAM` | 電源が切れていた |
 
 止まったまま調べたい（UART やデバッガで見たい）ときは `watchdog off`。

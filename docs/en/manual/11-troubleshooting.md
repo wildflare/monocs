@@ -70,6 +70,8 @@ After the reboot, `dmesg` shows how the previous boot ended.
 | `previous boot: ended by reboot` | An ordinary reboot |
 | `… the kernel halted` | The kernel halted (the last lines before the halt are in `/var/log/dmesg.crash`) |
 | `reset without a reboot (a hang and the watchdog?)` | It hung and the watchdog reset it |
+| `stall: core N spinning at FILE:LINE for 2 s (…)` | Core N could not get past a wait (on a lock, for example) for 2 s (a clue to a hang; kept in `dmesg.crash`. In the parentheses: which cores hold the main locks, and where core 0 last was) |
+| `stall: core 0 took no timer interrupt for 2 s (…)` | Core 0 has been running with interrupts off for 2 s (also a clue) |
 | `no log left in RAM` | The power was off |
 
 To keep it stopped for investigation (with the UART or a debugger), use `watchdog off`.

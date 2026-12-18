@@ -8,12 +8,16 @@
 //   - シェルの `watchdog off` で止められる（固まった様子を UART・デバッガで見たいとき。次の起動でまた入る）。
 // ウォッチドッグのレジスタは基板の側（os/board/rpi3/power.c）。
 #include <stdatomic.h>
+#include <stdio.h>
 #include "watchdog.h"
 #include "klog.h"
 #include "cpu.h"
 #include "board.h"
 #include "timer.h"
 #include "uart.h"
+#include "lock.h"
+#include "exception.h"
+#include "app.h"
 
 #define HALT_DELAY_S    5                   // 止まってから再起動するまで（UART の表示を読む間）
 
@@ -83,4 +87,69 @@ bool watchdog_enabled(void)
     }
     for (;;)
         cpu_wait_event();
+}
+
+// ---- 固まったときの手がかり（2026-12-19。実機が fd の操作中にときどき固まり、割り込みも止まって記録が残らない件） ----
+// spin_note: cpu_relax のたびに呼ばれる。同じ所で 2 秒以上回り続けたら、そのコアが 1 回だけ記録に書く。
+// core0_stall_check: サービスのコアから。コア 0 のタイマーが 2 秒進まなければ、コア 0 が最後の割り込みのときに
+// いた番地を書く。記録は再起動をまたいで残る（次の起動の /var/log/dmesg.crash）
+extern struct klock vfs_lock, vfs_fc_lock;
+struct __lock { struct klock k; };
+extern struct __lock __lock___libc_recursive_mutex;
+int net_lock_owner(void);
+
+static struct {
+    alignas(CACHE_LINE) const char *file;
+    int line;
+    uint64_t start, last;
+    bool told;
+} spin[4];
+
+static void owners(char *b, int n)
+{
+    uint64_t pc, lr;
+    core0_where(&pc, &lr);
+    snprintf(b, n, "net %d, vfs %d, vfs_fc %d, malloc %d; core 0 last irq at pc %#lx lr %#lx; app %s",
+                       net_lock_owner(), vfs_lock.owner, vfs_fc_lock.owner, __lock___libc_recursive_mutex.k.owner,
+                       (unsigned long)pc, (unsigned long)lr, app_is_running() ? "running" : "none");
+}
+
+void spin_note(const char *file, int line)
+{
+    int me = cpu_id();
+    if (me < 0 || me > 3)
+        return;
+    uint64_t now = cpu_counter(), hz = cpu_counter_hz();
+    if (spin[me].file != file || spin[me].line != line || now - spin[me].last > hz / 100) {
+        spin[me].file = file;
+        spin[me].line = line;
+        spin[me].start = now;
+        spin[me].told = false;
+    }
+    spin[me].last = now;
+    if (!spin[me].told && now - spin[me].start > 2 * hz) {
+        spin[me].told = true;
+        char b[200];
+        owners(b, sizeof b);
+        klog_printf("stall: core %d spinning at %s:%d for 2 s (%s)", me, file, line, b);
+    }
+}
+
+void core0_stall_check(void)
+{
+    static uint64_t ticks, since;
+    static bool told;
+    uint64_t t = timer_ticks(), now = cpu_counter();
+    if (t != ticks || since == 0) {
+        ticks = t;
+        since = now;
+        told = false;
+        return;
+    }
+    if (!told && now - since > 2 * cpu_counter_hz()) {
+        told = true;
+        char b[200];
+        owners(b, sizeof b);
+        klog_printf("stall: core 0 took no timer interrupt for 2 s (%s)", b);
+    }
 }

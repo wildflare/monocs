@@ -43,6 +43,7 @@
 #include "timer.h"
 #include "exception.h"
 #include "ksym.h"
+#include "watchdog.h"
 #include "lock.h"
 #include "wifi.h"
 #include "../fs/vfs.h"
@@ -223,6 +224,7 @@ static void runner(void *arg)
             cmd_done = true;
             sev();
         }
+        core0_stall_check();
         bool busy = wifi_core_poll();
         int n = 0;
         for (int i = 0; i < SVC_MAX; i++)

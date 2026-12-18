@@ -12,6 +12,7 @@
 #include "../../kernel/klog.h"
 #include "../../kernel/contap.h"
 #include "uart.h"
+#include "cpu.h"
 #include "../../libc/termios_os.h"
 #include "../../libc/signal_os.h"
 #include "bcm2837.h"
@@ -119,7 +120,7 @@ static uint64_t tx_lock_take(void)
     uint64_t daif = read_sysreg(daif);
     irq_disable();
     while (atomic_flag_test_and_set_explicit(&tx_lock, memory_order_acquire))
-        __asm__ volatile("yield");
+        cpu_relax();
     return daif;
 }
 
