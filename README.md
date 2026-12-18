@@ -22,8 +22,8 @@ The manual and the other documents are in Japanese.
 | **Self-hosting** | Rebuilds its own kernel and C library |
 | **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s |
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
-| **Feels like Linux** | A bash-like shell, POSIX, sockets, epoll, pthreads and OpenMP, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano and QuickJS run from unmodified source |
-| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs), telnet, HTTP/HTTPS |
+| **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, xz and zstd run from unmodified source |
+| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS, mDNS (reach it as `NAME.local`) |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/qpu.md](docs/qpu.md)) |
 

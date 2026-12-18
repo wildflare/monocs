@@ -20,11 +20,10 @@ Hello, Monocs!
 | **セルフホスト** | Monocs の上でカーネルと C ライブラリを作り直せる |
 | **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル |
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
-| **Linux に近い** | bash に近いシェル、POSIX・ソケット・epoll・pthread・OpenMP、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS がソースのまま動く |
-| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs）、telnet、HTTP・HTTPS |
+| **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・xz・zstd がソースのまま動く |
+| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS、mDNS（`名前.local` でつなげる） |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
-| **実験** | ほかの人の C を安全に試す `sandbox`、C のプログラムがページになる Web `cweb`（[docs/cweb.md](docs/cweb.md)） |
 
 ## 動かす
 
