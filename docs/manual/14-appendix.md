@@ -34,7 +34,7 @@
 | プロセス | `fork`・`exec`（関数はあるが ENOSYS を返す）、`&`、ほかのプログラムとのパイプの同時実行 |
 | 言語 | C++、`long double` の一部、整数の複素数（`_Complex int`）・`_Imaginary` |
 | ライブラリ | `dlopen`（いつも NULL）、`iconv` の中国語・韓国語の符号と UTF-7（日本語・欧州の符号・Unicode はある）、ncurses の panel・menu・form（ncurses 本体は `-lncursesw`） |
-| ネットワーク | IPv6、アプリのマルチキャストのソケット、HTTP/2、/usr/lib/tls の TLS 1.3（curl は TLS 1.3 も使える）、AF_UNIX の SOCK_DGRAM・SOCK_SEQPACKET |
+| ネットワーク | IPv6、アプリのマルチキャストのソケット、HTTP/3、/usr/lib/tls の TLS 1.3（curl は TLS 1.3 も使える）、AF_UNIX の SOCK_DGRAM・SOCK_SEQPACKET |
 | SSH | ホスト鍵の Ed25519（ログインする鍵の Ed25519 は使える）、ポートの転送 |
 | 機械 | HDMI の画面、USB キーボード、Bluetooth、音、GPIO の割り込み |
 | ファイル | シンボリックリンク、パーミッション、ext4 など FAT32 以外 |
@@ -82,7 +82,7 @@
   著作権の表示とライセンスの文を残せば、誰でも自由に使う・直す・配ることができます。保証はありません。
 - 他のプロジェクトから来たものは、それぞれのライセンスに従います（一覧は `THIRD_PARTY.ja.md`。英語版は `THIRD_PARTY.md`）:
   slimcc（MIT。`cc/` は slimcc を書き換えたもので、`cc/LICENSE` の作者の表示を残す）、picolibc（BSD 系）、
-  FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT）、curl（curl のライセンス）、mbedTLS（Apache-2.0 か GPL-2.0-or-later）、zlib、XZ Utils、Zstandard、ncurses、libevent、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの
+  FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT）、curl（curl のライセンス）、mbedTLS（Apache-2.0 か GPL-2.0-or-later）、zlib、nghttp2（MIT）、XZ Utils、Zstandard、ncurses、libevent、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの
   再配布の許諾。変更・逆アセンブルは禁止）、Raspberry Pi のファームウェア（Broadcom の再配布の許諾）。
 - カーネルには slimcc・picolibc・FatFs・lwIP が入っているので、カーネルや SD カードのイメージを配るときは、
   これらのライセンスの文も一緒に配ります。SD カードのイメージには `/usr/share/licenses/名前/` に入れてあります（`tools/mksd.sh`）。

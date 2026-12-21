@@ -45,7 +45,7 @@ ping -c 3 example.com
 ## 8.3 curl
 
 This is the real curl 8.24.0 (since 2026-12-13; before that it was a small one of Monocs's own). Its options, output and exit status are the same as Linux's curl.
-TLS is mbedTLS 3.6 (TLS 1.2 and 1.3), and certificates are checked against `/etc/ssl/certs/ca-certificates.crt`.
+TLS is mbedTLS 3.6 (TLS 1.2 and 1.3), and certificates are checked against `/etc/ssl/certs/ca-certificates.crt`. Over https, HTTP/2 is used when the server supports it (nghttp2; `--http1.1` turns it off; the same as Linux).
 
 ```sh
 curl https://example.com/                 # fetch
@@ -61,8 +61,8 @@ curl -T hello.c ftp://…                    # FTP and others too
 ```
 
 Supported: http, https, ftp, ftps, file, dict, gopher, gophers, imap, pop3, smtp (and their s variants), mqtt, rtsp, telnet, tftp, ws, wss.
-Not supported: IPv6, HTTP/2 and HTTP/3, brotli and zstd compression (gzip and deflate are decompressed with zlib), IDN (non-ASCII domain names), ssh (scp and sftp).
-The very first run compiles libcurl and mbedTLS (about 340 files) and takes about a minute; after that, curl runs from the cache.
+Not supported: IPv6, HTTP/3, brotli and zstd compression (gzip and deflate are decompressed with zlib), IDN (non-ASCII domain names), ssh (scp and sftp).
+The very first run compiles libcurl, mbedTLS, nghttp2 and so on (about 370 files) and takes about a minute; after that, curl runs from the cache.
 
 C programs can use libcurl (`-lcurl`, `#include <curl/curl.h>`; as on Linux).
 

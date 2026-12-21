@@ -27,7 +27,7 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 | 言語 | slimcc-a64（C23、`_Complex`、`_Thread_local`、`__builtin_bswap`（`<endian.h>`）、OpenMP、SSA の中間表現、インライン展開、命令の並べ替え、ループの最適化）、内蔵アセンブラ、リンカ slimld、picolibc、curses と本物の ncurses（`-lncursesw`）、デバッガー `run -d` |
 | ネットワーク | USB イーサネット（192.168.7.2）と内蔵 Wi-Fi（WPA2、DHCP、起動時に自動でつなぐ）、lwIP、DNS。アプリからは Linux と同じソケットか、Monocs の `monocs_tcp_*`・`monocs_udp_*` |
 | サービス（コア 3） | httpd（HTTP）、telnetd、sshd（SSH）、wifid（Wi-Fi の自動の接続）、sntp（時刻合わせ） |
-| 外へ | `curl`（本物の 8.24.0。HTTP・HTTPS・FTP など。libcurl は /usr/lib/curl、TLS は mbedTLS = /usr/lib/mbedtls、圧縮は zlib = /usr/lib/z）、TLS のライブラリ（/usr/lib/tls、中身は BearSSL）、展開（/usr/lib/inflate） |
+| 外へ | `curl`（本物の 8.24.0。HTTP・HTTPS・FTP など。libcurl は /usr/lib/curl、TLS は mbedTLS = /usr/lib/mbedtls、圧縮は zlib = /usr/lib/z、HTTP/2 は nghttp2 = /usr/lib/nghttp2）、TLS のライブラリ（/usr/lib/tls、中身は BearSSL）、展開（/usr/lib/inflate） |
 | ハードウェア | GPIO のライブラリ（/usr/lib/gpio、`-lgpio`。機能・プル・読み書き・エッジの待ち）、`pinctrl`。I2C のライブラリ（/usr/lib/i2c、`-li2c`）、`i2cdetect`・`i2cget`・`i2cset`。SPI のライブラリ（/usr/lib/spi、`-lspi`）、`spi`。ソフトウェアの UART（/usr/lib/softuart、`-lsoftuart`。好きな GPIO で 115200bps まで）、`softuart`。PWM（/usr/lib/pwm、`-lpwm`。GPIO12・13・18・19）、`pwm`。GPIO・I2C・PWM はピン・バスを名前で選べる。GPU（QPU。/usr/lib/qpu、`-lqpu`） |
 | 守り | USB からはパスワードなし、Wi-Fi からはパスワード（`passwd`）か公開鍵。HTTP はダイジェスト認証 |
 | Linux との互換 | Linux 用のソースと Makefile をそのまま置いて動かす（シェルの `make` が Makefile を読んで実行ファイルを作る。`./prog` で動かす）。`system()`・`popen`、getopt・setenv・glob・正規表現・ワイド文字・ロケール（printf の `%ls`）、シグナル（Ctrl-C で SIGINT の関数、alarm）、ソケット・select・poll・epoll・timerfd・getaddrinfo・ループバック（127.0.0.1）、dup・dup2、同じプログラムの中の pipe、pthread（空いたコアがあれば 1 つずつ、多ければコア 1・2 で交代）、OpenMP（`-fopenmp`。`target` のループは GPU にも）、libevent。ユーザーの fd（ファイルマネージャー）と mi（エディタ）がソースのまま動く |
@@ -160,7 +160,7 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 - 速さが命。機能を足すときは速さを落とさない
 - サブ OS として、つないで使うのを便利にしていく。HDMI・キーボード・Bluetooth は後
 - カーネルに入れるのは起動に必要なドライバだけ。センサー・GPIO の部品は `/usr/lib` のライブラリ、常駐するもの（音、画面）は `/drivers`（仕組みは、最初の常駐型を作るときに一緒に作る）
-- TLS 1.3・HTTP/2 は見送り（困ったときに見直す）
+- /usr/lib/tls（BearSSL）の TLS 1.3 は見送り（困ったときに見直す。curl は TLS 1.3・HTTP/2 とも使える）
 - SD カードへの書き出しを遅らせすぎない（電源が切れたときに失われる量）
 
 ## 9. 次の候補（どれも、始める前にユーザーと相談する）

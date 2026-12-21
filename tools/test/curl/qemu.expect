@@ -1,8 +1,11 @@
-curl 8.24.0 (aarch64-none-elf) libcurl/8.24.0 mbedTLS/3.6.8 zlib/1.4
+curl 8.24.0 (aarch64-none-elf) libcurl/8.24.0 mbedTLS/3.6.8 zlib/1.4 nghttp2/1.72.0
+1
 HTTP/1.1 200 OK
 get-same
 404 37 0
 fail=22
+upgrade 1.1
+upgrade-same
 file-same
 put-same
 200

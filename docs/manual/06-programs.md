@@ -166,7 +166,8 @@ Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hel
 | `-lz` | zlib 1.4（圧縮と展開。Linux と同じ） |
 | `-llzma` | XZ Utils 5.8.5 の liblzma（.xz・.lzma の圧縮と展開。`#include <lzma.h>`。Linux と同じ） |
 | `-lzstd` | Zstandard 1.6.0（`#include <zstd.h>`。Linux と同じ） |
-| `-lcurl` | libcurl 8.24.0（HTTPS は mbedTLS。Linux と同じ） |
+| `-lcurl` | libcurl 8.24.0（HTTPS は mbedTLS、HTTP/2 は nghttp2。Linux と同じ） |
+| `-lnghttp2` | nghttp2 1.72.0（HTTP/2。Linux と同じ） |
 | `-levent` | libevent 2.1.12（[第 8 章](08-network.md) の 8.5） |
 | `-lncursesw` | ncurses 6.6（本物。窓・スクロールなど全部。`-lncurses`・`-ltinfo` も同じ）。付けなければ Monocs の小さな curses（stdscr だけ） |
 | `-lqpu` | GPU（QPU）のアセンブラと実行（Zero 2 W のための関数。[第 9 章](09-hardware.md) の 9.7） |

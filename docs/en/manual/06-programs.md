@@ -166,7 +166,8 @@ They are kept as C source in `/usr/lib/NAME/`; adding `-lNAME` compiles them in 
 | `-lz` | zlib 1.4 (compression and decompression; as on Linux) |
 | `-llzma` | liblzma from XZ Utils 5.8.5 (compressing and decompressing .xz and .lzma; `#include <lzma.h>`; as on Linux) |
 | `-lzstd` | Zstandard 1.6.0 (`#include <zstd.h>`; as on Linux) |
-| `-lcurl` | libcurl 8.24.0 (with mbedTLS for HTTPS; as on Linux) |
+| `-lcurl` | libcurl 8.24.0 (with mbedTLS for HTTPS and nghttp2 for HTTP/2; as on Linux) |
+| `-lnghttp2` | nghttp2 1.72.0 (HTTP/2; as on Linux) |
 | `-levent` | libevent 2.1.12 ([chapter 8](08-network.md), 8.5) |
 | `-lncursesw` | ncurses 6.6 (the real one: windows, scrolling and everything; `-lncurses` and `-ltinfo` work too). Without it you get Monocs's small curses (stdscr only) |
 | `-lqpu` | An assembler for the GPU (QPU) and running programs on it (functions specific to the Zero 2 W; [chapter 9](09-hardware.md), 9.7) |

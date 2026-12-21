@@ -45,7 +45,7 @@ ping -c 3 example.com
 ## 8.3 curl
 
 本物の curl 8.24.0（2026-12-13 から。それまでは自作の小さなもの）。書き方・出力・終了の値は Linux の curl と同じです。
-TLS は mbedTLS 3.6（TLS 1.2・1.3）、証明書は `/etc/ssl/certs/ca-certificates.crt` で確かめます。
+TLS は mbedTLS 3.6（TLS 1.2・1.3）、証明書は `/etc/ssl/certs/ca-certificates.crt` で確かめます。https では、サーバーが対応していれば HTTP/2 を使います（nghttp2。`--http1.1` で使わない。Linux と同じ）。
 
 ```sh
 curl https://example.com/                 # 取る
@@ -61,8 +61,8 @@ curl -T hello.c ftp://…                    # FTP なども
 ```
 
 使えるもの: http・https・ftp・ftps・file・dict・gopher・gophers・imap・pop3・smtp（と s 付き）・mqtt・rtsp・telnet・tftp・ws・wss。
-ないもの: IPv6、HTTP/2・HTTP/3、brotli・zstd の圧縮（gzip・deflate は zlib で展開する）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
-初めての 1 回は libcurl と mbedTLS（約 340 ファイル）のコンパイルに 1 分ほどかかり、その後はキャッシュから動きます。
+ないもの: IPv6、HTTP/3、brotli・zstd の圧縮（gzip・deflate は zlib で展開する）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
+初めての 1 回は libcurl・mbedTLS・nghttp2 など（約 370 ファイル）のコンパイルに 1 分ほどかかり、その後はキャッシュから動きます。
 
 C のプログラムからは libcurl を使えます（`-lcurl`、`#include <curl/curl.h>`。Linux と同じ）。
 

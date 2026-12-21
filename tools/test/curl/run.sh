@@ -4,8 +4,9 @@
 #       -V、HEAD、GET（中身が同じ）、-w、-f の 22、file://、PUT（-T）、つながらない 7、名前が引けない 6、
 #       libcurl の easy・URL の関数を使うアプリ（easy.c）
 #       mbedTLS の自己試験（third_party/mbedtls/programs/test/selftest.c、30 項目）は QEMU・実機の両方で。
-#       QEMU では zlib（-lz）の試験も: zlib の test/example.c、test/minigzip.c で圧縮して Monocs の gunzip で戻す、その逆
+#       QEMU では HTTP/2 の Upgrade を頼んでも 1.1 の httpd から取れること、zlib（-lz）の試験も: zlib の test/example.c、test/minigzip.c で圧縮して Monocs の gunzip で戻す、その逆
 #   sh tools/test/curl/run.sh hw        実機（nos.py。NOS_HOST で Wi-Fi）: https（example.com、TLS 1.2・1.3）、
+#       HTTP/2（nghttp2。既定で h2、--http1.1、1 つの接続で 8 本同時、1.1 と同じ中身）、
 #       -L の転送、証明書の誤り（期限切れ・名前の違い・自己署名）を断る、-k、--compressed、easy.c で https
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd)

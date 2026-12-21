@@ -34,7 +34,7 @@
 | Processes | `fork` and `exec` (the functions exist but return ENOSYS), `&`, running another program at the same time in a pipe |
 | Language | C++, parts of `long double`, integer complex numbers (`_Complex int`) and `_Imaginary` |
 | Libraries | `dlopen` (always NULL), Chinese and Korean encodings and UTF-7 in `iconv` (Japanese, European encodings and Unicode are there), ncurses's panel, menu and form (ncurses itself is `-lncursesw`) |
-| Network | IPv6, multicast sockets for applications, HTTP/2, TLS 1.3 in /usr/lib/tls (curl does support TLS 1.3), AF_UNIX SOCK_DGRAM and SOCK_SEQPACKET |
+| Network | IPv6, multicast sockets for applications, HTTP/3, TLS 1.3 in /usr/lib/tls (curl does support TLS 1.3), AF_UNIX SOCK_DGRAM and SOCK_SEQPACKET |
 | SSH | Ed25519 host keys (Ed25519 keys for logging in do work), port forwarding |
 | Hardware | An HDMI screen, a USB keyboard, Bluetooth, sound, GPIO interrupts |
 | Files | Symbolic links, permissions, file systems other than FAT32 (such as ext4) |
@@ -85,7 +85,7 @@ These are in Japanese.
   Anyone may use, modify and distribute it freely as long as the copyright notice and license text are kept. There is no warranty.
 - Parts from other projects follow their own licenses (listed in `THIRD_PARTY.md`):
   slimcc (MIT; `cc/` is a modified slimcc and keeps the author's notice in `cc/LICENSE`), picolibc (BSD-style),
-  FatFs (equivalent to 1-clause BSD), lwIP (3-clause BSD), BearSSL (MIT), curl (curl license), mbedTLS (Apache-2.0 or GPL-2.0-or-later), zlib, XZ Utils, Zstandard,
+  FatFs (equivalent to 1-clause BSD), lwIP (3-clause BSD), BearSSL (MIT), curl (curl license), mbedTLS (Apache-2.0 or GPL-2.0-or-later), zlib, nghttp2 (MIT), XZ Utils, Zstandard,
   ncurses, libevent, the Wi-Fi firmware (Synaptics and Cypress permission to redistribute the binary; modification and
   disassembly are prohibited), and the Raspberry Pi firmware (Broadcom permission to redistribute).
 - The kernel contains slimcc, picolibc, FatFs and lwIP, so when you distribute the kernel or an SD card image,

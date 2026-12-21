@@ -235,5 +235,5 @@ with sftp).
 | `os/api/` | The OS function table (`api.def`) and headers for applications (`include/`) |
 | `cc/` | slimcc-a64 (compiler, assembler, linker) |
 | `bin/`, `services/`, `lib/`, `samples/` | What goes into `/usr/bin`, `/usr/sbin`, `/usr/lib` and `/usr/share/samples` on the SD card |
-| `third_party/` | picolibc, FatFs, lwIP, BearSSL, slimcc (the original), curl, mbedTLS, zlib, xz, zstd, ncurses, libevent, the Wi-Fi firmware and others (all unmodified, except where kept as patches) |
+| `third_party/` | picolibc, FatFs, lwIP, BearSSL, slimcc (the original), curl, mbedTLS, zlib, nghttp2, xz, zstd, ncurses, libevent, the Wi-Fi firmware and others (all unmodified, except where kept as patches) |
 | `tools/` | Tools used on the Pi 5 (nos.py, tests, making SD card images, self-hosting) |

@@ -18,6 +18,8 @@
 #                      乱数の元 lib/mbedtls/monocs_entropy.c、LICENSE
 #   /usr/lib/z         zlib 1.4（third_party/zlib。無改造。-lz）。zlib.h・zconf.h を上、.c と中だけのヘッダーを src/。
 #                      zconf.h は zlib の configure と同じく HAVE_UNISTD_H・HAVE_STDARG_H を 1 にしたもの
+#   /usr/lib/nghttp2   nghttp2 1.72.0（third_party/nghttp2。無改造。-lnghttp2。MIT）。HTTP/2 の枠とヘッダーの圧縮（curl が使う）。
+#                      公開のヘッダーを上の nghttp2/、.c と中だけのヘッダーを src/。nghttp2ver.h は configure.ac の版から
 #   /usr/lib/curl      libcurl 8.24.0（third_party/curl。無改造。tools/curl/mkcurl.sh。-lcurl）。curl のコマンド
 #                      （/usr/bin/curl）は build/curl-bin に作る
 #   /usr/lib/lzma      XZ Utils 5.8.5 の liblzma（third_party/xz。無改造。-llzma。0BSD）。/usr/lib/xzcli は xz のコマンドの本体
@@ -84,6 +86,16 @@ done
 cp "$Z/zlib.h" "$Z/LICENSE" lib/z/compile_flags.txt "$OUT/z/"
 sed -e "/^#if HAVE_UNISTD_H-0.* may be/s/ HAVE_UNISTD_H-0\(.*\) may be/ 1\1 was/" \
     -e "/^#if HAVE_STDARG_H-0.* may be/s/ HAVE_STDARG_H-0\(.*\) may be/ 1\1 was/" "$Z/zconf.h" > "$OUT/z/zconf.h"
+# nghttp2（-lnghttp2。curl の HTTP/2）。nghttp2ver.h は configure と同じ中身（版は configure.ac の AC_INIT から）
+H2=third_party/nghttp2
+mkdir -p "$OUT/nghttp2/nghttp2" "$OUT/nghttp2/src"
+cp "$H2"/lib/*.c "$H2"/lib/*.h "$OUT/nghttp2/src/"
+cp "$H2/lib/includes/nghttp2/nghttp2.h" "$OUT/nghttp2/nghttp2/"
+cp "$H2/COPYING" lib/nghttp2/compile_flags.txt "$OUT/nghttp2/"
+V=$(sed -n 's/^AC_INIT(\[nghttp2\], \[\([0-9.]*\).*/\1/p' "$H2/configure.ac")
+[ -n "$V" ] || { echo "$0: nghttp2 の版が読めない" >&2; exit 1; }
+VN=$(echo "$V" | { IFS=. read -r a b c; printf '0x%02x%02x%02x' "$a" "$b" "$c"; })
+sed -e "s/@PACKAGE_VERSION@/$V/" -e "s/@PACKAGE_VERSION_NUM@/$VN/" "$H2/lib/includes/nghttp2/nghttp2ver.h.in" > "$OUT/nghttp2/nghttp2/nghttp2ver.h"
 # XZ Utils（-llzma と、xz のコマンドの本体 /usr/lib/xzcli。/usr/bin/xz・unxz・xzcat は -lxzcli を読むだけ）。
 # ファイルの一覧（lib/lzma/files.txt・lib/xzcli/files.txt）と config.h は、Pi 5 で configure・make を流して作った
 # （tools/port/monocs-cc。2026-12-18）。src/ はフォルダの形のまま

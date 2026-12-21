@@ -1,9 +1,11 @@
 # tools/test/curl/run.sh が QEMU の Monocs で流す（/root/test で）
 curl -V | head -1
+curl -V | grep -c HTTP2
 curl -sI http://127.0.0.1/etc/ | head -1 | tr -d '\r'
 curl -s -o got.txt http://127.0.0.1/etc/services.txt && cmp got.txt /etc/services.txt && echo get-same
 curl -s -o /dev/null -w "%{http_code} %{size_download} %{num_redirects}\n" http://127.0.0.1/nonexist
 curl -sf http://127.0.0.1/nonexist; echo "fail=$?"
+curl -s --http2 -o h2up.txt -w "upgrade %{http_version}\n" http://127.0.0.1/etc/services.txt; cmp h2up.txt /etc/services.txt && echo upgrade-same
 curl -s file:///root/test/got.txt | cmp - /etc/services.txt && echo file-same
 curl -s -o /dev/null -T /etc/services.txt http://127.0.0.1/root/test/up.txt && cmp up.txt /etc/services.txt && echo put-same
 curl -s -o /dev/null -w "%{http_code}\n" -X DELETE http://127.0.0.1/root/test/up.txt; ls up.txt 2>/dev/null || echo deleted
