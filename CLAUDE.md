@@ -1270,5 +1270,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 手書きのスピンロックは os/kernel/spin.h、FNV-1a は os/kernel/fnv.h。コンパイラの識別（COMPILER_ID_SRCS）は run.c の代わりに flags.c・build.c・run_int.h。
   - 見つけて直した不具合: (1) setenv を使うアプリを動かすたびに、カーネル用のヒープに文字列が残った（picolibc の setenv は置き換えた文字列を解放しない）→ os/libc/env.c を作り直し、自分用の一覧はアプリのヒープに持ち、終わりに environ を親の一覧に戻すだけに（サービスからは EPERM）。(2) `run -d` を始める前に quit すると、解放した表へのポインタが残った。(3) pipe の「4096 バイトまでは分けない」が、picolibc の PIPE_BUF（512）が先に効いて 512 だった → PIPE_ATOMIC。
   - リークの試験 `sh tools/test/leak/run.sh`（QEMU。23 の操作を 10 回ずつ繰り返して、カーネル用のヒープが増えないか）。
+  - 実機（2026-12-22、試しの起動で入れ替え）: compat_dev.sh（badssl.com の時間切れの 1 行のほかはすべて ok。curl の試験は流し直して 20 行 ok）、GPU の OpenMP、USB のシリアルとイーサネット（5MB の往復が一致）、Wi-Fi、perf。primes 44ms・primes_mc 494ms（前後のカーネルで同じ）。USB で大きなファイルを取ると送信の待ち行列（32 枠）があふれて約 1 割を捨て、TCP が送り直している（送信のコードの動きは変えていない。前の版での数は測っていない。5MB で約 0.3 秒）。
   - 気をつけること: .c を分けるとき `_DEFAULT_SOURCE` などの定義は全部のファイルに残す（外すと picolibc の定数の値が変わることがある）。QEMU の試験を 3 本より多く並べると、時間の決まりがある svcguard・ipv6 が落ちることがある（1 本ずつ流し直す）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
