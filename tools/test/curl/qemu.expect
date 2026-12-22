@@ -19,5 +19,5 @@ host=127.0.0.1
 zlib-example=0
 zlib-gzip-same
 zlib-roundtrip-same
-127.0.0.1 200
+::1 200
 connect6=7

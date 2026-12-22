@@ -29,7 +29,7 @@ int monocs_term_cols(void);
 // TCP（USB イーサネット。Monocs は 192.168.7.2、Pi 5 は 192.168.7.1）。ハンドルは 0 以上、失敗は -1。
 // timeout_ms: 0 = 待たない、負 = いつまでも。アプリが終わると（Ctrl-C でも）、開いたままの接続は閉じる。
 // 例: samples/tcp_echo.c（サーバー）、samples/http_get.c（クライアント）
-int monocs_tcp_listen(int port);                                    // 待ち受けを始める（どの口に届いたものも）
+int monocs_tcp_listen(int port);                                    // 待ち受けを始める（どの口に届いたものも。IPv4 と IPv6）
 int monocs_tcp_listen_addr(const char *ip, int port);               // ip（"192.168.7.2" など）に、その口から届いたものだけ
 int monocs_tcp_accept(int listener, int timeout_ms);                // 接続を受け付ける
 int monocs_tcp_connect(const char *ip, int port, int timeout_ms);   // つなぐ（ip は "192.168.7.1" の形か、名前 "example.com"）
@@ -43,7 +43,7 @@ void monocs_tcp_close(int h);
 #define MONOCS_NETIF_WIFI 1
 #define MONOCS_NETIF_LOOPBACK 2     // monocs_netif_list の lo だけ（monocs_tcp_netif は USB を返す）
 int monocs_tcp_netif(int h);
-int monocs_tcp_peer(int h, char *ip, int *port);   // 相手のアドレス（ip は 16 バイト以上。NULL 可）とポート（NULL 可）。0 で成功
+int monocs_tcp_peer(int h, char *ip, int *port);   // 相手のアドレス（ip は 16 バイト以上。相手が IPv6 なら ""。NULL 可）とポート（NULL 可）。0 で成功
 
 // UDP（待つ形。timeout_ms: 0 = 待たない、負 = いつまでも）
 // 名前（"example.com"）から IP アドレス（ip に "93.184.216.34" の形。size は 16 以上）。0 = 成功、-1 = 引けない・時間切れ。

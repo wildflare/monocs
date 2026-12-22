@@ -224,6 +224,25 @@ int main(void)
     talk("v4 server, ::ffff:127.0.0.1", ls, &m, sizeof m);
     close(ls);
 
+    // 同じポート: 両方で待つ口と、0.0.0.0・IPv6 だけの :: はぶつかる。0.0.0.0 と IPv6 だけの :: は一緒に待てる
+    struct sockaddr_in any4 = v4("0.0.0.0", PORT);
+    ls = listener(AF_INET6, &any, sizeof any, 0);
+    printf("dual then 0.0.0.0: ");
+    close(listener(AF_INET, &any4, sizeof any4, -1));
+    printf("dual then v6only: ");
+    close(listener(AF_INET6, &any, sizeof any, 1));
+    close(ls);
+    ls = listener(AF_INET, &any4, sizeof any4, -1);
+    printf("0.0.0.0 then dual: ");
+    close(listener(AF_INET6, &any, sizeof any, 0));
+    printf("0.0.0.0 then v6only: ");
+    int l6 = listener(AF_INET6, &any, sizeof any, 1);
+    printf("ok\n");
+    talk("both, ::1", l6, &a, sizeof a);
+    talk("both, 127.0.0.1", ls, &a4, sizeof a4);
+    close(l6);
+    close(ls);
+
     // 3. 待たない connect
     ls = listener(AF_INET6, &any, sizeof any, 0);
     int c = socket(AF_INET6, SOCK_STREAM | SOCK_NONBLOCK, 0);

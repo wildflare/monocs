@@ -6,7 +6,7 @@
 // 待ち受けを始める。ハンドル（0 以上）か -1
 int tcp_api_listen(int port);
 int tcp_api_listen_addr(const char *ip, int port);  // ip に届いたものだけ（NULL ならどこでも）
-// net_addr で（ソケットの層）。IPv6 の :: は、v6only でなければ IPv4 からも受ける。ほかの待ち受けは IPv4 だけ
+// net_addr で（ソケットの層）。IPv6 の :: は、v6only でなければ IPv4 からも受ける
 int tcp_api_listen_na(const net_addr *a, bool v6only, int port);
 // 接続を受け付ける。timeout_ms: 0 = 待たない、負 = いつまでも。ハンドルか -1
 int tcp_api_accept(int listener, int timeout_ms);

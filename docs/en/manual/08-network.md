@@ -10,7 +10,7 @@
 | Built-in Wi-Fi (wlan0) | From DHCP | Your home LAN and the Internet | Using it without a cable, going online |
 | Loopback (lo) | 127.0.0.1/8 | Monocs itself | Programs talking to each other on the same machine |
 
-- IPv4 and IPv6 both work. IPv6 is for connecting outward (see "IPv6" below).
+- IPv4 and IPv6 both work. IPv6 is used both for connecting outward and for connections from inside the LAN (see "IPv6" below).
 - Traffic to 127.0.0.1 (`localhost`), to any other 127.x.x.x address and to Monocs's own addresses is looped back inside Monocs (as on Linux). Applications can connect to their own services (`curl http://127.0.0.1/` reaches httpd, for example) or connect threads of the same application. Looped-back connections come from programs inside Monocs, so, as with USB, no password is asked.
 - When both are connected, the outside world (the Internet) is reached through Wi-Fi.
 - The TCP/IP stack is lwIP. Use `usb` (the USB side and the list of TCP connections) and `wifi status` to see its state.
@@ -36,7 +36,8 @@ ping -6 -c 3 example.com
 curl -6 https://example.com/
 ```
 
-- **The ssh, telnet and HTTP services listen on IPv4 only.** Connect to them by IPv4 address or `monocs.local`, as before.
+- The ssh, telnet and HTTP services accept both IPv4 and IPv6. The password rules are the same (none from USB, asked from Wi-Fi).
+  `monocs.local` is the easiest way to connect; with an address, write `ssh fe80::…%wlan0` or `curl 'http://[address]/'`.
 - Depending on the router's settings, an IPv6 address can be reached directly from the Internet. Monocs therefore drops, at the entrance, new
   TCP connections and UDP from hosts it has not sent to, when they arrive over Wi-Fi from outside the LAN (pings are answered). `usb`
   shows how many were dropped.

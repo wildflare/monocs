@@ -67,7 +67,6 @@ Monocs は、Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベ�
 ## 1.6 できないこと（今のところ）
 
 - `fork`・`exec`、ほかのプログラムとのパイプの同時実行、`&`
-- IPv6 での待ち受け（ssh・HTTP・telnet のサービスは IPv4 だけ。IPv6 は外へつなぐのに使える）
 - C++（コンパイラが C だけ）、`long double` の計算の一部
 - 共有ライブラリの `dlopen`
 - HDMI の画面、USB キーボード、Bluetooth、音

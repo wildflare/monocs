@@ -27,7 +27,7 @@
 #define ARP_QUEUEING            1
 #define LWIP_IPV4               1
 // IPv6（2026-12-22）: アドレスはルーターの知らせ（RA）から自動で（SLAAC）。DHCPv6 はない。DNS のサーバーは今までどおり
-// DHCP（IPv4）でもらったものに AAAA を聞く。サービスと monocs_tcp_listen は IPv4 だけで待つ（os/net/tcp_api.c）
+// DHCP（IPv4）でもらったものに AAAA を聞く。待ち受けは IPv4 と IPv6 の両方（os/net/tcp_api.c）
 #define LWIP_IPV6               1
 #define LWIP_IPV6_NUM_ADDRESSES 4       // リンクローカル 1 つと、知らされた頭（プレフィックス）3 つ
 #define MEMP_NUM_MLD6_GROUP     16      // 口ごとに、近隣探索（solicited-node）と mDNS

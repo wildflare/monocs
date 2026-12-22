@@ -67,7 +67,6 @@ It has been tested only on a real Zero 2 W and on QEMU's `raspi3b`.
 ## 1.6 What it cannot do (for now)
 
 - `fork` and `exec`, running another program at the same time in a pipe, `&`
-- Listening on IPv6 (the ssh, HTTP and telnet services are IPv4 only; IPv6 works for connecting outward)
 - C++ (the compiler handles only C), and some `long double` arithmetic
 - `dlopen` of shared libraries
 - An HDMI screen, a USB keyboard, Bluetooth, sound

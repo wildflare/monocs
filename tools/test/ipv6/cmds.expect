@@ -17,13 +17,17 @@ localhost has IPv6 address ::1
     inet6 ::1/128 scope host 
 lo               UNKNOWN        127.0.0.1/8 ::1/128 
 0
+LISTEN     0      0                    *:22 *:*              
+LISTEN     0      0                    *:23 *:*              
+LISTEN     0      0                    *:80 *:*              
 ss6
 1
-nc: connect to ::1 port 22 (tcp) failed: Connection refused
-rc=1
-nc: connect to localhost (::1) port 22 (tcp) failed: Connection refused
+Connection to ::1 22 port [tcp/*] succeeded!
+rc=0
 Connection to localhost 22 port [tcp/*] succeeded!
 rc=0
+::1 200
+SSH-2.0
 Connection to localhost 22 port [tcp/*] succeeded!
 rc=0
 rc=124

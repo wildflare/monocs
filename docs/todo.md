@@ -19,7 +19,8 @@ Linux のプログラムで当たりやすい順に並べています。
 - （済み、2026-12-18）`iconv`（os/libc/iconv.c。日本語・欧州・Unicode の符号を glibc と同じ動きで。中国語・韓国語はない）
 - **ネットワーク**:
   - （済み、2026-12-22）IPv6 で外へつなぐ（アドレスの自動設定、`AF_INET6` のソケット、getaddrinfo、curl・ping・nc・host・ip・ss）
-  - IPv6 の段階 2: ssh・HTTP・telnet を IPv6 でも LAN から受ける（今は IPv4 だけ。mDNS は `monocs.local` の IPv6 のアドレスも知らせるので、つなぐ側は断られてから IPv4 でつなぎ直す）。DNS のサーバーを IPv6 で知る（RA・DHCPv6）は、IPv4 のないネットワークで使うときに
+  - （済み、2026-12-22）ssh・HTTP・telnet を IPv6 でも LAN から受ける（段階 2）
+  - DNS のサーバーを IPv6 で知る（RA の RDNSS・DHCPv6）。IPv4 のないネットワークで使うときに
   - （済み、2026-12-18）127.0.0.1 以外の 127.x.x.x（127.0.0.2 など）にもつながる（Linux と同じく 127.0.0.0/8 のどれも lo が受け取る。os/net/net.c の loop_poll）
   - （済み、2026-12-18）名前を付けた AF_UNIX の SOCK_STREAM（`bind`・`listen`・`accept`・`connect`。os/libc/pipe.c）。SOCK_DGRAM・SOCK_SEQPACKET はない
   - （済み、2026-12-22）curl の HTTP/2（nghttp2。`-lnghttp2`）。curl は 2026-12-13 から本物（TLS 1.3 は mbedTLS、`--compressed` は zlib）。/usr/lib/tls（BearSSL）は TLS 1.2 まで。

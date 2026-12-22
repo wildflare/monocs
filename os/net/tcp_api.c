@@ -157,16 +157,18 @@ static bool valid(int h, int state)
     return h >= 0 && h < MAX_CONNS && conns[h].state == state;
 }
 
+static int listen_on(const ip_addr_t *addr, int port);
+
+// どの口からも、IPv4 と IPv6 の両方で（IPv6 は 2026-12-22 から。LAN の外からの IPv6 は os/net/net.c の net_ip6_filter
+// が入口で捨てる）
 int tcp_api_listen(int port)
 {
-    return tcp_api_listen_addr(nullptr, port);
+    return listen_on(IP_ANY_TYPE, port);
 }
 
 // ip のアドレスに届いた接続だけを受ける（NULL ならどこでも。Linux の bind と同じ）。ip が自分の口（USB・Wi-Fi）の
 // アドレスなら、その口から届いたものだけにする（tcp_bind_netif。lwIP は、ほかの口のアドレスあてのパケットも
 // 受け取るので、アドレスだけでは Wi-Fi の側から USB のアドレスあてに送ったものを受けてしまう）
-static int listen_on(const ip_addr_t *addr, int port);
-
 int tcp_api_listen_addr(const char *ip, int port)
 {
     ip_addr_t addr;
@@ -189,10 +191,24 @@ int tcp_api_listen_na(const net_addr *a, bool v6only, int port)
     return listen_on(&addr, port);
 }
 
+// IPv4 と IPv6 の両方で待つ口と、どちらかだけの口（0.0.0.0・IPV6_V6ONLY の ::）が同じポートか（Linux では EADDRINUSE。
+// lwIP は種類が違うと別のアドレスとみなして通し、後から待った自分のプログラムが httpd などの接続を取ってしまう）
+static bool dual_conflict(const ip_addr_t *addr, int port)
+{
+    for (int h = 0; h < MAX_CONNS; h++) {
+        if (conns[h].state != C_LISTENING || !conns[h].pcb || conns[h].pcb->local_port != port)
+            continue;
+        const ip_addr_t *o = &conns[h].pcb->local_ip;
+        if (IP_IS_ANY_TYPE_VAL(*addr) != IP_IS_ANY_TYPE_VAL(*o) && ip_addr_isany(addr) && ip_addr_isany(o))
+            return true;
+    }
+    return false;
+}
+
 static int listen_on(const ip_addr_t *addr, int port)
 {
     uint64_t daif = net_lock();
-    int h = alloc_conn(svc_owner());
+    int h = port && dual_conflict(addr, port) ? -1 : alloc_conn(svc_owner());
     struct tcp_pcb *pcb = h >= 0 ? tcp_new_ip_type(IP_GET_TYPE(addr)) : nullptr;
     if (pcb)    // 閉じたばかりの接続（TIME_WAIT）が残っていても、同じポートで待ち受けられるように
         ip_set_option(pcb, SOF_REUSEADDR);

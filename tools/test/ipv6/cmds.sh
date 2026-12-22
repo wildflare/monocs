@@ -10,8 +10,10 @@ ip -br addr show lo
 ip -4 addr show lo | grep -c inet6
 ip -6 route
 ss -Htln6; echo ss6
-ss -Htln4 | grep -c ":22 "
+ss -Htln | grep -c ":22 "
 nc -z -v ::1 22; echo "rc=$?"
 nc -z -v localhost 22; echo "rc=$?"
+curl -s -o /dev/null -w "%{remote_ip} %{http_code}\n" "http://[::1]/etc/services.txt"
+echo | nc -q 5 ::1 22 | head -1 | cut -c 1-7
 nc -z -v -4 localhost 22; echo "rc=$?"
 timeout 1 nc -6 -l 47001; echo "rc=$?"
