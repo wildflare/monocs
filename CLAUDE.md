@@ -1307,5 +1307,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - あわせて直した不具合: `(double)(x * v)`（x は __int128）のような定数でない式が「unimplemented cast」の誤りになった（cc/parse_evalfp.c）。
   - 気をつけること: slimcc はファイルをまたいで展開しないので、よく呼ぶ小さな関数はヘッダーの static inline に（ir_inline.h など）。
 - コンパイラの性能の続き（2026-12-22。ユーザーの希望）: 字句解析・前処理を軽くした（docs/slimcc-compile-speed.md の 7。実機でコンパイルが 9〜19% 速い）、二乗の和の sqrt の errno の確かめを省く（docs/slimcc-codegen.md の 30。実機の nbody 4%）、Linux の `slimcc -g` の行番号の不具合（cc-test の 8i）。実機は 0.1.5+37、compat_dev.sh すべて ok、実機で作り直した libc.a・kernel8.img は Linux 上のビルドと一致。
-  - さらに続き（同じ日。docs/slimcc-codegen.md の 31）: 小さな float の構造体をメンバーごとの値に、定数の割り算・余りを掛け算とずらしに（cc/ir_div.c）、回転を ror に、整数の積和を madd・msub に。Pi 5 でレイトレーシング 4.3 倍・割り算 3.6 倍・ライフゲーム 1.9 倍速い。試験は cc-test の 8j と gccmatch/hfa_sroa.c。verify.sh（全部一致）。実機ではまだ測っていない。
+  - さらに続き（同じ日。docs/slimcc-codegen.md の 31）: 小さな float の構造体をメンバーごとの値に、定数の割り算・余りを掛け算とずらしに（cc/ir_div.c）、回転を ror に、整数の積和を madd・msub に。Pi 5 でレイトレーシング 4.3 倍・割り算 3.6 倍・ライフゲーム 1.9 倍速い。試験は cc-test の 8j と gccmatch/hfa_sroa.c。verify.sh（全部一致）。実機（0.1.5+39）: レイトレーシング 2.9 倍、割り算のベンチマーク 16%、SHA 9% 速い（A53 の割り算は値が小さいと速いので、Pi 5 ほど効かない）、compat_dev.sh すべて ok。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
