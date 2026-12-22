@@ -146,8 +146,40 @@ void svc_guard_exclude(uint64_t ticks)
 
 // コア 0 のタイマー割り込み（10ms ごと。os/board/rpi3/timer.c）: 時間を過ぎたサービスの関数があれば、コア 3 に
 // 知らせる。ロックを持っていて後回しになったときのため、戻るまで毎回知らせる
+// サービスのコアが 1 周もしないまま（ロックを待ち続けているなど。ロックの中と待ちは上の見張りが数えない）長くたったら、
+// 記録を残し、最後は再起動する（2026-12-23。SD カードの読み書きで止まったとき、ping には答えるのに ssh・HTTP が使えず、
+// 電源の入れ直しで記録も消えた）。書き出しが 20 秒近くかかることはあるので、長めに待つ
+#define STUCK_TELL_SEC  15
+#define STUCK_RESET_SEC 120
+
+static volatile uint32_t runner_turns;  // runner が回った数
+
+static void check_runner_stuck(void)
+{
+    static uint32_t seen;
+    static uint64_t since;
+    static bool told;
+    uint64_t now = cpu_counter();
+    if (!runner_on || since == 0 || runner_turns != seen) {
+        seen = runner_turns;
+        since = now;
+        told = false;
+        return;
+    }
+    uint64_t sec = (now - since) / cpu_counter_hz();
+    if (!told && sec >= STUCK_TELL_SEC) {
+        told = true;
+        services_stuck_note(STUCK_TELL_SEC);
+    }
+    if (sec >= STUCK_RESET_SEC && watchdog_enabled()) {
+        services_stuck_note(STUCK_RESET_SEC);
+        kernel_halt("services stuck");
+    }
+}
+
 void svc_tick(void)
 {
+    check_runner_stuck();
     if (!runner_on || !guard_on || svc_lock_busy())
         return;     // ロックの中の時間は数えない（外したときに時計が進められる）
     uint64_t limit = (uint64_t)SVC_LIMIT_SEC * cpu_counter_hz();
@@ -221,6 +253,7 @@ static void runner(void *arg)
             cmd_done = true;
             cpu_wake_others();
         }
+        runner_turns++;
         core0_stall_check();
         bool busy = wifi_core_poll();
         int n = 0;

@@ -95,6 +95,7 @@
 #define TIMEOUT_DATA_US     500000      // 1 ブロックの FIFO の待ち
 #define TIMEOUT_INIT_US     1000000
 #define READ_TRIES          4           // 読み出しは、失敗したらやり直す（sd_rw）
+#define READ_RETRY_US       2000000     // ただし、始めてからこれだけたったら、もうやり直さない
 #define MAX_BLOCKS_PER_CMD  0x1FF       // SDHBLC は 9 ビット
 
 static uint32_t rca;
@@ -534,8 +535,10 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
         // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: たくさん書いた直後のカードは、中の片付けで 0.5 秒（SDTOUT・
         // TIMEOUT_DATA_US）を超えて返事をしないことがある。前はすぐ誤りにしていて、アプリの read が EIO になった。
         // 書き込みはやり直さない（どこまで書けたかわからない）
+        // やり直しの間も VFS のロックを持っているので、長くは続けない
         bool ok = false;
-        for (int t = 1; !ok && t <= (write ? 1 : READ_TRIES); t++) {
+        uint64_t start = timer_now_us();
+        for (int t = 1; !ok && t <= (write ? 1 : READ_TRIES) && (t == 1 || timer_now_us() - start < READ_RETRY_US); t++) {
             ok = transfer(write, sector, n, p);
             if (ok)
                 break;

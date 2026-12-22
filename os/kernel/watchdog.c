@@ -156,3 +156,11 @@ void core0_stall_check(void)
         klog_printf("stall: core 0 took no timer interrupt for 2 s (%s)", b);
     }
 }
+
+// コア 0 の割り込みの中から呼ぶので、core0_where は今止まっている番地（ロックを持って回っているなら、その場所）
+void services_stuck_note(int sec)
+{
+    char b[200];
+    owners(b, sizeof b);
+    klog_printf("stall: the services made no progress for %d s (%s)", sec, b);
+}
