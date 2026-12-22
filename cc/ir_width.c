@@ -27,6 +27,8 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
   case IR_EXT:
     return in->size <= 4;
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_SREM:
+    if (in->wide)
+      return true;
     // 4 バイトの読み出し・戻り値（広げないで済ませるための印）は、符号つきの計算の結果も下位 32 ビットだけ
     // 使われるときだけ（でなければ結果を sxtw で広げ直すので、前の ldrsw より 1 命令増える。2026-11-27）
     if ((v->op == IR_LOAD || v->op == IR_CALL) && in->nsw && !in->wform)
@@ -59,6 +61,13 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
 
 // 下位 32 ビットだけが使われる値を求める（楽観的に始めて、そうでない使い方を見つけたら外す。phi を通して伝わる）
 void ir_mark_low32(void) {
+  // 64 ビットの掛け算で、どちらの入力も 32 ビットに収まるもの（Cortex-A53 では mul x より速い。2026-12-22）
+  for (int b = 0; b < ir_nblocks; b++)
+    if (ir_blocks[b]->reachable)
+      for (IrInst *in = ir_blocks[b]->first; in; in = in->next)
+        if (in->op == IR_MUL && !in->fp && !in->wform && !in->nsw && !ir_imm_operand(in, in->b))
+          in->wide = ir_fits(in->a, 32, false) && ir_fits(in->b, 32, false) ? 1
+                     : ir_fits(in->a, 32, true) && ir_fits(in->b, 32, true) ? 2 : 0;
   for (int b = 0; b < ir_nblocks; b++) {
     IrBlock *bb = ir_blocks[b];
     if (bb->reachable)

@@ -167,6 +167,13 @@ static bool assemble_mul(const char *mn, char **ops, int n) {
     emit32((mn[0] == 'u' ? 0x9BA07C00 : 0x9B207C00) | (rm.num << 16) | (rn.num << 5) | rd.num);
     return true;
   }
+  // 32 ビットどうしの積を 64 ビットの値に足す・引く（C6.2 SMADDL・SMSUBL・UMADDL・UMSUBL。2026-12-22）
+  if (MN_IS("smaddl") || MN_IS("umaddl") || MN_IS("smsubl") || MN_IS("umsubl")) {
+    Reg rd = need_gpr(ops[0]), rn = need_gpr(ops[1]), rm = need_gpr(ops[2]), ra = need_gpr(ops[3]);
+    emit32((mn[0] == 'u' ? 0x9BA00000 : 0x9B200000) | (rm.num << 16) | ((uint32_t)(mn[2] == 's') << 15) |
+           (ra.num << 10) | (rn.num << 5) | rd.num);
+    return true;
+  }
   if (MN_IS("udiv") || MN_IS("sdiv")) {
     Reg rd = need_gpr(ops[0]), rn = need_gpr(ops[1]), rm = need_gpr(ops[2]);
     emit_dp2(mn[0] == 'u' ? 2 : 3, &rd, &rn, &rm);
@@ -405,6 +412,12 @@ static bool assemble_fp(const char *mn, char **ops, int n) {
     uint32_t o1 = mn[1] == 'n', o0 = mn[strlen(mn) - 3] == 's';
     emit32(0x1F000000 | (fp_type(&rd) << 22) | (o1 << 21) | (rm.num << 16) | (o0 << 15) |
            (ra.num << 10) | (rn.num << 5) | rd.num);
+    return true;
+  }
+  if (MN_IS("fcsel")) {     // C7.2 FCSEL (scalar)
+    Reg rd = need_fpr(ops[0]), rn = need_fpr(ops[1]), rm = need_fpr(ops[2]);
+    emit32(0x1E200C00 | (fp_type(&rd) << 22) | (rm.num << 16) | ((uint32_t)need_cond(ops[3]) << 12) | (rn.num << 5) |
+           rd.num);
     return true;
   }
   if (MN_IS("fcmp"))   { enc_fcmp(false, ops, n); return true; }

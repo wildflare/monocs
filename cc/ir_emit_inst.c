@@ -184,6 +184,10 @@ static void ir_emit_binary(IrInst *in) {
   if (w) {
     a = aWof(a);
     d = aWof(d);
+  } else if (in->op == IR_MUL && in->wide) {
+    E3(in->wide == 1 ? "umull" : "smull", d, aWof(a), aWof(ir_srcA(in->b, aX(17))));
+    ir_finish_dstA(in);
+    return;
   }
   if ((in->op == IR_SHR || in->op == IR_SAR) && in->bshift) {
     // (a << l) >> r（ir_fold_bfx。x の形）
@@ -512,6 +516,9 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     const char *name = in->op == IR_MADD ? "madd" : "msub";
     if (in->size == 4)
       E4(name, aWof(d), aWof(a), aWof(b), aWof(c));
+    else if (in->wide)
+      E4(in->op == IR_MADD ? (in->wide == 1 ? "umaddl" : "smaddl") : in->wide == 1 ? "umsubl" : "smsubl", d,
+         aWof(a), aWof(b), c);
     else
       E4(name, d, a, b, c);
     if (in->size == 4 && in->nsw && !in->low32)

@@ -142,6 +142,54 @@ static IrInst *ir_sdiv(IrInst *n, uint64_t c, bool w) {
   return q;
 }
 
+// int の値の下限: 値は min(lo, 調べている途中の phi（self のとき）) 以上。あふれない足し算と、増えるだけのループの変数を
+// たどる（(x + dx + W) % W の dx が -1 から 1 まで など）。いちばん外の phi まで戻ったとき、輪を回って来る値が自分以上
+// なら、下限は輪の外から来る値で決まる（帰納法）ので、self を外せる
+typedef struct {
+  int64_t lo;
+  bool self;
+} IrLo;
+
+#define IR_LO_NONE ((IrLo){INT32_MIN, false})
+TLS static IrInst *ir_lo_phis[8];
+
+static IrLo ir_lo_add(IrLo a, IrLo b) {
+  if ((a.self && (b.self || b.lo < 0)) || (b.self && a.lo < 0))
+    return IR_LO_NONE;      // 途中の phi より小さくなりうる
+  return (IrLo){MAX(a.lo + b.lo, INT32_MIN), a.self || b.self};
+}
+
+static IrLo ir_lo(IrInst *v, int depth, int nphi) {
+  v = ir_resolve(v);
+  if (v->op == IR_CONST)
+    return v->imm < INT32_MIN || v->imm > INT32_MAX ? IR_LO_NONE : (IrLo){v->imm, false};
+  if (v->op == IR_PHI && !v->fp) {
+    for (int i = 0; i < nphi; i++)
+      if (ir_lo_phis[i] == v)
+        return (IrLo){INT32_MAX, true};
+    if (nphi == 8 || depth > 12)
+      return IR_LO_NONE;
+    ir_lo_phis[nphi] = v;
+    IrLo r = {INT32_MAX, false};
+    for (int i = 0; i < v->nargs && r.lo > INT32_MIN; i++) {
+      IrLo x = ir_lo(v->args[i], depth + 1, nphi + 1);
+      r = (IrLo){MIN(r.lo, x.lo), r.self || x.self};
+    }
+    if (nphi == 0)
+      r.self = false;
+    return r;
+  }
+  if ((v->op == IR_ADD || v->op == IR_SUB) && v->nsw && depth <= 12) {
+    if (v->op == IR_ADD)
+      return ir_lo_add(ir_lo(v->a, depth + 1, nphi), ir_lo(v->b, depth + 1, nphi));
+    IrInst *k = ir_resolve(v->b);
+    if (k->op == IR_CONST && k->imm > INT32_MIN && k->imm <= INT32_MAX)
+      return ir_lo_add(ir_lo(v->a, depth + 1, nphi), (IrLo){-k->imm, false});
+    return IR_LO_NONE;
+  }
+  return ir_fits(v, 31, false) ? (IrLo){0, false} : IR_LO_NONE;
+}
+
 // 割り算・余り in を置き換える値（置き換えないなら NULL）
 static IrInst *ir_div_expand(IrInst *in) {
   bool sign = in->op == IR_SDIV || in->op == IR_SREM, rem = in->op == IR_SREM || in->op == IR_UREM;
@@ -160,6 +208,8 @@ static IrInst *ir_div_expand(IrInst *in) {
     if (ir_fits(n, widths[i], false))
       N = widths[i];
   bool w = sign && (in->nsw || ir_fits(n, 32, true));
+  if (!N && sign && w && in->nsw && ir_lo(n, 0, 0).lo >= 0)
+    N = 31;
   bool pow2 = !(c & (c - 1));
   if (pow2 && rem && (N || !sign))
     return ir_dk(IR_AND, n, c - 1);

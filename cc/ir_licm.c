@@ -43,10 +43,19 @@ static bool ir_licm_load(IrInst *ld, IrLoopInfo *L, IrBlock *bb, IrInst **stores
   IrInst *a = ld->a;
   if (!ld->c && a && (a->op == IR_LADDR || a->op == IR_TLSADDR || (a->op == IR_GADDR && !a->sym->is_weak)))
     return true;
-  for (int i = 0; i < nexit; i++)
-    if (!ir_dominates(bb, exits[i]))
-      return false;
-  return nexit > 0;
+  bool always = nexit > 0;
+  for (int i = 0; i < nexit && always; i++)
+    always = ir_dominates(bb, exits[i]);
+  if (always)
+    return true;
+  // ループに来る前に必ず同じ場所を読み書きしていれば、外で読んでも止まらない（2026-12-22。while の条件の後の m->cap など）
+  IrBlock *d = L->head->idom;
+  for (int i = 0; d && i < 8; i++, d = d->idom == d ? NULL : d->idom)
+    for (IrInst *in = d->last; in; in = in->prev)
+      if ((in->op == IR_LOAD || in->op == IR_STORE) && !in->vol && in->a == a && in->c == ld->c && !in->fp_base &&
+          in->shift == ld->shift && in->imm == ld->imm && in->size >= ld->size)
+        return true;
+  return false;
 }
 
 // 戻る辺 u → h のループの中のブロックを、L に足す

@@ -513,7 +513,8 @@ static bool sch_set_timing(SchIns *in, const SchOp *op, const SchOpnd *ops, int 
   switch (op->cls) {
   case SC_MUL:
     in->pipe = SP_MUL;
-    in->lat = x && strncmp(s, "smull", 5) && strncmp(s, "umull", 5) ? 3 : 2;
+    // smull・umull・smaddl など（入力は w）は x の掛け算より早い
+    in->lat = x && ((s[0] != 's' && s[0] != 'u') || s[1] != 'm') ? 3 : 2;
     in->occ = x ? 2 : 1;
     return known;
   case SC_MULH:

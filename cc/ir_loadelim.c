@@ -2,6 +2,35 @@
 
 #include "ir_int.h"
 
+// 番地 v の元になる変数（IR_GADDR・IR_LADDR）。わからなければ NULL
+static IrInst *ir_addr_root(IrInst *v, int depth) {
+  if (!v || v->op == IR_GADDR || v->op == IR_LADDR)
+    return v;
+  if (v->op != IR_ADD || depth > 6)
+    return NULL;
+  IrInst *a = ir_addr_root(v->a, depth + 1), *b = ir_addr_root(v->b, depth + 1);
+  return a && b ? NULL : a ? a : b;
+}
+
+// 別々の変数の中の読み書きか（2026-12-22）。変数の番地から足し引きした番地は、その変数の中しか指さない（C の規則）。
+// 弱い記号・別名の記号・名前が同じもの（関数の中の extern の宣言）は、同じ変数かもしれない
+static bool ir_distinct_vars(IrInst *x, IrInst *y) {
+  IrInst *r[2];
+  bool local[2];
+  for (int i = 0; i < 2; i++) {
+    IrInst *m = i ? y : x;
+    r[i] = m->fp_base ? NULL : ir_addr_root(m->a, 0);
+    if (!m->fp_base && !r[i] && !(r[i] = ir_addr_root(m->c, 0)))
+      return false;
+    local[i] = m->fp_base || r[i]->op == IR_LADDR;
+  }
+  if (local[0] || local[1])
+    return local[0] != local[1];
+  Obj *a = r[0]->sym, *b = r[1]->sym;
+  return a != b && !a->is_weak && !b->is_weak && !a->alias_name && !b->alias_name && !a->asm_name && !b->asm_name &&
+         a->name && b->name && strcmp(a->name, b->name);
+}
+
 // 読み書き x と y が重なりうるか（LOAD・STORE）。わからなければ true
 bool ir_may_alias(IrInst *x, IrInst *y) {
   if (x->vol || y->vol)
@@ -15,7 +44,7 @@ bool ir_may_alias(IrInst *x, IrInst *y) {
   // 型の組の違う読み書き（土台が同じものは上で決めるので、共用体の型の読み替えはここに来ない）
   if (x->tbaa && y->tbaa && x->tbaa != y->tbaa)
     return false;
-  return true;
+  return !ir_distinct_vars(x, y);
 }
 
 // x と y が同じ場所の同じ大きさの読み書きか

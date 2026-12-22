@@ -362,11 +362,11 @@ static IrInst *ir_simplify_const(IrInst *in) {
 }
 
 // (x >> n) | (x << (幅 - n)) を ror に（2026-12-22。| は ^・+ でもよい。重なるビットがない）
-static bool ir_match_ror(IrInst *in) {
+bool ir_match_ror(IrInst *in) {
   if (in->op != IR_OR && in->op != IR_XOR && in->op != IR_ADD)
     return false;
   IrInst *r = in->a->op == IR_SHR ? in->a : in->b, *l = r == in->a ? in->b : in->a;
-  if (r->op != IR_SHR || l->op != IR_SHL || r->a != l->a || r->b->op != IR_CONST || l->b->op != IR_CONST)
+  if (r->op != IR_SHR || l->op != IR_SHL || r->bshift || l->bshift || r->a != l->a || r->b->op != IR_CONST || l->b->op != IR_CONST)
     return false;
   int64_t n = r->b->imm, w = l->wform ? 32 : 64;
   if (n <= 0 || n >= w || l->b->imm != w - n || l->nsw || in->nsw || (w == 32 && !ir_fits(r->a, 32, false)))

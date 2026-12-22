@@ -75,6 +75,7 @@ static bool ir_fold_madd(IrInst *in) {
       continue;     // 積を 32 ビットに切り詰めてから足す
     in->op = in->op == IR_ADD ? IR_MADD : IR_MSUB;
     in->size = w ? 4 : 8;
+    in->wide = w ? 0 : m->wide;
     in->a = m->a;
     in->b = m->b;
     in->c = c;
@@ -83,6 +84,21 @@ static bool ir_fold_madd(IrInst *in) {
     return true;
   }
   return false;
+}
+
+// 読み出しをまとめた（ir_load_elim）後で同じ値とわかった回転（w[i] >> 7 | w[i] << 25 など。2026-12-22）
+static void ir_fold_ror(IrInst *in) {
+  IrInst *s[2] = {in->a, in->b};
+  if (s[0] == s[1] || !ir_match_ror(in))
+    return;
+  in->a->uses++;
+  in->b->uses++;
+  for (int i = 0; i < 2; i++)
+    if (--s[i]->uses == 0) {
+      s[i]->a->uses--;
+      s[i]->b->uses--;
+      ir_remove(s[i]);
+    }
 }
 
 // 32 ビットを回したもの（ror w）どうしのビットごとの演算は、w の形にする（上位は 0。ずらした入力にまとめるため）
@@ -101,6 +117,7 @@ void ir_fold_shifted(void) {
         continue;
       if (ir_fold_bfx(in))
         continue;
+      ir_fold_ror(in);
       if (in->b->op != IR_CONST && ir_fold_madd(in))
         continue;
       ir_logic_w(in);

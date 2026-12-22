@@ -46,18 +46,32 @@ for w, t in ((32, 'u32'), (64, 'u64')):
         print(f'''__attribute__((noinline)) static {t} rot{f}({t} x, {t} y, int i) {{ return (((x >> {n}) {o} (x << {w - n})) {o2} y) ^ ((y << {m}) {o} (y >> {w - m})) + ({t})i; }}
 __attribute__((noinline)) static {t} ror{f}({t} x, {t} y, int i) {{ volatile int n = {n}, m = {w - m}; {t} a = x >> n | x << ({w} - n), b = y >> m | y << ({w} - m); return (a {o2} y) ^ b + ({t})i; }}''')
         rot.append(f)
+        # メモリから 2 回読んだもの（ir_load_elim の後でまとまる）
+        print(f'__attribute__((noinline)) static {t} rom{f}({t} *p, int i) {{ {t} s = 0; for (int k = 0; k < 2; k++) s = s * 3 + (((p[i] >> {n}) {o} (p[i] << {w - n})) ^ (p[i] >> {m}) {o2} ((p[i + k] << {m}) | (p[i + k] >> {w - m}))); return s; }}')
+        print(f'__attribute__((noinline)) static {t} rov{f}({t} *q, int i) {{ volatile {t} *p = q; volatile int n = {n}, m = {m}; {t} s = 0; for (int k = 0; k < 2; k++) {{ {t} a = p[i] >> n, b = p[i] << ({w} - n), c = p[i] >> m, d = p[i + k] << m, e = p[i + k] >> ({w} - m); s = s * 3 + ((a {o} b) ^ c {o2} (d | e)); }} return s; }}')
 for t in ('i32', 'u32', 'i64', 'u64'):
     k = R.randint(100, 9999)
-    print(f'''__attribute__((noinline)) static {t} ma{t}({t} a, {t} b, {t} c, int *p) {{ {t} x = a * b + c, y = c - a * b, z = a * {k} + b, w = (a * b) - c; *p += (int)(x ^ y); return x * 7 + (y ^ z) - (w + (i16)a * (i8)b); }}
-__attribute__((noinline)) static {t} mb{t}({t} a, {t} b, {t} c, int *p) {{ volatile {t} v = a * b, u = a * {k}, s = (i16)a * (i8)b; {t} x = v + c, y = c - v, z = u + b, w = v - c; *p += (int)(x ^ y); return x * 7 + (y ^ z) - (w + s); }}''')
+    print(f'''__attribute__((noinline)) static {t} ma{t}({t} a, {t} b, {t} c, int *p) {{ {t} x = a * b + c, y = c - a * b, z = a * {k} + b, w = (a * b) - c; *p = (int)((u32)*p + (u32)(x ^ y)); return ({t})((u64)x * 7 + (u64)(y ^ z) - (u64)w - (u64)((i16)a * (i8)b)); }}
+__attribute__((noinline)) static {t} mb{t}({t} a, {t} b, {t} c, int *p) {{ volatile {t} v = a * b, u = a * {k}; volatile i32 s = (i16)a * (i8)b; {t} x = v + c, y = c - v, z = u + b, w = v - c; *p = (int)((u32)*p + (u32)(x ^ y)); return ({t})((u64)x * 7 + (u64)(y ^ z) - (u64)w - (u64)s); }}''')
 print('__attribute__((noinline)) static u64 mix(u32 a, u32 b, u64 c, int d, int e, i64 f) { return (u64)(a * b) + c + (u64)(f + d * e) + (u64)(c - (u64)a * b); }')
 print('__attribute__((noinline)) static u64 mix2(u32 a, u32 b, u64 c, int d, int e, i64 f) { volatile u32 p = a * b; volatile int q = d * e; volatile u64 r = (u64)a * b; return p + c + (u64)(f + q) + (c - r); }')
+# 負にならない値（ir_lo）: 増える・減るループの変数、入れ子、条件で入れ替わる変数、負の下限
+LO = []
+for i in range(24):
+    d = R.choice([2, 3, 4, 7, 8, 10, 16, 100, 256]); lo = R.randint(-9, 9); st = R.choice([1, 2, 3, -1]); add = R.randint(-6, 40)
+    lo2 = R.randint(-5, 5); n = R.randint(3, 12); mv = R.randint(-4, 4); up = R.randint(-3, 5); LO.append(d)
+    body = f'for (int x = {lo}, k = 0; k < {n}; k++, x += {st}) {{ int y = {lo2}; for (int j = 0; j < 9; j++) {{ OP(x + y + {add}); OP(y); OP(x); if (a >> j & 1) y = x + {mv}; else y += {up}; if (a >> (j + 9) & 1) x = y {R.choice(["+", "-"])} {R.randint(0, 3)}; }} }}'
+    for v in 'lm':
+        print(f'__attribute__((noinline)) static u32 {v}o{i}(u32 a, volatile int *vd) {{ u32 s = 0; int d = *vd; (void)d;'
+              + '\n#undef OP\n#define OP(e) (s = s * 7 + (u32)((e) / %s) * 3 + (u32)((e) %% %s))\n' % ((d, d) if v == 'l' else ('d', 'd')) + body + ' return s; }')
 print('int main(void) {')
+
 for c in calls: print(f'  {c}();')
 print('  for (int i = 0; i < 2000; i++) { u64 x = rnd(), y = rnd(), z = rnd(); int p = 0, q = 0;')
-for f in rot: print(f'    CK("{f}", u64, x, rot{f}(x, y, i), ror{f}(x, y, i));')
+for f in rot: print(f'    CK("{f}", u64, x, rot{f}(x, y, i), ror{f}(x, y, i));'); print(f'    {{ {f[:3]} m[3] = {{({f[:3]})x, ({f[:3]})y, ({f[:3]})z}}; CK("m{f}", u64, x, rom{f}(m, i & 1), rov{f}(m, i & 1)); }}')
 for t in ('i32', 'u32', 'i64', 'u64'):
     m = '% 301' if t[0] == 'i' else ''      # 符号つきはあふれさせない
     print(f'    CK("madd", {t}, x, ma{t}(({t})((i64)x {m}), ({t})((i64)y {m}), ({t})((i64)z {m}), &p), mb{t}(({t})((i64)x {m}), ({t})((i64)y {m}), ({t})((i64)z {m}), &q)); CK("p", {t}, x, p, q);')
+for i, d in enumerate(LO): print(f'    {{ volatile int d = {d}; CK("lo{i}", u32, x, lo{i}((u32)x, &d), mo{i}((u32)x, &d)); }}')
 print('    CK("mix", u64, x, mix(x, y, z, (int)((i64)x % 30000), (int)((i64)y % 30000), z), mix2(x, y, z, (int)((i64)x % 30000), (int)((i64)y % 30000), z)); }')
 print('  printf("bad %d sum %016llx\\n", bad, (unsigned long long)sum); return bad != 0; }')

@@ -144,7 +144,10 @@ struct IrInst {
   // CMP の c があれば ccmp（ir_ccmp_chain）: c（すぐ前の比較）の後、条件 ccond が成り立つときだけ a と b を比べ、
   // 成り立たなければ自分の条件 cond が偽になるフラグにする
   int ccond;
-  uint8_t shift;
+  union {
+    uint8_t shift;  // LOAD・STORE（上）
+    uint8_t wide;   // MUL・MADD・MSUB: 入力が 32 ビットに収まるので w から読む（1 umull・umaddl・umsubl、2 smull など。ir_mark_low32）
+  };
   uint8_t fsz;
   bool sign;
   bool vol;         // volatile なメモリの読み書き
@@ -471,6 +474,7 @@ bool ir_may_alias(IrInst *x, IrInst *y);
 void ir_load_elim(void);
 void ir_mark_sqrt(void);
 void ir_div_const(void);
+bool ir_match_ror(IrInst *in);
 uint64_t ir_fingerprint(void);
 
 // ir_mem2reg.c
