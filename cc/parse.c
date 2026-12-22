@@ -44,7 +44,7 @@ void global_declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) {
       }
     }
 
-    HashEntry *ent = hashmap_get_or_insert(&symbols, name->loc, name->len);
+    HashEntry *ent = hashmap_tok_entry(&symbols, name);
     Obj *var = ent->val;
     if (var) {
       if (!is_compatible2(var->ty, ty))

@@ -251,11 +251,7 @@ void error_expected(Token *tok, const char *what, const char *fixit) {
   error_tok(tok, "expected %s before '%.*s'", what, tok->len > 24 ? 24 : tok->len, tok->loc);
 }
 
-bool equal(Token *tok, const char *op) {
-  // 1 文字目が違えば strlen を呼ばない（ほとんどの呼び出しはここで外れる。2026-11-16）。
-  // 長さ 0 のトークンは op が空のときだけ等しい
-  if (op[0] != (tok->len ? tok->loc[0] : '\0'))
-    return false;
+bool equal_rest(Token *tok, const char *op) {
   return strlen(op) == tok->len && !memcmp(tok->loc, op, tok->len);
 }
 

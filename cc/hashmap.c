@@ -9,12 +9,11 @@
 
 S_ASSERT(INIT_SIZE > 0 && SHOULD_REHASH(INIT_SIZE - 1, INIT_SIZE))
 
-static uint64_t fnv_hash(const char *s, int len) {
-  uint64_t hash = 0xcbf29ce484222325;
-  for (int i = 0; i < len; i++) {
-    hash *= 0x100000001b3;
-    hash ^= (unsigned char)s[i];
-  }
+// FNV-1 の 64 ビット版の下位 32 ビット（表の大きさは 2^32 より小さいので、上位は使わない）
+static uint32_t fnv_hash(const char *s, int len) {
+  uint32_t hash = HASH_INIT;
+  for (int i = 0; i < len; i++)
+    hash = hash_step(hash, s[i]);
   return hash;
 }
 
@@ -98,7 +97,7 @@ static HashEntry *get_entry_h(HashMap *map, const char *key, int keylen, uint64_
   }
 }
 
-HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
+HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
   if (!map->buckets) {
     map->buckets = calloc(INIT_SIZE, sizeof(HashEntry));
     map->capacity = INIT_SIZE;
@@ -106,7 +105,11 @@ HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
     rehash(map);
   }
 
-  return insert_h(map, key, keylen, fnv_hash(key, keylen));
+  return insert_h(map, key, keylen, hash);
+}
+
+HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
+  return hashmap_get_or_insert_h(map, key, keylen, fnv_hash(key, keylen));
 }
 
 // 表の大きさは呼ぶ側が用意してある（hash は fnv_hash の値か、その下位 32 ビット）

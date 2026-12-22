@@ -18,7 +18,7 @@ Node *parse_typedef(Token **rest, Token *tok, Type *basety, VarAttr *attr) {
     int align = 0;
     aligned_attr(name, tok, attr, &align);
 
-    HashEntry *ent = hashmap_get_or_insert(&decl_scope()->vars, name->loc, name->len);
+    HashEntry *ent = hashmap_tok_entry(&decl_scope()->vars, name);
     VarScope *vsc = ent->val;
     if (vsc) {
       if (!vsc->type_def)
@@ -197,7 +197,7 @@ static void set_returns_twice(Obj *fn) {
 }
 
 Obj *func_prototype_implicit(Token *name) {
-  HashEntry *ent = hashmap_get_or_insert(&symbols, name->loc, name->len);
+  HashEntry *ent = hashmap_tok_entry(&symbols, name);
   Obj *fn = ent->val;
   if (!fn) {
     Type *ty = func_type(TY_FUNC, ty_int);
@@ -229,7 +229,7 @@ Obj *func_prototype(Token *tok, Token *name, Type *ty, VarAttr *attr, bool is_de
     DeclAttr(bool_attr, "gnu_inline", &is_gnu_inline);
   }
 
-  HashEntry *ent = hashmap_get_or_insert(&symbols, name->loc, name->len);
+  HashEntry *ent = hashmap_tok_entry(&symbols, name);
   Obj *fn = ent->val;
   if (fn) {
     if (!is_compatible(fn->ty, ty))

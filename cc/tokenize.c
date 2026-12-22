@@ -2,36 +2,24 @@
 
 #include "tok_int.h"
 
-// Initialize line info for all tokens.
-// トークンに行番号を付ける。トークンは位置の順に並んでいるので、前のトークンから次のトークンまでの
-// 改行を数える（元の chibicc は 1 文字ごとに次のトークンの位置と比べていて、前処理で読むヘッダーが
-// 多いと時間の 1 割ほどを占めた）
-static void add_line_numbers(Token *tok, File *file, SlashDelta *dlt) {
-  const char *start = file->contents;
-  const char *p = start;
-  int n = 1;
+// 字句の行番号。読みながら改行を数える（前は字句に分けた後で、注釈も含めてもう一度たどっていた。2026-12-22）
+typedef struct {
+  const char *start;
+  int line;               // ここまでの改行の数 + 1
+  // \ と改行でつないだ行（SlashDelta）。next は次に変わる位置（なければ NULL）
+  const SlashDelta *dlt;
+  const char *next;
+  int idx;
+  int cnt;
+} LinePos;
 
-  const char *delta_pos = (dlt && dlt->sp && !opt_cc1_asm_pp) ? (dlt->sp[0].pos + start)
-                                                              : NULL;
-  int delta_cnt = 0;
-  int idx = 0;
-  for (; tok; tok = tok->next) {
-    const char *loc = tok->loc;
-    // 前の字句との間に空白がなければ、間は前の字句そのもの（字句は改行を含まない）なので数えない（2026-12-18）
-    if (!tok->at_bol && !tok->has_space && p <= loc)
-      p = loc;
-    for (; p < loc; p++)
-      n += *p == '\n';
-    while (delta_pos && delta_pos <= loc) {
-      delta_cnt = dlt->sp[idx++].cnt;
-      delta_pos = idx < dlt->len ? dlt->sp[idx].pos + start : NULL;
-    }
-    tok->line_no = n;
-    tok->display_line_no = delta_cnt;
+static void set_line(LinePos *lp, Token *tok) {
+  while (lp->next && lp->next <= tok->loc) {
+    lp->cnt = lp->dlt->sp[lp->idx++].cnt;
+    lp->next = lp->idx < lp->dlt->len ? lp->dlt->sp[lp->idx].pos + lp->start : NULL;
   }
-
-  if (dlt)
-    free(dlt->sp);
+  tok->line_no = lp->line;
+  tok->display_line_no = lp->cnt;
 }
 
 void convert_ucn_ident(Token *tok) {
@@ -127,6 +115,10 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
   Token head = {0};
   Token *cur = &head;
 
+  LinePos lp = {.start = p, .line = 1, .dlt = delta};
+  if (delta && delta->sp && !opt_cc1_asm_pp)
+    lp.next = p + delta->sp[0].pos;
+
   at_bol = true;
   has_space = false;
 
@@ -134,6 +126,7 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     // Skip newline.
     if (*p == '\n') {
       p++;
+      lp.line++;
       at_bol = true;
       has_space = false;
       continue;
@@ -149,9 +142,7 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
 
     // Skip line comments.
     if (Startswith2(p, '/', '/')) {
-      p += 2;
-      while (*p != '\n')
-        p++;
+      p = strchr(p + 2, '\n');   // ファイルの終わりはいつも改行（tokenize_file）
       has_space = true;
       continue;
     }
@@ -159,11 +150,12 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     // Skip block comments.
     if (Startswith2(p, '/', '*')) {
       const char *q = p + 2;
-      for (; *q; q++)
-        if (Startswith2(q, '*', '/'))
-          break;
-      if (!*q)
-        error_at(p, "unclosed block comment");
+      for (; !Startswith2(q, '*', '/'); q++) {
+        if (*q == '\n')
+          lp.line++;
+        else if (!*q)
+          error_at(p, "unclosed block comment");
+      }
       p = q + 2;
       has_space = true;
       continue;
@@ -173,6 +165,7 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     const char *p2 = (*p == '.') ? p + 1 : p;
     if (Isdigit(*p2)) {
       cur = cur->next = new_pp_number(p, p2 + 1);
+      set_line(&lp, cur);
       p += cur->len;
       continue;
     }
@@ -183,6 +176,7 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
       int len = read_punct(p, &k);
       if (len) {
         cur = cur->next = new_token(k, p, p + len);
+        set_line(&lp, cur);
         p += len;
         continue;
       }
@@ -191,23 +185,29 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     if (opt_cc1_asm_pp) {
       if (*p == '$') {
         cur = cur->next = new_token(TK_PUNCT, p, p + 1);
+        set_line(&lp, cur);
         p++;
         continue;
       }
       if (*p == '"') {
         cur = cur->next = asm_string_literal(p, '"');
-        p += cur->len;
+        set_line(&lp, cur);
+        for (const char *end = p + cur->len; p < end; p++)
+          lp.line += *p == '\n';
         continue;
       }
       if (*p == '\'') {
         cur = cur->next = asm_string_literal(p, '\'');
-        p += cur->len;
+        set_line(&lp, cur);
+        for (const char *end = p + cur->len; p < end; p++)
+          lp.line += *p == '\n';
         continue;
       }
     } else {
       Token *lit = read_literal(p);
       if (lit) {
         cur = cur->next = lit;
+        set_line(&lp, cur);
         p += cur->len;
         continue;
       }
@@ -217,12 +217,14 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     Token *ident = read_ident(p);
     if (ident) {
       cur = cur->next = ident;
+      set_line(&lp, cur);
       p += cur->len;
       continue;
     }
 
     if (*p == '\\') {
       cur = cur->next = new_token(TK_PUNCT, p, p + 1);
+      set_line(&lp, cur);
       p++;
       continue;
     }
@@ -234,6 +236,8 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     *end = cur;
   cur->next = new_token(TK_EOF, p, p);
   cur->next->at_bol = true;
-  add_line_numbers(head.next, file, delta);
+  set_line(&lp, cur->next);
+  if (delta)
+    free(delta->sp);
   return head.next;
 }

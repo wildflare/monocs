@@ -243,6 +243,7 @@ void hashmap_test(void);
 void hashmap_reserve(HashMap *map, int cap);
 uint64_t hashmap_hash(const char *key, int keylen);
 void *hashmap_get2h(HashMap *map, const char *key, int keylen, uint64_t hash);
+HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, uint64_t hash);
 
 // Represents a deleted hash entry
 #define TOMBSTONE ((void *)-1)

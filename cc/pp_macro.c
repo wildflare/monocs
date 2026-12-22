@@ -78,10 +78,11 @@ void push_cond_incl(Token *tok, bool active) {
   cond_incl.data[idx].been_active = active;
 }
 
-static Macro *new_macro(const char *name, bool is_objlike) {
+// hash は name のハッシュ（hashmap_hash の値）
+static Macro *new_macro(const char *name, int len, uint64_t hash, bool is_objlike) {
   Macro *m = arena_calloc(&pp_arena, sizeof(Macro));
   m->is_objlike = is_objlike;
-  hashmap_put(&macros, name, m);
+  hashmap_get_or_insert_h(&macros, name, len, hash)->val = m;
   return m;
 }
 
@@ -93,10 +94,9 @@ void add_macro_param(Token **cur, Token *params, Token *tok) {
   (*cur) = (*cur)->next = tok;
 }
 
-static Macro *new_funclike_macro(char *name, Token **rest, Token *tok) {
+static void read_macro_params(Macro *m, Token **rest, Token *tok) {
   Token head = {0};
   Token *cur = &head;
-  Macro *m = new_macro(name, false);
 
   while (!consume_tk(rest, tok, TK_RPAREN)) {
     if (m->arg_cnt++)
@@ -121,20 +121,20 @@ static Macro *new_funclike_macro(char *name, Token **rest, Token *tok) {
   }
   cur->next = NULL;
   m->params = head.next;
-  return m;
 }
 
 static Macro *read_macro_name(Token **rest, Token *tok) {
   if (tok->kind != TK_IDENT)
     error_tok(tok, "macro name must be an identifier");
   char *name = arena_copy_string(&pp_arena, tok->loc, tok->len);
+  int len = tok->len;
+  uint64_t hash = tok_hash(tok);
   tok = tok->next;
 
-  Macro *m;
-  if (!tok->has_space && tok->kind == TK_LPAREN)
-    m = new_funclike_macro(name, &tok, tok->next);
-  else
-    m = new_macro(name, true);
+  bool is_funclike = !tok->has_space && tok->kind == TK_LPAREN;
+  Macro *m = new_macro(name, len, hash, !is_funclike);
+  if (is_funclike)
+    read_macro_params(m, &tok, tok->next);
   *rest = tok;
   return m;
 }
@@ -209,7 +209,8 @@ void define_macro_cli(const char *str) {
 void define_macro(const char *name, const char *buf) {
   TLS static File file = {.name = "<built-in>", .is_placeholder = true};
   file.contents = buf;
-  new_macro(name, true)->body = tokenize(&file, NULL, NULL);
+  int len = strlen(name);
+  new_macro(name, len, hashmap_hash(name, len), true)->body = tokenize(&file, NULL, NULL);
   file.contents = NULL;
 }
 
@@ -218,7 +219,8 @@ void undef_macro(const char *name) {
 }
 
 void add_builtin(const char *name, macro_handler_fn *fn, bool align) {
-  Macro *m = new_macro(name, true);
+  int len = strlen(name);
+  Macro *m = new_macro(name, len, hashmap_hash(name, len), true);
   m->handler = fn;
   m->align = align;
 }

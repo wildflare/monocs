@@ -249,6 +249,9 @@ static Token *has_extension_macro(Token *start) {
 }
 
 void init_macros(void) {
+#if defined(SLIMCC_LIBRARY)
+  hashmap_reserve(&macros, 1024);   // 組み込みだけで数百個。大きくしながら作り直さない
+#endif
   define_macro("__slimcc__", "1");
 
   define_macro("__STDC_EMBED_EMPTY__", "2");

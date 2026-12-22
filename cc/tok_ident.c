@@ -7,7 +7,7 @@ Token *new_token(TokenKind kind, const char *start, const char *end) {
   if ((tok = tok_freelist))
     tok_freelist = tok->next;
   else
-    tok = malloc(sizeof(Token));
+    tok = alloc_token();
   // 0 にしてから書く代わりに、まとめて書く（memset・calloc を呼ばない。2026-12-18）
   *tok = (Token){
     .kind = kind,
@@ -23,10 +23,32 @@ Token *new_token(TokenKind kind, const char *start, const char *end) {
   return tok;
 }
 
+// 名前に使う文字（英数字・_・$）
+static const bool ident_char[256] = {
+  ['0'] = 1, ['1'] = 1, ['2'] = 1, ['3'] = 1, ['4'] = 1, ['5'] = 1, ['6'] = 1, ['7'] = 1, ['8'] = 1, ['9'] = 1,
+  ['A'] = 1, ['B'] = 1, ['C'] = 1, ['D'] = 1, ['E'] = 1, ['F'] = 1, ['G'] = 1, ['H'] = 1, ['I'] = 1, ['J'] = 1,
+  ['K'] = 1, ['L'] = 1, ['M'] = 1, ['N'] = 1, ['O'] = 1, ['P'] = 1, ['Q'] = 1, ['R'] = 1, ['S'] = 1, ['T'] = 1,
+  ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1,
+  ['a'] = 1, ['b'] = 1, ['c'] = 1, ['d'] = 1, ['e'] = 1, ['f'] = 1, ['g'] = 1, ['h'] = 1, ['i'] = 1, ['j'] = 1,
+  ['k'] = 1, ['l'] = 1, ['m'] = 1, ['n'] = 1, ['o'] = 1, ['p'] = 1, ['q'] = 1, ['r'] = 1, ['s'] = 1, ['t'] = 1,
+  ['u'] = 1, ['v'] = 1, ['w'] = 1, ['x'] = 1, ['y'] = 1, ['z'] = 1,
+  ['_'] = 1, ['$'] = 1,
+};
+
 Token *read_ident(const char *p) {
   const char *start = p;
   bool has_ucn = false;
   bool invalid = false;
+
+  // ふつうの名前は、読みながら名前の表のハッシュも計算する（tok_hash と同じ値。後で読み直さない。2026-12-22）
+  uint32_t hash = HASH_INIT;
+  for (; ident_char[(unsigned char)*p]; p++)
+    hash = hash_step(hash, *p);
+  if (p != start && *p != '\\' && (unsigned char)*p < 128) {
+    Token *tok = new_token(TK_IDENT, start, p);
+    tok->hash = hash;
+    return tok;
+  }
 
   for (;;) {
     if (Is_c_ident(*p)) {
@@ -149,6 +171,7 @@ TLS size_t digit_sep_buflen;
 
 TokenKind ident_keyword(Token *tok) {
   if (keyword_map.capacity == 0) {
+    hashmap_reserve(&keyword_map, 256);     // 約 110 個。大きくしながら作り直さない
     hashmap_put(&keyword_map, "return", (void *)TK_return);
     hashmap_put(&keyword_map, "if", (void *)TK_if);
     hashmap_put(&keyword_map, "else", (void *)TK_else);

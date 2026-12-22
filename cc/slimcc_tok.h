@@ -189,12 +189,23 @@ struct Token {
   ANON_UNION_END
 };
 
+// 名前の表のハッシュ（FNV-1 の 64 ビット版の下位 32 ビット。hashmap.c の fnv_hash）を 1 文字進める
+#define HASH_INIT 0x84222325u
+static inline uint32_t hash_step(uint32_t hash, char c) {
+  return (hash * 0x1b3) ^ (unsigned char)c;
+}
+
 // トークンの名前のハッシュ（覚えておき、名前の表を何度も引くときに計算し直さない）。表の枠は 2^32 より
 // 少ないので、下位 32 ビットだけで同じ場所を探す
 static inline uint64_t tok_hash(Token *tok) {
   if (!tok->hash)
     tok->hash = (uint32_t)hashmap_hash(tok->loc, tok->len);
   return tok->hash;
+}
+
+// 字句の名前で引く（覚えてあるハッシュを使う）
+static inline HashEntry *hashmap_tok_entry(HashMap *map, Token *tok) {
+  return hashmap_get_or_insert_h(map, tok->loc, tok->len, tok_hash(tok));
 }
 
 NORETURN void error_ice(const char *file, int32_t line);
@@ -206,7 +217,11 @@ void notice_tok(Token *tok, const char *fmt, ...) FMTCHK(2, 3);
 void verror_at_tok(Token *tok, const char *fmt, va_list ap);
 NORETURN void error_expected(Token *tok, const char *what, const char *fixit);
 NORETURN void error_tok_trailer(Token *tok, const char *trailer, const char *fmt, ...) FMTCHK(3, 4);
-bool equal(Token *tok, const char *op);
+bool equal_rest(Token *tok, const char *op);
+// 字句の綴りが op か。1 文字目が違えば関数を呼ばない（ほとんどはここで外れる）。長さ 0 の字句は op が空のときだけ
+static inline bool equal(Token *tok, const char *op) {
+  return op[0] == (tok->len ? tok->loc[0] : '\0') && equal_rest(tok, op);
+}
 bool equal_ext(Token *tok, const char *op);
 Token *skip_tk(Token *tok, TokenKind);
 bool consume(Token **rest, Token *tok, const char *str);
@@ -263,3 +278,16 @@ void macrochange_push(MacroChangeArr *arr, const char *arg, bool is_def);
 void define_cli_macros(bool is_asm_pp);
 extern TLS Token *last_alloc_tok;
 extern TLS Token *tok_freelist;
+
+// 字句 1 つの場所（中身は決まっていない）
+#if defined(SLIMCC_LIBRARY)
+extern TLS Token *tok_pool, *tok_pool_end;
+Token *alloc_token_slow(void);
+static inline Token *alloc_token(void) {
+  return tok_pool < tok_pool_end ? tok_pool++ : alloc_token_slow();
+}
+#else
+static inline Token *alloc_token(void) {
+  return malloc(sizeof(Token));
+}
+#endif

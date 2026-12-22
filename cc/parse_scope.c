@@ -234,8 +234,7 @@ bool equal_tok(Token *a, Token *b) {
   return a->len == b->len && !memcmp(a->loc, b->loc, b->len);
 }
 
-static VarScope *push_var_scope(const char *key, int keylen, Obj *var) {
-  HashEntry *ent = hashmap_get_or_insert(&decl_scope()->vars, key, keylen);
+static VarScope *push_var_scope(HashEntry *ent, Obj *var) {
   VarScope *vsc = ent->val;
   if (vsc)
     return vsc;
@@ -245,13 +244,14 @@ static VarScope *push_var_scope(const char *key, int keylen, Obj *var) {
 }
 
 void push_var_name2(const char *key, int keylen, Token *tok, Obj *var) {
-  VarScope *vsc = push_var_scope(key, keylen, var);
+  VarScope *vsc = push_var_scope(hashmap_get_or_insert(&decl_scope()->vars, key, keylen), var);
   if (vsc)
     error_tok(tok, "redeclaration of '%.*s'", keylen, key);
 }
 
 void push_var_name(Token *name, Obj *var) {
-  push_var_name2(name->loc, name->len, name, var);
+  if (push_var_scope(hashmap_tok_entry(&decl_scope()->vars, name), var))
+    error_tok(name, "redeclaration of '%.*s'", name->len, name->loc);
   // run -g の変数の表（gen_debug.c の emit_var_table）のため、局所変数に名前を持たせる（2026-12-03）
   if (opt_debug_vars && var->kind == OBJ_LOCAL && !var->name) {
     char *s = arena_calloc(&ast_arena, name->len + 1);
@@ -261,7 +261,7 @@ void push_var_name(Token *name, Obj *var) {
 }
 
 void push_gvar_name(Token *name, Obj *var) {
-  VarScope *vsc = push_var_scope(name->loc, name->len, var);
+  VarScope *vsc = push_var_scope(hashmap_tok_entry(&decl_scope()->vars, name), var);
   if (vsc && var != vsc->var)
     error_tok(name, "invalid redefinition of '%.*s'", name->len, name->loc);
 }

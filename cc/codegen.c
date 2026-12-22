@@ -224,7 +224,7 @@ int codegen(Obj *prog, FILE *out) {
 
   if (opt_g)
     for (int i = 0; i < debug_files.len; i++)
-      Printftn(".file %d \"%s\"", i, debug_files.data[i]);
+      Printftn(".file %d \"%s\"", i + 1, debug_files.data[i]);
 
   for (Obj *var = prog; var; var = var->next) {
     if (var->is_definition && var->ty->kind == TY_FUNC && !var->is_static && !var->export_fn) {

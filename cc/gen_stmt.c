@@ -59,18 +59,17 @@ void line_mark(Token *tok) {
 void print_loc(Token *tok) {
   TLS static int file_no, line_no, id;
 
-  if (file_no == tok->display_file_no && line_no == tok->display_line_no)
+  // 初めてのファイルは、番号が前と同じ（最初は 0）でも登録する
+  bool used = debug_file_used[tok->display_file_no];
+  if (used && file_no == tok->display_file_no && line_no == tok->display_line_no)
     return;
 
   line_no = tok->display_line_no;
-
-  if (file_no != tok->display_file_no) {
-    file_no = tok->display_file_no;
-    if (!debug_file_used[file_no]) {
-      debug_file_used[file_no] = true;
-      debug_file_id[file_no] = id++;
-      strarray_push(&debug_files, display_files.data[file_no]);
-    }
+  file_no = tok->display_file_no;
+  if (!used) {
+    debug_file_used[file_no] = true;
+    debug_file_id[file_no] = ++id;   // .file の番号は 1 から（0 は DWARF 5 だけの特別な番号）
+    strarray_push(&debug_files, display_files.data[file_no]);
   }
   Printftn(".loc %d %d", debug_file_id[file_no], line_no);
 }

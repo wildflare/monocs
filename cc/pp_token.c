@@ -10,6 +10,19 @@ TLS HashMap include_guards;
 TLS HashMap attr_map; // __has_attribute で使う属性名の表
 TLS Token *last_alloc_tok;
 TLS Token *tok_freelist;
+
+#if defined(SLIMCC_LIBRARY)
+TLS Token *tok_pool, *tok_pool_end;
+
+// 字句は 1 つずつ確保せず、まとめて取った塊から切り出す（ゾーンがまとめて捨てる。1 つずつは解放しない）
+Token *alloc_token_slow(void) {
+  int n = 256;
+  Token *t = malloc(sizeof(Token) * n);
+  tok_pool = t + 1;
+  tok_pool_end = t + n;
+  return t;
+}
+#endif
 TLS const char *base_file;
 TLS const char *base_file_str;
 TLS struct tm *cur_time;
@@ -52,7 +65,7 @@ Token *copy_token(Token *tok) {
   if ((t = tok_freelist))
     tok_freelist = t->next;
   else
-    t = malloc(sizeof(Token));
+    t = alloc_token();
 
   *t = *tok;
   t->alloc_next = last_alloc_tok;

@@ -6,7 +6,7 @@ static Type *struct_decl(Type *ty, int align, int pack_align);
 static Type *union_decl(Type *ty, int align, int pack_align);
 
 static void chk_mem_name2(HashMap *map, Token *name) {
-  HashEntry *ent = hashmap_get_or_insert(map, name->loc, name->len);
+  HashEntry *ent = hashmap_tok_entry(map, name);
   Token *prv = ent->val;
   if (prv) {
     notice_tok(name, "duplicated member name");

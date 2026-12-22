@@ -436,27 +436,49 @@ static void delta_push(SlashDelta *dlt, int pos, int cnt) {
   dlt->len++;
 }
 
+// \ と改行でつないだ行を 1 行にする。つないだ数の改行は、その行の終わりに足す（行の数を変えない）
 static void remove_backslash_newline(char *start, SlashDelta *dlt) {
-  char *p = strstr(start, "\\\n");
-  if (p) {
-    char *q = p;
-    int n = 0;
+  char *p = start;
+  do {
+    p = strchr(p, '\\');
+    if (!p)
+      return;
+  } while (*++p != '\n');
 
+  char *q = --p;      // 書く所（p は読む所。間はまとめて写す）
+  int n = 0;
+  for (;;) {
+    // ここで p は、改行の前の \ を指す
+    p += 2;
+    n++;
+    delta_push(dlt, q - start, n);
+
+    // つないだ行の終わりまで。その前にまた \ と改行があれば続ける
+    char *e = strchr(p, '\n');
+    if (!e)
+      break;
+    bool more = e > p && e[-1] == '\\';
+    size_t len = e - p - more;
+    memmove(q, p, len);
+    q += len;
+    p += len;
+    if (more)
+      continue;
+    for (; n > 0; n--)
+      *q++ = '\n';
+    delta_push(dlt, q - start, 0);
+
+    // 次の \ と改行まで
+    e = p;
     do {
-      if (Startswith2(p, '\\', '\n')) {
-        p += 2;
-        n++;
-        delta_push(dlt, q - start, n);
-        continue;
-      }
-      if (n && *p == '\n') {
-        for (; n > 0; n--)
-          *q++ = '\n';
-        delta_push(dlt, q - start, 0);
-      }
-      *q++ = *p++;
-    } while (*p);
-
-    *q = '\0';
+      e = strchr(e, '\\');
+    } while (e && *++e != '\n');
+    if (!e)
+      break;
+    e--;
+    memmove(q, p, e - p);
+    q += e - p;
+    p = e;
   }
+  memmove(q, p, strlen(p) + 1);
 }

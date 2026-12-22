@@ -48,7 +48,7 @@ void resolve_gotos(Node *fn_body) {
   Node *live_cur = &live_head;
   HashMap label_cache = {0};
   for (Node *x = fnctx->gotos; x; x = x->lbl.next) {
-    HashEntry *ent = hashmap_get_or_insert(&label_cache, x->tok->loc, x->tok->len);
+    HashEntry *ent = hashmap_tok_entry(&label_cache, x->tok);
     Node *dest = ent->val;
     if (!dest) {
       Node head = {0};

@@ -121,11 +121,11 @@ static void enum_next_val(EnumParse *e, Token *name) {
 
 // 名前を今のスコープに入れる
 static void enum_declare(EnumParse *e, Token *name) {
-  HashEntry *ent = hashmap_get_or_insert(&decl_scope()->vars, name->loc, name->len);
+  HashEntry *ent = hashmap_tok_entry(&decl_scope()->vars, name);
   VarScope *vsc = ent->val;
   if (vsc) {
     if (e->is_redecl && vsc->enum_val && vsc->enum_val->ty == e->ty && vsc->enum_val->val == e->val) {
-      HashEntry *re_ent = hashmap_get_or_insert(&e->redecl_map, name->loc, name->len);
+      HashEntry *re_ent = hashmap_tok_entry(&e->redecl_map, name);
       if (!re_ent->val) {
         re_ent->val = (void *)1;
         return;

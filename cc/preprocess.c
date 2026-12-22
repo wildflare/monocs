@@ -29,6 +29,9 @@ void preprocess_reset(void) {
   locked_macros = NULL;
   last_alloc_tok = NULL;
   tok_freelist = NULL;
+#if defined(SLIMCC_LIBRARY)
+  tok_pool = tok_pool_end = NULL;
+#endif
   base_file = NULL;
   base_file_str = NULL;
   counter_val = 0;
@@ -69,6 +72,9 @@ static bool needs_bitint_builtins(Token *tok) {
   if (tok->kind == TK_PP_NUM)
     return memchr(tok->loc, 'w', tok->len) || memchr(tok->loc, 'W', tok->len);
   if (tok->kind != TK_IDENT || (*tok->loc != '_' && *tok->loc != 'T'))
+    return false;
+  // 名前の長さはどれも 2・6〜8・10・11・22（字句ごとに調べるので、先に長さで外す）
+  if (tok->len > 22 || !((1 << tok->len) & (1 << 2 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 10 | 1 << 11 | 1 << 22)))
     return false;
   for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
     if (equal(tok, names[i]))
