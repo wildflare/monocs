@@ -189,6 +189,10 @@ static bool ir_fp_nonneg(IrInst *v, int depth) {
            (ir_fp_nonneg(v->a, depth + 1) && ir_fp_nonneg(v->b, depth + 1));
   case IR_FADD:
     return ir_fp_nonneg(v->a, depth + 1) && ir_fp_nonneg(v->b, depth + 1);
+  case IR_FMADD:                                      // c + a*b
+    return (ir_resolve(v->a) == ir_resolve(v->b) ||
+            (ir_fp_nonneg(v->a, depth + 1) && ir_fp_nonneg(v->b, depth + 1))) &&
+           ir_fp_nonneg(v->c, depth + 1);
   case IR_FABS:
   case IR_FSQRT:
     return true;

@@ -764,3 +764,14 @@ codegen.c で slimcc 版 702.7M、GCC（取り込みなし）581.7M、GCC（ふ�
 （devbench.sh、4103665 のカーネルと交互に 2 回ずつ）: parse.c 859〜860M → 859M、codegen.c 1,178M → 1,177〜1,178M で、差は
 測りの揺れの範囲（2 世代目の命令の数の -0.25% は実機では見えない）。実機の compat_dev.sh すべて ok、primes 44ms・primes_mc
 494ms。もっと速くするなら、よく通る小さな関数を GCC と比べて 1 つずつ直す形が、手間あたりの効き目が確か。
+
+## 30. 二乗の和の sqrt（2026-12-22）
+
+nbody の差はベクトル化のせいだと思っていたが、ベクトル化を切った GCC（`-fno-tree-vectorize -fno-tree-slp-vectorize`）でも
+1,377M 命令で、slimcc の 1,917M よりずっと少なかった。原因は、`dx*dx + dy*dy + dz*dz` が積和命令（IR_FMADD）になってから、
+引数が負にならないことの判定（ir_fp_nonneg）が FMADD を知らず、errno のための確かめと sqrt の呼び出しが残っていたこと。errno を
+書きうるので、ループの外への読み出しの移動も止まっていた。FMADD（c + a*b で、a と b が同じ値か両方負にならず、c も負に
+ならない）を足した。Pi 5: nbody 1,917 → 1,743M 命令、934 → 854M サイクル（-9%）。試験 gccmatch/sqrt_fma.c。
+
+ベクトル化を切った GCC と比べると、matmul は同じ（145M）。matmul の残り（GCC 72M）だけがベクトル化による差。
+**GCC との差を見るときは、ベクトル化を切った GCC とも比べる。**
