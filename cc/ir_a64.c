@@ -53,7 +53,11 @@ bool ir_low_ok(bool *no67) {
         *no67 = true;
         break;
       case IR_ASM: case IR_ASMOUT: case IR_PARAM_STRUCT:
-      case IR_CAS: case IR_XCHG: case IR_X1:
+      case IR_CAS: case IR_XCHG:
+        return false;
+      case IR_X1:
+        if (in->fp)
+          break;
         return false;
       case IR_CALL:
         for (int k = 0; in->argtys && k < in->nargs; k++)
@@ -133,6 +137,8 @@ bool ir_imm_operand(IrInst *user, IrInst *v) {
     // lsl・lsr・asr #n（2026-11-21）。x の形なら 63 まで（2026-12-18。前は w の形に合わせて 32 未満だけで、ビット
     // フィールドを読む x << 63 などの量をレジスタに作り、ループの外に出していた）
     return v->imm >= 0 && v->imm < (ir_shift_x_form(user) ? 64 : 32);
+  case IR_ROR:
+    return true;    // 量は 1〜幅 - 1（ir_match_ror）
   case IR_AND:
   case IR_OR:
   case IR_XOR:

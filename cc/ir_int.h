@@ -22,7 +22,7 @@
 // 作る:      ir_gen.c（全体の流れ）、ir_core.c（ブロックと命令）、ir_ssa.c（SSA と局所変数）、ir_mem.c（番地・読み書き）、
 //            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_expr.c（式・条件）、ir_stmt.c（文）、
 //            ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_asm.c（インラインアセンブリ）
-// 最適化:    ir_simplify.c（簡約）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
+// 最適化:    ir_simplify.c（簡約）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
 //            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_ifcvt.c（csel・ccmp）、ir_strength.c、ir_licm.c
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c（命令ごと）、
@@ -61,6 +61,9 @@ typedef enum {
   IR_ADD, IR_SUB, IR_MUL, IR_SDIV, IR_UDIV, IR_SREM, IR_UREM,
   IR_AND, IR_OR, IR_XOR, IR_SHL, IR_SHR, IR_SAR,
   IR_NEG, IR_NOT,       // -a、~a
+  IR_MULH,              // a * b（64 ビット）の上位 64 ビット（sign なら符号つき。定数の割り算 ir_div_const）
+  IR_ROR,               // a を定数 b だけ右に回す（wform なら 32 ビット）
+  IR_MADD, IR_MSUB,     // c + a*b、c - a*b（ir_fold_madd。size が 4 なら w レジスタの命令）
   IR_BSWAP,             // バイトの並びの入れ替え（size 2・4・8。上位は 0）
   IR_EXT,               // a を size バイトに切り詰め、sign なら符号拡張（size 8 は何もしない）
   IR_BOOL,              // a != 0
@@ -95,7 +98,7 @@ typedef enum {
   IR_CAS,               // [a] が [b] と等しければ c を書いて 1、違えば [a] を [b] に書いて 0（size バイト）
   IR_XCHG,              // [a] に b を書き、前の値を返す（size・sign で拡張）
   IR_ALLOCA,            // __builtin_alloca(a): sp を a バイト（16 にそろえる）下げ、その番地。関数から戻るまで残る
-  IR_X1,                // 直前の IR_CALL の後の x1（16 バイトの構造体の戻り値の 2 語目。2026-11-21）
+  IR_X1,                // 直前の IR_CALL の後の x1（16 バイトの構造体の戻り値の 2 語目。2026-11-21）。fp なら v[imm]（HFA）
   // 計算型の goto（GNU の &&label・goto *p。2026-11-21）。goto *p はすべて 1 つの振り分けのブロック（ir_dispatch）に
   // 集め、そこで IR_INDBR する。後続は、番地を取れるラベルごとの小さなブロック（jmp_id の .L.jmp.N を出し、
   // ラベルのブロックへ飛ぶだけ）。後続の多いブロックから合流のあるブロックへの辺ができないので、SSA を抜けるとき
@@ -186,7 +189,7 @@ struct IrInst {
   // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
   bool rbool;
   // ADD・SUB・AND・OR・XOR の b を、ずらしてから使う（ir_fold_shifted。2026-12-18）: 上の 2 ビットがずらし方
-  // （0 はなし、1 lsl、2 lsr、3 asr）、下の 6 ビットがずらす量。add x, a, b, lsl #k の形（x の形だけ）
+  // （0 は ror（量が 0 なら、ずらさない）、1 lsl、2 lsr、3 asr）、下の 6 ビットがずらす量。add x, a, b, lsl #k の形（x の形だけ）
   uint8_t bshift;
   Type *mem_struct;
   int *swtab;       // IR_SWTAB: 値 → 後続の番号
@@ -379,6 +382,8 @@ IrInst *ir_ext(IrInst *a, int size, bool sign);
 
 // ir_ssa.c
 extern TLS int64_t ir_slot_gen;
+extern TLS bool ir_has_div;    // この関数に割り算・余りがある（ir_div_const）
+extern TLS int ir_div_extra;   // ir_div_const で増えた命令の数
 extern TLS bool ir_has_fsqrt;  // この関数で IR_FSQRT を作った（ir_mark_sqrt）
 void ir_write_var(Obj *var, IrBlock *bb, IrInst *val);
 IrInst *ir_read_var(Obj *var, IrBlock *bb);
@@ -465,6 +470,7 @@ bool ir_fold_branches(void);
 bool ir_may_alias(IrInst *x, IrInst *y);
 void ir_load_elim(void);
 void ir_mark_sqrt(void);
+void ir_div_const(void);
 uint64_t ir_fingerprint(void);
 
 // ir_mem2reg.c

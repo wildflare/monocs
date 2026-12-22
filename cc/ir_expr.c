@@ -28,9 +28,10 @@ static IrInst *ir_expr_init_seq(Node *node) {
   IrInst *addr = ir_new(IR_LADDR);
   addr->imm = ir_slot(node->m.var);
   ir_emit(addr);
-  if (ir_struct_ty(node->m.var->ty) && ir_word_struct(node->m.var->ty)) {
-    for (int64_t k = 0; k < node->m.var->ty->size; k += 8)
-      ir_store_word(addr, k, ir_const(0));
+  Type *pt = ir_struct_ty(node->m.var->ty) ? ir_piece_ty(node->m.var->ty) : NULL;
+  if (pt) {
+    for (int64_t k = 0; k < node->m.var->ty->size; k += pt->size)
+      ir_store_piece(addr, k, ir_fp_ty(pt) ? ir_fzero(pt->size) : ir_const(0), pt);
   } else {
     IrInst *z = ir_new(IR_MEMZERO);
     z->a = addr;
@@ -48,8 +49,8 @@ static IrInst *ir_expr_assign(Node *node) {
   if (ir_struct_ty(node->m.lhs->ty) || node->m.lhs->ty->kind == TY_ARRAY) {
     IrInst *dst = ir_addr(node->m.lhs);
     IrInst *src = ir_expr(node->m.rhs);
-    if (ir_struct_ty(node->m.lhs->ty) && ir_word_struct(node->m.lhs->ty))
-      ir_copy_words(dst, src, node->m.lhs->ty->size);
+    if (ir_struct_ty(node->m.lhs->ty))
+      ir_copy_struct(dst, src, node->m.lhs->ty);
     else
       ir_memcpy(dst, src, node->m.lhs->ty->size);
     return dst;

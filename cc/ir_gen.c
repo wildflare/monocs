@@ -17,6 +17,7 @@ static void ir_optimize(void) {
       ir_dominators();
     ir_cse();
     ir_dce();
+    ir_div_const();
     uint64_t fp = ir_fingerprint();
     if (round > 0 && fp == prev)
       break;
@@ -25,6 +26,7 @@ static void ir_optimize(void) {
   if (ir_mem2reg()) {
     // 値にした読み出しの先をもう 1 回（ブロックの形は変わらないので、支配木はそのまま使える）
     ir_simplify_all();
+    ir_div_const();
     ir_dce();
   }
   ir_fold_addresses();
@@ -58,6 +60,8 @@ bool ir_gen_fn(Obj *fn) {
   ir_nslots = 0;
   ir_slot_gen++;
   ir_has_fsqrt = false;
+  ir_has_div = false;
+  ir_div_extra = 0;
   ir_frame = 0;
   ir_fn = fn;
   ir_null_val = NULL;
@@ -130,18 +134,19 @@ static void ir_scan_fn(Obj *fn) {
   ir_collect_vars(fn->ty->scopes, &pinned);
 }
 
-// レジスタで渡された引数 1 つを受け取る（後のコピーなどで壊さないように、先に全部）。語に分けた構造体の 2 語目は *v2
-static void ir_receive_param(Obj *p, IrInst **v, IrInst **v2) {
+// レジスタで渡された引数 1 つを受け取る（後のコピーなどで壊さないように、先に全部）。構造体は部品ごとに v[0]〜v[3]
+static void ir_receive_param(Obj *p, IrInst **v) {
   if (p->pass_by_stack || p->arg_reg < 0)
     return;     // スタックのもの（下の 2 つ目の繰り返しで）
-  if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
-    // 語に分けて受け取り、2 つ目の繰り返しで局所変数の場所に書く（SROA。2026-11-21）
-    for (int k = 0; k * 8 < p->ty->size; k++) {
+  Type *pt = p->pass_by_ref ? NULL : ir_reg_piece_ty(p->ty);
+  if (pt) {
+    // 部品に分けて受け取り、2 つ目の繰り返しで局所変数の場所に書く（SROA。2026-11-21）
+    for (int k = 0; k * pt->size < p->ty->size; k++) {
       IrInst *in = ir_new(IR_PARAM);
       in->imm = p->arg_reg + k;
-      ir_set_class(in, ty_ulong);
+      ir_set_class(in, pt);
       ir_emit(in);
-      *(k == 0 ? v : v2) = in;
+      v[k] = in;
     }
     return;
   }
@@ -166,7 +171,8 @@ static void ir_receive_param(Obj *p, IrInst **v, IrInst **v2) {
 }
 
 // 受け取った引数を、変数の値か場所に入れる
-static void ir_store_param(Obj *p, IrInst *v, IrInst *v2) {
+static void ir_store_param(Obj *p, IrInst **parts) {
+  IrInst *v = parts[0];
   if (p->pass_by_ref && p->arg_reg < 0)
     v = ir_load(ir_laddr(16 + p->stack_offset), ty_ulong);   // スタックにある、コピーのアドレス
   if (p->pass_by_stack) {
@@ -175,11 +181,11 @@ static void ir_store_param(Obj *p, IrInst *v, IrInst *v2) {
       ir_write_var(p, ir_cur, ir_normalize(ir_load(ir_laddr(ir_slot(p)), p->ty), p->ty));
     return;
   }
-  if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
+  Type *pt = p->pass_by_ref ? NULL : ir_reg_piece_ty(p->ty);
+  if (pt) {
     IrInst *addr = ir_laddr(ir_slot(p));
-    ir_store_word(addr, 0, v);
-    if (v2)
-      ir_store_word(addr, 8, v2);
+    for (int k = 0; k * pt->size < p->ty->size; k++)
+      ir_store_piece(addr, k * pt->size, parts[k], pt);
     return;
   }
   if (ir_struct_ty(p->ty)) {
@@ -210,14 +216,13 @@ static void ir_params(Obj *fn) {
   int nparams = 0;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next)
     nparams++;
-  IrInst **pv = ir_alloc(sizeof(IrInst *) * (nparams + 1));
-  IrInst **pv2 = ir_alloc(sizeof(IrInst *) * (nparams + 1));   // 語に分けた構造体の 2 語目
+  IrInst **pv = ir_alloc(sizeof(IrInst *) * 4 * (nparams + 1));   // 引数ごとに 4 つ（構造体の部品）
   int i = 0;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++)
-    ir_receive_param(p, &pv[i], &pv2[i]);
+    ir_receive_param(p, &pv[i * 4]);
   i = 0;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++)
-    ir_store_param(p, pv[i], pv2[i]);
+    ir_store_param(p, &pv[i * 4]);
 }
 
 // ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
@@ -265,7 +270,7 @@ static void ir_set_inline_info(Obj *fn) {
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->op != IR_PHI && in->op != IR_PARAM && in->op != IR_COPY && !ir_is_dup(in->id))
         size++;
-  fn->ir_size = size;
+  fn->ir_size = size = MAX(size - ir_div_extra, 0);   // 定数の割り算は 1 つと数える（前と同じ関数を展開する）
   // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は
   // 写して展開する（2026-11-21。QuickJS の JSValue を受け渡しする JS_DupValue など）
   bool inl = !ir_has_asm && !ir_has_alloca && !ir_has_labelval && !ir_rtn_ptr;

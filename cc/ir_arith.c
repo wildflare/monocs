@@ -87,6 +87,7 @@ IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty) 
   default:
     ir_unsupported();
   }
+  ir_has_div |= kind == ND_DIV || kind == ND_REM;
   // 32 ビット以下の右シフトは、拡張した値で正しい（符号なしはゼロ拡張、符号つきは符号拡張してある）
   IrInst *in = ir_bin(op, l, r);
   if (opty->size == 4 && resty->size == 4) {

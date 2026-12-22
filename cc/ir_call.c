@@ -78,7 +78,7 @@ static IrInst *ir_inline_call(Node *node) {
   n = 0;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next, n++) {
     if (ir_struct_ty(p->ty)) {
-      ir_copy_struct(ir_laddr(ir_slot(p)), vals[n], p->ty->size);
+      ir_copy_struct(ir_laddr(ir_slot(p)), vals[n], p->ty);
       continue;
     }
     IrInst *v = ir_normalize(vals[n], p->ty);
@@ -132,8 +132,8 @@ IrInst *ir_funcall(Node *node) {
   int nargs = 0;
   for (Obj *a = node->call.args; a; a = a->param_next)
     nargs++;
-  in->argregs = ir_alloc(sizeof(int) * (2 * nargs + 1));     // 構造体は 2 語まで（ir_word_reg_struct）
-  in->argtys = ir_alloc(sizeof(Type *) * (2 * nargs + 1));
+  in->argregs = ir_alloc(sizeof(int) * (4 * nargs + 1));     // 構造体は 4 部品まで（ir_reg_piece_ty）
+  in->argtys = ir_alloc(sizeof(Type *) * (4 * nargs + 1));
   for (Obj *a = node->call.args; a; a = a->param_next) {
     if (a->is_zero_sized_arg)
       ir_unsupported();
@@ -151,13 +151,14 @@ IrInst *ir_funcall(Node *node) {
       ir_add_arg(in, ir_laddr(ofs));
       continue;
     }
-    if (!on_stack && ir_word_reg_struct(a->ty)) {
-      // 語に分けて、x レジスタの値として渡す（SROA。2026-11-21）
+    Type *pt = on_stack ? NULL : ir_reg_piece_ty(a->ty);
+    if (pt) {
+      // 部品に分けて、x（HFA は v）レジスタの値として渡す（SROA。2026-11-21）
       int r0 = a->arg_reg;
-      for (int64_t k = 0; k < a->ty->size; k += 8) {
-        in->argregs[in->nargs] = r0 + (int)(k / 8);
+      for (int64_t k = 0; k < a->ty->size; k += pt->size) {
+        in->argregs[in->nargs] = r0 + (int)(k / pt->size);
         in->argtys[in->nargs] = NULL;
-        ir_add_arg(in, ir_load_word(v, k));
+        ir_add_arg(in, ir_load_piece(v, k, pt));
       }
       continue;
     }
@@ -178,12 +179,12 @@ IrInst *ir_funcall(Node *node) {
     in->sym = fexpr->m.var;
   else
     in->a = ir_expr(fexpr);
-  bool word_rtn = struct_rtn && ir_word_reg_struct(rty);
-  if (word_rtn) {
-    // x0・x1 を値として受け取り、戻り値の領域に書く（SROA。2026-11-21）
-    in->size = 8;
+  Type *rpt = struct_rtn ? ir_reg_piece_ty(rty) : NULL;
+  if (rpt) {
+    // x0・x1（HFA は v0〜v3）を値として受け取り、戻り値の領域に書く（SROA。2026-11-21）
+    in->size = rpt->size;
     in->sign = false;
-    ir_set_class(in, ty_ulong);
+    ir_set_class(in, rpt);
   } else if (struct_rtn) {
     if (!is_mem_rtn(rty)) {
       ArgInfo ai = gen_classify(rty);
@@ -204,18 +205,19 @@ IrInst *ir_funcall(Node *node) {
     ir_emit(ir_new(IR_UNREACH));
     return ir_const(0);
   }
-  if (word_rtn) {
-    IrInst *x1 = NULL;
-    if (rty->size > 8) {
-      x1 = ir_new(IR_X1);
-      x1->size = 8;
-      ir_set_class(x1, ty_ulong);
-      ir_emit(x1);
+  if (rpt) {
+    IrInst *v[4] = {in};    // 1 つ目は呼び出しの値。残りは、壊れないうちに呼び出しのすぐ後で全部受け取る
+    int n = rty->size / rpt->size;
+    for (int k = 1; k < n; k++) {
+      v[k] = ir_new(IR_X1);
+      v[k]->imm = k;
+      v[k]->size = rpt->size;
+      ir_set_class(v[k], rpt);
+      ir_emit(v[k]);
     }
     IrInst *buf = ir_laddr(ir_slot(node->call.rtn_buf));
-    ir_store_word(buf, 0, in);
-    if (x1)
-      ir_store_word(buf, 8, x1);
+    for (int k = 0; k < n; k++)
+      ir_store_piece(buf, k * rpt->size, v[k], rpt);
     return ir_laddr(ir_slot(node->call.rtn_buf));
   }
   if (struct_rtn)

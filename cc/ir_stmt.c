@@ -67,7 +67,7 @@ static void ir_inline_return(Node *node) {
   IrInline *ctx = &ir_inlines[ir_ninlines - 1];
   Type *rty = ctx->fn->ty->return_ty;
   if (node->m.lhs && ir_struct_ty(rty)) {
-    ir_copy_struct(ir_laddr(ctx->rtn_ofs), ir_expr(node->m.lhs), rty->size);
+    ir_copy_struct(ir_laddr(ctx->rtn_ofs), ir_expr(node->m.lhs), rty);
   } else if (node->m.lhs) {
     IrInst *v = ir_cast(ir_expr(node->m.lhs), node->m.lhs->ty, rty);
     ir_write_var(ctx->result, ir_cur, v);
@@ -84,10 +84,11 @@ static void ir_return_struct(IrInst *in, Node *val, Type *rty) {
     in->a = ir_rtn_ptr;
     return;
   }
-  if (ir_word_reg_struct(rty)) {
-    // 語に分けて x0・x1 で返す（SROA。2026-11-21。args に語）
-    for (int64_t k = 0; k < rty->size; k += 8)
-      ir_add_arg(in, ir_load_word(src, k));
+  Type *pt = ir_reg_piece_ty(rty);
+  if (pt) {
+    // 部品に分けて x0・x1（HFA は v0〜v3）で返す（SROA。2026-11-21。args に部品）
+    for (int64_t k = 0; k < rty->size; k += pt->size)
+      ir_add_arg(in, ir_load_piece(src, k, pt));
     return;
   }
   ArgInfo ai = gen_classify(rty);

@@ -274,7 +274,12 @@ void ir_emit_param_struct(IrInst *in) {
 // 戻り値を x0・v0 などに置いて、出口へ飛ぶ
 void ir_emit_ret(IrInst *in) {
   if (in->nargs) {
-    // 語に分けた構造体（x0・x1。値が x0〜x7 にもあるので、並列に写す）
+    // 部品に分けた構造体（x0・x1。値が x0〜x7 にもあるので、並列に写す。HFA は v0〜v3。値は v0〜v7 にはない）
+    if (in->args[0]->fp) {
+      for (int k = 0; k < in->nargs; k++)
+        E2("fmov", aF(k, in->args[k]->fsz), ir_fsrcA(in->args[k], 30));
+      goto done;
+    }
     int pdst[8];
     bool pimm[8] = {0};
     for (int k = 0; k < in->nargs; k++)
@@ -301,7 +306,7 @@ void ir_emit_ret(IrInst *in) {
     if (!ao_same(v, aX(0)))
       E2("mov", aX(0), v);
   }
-  {
+done: {
     char lb[STRBUF_SZ];
     snprintf(lb, STRBUF_SZ, ".L.ir.%" PRIi64 ".rtn", ir_label_base);
     E1("b", aText(lb));

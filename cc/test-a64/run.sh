@@ -170,6 +170,22 @@ for seed in 1 2 3 4; do
     fi
 done
 
+echo "8j. 定数の割り算・余り（掛け算とずらしに）、ror、madd・msub（test-a64/div_gen.py）が本物の割り算・GCC と同じ結果"
+for s in 1 2; do
+    python3 test-a64/div_gen.py $s > "$TMP/dv$s.c"
+    ( gcc -O1 -fwrapv -w -o "$TMP/dv_g$s" "$TMP/dv$s.c" && "$TMP/dv_g$s" > "$TMP/dv_g$s.out" ) &
+    ( $CC -o "$TMP/dv_s$s" "$TMP/dv$s.c" && "$TMP/dv_s$s" > "$TMP/dv_s$s.out" ) &
+done
+wait
+for s in 1 2; do
+    if [ -s "$TMP/dv_g$s.out" ] && cmp -s "$TMP/dv_g$s.out" "$TMP/dv_s$s.out"; then
+        ok "種 $s: $(cat "$TMP/dv_s$s.out")"
+    else
+        ng "種 $s"
+        head -5 "$TMP/dv_s$s.out" | sed 's/^/       /'
+    fi
+done
+
 echo "8c. GCC と同じ結果になること（test-a64/gccmatch/*.c: va_arg、あふれの確かめなど）"
 for f in test-a64/gccmatch/*.c; do
     n=$(basename "$f" .c)

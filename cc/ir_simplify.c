@@ -175,9 +175,22 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
   case IR_XOR:
     // 両方が同じように拡張された値なら、ビットごとの演算の結果も同じ
     return ir_fits_r(v->a, bits, sign, depth + 1) && ir_fits_r(v->b, bits, sign, depth + 1);
-  case IR_SHR:
-    // ゼロ拡張された値の論理右シフト
-    return !sign && ir_fits_r(v->a, bits, false, depth + 1);
+  case IR_SHL:       // 定数だけずらしても幅に収まる（p[0] << 16 など。2026-12-22）
+    return v->b->op == IR_CONST && v->b->imm >= 0 && v->b->imm < bits - 1 &&
+           ir_fits_r(v->a, bits - (int)v->b->imm, sign, depth + 1);
+  case IR_SHR: {
+    // 論理右シフト: 定数だけずらせば、上からその数だけは 0
+    int n = v->b->op == IR_CONST && v->b->imm > 0 && v->b->imm < 64 ? (int)v->b->imm : 0;
+    int b = sign ? bits - 1 : bits;
+    if (b < 1)
+      return false;
+    return b >= 64 - n || ir_fits_r(v->a, b + n, false, depth + 1);
+  }
+  case IR_UDIV:      // 商は割られる数より、余りは割られる数・割る数より大きくならない
+    return ir_fits_r(v->a, sign ? bits - 1 : bits, false, depth + 1);
+  case IR_UREM:
+    return ir_fits_r(v->a, sign ? bits - 1 : bits, false, depth + 1) ||
+           ir_fits_r(v->b, sign ? bits - 1 : bits, false, depth + 1);
   case IR_SAR:
     // 符号拡張された値の算術右シフト
     return sign && ir_fits_r(v->a, bits, true, depth + 1);
@@ -348,8 +361,41 @@ static IrInst *ir_simplify_const(IrInst *in) {
   }
 }
 
+// (x >> n) | (x << (幅 - n)) を ror に（2026-12-22。| は ^・+ でもよい。重なるビットがない）
+static bool ir_match_ror(IrInst *in) {
+  if (in->op != IR_OR && in->op != IR_XOR && in->op != IR_ADD)
+    return false;
+  IrInst *r = in->a->op == IR_SHR ? in->a : in->b, *l = r == in->a ? in->b : in->a;
+  if (r->op != IR_SHR || l->op != IR_SHL || r->a != l->a || r->b->op != IR_CONST || l->b->op != IR_CONST)
+    return false;
+  int64_t n = r->b->imm, w = l->wform ? 32 : 64;
+  if (n <= 0 || n >= w || l->b->imm != w - n || l->nsw || in->nsw || (w == 32 && !ir_fits(r->a, 32, false)))
+    return false;
+  in->op = IR_ROR;
+  in->wform = w == 32;
+  in->a = r->a;
+  in->b = r->b;
+  return true;
+}
+
+// x が 0 かどうかだけを見るとき: 符号つきの x % 2^k は x & (2^k - 1) でよい（2026-12-22）
+static IrInst *ir_simplify_test(IrInst *in, IrInst *x) {
+  if (x->op != IR_SREM || x->b->op != IR_CONST)
+    return x;
+  uint64_t c = x->b->imm < 0 ? 0 - (uint64_t)x->b->imm : (uint64_t)x->b->imm;
+  if (!c || (c & (c - 1)))
+    return x;
+  IrInst *m = ir_new(IR_AND);
+  m->a = x->a;
+  m->b = ir_const_before(in, (int64_t)(c - 1));
+  ir_insert_before(in, m);
+  return m;
+}
+
 // 二項演算と比較
 static IrInst *ir_simplify_bin(IrInst *in) {
+  if (ir_match_ror(in))
+    return NULL;
   IrInst *a = in->a, *b = in->b;
   if (a->op == IR_CONST && b->op != IR_CONST && (ir_commutative(in->op) || in->op == IR_CMP)) {
     in->a = b;
@@ -372,6 +418,8 @@ static IrInst *ir_simplify_bin(IrInst *in) {
       return ir_const_before(in, 0);
     return NULL;
   }
+  if (in->op == IR_CMP && b->imm == 0 && (in->cond == CC_EQ || in->cond == CC_NE))
+    in->a = ir_simplify_test(in, a);
   return ir_simplify_const(in);
 }
 
@@ -391,7 +439,7 @@ static IrInst *ir_simplify_phi(IrInst *in) {
 
 // 条件分岐: 0 との比較・真偽値への変換をはずす（cbz・cbnz にできる）
 static IrInst *ir_simplify_cbr(IrInst *in) {
-  IrInst *a = in->a;
+  IrInst *a = in->a = ir_simplify_test(in, in->a);
   if (a->op == IR_BOOL) {
     in->a = a->a;
     return NULL;
@@ -432,6 +480,7 @@ static IrInst *ir_simplify(IrInst *in) {
   case IR_I2F:
     return ir_simplify_i2f(in);
   case IR_BOOL:
+    a = in->a = ir_simplify_test(in, a);
     if (a->op == IR_CONST)
       return ir_const_before(in, a->imm != 0);
     if (ir_fits(a, 1, false))

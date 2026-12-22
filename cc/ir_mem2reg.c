@@ -6,7 +6,8 @@
 // （と定数を足す計算）にしか使われない場所（構造体の局所変数・戻り値の領域・インライン展開の引数）を、8 バイトの
 // 塊ごとの変数として SSA にする（Braun らの方法を、ブロックを逆後順にたどってやり直す: 前任がすべて済んだブロック
 // から封じる）。1・2・4 バイトの読み書き（JSValue の u.int32 など）は、塊の値のシフトと切り詰め・合成で表す。
-// 浮動小数点の読み書き・volatile・アトミック・添字のある読み書き・ほかへ渡すアドレスがあれば、その場所はそのまま
+// 読み書きがどれも同じ大きさの浮動小数点なら、そのメンバーごとの変数にする（{float x, y, z} など。2026-12-22）。
+// 整数と浮動小数点の混ざる読み書き・volatile・アトミック・添字のある読み書き・ほかへ渡すアドレスがあれば、その場所はそのまま
 #define IR_M2R_MAX 32   // 値にする場所の大きさの上限
 
 // 命令を pos の前に足す（ir_cur を一時的なブロックにして作り、つなぎ替える）
@@ -64,7 +65,8 @@ typedef struct {
   int *aslot;       // 命令（番号で引く）が指す場所の番号 + 1（0 はなし）
   int64_t *aoff;    // その場所の中の位置
   bool *esc, *acc;  // 場所ごと: アドレスが漏れる（値にできない）、読み書きがある
-  Obj ***fobj;      // 場所ごとの、8 バイトの塊の変数
+  uint8_t *fsz;     // 場所ごと: 浮動小数点の読み書きの大きさ（4・8。0 は整数）
+  Obj ***fobj;      // 場所ごとの、塊（8 バイト。浮動小数点ならメンバー）の変数
   bool *filled;     // ブロックごと: 書き換えが済んだ
 } IrM2r;
 
@@ -96,6 +98,15 @@ static void ir_m2r_find_addrs(IrM2r *M) {
     }
 }
 
+// 場所 s の位置 off を、値 fp（浮動小数点か）の大きさ size で読み書きしてよいか
+static bool ir_m2r_access_ok(IrM2r *M, int s, int64_t off, int size, bool fp) {
+  int fsz = fp ? size : 0;
+  if (M->acc[s] && M->fsz[s] != fsz)
+    return false;
+  M->fsz[s] = fsz;
+  return fp ? off % size == 0 : ir_m2r_size_ok(off, size);
+}
+
 // 場所を指す値の使い方を調べる
 static void ir_m2r_find_uses(IrM2r *M) {
   for (int bi = 0; bi < ir_nrpo; bi++)
@@ -108,10 +119,10 @@ static void ir_m2r_find_uses(IrM2r *M) {
         int s = M->aslot[o->id] - 1;
         bool ok = false;
         int64_t off = M->aoff[o->id] + in->imm;
-        if (in->op == IR_LOAD && k == 0 && !in->c && !in->vol && !in->acq && !in->fp)
-          ok = ir_m2r_size_ok(off, in->size);
-        else if (in->op == IR_STORE && k == 0 && in->b != o && !in->c && !in->vol && !in->b->fp)
-          ok = ir_m2r_size_ok(off, in->size);
+        if (in->op == IR_LOAD && k == 0 && !in->c && !in->vol && !in->acq)
+          ok = ir_m2r_access_ok(M, s, off, in->size, in->fp);
+        else if (in->op == IR_STORE && k == 0 && in->b != o && !in->c && !in->vol)
+          ok = ir_m2r_access_ok(M, s, off, in->size, in->b->fp);
         else if (in->op == IR_ADD && k == 0 && in->b && in->b->op == IR_CONST)
           ok = true;    // 足した先の使い方はその命令で調べる
         if (!ok)
@@ -125,16 +136,26 @@ static void ir_m2r_find_uses(IrM2r *M) {
 // 場所 s の k 番目の塊の変数
 static Obj *ir_m2r_obj(IrM2r *M, int s, int64_t k) {
   if (!M->fobj[s])
-    M->fobj[s] = ir_alloc(sizeof(Obj *) * (IR_M2R_MAX / 8));
+    M->fobj[s] = ir_alloc(sizeof(Obj *) * (IR_M2R_MAX / 4));
   if (!M->fobj[s][k]) {
     M->fobj[s][k] = ir_alloc(sizeof(Obj));
-    M->fobj[s][k]->ty = ty_ulong;
+    M->fobj[s][k]->ty = !M->fsz[s] ? ty_ulong : M->fsz[s] == 4 ? ty_float : ty_double;
   }
   return M->fobj[s][k];
 }
 
 // 読み書き in を、塊の変数 f の読み書きに（sh は塊の中の位置のビット数）
 static void ir_m2r_access(IrBlock *bb, IrInst *in, Obj *f, int64_t sh) {
+  if (ir_fp_ty(f->ty)) {
+    if (in->op == IR_LOAD) {
+      in->repl = ir_read_var(f, bb);
+      ir_repl_pending = true;
+    } else {
+      ir_write_var(f, bb, ir_resolve(in->b));
+    }
+    ir_remove(in);
+    return;
+  }
   ir_m2r_begin();
   if (in->op == IR_LOAD) {
     IrInst *v = ir_read_var(f, bb);
@@ -192,7 +213,8 @@ static void ir_m2r_rewrite(IrM2r *M) {
       if (M->esc[s] || !M->acc[s])
         continue;
       int64_t off = M->aoff[in->a->id] + in->imm;
-      ir_m2r_access(bb, in, ir_m2r_obj(M, s, off / 8), (off % 8) * 8);
+      int unit = M->fsz[s] ? M->fsz[s] : 8;
+      ir_m2r_access(bb, in, ir_m2r_obj(M, s, off / unit), (off % unit) * 8);
     }
     M->filled[bb->id] = true;
     for (int q = 0; q < bb->nsucc; q++)
@@ -224,7 +246,7 @@ bool ir_mem2reg(void) {
   qsort(ir_m2r_order, ns, sizeof(int), ir_m2r_cmp);
 
   IrM2r M = {.aslot = ir_alloc(sizeof(int) * (ir_nvals + 1)), .aoff = ir_alloc(sizeof(int64_t) * (ir_nvals + 1)),
-             .esc = ir_alloc(ns), .acc = ir_alloc(ns)};
+             .esc = ir_alloc(ns), .acc = ir_alloc(ns), .fsz = ir_alloc(ns)};
   for (int i = 0; i < ns; i++) {
     Type *ty = ir_slots[i].var->ty;
     if (ir_slots[i].ofs >= 0 || ty->size <= 0 || ty->size > IR_M2R_MAX)

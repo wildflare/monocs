@@ -20,7 +20,7 @@ static bool ir_licm_op(IrInst *in) {
     return true;
   case IR_CONST: case IR_GADDR: case IR_LADDR: case IR_TP: case IR_TLSADDR:
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_AND: case IR_OR: case IR_XOR:
-  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT:
+  case IR_SHL: case IR_SHR: case IR_SAR: case IR_MULH: case IR_ROR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT:
     return !in->fp;
   default:
     return false;

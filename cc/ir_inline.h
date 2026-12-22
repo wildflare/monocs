@@ -123,45 +123,52 @@ static inline IrInst *ir_laddr(int ofs) {
   return ir_emit(in);
 }
 
-// 8 バイトの語に分けて扱う構造体（2026-11-21。SROA）: 大きさが 8 の倍数で 32 バイトまで、境界が 8 以上。
+// 8 バイトの語に分けて扱う構造体（2026-11-21。SROA）: 大きさが 8 の倍数で 32 バイトまで、境界が 4 以上（2026-12-22
+// から {int, int} なども。IR_MEMCPY も 8 バイトずつ写すので、番地のそろい方は同じ）。
 // 代入・0 での初期化・レジスタでの受け渡しを 8 バイトずつの読み書きにし、局所変数を値にできるようにする
 // （ir_mem2reg）
 static inline bool ir_word_struct(Type *ty) {
-  return ty->size > 0 && ty->size % 8 == 0 && ty->size <= 32 && ty->align >= 8;
+  return ty->size > 0 && ty->size % 8 == 0 && ty->size <= 32 && ty->align >= 4;
 }
 
-// レジスタ（x）で渡す・返す構造体で、語に分けられるもの（16 バイトまで。HFA でない）
-static inline bool ir_word_reg_struct(Type *ty) {
-  if (!ir_struct_ty(ty) || !ir_word_struct(ty) || ty->size > 16)
-    return false;
-  return gen_classify(ty).cls == AC_GP;
+// 構造体を分ける部品の型（分けられなければ NULL）: float・double だけの 4 個までの構造体（HFA。{x, y, z} など）は
+// メンバーごと（2026-12-22）、ほかは 8 バイトの語
+static inline Type *ir_piece_ty(Type *ty) {
+  ArgInfo ai = gen_classify(ty);
+  if (ai.cls == AC_HFA && ai.elem_sz <= 8)
+    return ai.elem_sz == 4 ? ty_float : ty_double;
+  return ir_word_struct(ty) ? ty_ulong : NULL;
 }
 
-static inline IrInst *ir_load_word(IrInst *addr, int64_t k) {
-  IrInst *v = ir_load(k ? ir_bin(IR_ADD, addr, ir_const(k)) : addr, ty_ulong);
+// レジスタで渡す・返す構造体で、部品に分けられるもの（語なら 16 バイトまで）。部品の型か NULL
+static inline Type *ir_reg_piece_ty(Type *ty) {
+  if (!ir_struct_ty(ty))
+    return NULL;
+  Type *pt = ir_piece_ty(ty);
+  return pt == ty_ulong && (ty->size > 16 || gen_classify(ty).cls != AC_GP) ? NULL : pt;
+}
+
+static inline IrInst *ir_load_piece(IrInst *addr, int64_t k, Type *pt) {
+  IrInst *v = ir_load(k ? ir_bin(IR_ADD, addr, ir_const(k)) : addr, pt);
   v->tbaa = 0;
   return v;
 }
 
-static inline void ir_store_word(IrInst *addr, int64_t k, IrInst *v) {
-  ir_store(k ? ir_bin(IR_ADD, addr, ir_const(k)) : addr, v, ty_ulong)->tbaa = 0;
+static inline void ir_store_piece(IrInst *addr, int64_t k, IrInst *v, Type *pt) {
+  ir_store(k ? ir_bin(IR_ADD, addr, ir_const(k)) : addr, v, pt)->tbaa = 0;
 }
 
-// 8 バイトずつ写す（型の組 0）
-static inline void ir_copy_words(IrInst *dst, IrInst *src, int64_t size) {
-  for (int64_t k = 0; k < size; k += 8)
-    ir_store_word(dst, k, ir_load_word(src, k));
-}
-
-// 構造体を写す（インライン展開の引数・戻り値。2026-11-21）。8 バイトの倍数で 32 バイトまでは、8 バイトずつの
-// 読み書きにする（IR_MEMCPY は呼び出しと同じ扱いで、知っている中身を捨て・ループの外に出す最適化を止めるため）。
+// 構造体を写す（代入、インライン展開の引数・戻り値。2026-11-21）。部品に分けられるものは、部品ごとの読み書きに
+// する（IR_MEMCPY は呼び出しと同じ扱いで、知っている中身を捨て・ループの外に出す最適化を止めるため）。
 // 型の組は 0（何とでも重なる。構造体の中身はどの型で書かれたかわからない）
-static inline void ir_copy_struct(IrInst *dst, IrInst *src, int64_t size) {
-  if (size % 8 || size > 32) {
-    ir_memcpy(dst, src, size);
+static inline void ir_copy_struct(IrInst *dst, IrInst *src, Type *ty) {
+  Type *pt = ir_piece_ty(ty);
+  if (!pt) {
+    ir_memcpy(dst, src, ty->size);
     return;
   }
-  ir_copy_words(dst, src, size);
+  for (int64_t k = 0; k < ty->size; k += pt->size)
+    ir_store_piece(dst, k, ir_load_piece(src, k, pt), pt);
 }
 
 static inline bool ir_is_ssa_node(Node *node) {

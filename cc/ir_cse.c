@@ -69,7 +69,7 @@ bool ir_cse_candidate(IrInst *in) {
   switch (in->op) {
   case IR_CONST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV:
   case IR_SREM: case IR_UREM: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR:
-  case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL: case IR_CMP:
+  case IR_SAR: case IR_MULH: case IR_ROR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL: case IR_CMP:
   case IR_LADDR: case IR_GADDR: case IR_TP: case IR_TLSADDR: // TLS のアドレスは関数の中では変わらない
   case IR_FCONST: // 浮動小数点の演算は除く（fesetround で丸めモードを変えるコードがあるため）
     return true;

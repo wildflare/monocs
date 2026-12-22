@@ -210,7 +210,7 @@ static void ir_emit_binary(IrInst *in) {
     bool logic = in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
     E3(names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
   } else if (in->bshift) {
-    static const char *const sh[] = {"", "lsl", "lsr", "asr"};
+    static const char *const sh[] = {"ror", "lsl", "lsr", "asr"};
     if (w && (in->bshift & 63) >= 32)
       internal_error();   // ir_fold_shifted は w の形には 32 未満だけ
     AOp b = ir_srcA(in->b, aX(17));
@@ -494,6 +494,31 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
   case IR_UREM:
     ir_emit_rem(in);
     return;
+  case IR_MULH: {
+    AOp a = ir_srcA(in->a, aX(16)), b = ir_srcA(in->b, aX(17));
+    E3(in->sign ? "smulh" : "umulh", ir_dstA(in), a, b);
+    ir_finish_dstA(in);
+    return;
+  }
+  case IR_ROR: {
+    AOp a = ir_srcA(in->a, aX(16)), d = ir_dstA(in);
+    E3("ror", in->wform ? aWof(d) : d, in->wform ? aWof(a) : a, aI(in->b->imm));
+    ir_finish_dstA(in);
+    return;
+  }
+  case IR_MADD:
+  case IR_MSUB: {
+    AOp a = ir_srcA(in->a, aX(16)), b = ir_srcA(in->b, aX(17)), c = ir_srcA(in->c, aX(8)), d = ir_dstA(in);
+    const char *name = in->op == IR_MADD ? "madd" : "msub";
+    if (in->size == 4)
+      E4(name, aWof(d), aWof(a), aWof(b), aWof(c));
+    else
+      E4(name, d, a, b, c);
+    if (in->size == 4 && in->nsw && !in->low32)
+      E2("sxtw", d, aWof(d));
+    ir_finish_dstA(in);
+    return;
+  }
   case IR_BSWAP:
     ir_emit_bswap(in);
     return;
@@ -550,10 +575,15 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_emit_call(in);
     return;
   case IR_X1:
-    if (!in->prev || in->prev->op != IR_CALL)
+    if (!in->prev || (in->prev->op != IR_CALL && in->prev->op != IR_X1))
       internal_error();   // 呼び出しのすぐ後に置く（ir_funcall）
     if (!in->reg && !in->spill)
       return;
+    if (in->fp) {
+      E2("fmov", ir_fdstA(in), aF((int)in->imm, in->fsz));
+      ir_finish_fdstA(in);
+      return;
+    }
     E2("mov", ir_dstA(in), aX(1));
     ir_finish_dstA(in);
     return;

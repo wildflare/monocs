@@ -23,11 +23,14 @@ static bool ir_user_w(IrInst *in) {
 }
 
 static bool ir_foldable_shift(IrInst *user, IrInst *s) {
-  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->bshift || s->uses != 1 ||
+  bool logic = user->op == IR_AND || user->op == IR_OR || user->op == IR_XOR;
+  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR && !(s->op == IR_ROR && logic)) || s->fp || s->bshift || s->uses != 1 ||
       s->bb != user->bb ||
       !s->b || s->b->op != IR_CONST || s->b->imm < 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp)
     return false;
   bool w = ir_user_w(user);
+  if (s->op == IR_ROR)
+    return s->wform == w;
   if (!w)
     return ir_shift_x_form(s);
   if (s->b->imm >= 32)
@@ -56,6 +59,40 @@ static bool ir_fold_bfx(IrInst *in) {
   return true;
 }
 
+// c + a*b・c - a*b を madd・msub に（2026-12-22）。掛け算はほかで使わず、同じブロックにあるものだけ（ループの外に出した
+// ものを戻さない）。定数の掛け算でずらす命令と足し算になるもの・足す数が即値になるものは、そのまま
+static bool ir_fold_madd(IrInst *in) {
+  if (in->op != IR_ADD && in->op != IR_SUB)
+    return false;
+  for (int side = 1; side >= 0; side--) {
+    IrInst *m = side ? in->b : in->a, *c = side ? in->a : in->b;
+    if (!side && in->op == IR_SUB)
+      return false;
+    if (m->op != IR_MUL || m->fp || m->uses != 1 || m->bb != in->bb || ir_imm_operand(m, m->b) || m == c)
+      continue;
+    bool w = ir_user_w(in);
+    if (!w && ir_user_w(m))
+      continue;     // 積を 32 ビットに切り詰めてから足す
+    in->op = in->op == IR_ADD ? IR_MADD : IR_MSUB;
+    in->size = w ? 4 : 8;
+    in->a = m->a;
+    in->b = m->b;
+    in->c = c;
+    m->uses = 0;
+    ir_remove(m);
+    return true;
+  }
+  return false;
+}
+
+// 32 ビットを回したもの（ror w）どうしのビットごとの演算は、w の形にする（上位は 0。ずらした入力にまとめるため）
+static void ir_logic_w(IrInst *in) {
+  if ((in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR) && !in->wform &&
+      ((in->a->op == IR_ROR && in->a->wform) || (in->b->op == IR_ROR && in->b->wform)) &&
+      ir_fits(in->a, 32, false) && ir_fits(in->b, 32, false))
+    in->wform = true;
+}
+
 void ir_fold_shifted(void) {
   ir_count_uses();
   for (int bi = 0; bi < ir_nblocks; bi++)
@@ -64,6 +101,9 @@ void ir_fold_shifted(void) {
         continue;
       if (ir_fold_bfx(in))
         continue;
+      if (in->b->op != IR_CONST && ir_fold_madd(in))
+        continue;
+      ir_logic_w(in);
       bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
       if (!comm && in->op != IR_SUB)
         continue;
@@ -83,7 +123,7 @@ void ir_fold_shifted(void) {
         in->b = s;
         continue;
       }
-      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : 3) << 6 | s->b->imm);
+      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : s->op == IR_SAR ? 3 : 0) << 6 | s->b->imm);
       s->uses = 0;
       ir_remove(s);
     }

@@ -33,9 +33,14 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
       return in->low32;
     return in->nsw || in->wform; // w レジスタの命令にする
   case IR_SHL:
+  case IR_ROR:
     return in->wform;
   case IR_NEG: case IR_NOT:
     return in->wform;
+  case IR_AND: {      // 相手の上位 32 ビットが 0 なら、この値の上位は結果に出ない（2026-12-22。i & (n - 1) など）
+    IrInst *o = v == in->a ? in->b : in->a;
+    return o != v && !o->low32 && ir_fits(o, 32, false);
+  }
   case IR_CMP:
     return ir_cmp_w(in);
   case IR_BOOL:
