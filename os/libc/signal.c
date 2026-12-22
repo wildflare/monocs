@@ -9,8 +9,9 @@
 // cpu_idle と uart.c の uart_wait_input から signal_point）で、カーネルのロックを持っていないとき。割り込みの中
 // からは呼ばない（割り込みの経路でアプリの関数を動かすと、戻り方が難しく、止まったときに戻れない）。
 // 待たずに計算し続けるアプリには、Ctrl-C を押しても届かない（raw のときの Ctrl-\ か、SIG_DFL に戻すと止まる）。
-// 読み込み（read・getchar など）は、関数を呼んだ後も読み続ける（glibc の signal() の既定の SA_RESTART と同じ。
-// SA_RESTART を付けなくても同じ）。nanosleep・sleep は Linux と同じく、関数を呼んだら残りを返して早く戻る。
+// 読み込み（read・getchar など）は、SA_RESTART の関数（glibc の signal() の既定）なら呼んだ後も読み続け、付けなければ
+// EINTR で戻る（Linux と同じ。端末は 2026-12-22 から: それまでは読み続けたので、ncurses のアプリが画面の大きさの
+// 変更・つなぎ直しに、次のキーまで気づかなかった）。nanosleep・sleep は Linux と同じく、関数を呼んだら残りを返して早く戻る。
 // 既定の動き（SIG_DFL）は Linux と同じ: SIGCHLD・SIGURG・SIGWINCH・SIGCONT は無視、止める（SIGSTOP など）ものも
 // 無視、ほかはアプリを終わらせる（終了の値は 128 + シグナルの番号。atexit は呼ばない）。
 // アプリごとに表を持ち、アプリを始めるときは SIG_DFL から（Linux の新しいプロセスと同じ）。system() の子が

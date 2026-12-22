@@ -221,6 +221,14 @@ static int buffered_getc(int fd)
 
 static int in_default_getc(void);
 
+// 端末から（termios の行の扱い。既定は 1 行ずつ、エコーあり。os/libc/termios.c）。シグナルで戻ったら、Linux と同じく
+// 読み出しの誤り（ferror、errno は EINTR）
+static int tty_getc(void)
+{
+    int c = term_getc();
+    return c == TERM_INTR ? _FDEV_ERR : c == TERM_EOF ? _FDEV_EOF : c;
+}
+
 static int stdin_getc(FILE *file)
 {
     (void)file;
@@ -233,8 +241,7 @@ static int stdin_getc(FILE *file)
             // stdout・stderr の既定の向け先が端末なら、端末から読む（vim の「close(0); dup(2)」）
             if (t == 1 ? console_out_is_file() : console_err_is_file())
                 return _FDEV_ERR;
-            int c = term_getc();
-            return c < 0 ? _FDEV_EOF : c;
+            return tty_getc();
         }
         return t < 0 ? _FDEV_ERR : buffered_getc(t);
     }
@@ -251,8 +258,7 @@ static int in_default_getc(void)
             int c = rexec_getc();
             return c < 0 ? _FDEV_EOF : c;
         }
-        int c = term_getc();    // 端末: termios の行の扱い（既定は 1 行ずつ、エコーあり。os/libc/termios.c）
-        return c < 0 ? _FDEV_EOF : c;
+        return tty_getc();
     }
     return buffered_getc(in_fd);
 }

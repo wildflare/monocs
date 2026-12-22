@@ -31,6 +31,7 @@ int ioctl(int fd, unsigned long op, ...);
 #include "termios_os.h"
 #include "socket_os.h"
 #include "pipe_os.h"
+#include "signal_os.h"
 #include "console.h"
 
 int wcwidth(wchar_t c);    // os/libc/wcwidth.c（picolibc の wchar.h は POSIX のときだけ宣言する）
@@ -59,6 +60,7 @@ static struct termios tio = default_tio;
 static char line[LINE_MAX_T];
 static int line_len, line_pos;
 static bool line_eof;           // 行の頭の Ctrl-D（次の読み出しで EOF を 1 回返す）
+static bool line_partial;       // 打ちかけの行が line にある（シグナルで read が EINTR で戻った。次の read で続ける）
 
 // 入力の IXON（Ctrl-S で出力を止め、Ctrl-Q で再開する。既定はあり。os/board/rpi3/uart.c が見る）
 bool term_ixon(void)
@@ -77,7 +79,7 @@ static struct {
     struct termios tio;
     char line[LINE_MAX_T];
     int line_len, line_pos;
-    bool line_eof;
+    bool line_eof, line_partial;
 } saved[TERMIOS_NEST_MAX];
 static int nsaved;
 
@@ -90,6 +92,7 @@ bool termios_push(void)
     saved[nsaved].line_len = line_len;
     saved[nsaved].line_pos = line_pos;
     saved[nsaved].line_eof = line_eof;
+    saved[nsaved].line_partial = line_partial;
     nsaved++;
     termios_reset();
     return true;
@@ -105,6 +108,7 @@ void termios_pop(void)
     line_len = saved[nsaved].line_len;
     line_pos = saved[nsaved].line_pos;
     line_eof = saved[nsaved].line_eof;
+    line_partial = saved[nsaved].line_partial;
     // ISIG を外していた（Ctrl-C をキーとして読む）なら、そのモードに戻す。curses の raw はこの後の refresh で戻る
     uart_set_raw(!(tio.c_lflag & ISIG));
 }
@@ -113,7 +117,7 @@ void termios_reset(void)
 {
     tio = default_tio;
     line_len = line_pos = 0;
-    line_eof = false;
+    line_eof = line_partial = false;
     uart_set_raw(false);
 }
 
@@ -198,11 +202,39 @@ static void echo_input(char c)
     }
 }
 
-// 1 行を読んで line に置く（ICANON のとき）
-static void read_canonical(void)
+// 文字が届くまで、最大 ms ミリ秒待つ（負ならいつまでも）。届いたら true。待つ間に SA_RESTART のないシグナルの関数が
+// 呼ばれたら、false で *intr が真（Linux の read が EINTR で戻るところ。ncurses はこれで画面の大きさの変更に気づく）
+static bool wait_input(int64_t ms, bool *intr)
 {
-    line_len = line_pos = 0;
+    uint64_t start = timer_now_us();
+    uint32_t seen = signal_delivered_norestart();
+    *intr = false;
+    while (!uart_has_input()) {
+        if (ms >= 0 && timer_now_us() - start >= (uint64_t)ms * 1000)
+            return false;
+        uart_wait_input();      // 次の割り込み（文字・タイマー）まで眠る（コア 0）。シグナルの関数もここで呼ばれる
+        if (signal_delivered_norestart() != seen && !uart_has_input()) {
+            *intr = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+// 1 行を読んで line に置く（ICANON のとき）。シグナルで戻るときは false（打ちかけの行は残す）
+static bool read_canonical(void)
+{
+    if (!line_partial)
+        line_len = 0;
+    line_pos = 0;
+    line_partial = false;
     for (;;) {
+        bool intr;
+        if (!wait_input(-1, &intr)) {
+            line_partial = true;
+            line_pos = line_len;        // まだ読めるものはない（tty_input_ready）
+            return false;
+        }
         int c = input_map((unsigned char)uart_getc());
         if (c < 0)
             continue;
@@ -210,7 +242,7 @@ static void read_canonical(void)
         if (c == cc[VEOF] && cc[VEOF]) {
             if (line_len == 0)
                 line_eof = true;
-            return;         // 途中なら、そこまでを改行なしで渡す
+            return true;    // 途中なら、そこまでを改行なしで渡す
         }
         if ((c == cc[VERASE] && cc[VERASE]) || c == '\b') {
             erase_one();
@@ -232,7 +264,7 @@ static void read_canonical(void)
             if (line_len < LINE_MAX_T)
                 line[line_len++] = (char)c;
             echo_input('\n');
-            return;
+            return true;
         }
         if (line_len < LINE_MAX_T - 1) {    // 改行の 1 文字分は残す
             line[line_len++] = (char)c;
@@ -257,18 +289,7 @@ bool tty_input_ready(void)
     return line_pos < line_len || line_eof || uart_has_input();
 }
 
-// 文字が届くまで、最大 ms ミリ秒待つ（負ならいつまでも）。届いたら true
-static bool wait_input(int64_t ms)
-{
-    uint64_t start = timer_now_us();
-    while (!uart_has_input()) {
-        if (ms >= 0 && timer_now_us() - start >= (uint64_t)ms * 1000)
-            return false;
-        uart_wait_input();      // 次の割り込み（文字・タイマー）まで眠る（コア 0）
-    }
-    return true;
-}
-
+// 端末から読む。-1 は EINTR（SA_RESTART のないシグナルの関数が呼ばれた。何も読んでいないとき）
 int term_read(void *buf, int count)
 {
     char *out = buf;
@@ -280,7 +301,10 @@ int term_read(void *buf, int count)
                 line_eof = false;
                 return 0;
             }
-            read_canonical();
+            if (!read_canonical()) {
+                errno = EINTR;
+                return -1;
+            }
             if (line_eof && line_len == 0) {
                 line_eof = false;
                 return 0;
@@ -300,13 +324,17 @@ int term_read(void *buf, int count)
     int target = vmin < count ? vmin : count;
     int n = 0;
     while (n < count) {
-        bool got;
+        bool got, intr = false;
         if (n == 0)
-            got = vmin == 0 ? (vtime ? wait_input(vtime * 100) : uart_has_input()) : wait_input(-1);
+            got = vmin == 0 ? (vtime ? wait_input(vtime * 100, &intr) : uart_has_input()) : wait_input(-1, &intr);
         else if (n < target)
-            got = vtime ? wait_input(vtime * 100) : wait_input(-1);
+            got = vtime ? wait_input(vtime * 100, &intr) : wait_input(-1, &intr);
         else
             got = uart_has_input();     // そろった: 今ある分だけ足して返す
+        if (!got && intr && n == 0) {
+            errno = EINTR;
+            return -1;
+        }
         if (!got)
             break;
         int c = input_map((unsigned char)uart_getc());
@@ -321,7 +349,8 @@ int term_read(void *buf, int count)
 int term_getc(void)
 {
     unsigned char c;
-    return term_read(&c, 1) == 1 ? c : -1;
+    int n = term_read(&c, 1);
+    return n == 1 ? c : n == 0 ? TERM_EOF : TERM_INTR;
 }
 
 // ---- POSIX の関数 ----

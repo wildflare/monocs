@@ -119,15 +119,18 @@ void spin_note(const char *file, int line)
     int me = cpu_id();
     if (me < 0 || me > 3)
         return;
-    uint64_t now = cpu_counter(), hz = cpu_counter_hz();
-    if (spin[me].file != file || spin[me].line != line || now - spin[me].last > hz / 100) {
+    uint64_t now = cpu_counter();
+    // 差は符号つきで比べる: now を読んだ後に割り込みの中でも呼ばれると、start・last のほうが新しくなりうる
+    // （符号なしでは巨大な値になり、「2 秒回った」と誤って書いた。2026-12-22 に見つけた）
+    int64_t hz = (int64_t)cpu_counter_hz();
+    if (spin[me].file != file || spin[me].line != line || (int64_t)(now - spin[me].last) > hz / 100) {
         spin[me].file = file;
         spin[me].line = line;
         spin[me].start = now;
         spin[me].told = false;
     }
     spin[me].last = now;
-    if (!spin[me].told && now - spin[me].start > 2 * hz) {
+    if (!spin[me].told && (int64_t)(now - spin[me].start) > 2 * hz) {
         spin[me].told = true;
         char b[200];
         owners(b, sizeof b);
