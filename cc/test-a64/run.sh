@@ -173,8 +173,8 @@ done
 echo "8c. GCC と同じ結果になること（test-a64/gccmatch/*.c: va_arg、あふれの確かめなど）"
 for f in test-a64/gccmatch/*.c; do
     n=$(basename "$f" .c)
-    if gcc -w -o "$TMP/gm_gcc" "$f" && "$TMP/gm_gcc" >"$TMP/gm_gcc.out" &&
-       $CC -o "$TMP/gm_slim" "$f" && "$TMP/gm_slim" >"$TMP/gm_slim.out" && cmp -s "$TMP/gm_gcc.out" "$TMP/gm_slim.out"; then
+    if gcc -w -o "$TMP/gm_gcc" "$f" -lm && "$TMP/gm_gcc" >"$TMP/gm_gcc.out" &&
+       $CC -o "$TMP/gm_slim" "$f" -lm && "$TMP/gm_slim" >"$TMP/gm_slim.out" && cmp -s "$TMP/gm_gcc.out" "$TMP/gm_slim.out"; then
         ok "$n: $(wc -l < "$TMP/gm_gcc.out") 行"
     else
         ng "$n"
