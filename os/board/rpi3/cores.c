@@ -37,6 +37,17 @@ void board_ipi_send(int core, uint32_t bits)
     mmio_write32(CORE0_MBOX0_SET + 16 * core, bits);
 }
 
+void board_probe_core0(void)
+{
+    mmio_write32(CORE0_MBOX1_SET, 1);
+}
+
+void board_probe_taken(void)
+{
+    mmio_write32(CORE0_MBOX1_CLR, 0xFFFFFFFF);
+    dsb_sy();       // 戻る前に線を下げる
+}
+
 uint32_t board_ipi_take(int core)
 {
     uint32_t bits = mmio_read32(CORE0_MBOX0_CLR + 16 * core);

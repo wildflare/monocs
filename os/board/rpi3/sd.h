@@ -19,6 +19,8 @@ struct sd_stats {
     // DATA レジスタとの受け渡し（PIO）、最後のブロックの後に転送の完了を待つ間
     uint64_t cmd_us, ready_us, pio_us, done_us;
     uint64_t read_errors, write_errors;
+    uint32_t read_slow[4];      // 読み出しのコマンド 1 回が 10・50・100・250ms を超えた数（それぞれ、上の区分は含まない）
+    uint64_t read_max_us;       // うまくいった読み出しの、いちばん長かった 1 回
 };
 void sd_get_stats(struct sd_stats *st);
 

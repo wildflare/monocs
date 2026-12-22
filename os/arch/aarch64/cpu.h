@@ -46,6 +46,10 @@ static inline void cpu_unwatch(void) { __asm__ volatile("clrex" ::: "memory"); }
 // ---- 割り込み ----
 // cpu_irq_on・cpu_irq_off（irq_enable・irq_disable は sysreg.h の古い名前）
 static inline void cpu_irq_on(void) { irq_enable(); }
+// FIQ: cpu_irq_off・cpu_irq_save では止まらない。コア 0 が割り込みを止めたまま固まったときに、今いる番地を調べる
+// ためだけに使う（os/kernel/watchdog.c の probe_core0）
+static inline void cpu_fiq_on(void) { __asm__ volatile("msr daifclr, #1" ::: "memory"); }
+static inline void cpu_fiq_off(void) { __asm__ volatile("msr daifset, #1" ::: "memory"); }
 static inline void cpu_irq_off(void) { irq_disable(); }
 // 割り込みを止めて、前の状態を返す（cpu_irq_restore で戻す）
 static inline uint64_t cpu_irq_save(void)

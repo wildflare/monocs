@@ -21,6 +21,9 @@ void board_core_irq_init(int core);
 // core に知らせ（ビットの組）を送る。受けた側は割り込みで board_ipi_take
 void board_ipi_send(int core, uint32_t bits);
 uint32_t board_ipi_take(int core);
+// コア 0 に FIQ を送る（割り込みを止めていても届く。固まった所を調べる: os/kernel/watchdog.c）。taken は受けた側で
+void board_probe_core0(void);
+void board_probe_taken(void);
 // このコアの割り込みの要因
 enum { BOARD_IRQ_IPI = 1, BOARD_IRQ_PMU = 2, BOARD_IRQ_TIMER = 4, BOARD_IRQ_DEVICE = 8 };
 unsigned board_core_irq_source(int core);
@@ -42,4 +45,4 @@ void board_sensors(int32_t *temp_mc, uint32_t *arm_hz, uint32_t *throttled);
 
 // ---- この基板だけのコマンド（os/board/rpi3/cmds.c。os/kernel/kcmd.c の表から）----
 int board_cmd_clock(int argc, char **argv);     // clock: クロック・温度・電圧
-void board_hang_with_irqs_off(void);             // watchdog test hang
+void board_hang_with_irqs_off(int sec);             // watchdog test hang

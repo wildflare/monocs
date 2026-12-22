@@ -67,9 +67,11 @@ int board_cmd_clock(int argc, char **argv)
 
 
 // watchdog test hang: 割り込みを止めて回り続ける（ウォッチドッグが約 16 秒でリセットする）
-void board_hang_with_irqs_off(void)
+// sec > 0 なら、その秒数で戻る（QEMU で、固まったときの記録を試す）
+void board_hang_with_irqs_off(int sec)
 {
-    cpu_irq_off();
-    for (;;)
+    uint64_t f = cpu_irq_save(), t0 = cpu_counter();
+    while (sec <= 0 || cpu_counter() - t0 < (uint64_t)sec * cpu_counter_hz())
         __asm__ volatile("nop");
+    cpu_irq_restore(f);
 }

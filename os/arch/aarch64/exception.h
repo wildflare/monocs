@@ -31,6 +31,14 @@ void exception_init(void);
 
 // コア 0 が最後の割り込みのときにいた番地と x30（シェルが止まったときの調べ）
 void core0_where(uint64_t *pc, uint64_t *lr);
+// コア 0 が FIQ（board_probe_core0）を受けたときにいた所。seq は受けるたびに増える
+#define CORE0_PROBE_FRAMES 8
+typedef struct {
+    volatile uint32_t seq;
+    int n;
+    uint64_t pc, lr, spsr, from[CORE0_PROBE_FRAMES];
+} Core0Probe;
+void core0_probe_get(Core0Probe *out);
 
 // run -d のデバッガー（os/arch/aarch64/debug.c）が置く。BRK・アプリの例外・コア 0 のタイマー割り込み（ロックなし）
 extern bool (*debug_brk_hook)(struct trap_frame *f);

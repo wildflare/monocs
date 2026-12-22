@@ -114,6 +114,34 @@ static void owners(char *b, int n)
                        (unsigned long)pc, (unsigned long)lr, app_is_running() ? "running" : "none");
 }
 
+// コア 0 のタイマーが止まっているとき: FIQ を送り、割り込みを止めたままのコア 0 が今いる番地と呼び出し元を記録に書く
+// （2026-12-23）。答えがなければ、CPU そのものが止まっている（周辺機器の読み書きから戻らない、など）
+static void probe_core0(void)
+{
+    static atomic_flag busy = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&busy))
+        return;
+    Core0Probe p, q;
+    core0_probe_get(&p);
+    board_probe_core0();
+    uint64_t end = cpu_counter() + cpu_counter_hz() / 20;
+    do
+        core0_probe_get(&q);
+    while (q.seq == p.seq && cpu_counter() < end);
+    if (q.seq == p.seq) {
+        klog_printf("stall: core 0 does not answer the FIQ probe (the CPU itself is stuck?)");
+    } else {
+        char b[CORE0_PROBE_FRAMES * 12 + 1];
+        int n = 0;
+        b[0] = '\0';
+        for (int i = 0; i < q.n && n < (int)sizeof b; i++)
+            n += snprintf(b + n, sizeof b - (size_t)n, " %#lx", (unsigned long)q.from[i]);
+        klog_printf("stall: core 0 is at pc %#lx lr %#lx (interrupts %s), called from%s", (unsigned long)q.pc,
+                    (unsigned long)q.lr, q.spsr & 0x80 ? "off" : "on", b);
+    }
+    atomic_flag_clear(&busy);
+}
+
 void spin_note(const char *file, int line)
 {
     int me = cpu_id();
@@ -135,25 +163,35 @@ void spin_note(const char *file, int line)
         char b[200];
         owners(b, sizeof b);
         klog_printf("stall: core %d spinning at %s:%d for 2 s (%s)", me, file, line, b);
+        // ほかのコアもロックを待って回っていると、core0_stall_check が動かない。コア 0 が割り込みを受けているかを見て調べる
+        if (me != 0) {
+            uint64_t t = timer_ticks(), end = cpu_counter() + cpu_counter_hz() / 20;
+            while (timer_ticks() == t && cpu_counter() < end)
+                ;
+            if (timer_ticks() == t)
+                probe_core0();
+        }
     }
 }
 
 void core0_stall_check(void)
 {
     static uint64_t ticks, since;
-    static bool told;
+    static int told;
     uint64_t t = timer_ticks(), now = cpu_counter();
     if (t != ticks || since == 0) {
         ticks = t;
         since = now;
-        told = false;
+        told = 0;
         return;
     }
-    if (!told && now - since > 2 * cpu_counter_hz()) {
-        told = true;
+    // 2 秒・4 秒・8 秒の 3 回（同じ所にいるか、回っているかがわかるように）
+    if (told < 3 && now - since > ((uint64_t)2 << told) * cpu_counter_hz()) {
         char b[200];
         owners(b, sizeof b);
-        klog_printf("stall: core 0 took no timer interrupt for 2 s (%s)", b);
+        klog_printf("stall: core 0 took no timer interrupt for %d s (%s)", 2 << told, b);
+        told++;
+        probe_core0();
     }
 }
 

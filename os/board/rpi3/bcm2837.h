@@ -66,6 +66,9 @@
 #define CORE0_MBOX_IRQCNTL      (LOCAL_BASE + 0x50) // メールボックスの割り込みの許可（ビット 0〜3）
 #define CORE0_MBOX0_SET         (LOCAL_BASE + 0x80) // メールボックス 0 のビットを立てる（書き込み）
 #define CORE0_MBOX0_CLR         (LOCAL_BASE + 0xC0) // メールボックス 0 の読み出し・ビットを消す（1 を書く）
+#define CORE0_MBOX1_SET         (LOCAL_BASE + 0x84) // メールボックス 1（コア 0 への FIQ。cores.c の board_probe_core0）
+#define CORE0_MBOX1_CLR         (LOCAL_BASE + 0xC4)
+#define MBOX_IRQCNTL_FIQ1       (1U << 5)           // CORE0_MBOX_IRQCNTL: メールボックス 1 を FIQ に（4.7 節。ビット 4〜7）
 #define IRQ_SOURCE_MBOX0        (1U << 4)
 #define IRQ_SOURCE_GPU          (1U << 8)   // GPU 割り込み（割り込みコントローラの要因。既定でコア 0 に配送）
 #define IRQ_SOURCE_PMU          (1U << 9)   // 性能カウンタ（PMU）のあふれ

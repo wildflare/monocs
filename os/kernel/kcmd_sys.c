@@ -59,6 +59,8 @@ int cmd_mem(int argc, char **argv)
     printf("      command %llu ms, wait ready %llu ms, pio %llu ms, wait done %llu ms\n",
            (unsigned long long)st.cmd_us / 1000, (unsigned long long)st.ready_us / 1000,
            (unsigned long long)st.pio_us / 1000, (unsigned long long)st.done_us / 1000);
+    printf("      slowest read %llu ms; reads over 10 ms %u, 50 ms %u, 100 ms %u, 250 ms %u\n",
+           (unsigned long long)st.read_max_us / 1000, st.read_slow[0], st.read_slow[1], st.read_slow[2], st.read_slow[3]);
     unsigned dirty;
     uint64_t flushes, rewrites, trimmed;
     diskio_writeback_info(&dirty, &flushes, &rewrites, &trimmed);

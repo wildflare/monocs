@@ -209,7 +209,7 @@ int cmd_poweroff(int, char **)
 
 // watchdog [on|off|status]: 固まったら・止まったら再起動する仕組み（os/kernel/watchdog.c）。off は固まった様子を
 // UART やデバッガで見たいときに（次の起動でまた入る）。watchdog test halt|hang は試験用: カーネルを止める（数秒後に
-// 再起動）・割り込みを止めて固める（約 16 秒でリセット）。次の起動の dmesg と /var/log/dmesg.1 で確かめる
+// 再起動）・割り込みを止めて固める（約 16 秒でリセット。hang SEC なら、その秒数で戻る）。次の起動の dmesg と /var/log/dmesg.1 で確かめる
 int cmd_watchdog(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "on")) {
@@ -230,9 +230,9 @@ int cmd_watchdog(int argc, char **argv)
         printf("hanging with interrupts off (the watchdog resets in about 16 s)\n");
         fflush(stdout);
         uart_flush();
-        board_hang_with_irqs_off();
+        board_hang_with_irqs_off(argc >= 4 ? atoi(argv[3]) : 0);
     } else if (argc >= 2 && strcmp(argv[1], "status") != 0) {
-        fprintf(stderr, "usage: watchdog [on|off|status|test halt|test hang]\n");
+        fprintf(stderr, "usage: watchdog [on|off|status|test halt|test hang [SEC]]\n");
         return 2;
     }
     printf("watchdog: %s\n", watchdog_enabled() ? "on (restarts about 16 s after a hang, 5 s after a kernel halt)"

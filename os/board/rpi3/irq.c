@@ -21,7 +21,8 @@ void irq_init(void)
     // 非セキュア物理タイマーの割り込みをコア 0 の IRQ に配送する
     mmio_write32(CORE0_TIMER_IRQCNTL, TIMER_CNTPNSIRQ);
     // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。irq_wake_core0）
-    mmio_write32(CORE0_MBOX_IRQCNTL, 1);
+    // メールボックス 1 は FIQ で（割り込みを止めたまま固まったときに調べる。board_probe_core0）
+    mmio_write32(CORE0_MBOX_IRQCNTL, 1 | MBOX_IRQCNTL_FIQ1);
     mmio_write32(LOCAL_PM_ROUTING_SET, 0xF);    // 性能カウンタ（PMU）のあふれを、各コアの IRQ に
 }
 

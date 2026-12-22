@@ -19,6 +19,7 @@
 #include "irq.h"
 #include "uart.h"
 #include "fault.h"
+#include "cpu.h"
 
 uint64_t irq_counts[4];     // コアごとに受けた割り込みの数（top。os/kernel/sysstat.c）
 
@@ -30,6 +31,35 @@ void core0_where(uint64_t *pc, uint64_t *lr)
 {
     *pc = core0_pc;
     *lr = core0_lr;
+}
+
+// コア 0 が FIQ（board_probe_core0）を受けたときにいた番地と呼び出し元。割り込みを止めたまま固まっていても取れる。
+// ここでは記録（klog）に書かない（そのロックを持って固まっているかもしれない）。書くのは頼んだコア
+static Core0Probe probe;
+
+void core0_probe_get(Core0Probe *out)
+{
+    *out = probe;
+}
+
+static void probe_take(const struct trap_frame *f)
+{
+    board_probe_taken();
+    probe.pc = f->elr;
+    probe.lr = f->x[30];
+    probe.spsr = f->spsr;
+    int n = 0;
+    uint64_t fp = f->x[29];
+    while (n < CORE0_PROBE_FRAMES && fp >= 0x80000 && fp < memory_heap_end() && !(fp & 7) && mmu_readable(fp)) {
+        const uint64_t *fr = (const uint64_t *)fp;
+        probe.from[n++] = fr[1];
+        if (fr[0] <= fp)
+            break;
+        fp = fr[0];
+    }
+    probe.n = n;
+    cpu_barrier();
+    probe.seq++;
 }
 
 static_assert(offsetof(struct trap_frame, elr) == 248);
@@ -242,7 +272,9 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
         pmu_set_irq_frame(frame->elr, frame->x[29], frame->x[30]);  // perf record（os/arch/aarch64/pmu.c）
         core0_pc = frame->elr;
         core0_lr = frame->x[30];
+        cpu_fiq_on();   // 割り込みの処理の中で固まっても調べられるように。戻る前に止める（ELR・SPSR を戻す途中で来ると壊れる）
         irq_dispatch();
+        cpu_fiq_off();
         // run -d の Ctrl-C（os/arch/aarch64/debug.c）
         void (*ih)(struct trap_frame *) = debug_irq_hook;
         if (ih && lock_depth(0) == 0)
@@ -261,6 +293,12 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
             app_abort_from_exception(&frame->elr, APP_TIMEDOUT);
         }
         return;
+    case EXC_FIQ:
+        if (cpu_id() == 0) {
+            probe_take(frame);
+            return;
+        }
+        [[fallthrough]];
     default:
         klog_tee_begin();
         dump_frame(type, frame);

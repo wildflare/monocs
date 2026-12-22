@@ -105,7 +105,12 @@ static bool high_speed;         // カードを High Speed モードに切り替
 static uint32_t clock_hz;       // 今の SD のクロック（set_clock が返した実際の値）
 static uint32_t hcfg;
 static struct sd_stats stats;
-static uint32_t error_hsts, error_edm;  // 最後に失敗した転送の SDHSTS・SDEDM（記録用）
+// 最後に失敗した転送の様子（記録用）: SDHSTS・SDEDM、止まったブロックとその残りの語数、かかった時間、
+// 読み出しなら CMD13 で聞いたカードの状態（SD 仕様 4.10.1。ビット 12:9 が 4 = 待ち、5 = 送っている、7 = 書いている）
+static uint32_t error_hsts, error_edm, error_blc, error_card;
+static uint32_t error_block, error_words;
+static uint64_t error_us;
+static int pio_left;                    // pio_bytes が途中でやめたときの残りの語数
 
 // 起動のときに High Speed（50MHz）にするか（2026-11-21。実機の sdtest hs 30 回で確かめて 1 に。読み出しが倍の速さ。
 // カードが対応していなければ 25MHz のまま。0 にすると前と同じ 25MHz）
@@ -356,8 +361,10 @@ static bool pio_bytes(bool write, uint8_t *buf, int bytes)
         int avail = write ? FIFO_WORDS - (int)SDEDM_FIFO_WORDS(edm) : (int)SDEDM_FIFO_WORDS(edm);
         int burst = words < FIFO_BURST ? words : FIFO_BURST;
         if (avail < burst) {
-            if ((mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK) || timer_now_us() > end)
+            if ((mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK) || timer_now_us() > end) {
+                pio_left = words;
                 return false;
+            }
             continue;
         }
         if (avail > words)
@@ -470,6 +477,8 @@ static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
     uint32_t addr = high_capacity ? sector : sector * SD_SECTOR_SIZE;
 
     uint64_t t0 = timer_now_us();
+    uint32_t done = 0;      // やりとりしたブロックの数
+    pio_left = 0;
     if (!write)
         drain_fifo();
     mmio_write32(SDHSTS, SDHSTS_BLOCK);
@@ -485,6 +494,7 @@ static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
             goto error;
         if (write && !wait_block())
             goto error;
+        done++;
     }
     uint64_t t2 = timer_now_us();
     stats.pio_us += t2 - t1;
@@ -497,14 +507,30 @@ static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
         drain_fifo();
     if (mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK)
         goto error;
-    stats.done_us += timer_now_us() - t2;
+    uint64_t t3 = timer_now_us();
+    stats.done_us += t3 - t2;
+    if (!write) {
+        uint64_t us = t3 - t0;
+        if (us > stats.read_max_us)
+            stats.read_max_us = us;
+        if (us > 10000)
+            stats.read_slow[us > 250000 ? 3 : us > 100000 ? 2 : us > 50000 ? 1 : 0]++;
+    }
     return true;
 
 error:
     error_hsts = mmio_read32(SDHSTS);
     error_edm = mmio_read32(SDEDM);
+    error_blc = mmio_read32(SDHBLC);
+    error_block = done;
+    error_words = (uint32_t)pio_left;
+    error_us = timer_now_us() - t0;
     clear_errors();
     kick_fsm();
+    if (!write) {
+        uint32_t st[4];
+        error_card = command(13, R_SHORT, rca, st) ? st[0] : 0xFFFFFFFF;
+    }
     if (count > 1)
         command(12, R_BUSY, 0, nullptr);
     wait_idle(write);
@@ -532,8 +558,8 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
     }
     while (count > 0) {
         uint32_t n = count > MAX_BLOCKS_PER_CMD ? MAX_BLOCKS_PER_CMD : count;
-        // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: たくさん書いた直後のカードは、中の片付けで 0.5 秒（SDTOUT・
-        // TIMEOUT_DATA_US）を超えて返事をしないことがある。前はすぐ誤りにしていて、アプリの read が EIO になった。
+        // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: まれに、データが来ないまま 0.5 秒（SDTOUT・
+        // TIMEOUT_DATA_US）たつことがある（理由はわかっていない。ふだんの 1 回は 5ms 未満で、間の長さのものは見えていない）。前はすぐ誤りにしていて、アプリの read が EIO になった。
         // 書き込みはやり直さない（どこまで書けたかわからない）
         // やり直しの間も VFS のロックを持っているので、長くは続けない
         bool ok = false;
@@ -546,8 +572,11 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
                 stats.write_errors++;
             else
                 stats.read_errors++;
-            klog_printf("sd: %s error at sector %u (%u sectors), try %d (hsts 0x%x, edm 0x%x)", write ? "write" : "read",
-                        (unsigned)sector, (unsigned)n, t, (unsigned)error_hsts, (unsigned)error_edm);
+            klog_printf("sd: %s error at sector %u (%u sectors), try %d (hsts 0x%x, edm 0x%x, blc %u; block %u, "
+                        "%u words left, %llu us; card 0x%x)", write ? "write" : "read",
+                        (unsigned)sector, (unsigned)n, t, (unsigned)error_hsts, (unsigned)error_edm, (unsigned)error_blc,
+                        (unsigned)error_block, (unsigned)error_words, (unsigned long long)error_us,
+                        write ? 0 : (unsigned)error_card);
         }
         if (!ok)
             return false;

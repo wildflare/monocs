@@ -53,6 +53,7 @@ void kernel_main(uint64_t boot_el)
     // 動作中の目印として ACT LED を 1 秒周期で点滅させる（UART なしで実機の起動を確認できる）
     led_set_blink(TIMER_HZ / 2);
     cpu_irq_on();
+    cpu_fiq_on();           // 固まったときの調べ（os/kernel/watchdog.c の probe_core0）
     printf("timer: CNTFRQ %llu Hz, tick %d Hz\n",
            (unsigned long long)timer_freq(), TIMER_HZ);
 
