@@ -24,6 +24,11 @@ struct __lock __lock___libc_recursive_mutex = { KLOCK_INIT };
 #define POOL_SIZE 64
 static struct __lock pool[POOL_SIZE];
 static atomic_bool pool_used[POOL_SIZE];
+static _LOCK_T *pool_where[POOL_SIZE];  // 配った先（FILE の中のポインタ）の番地。lock_pool_forget が見る
+
+// 使い切ったときに共用するロック。ライブラリ全体のロック（malloc も使う）と分ける: 前は同じもので、FILE の書き出しが
+// 「FILE（= malloc）→ VFS」、open などが「VFS → malloc」の順に取り、コアどうしが待ち合って止まった（2026-12-23）
+static struct __lock pool_shared = { KLOCK_INIT };
 
 // 後始末でたどる、そのほかの静的なロック（VFS）
 extern struct klock vfs_lock, vfs_fc_lock;
@@ -167,6 +172,7 @@ void lock_release_all(int core)
     force_release(&__lock___libc_recursive_mutex.k, core);
     force_release(&vfs_lock, core);
     force_release(&vfs_fc_lock, core);
+    force_release(&pool_shared.k, core);
     for (int i = 0; i < POOL_SIZE; i++)
         force_release(&pool[i].k, core);
     depth(core) = 0;
@@ -179,12 +185,32 @@ void __retarget_lock_init(_LOCK_T *lock)
         bool expected = false;
         if (atomic_compare_exchange_strong(&pool_used[i], &expected, true)) {
             pool[i].k = (struct klock)KLOCK_INIT;
+            pool_where[i] = lock;
             *lock = &pool[i];
             return;
         }
     }
-    // 使い切ったら、ライブラリ全体のロックを共用する（遅くなるが正しく動く）
-    *lock = &__lock___libc_recursive_mutex;
+    *lock = &pool_shared;   // 使い切ったら共用する（遅くなるが正しく動く）
+}
+
+// lo〜hi のメモリを捨てる: その中の FILE に配ったロックを返す（fclose しないで終わったアプリの分。malloc_app_discard）
+void lock_pool_forget(const void *lo, const void *hi)
+{
+    for (int i = 0; i < POOL_SIZE; i++) {
+        const void *w = pool_where[i];
+        if (atomic_load(&pool_used[i]) && w >= lo && w < hi) {
+            pool_where[i] = nullptr;
+            atomic_store(&pool_used[i], false);
+        }
+    }
+}
+
+int lock_pool_used(void)
+{
+    int n = 0;
+    for (int i = 0; i < POOL_SIZE; i++)
+        n += atomic_load(&pool_used[i]);
+    return n;
 }
 
 void __retarget_lock_init_recursive(_LOCK_T *lock)
@@ -194,8 +220,10 @@ void __retarget_lock_init_recursive(_LOCK_T *lock)
 
 void __retarget_lock_close(_LOCK_T lock)
 {
-    if (lock >= pool && lock < pool + POOL_SIZE)
+    if (lock >= pool && lock < pool + POOL_SIZE) {
+        pool_where[lock - pool] = nullptr;
         atomic_store(&pool_used[lock - pool], false);
+    }
 }
 
 void __retarget_lock_close_recursive(_LOCK_T lock)

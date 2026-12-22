@@ -41,6 +41,7 @@ void *sbrk(ptrdiff_t incr);    // os/kernel/memory.c
 #ifndef MALLOC_TEST
 #include "heap.h"
 #include "../kernel/memory.h"
+#include "../kernel/lock.h"
 #endif
 
 
@@ -661,6 +662,7 @@ size_t malloc_app_discard(void)
             // 解放すると前後の空きとつながる。次に調べるのは、つながったブロックのすぐ後
             block_t *after = (next->size & F_FREE) ? next_phys(next) : next;
             in_kernel += bsize(b);
+            lock_pool_forget(b, next);
             free_locked(&kheap, payload(b));
             next = after;
         }
@@ -670,6 +672,7 @@ size_t malloc_app_discard(void)
     last_app_arena = aheap.arena + in_kernel;
     last_app_leaked = leaked;
     uintptr_t low = memory_app_low();
+    lock_pool_forget((void *)low, (void *)memory_app_top());    // 閉じなかった FILE のロック（os/kernel/lock.c）
     memset((void *)low, 0, memory_app_top() - low);  // 捨てたものを使うと気づけるように塗りつぶす（上の説明）
     aheap = (heap_t){.app = true};
     memory_app_reset();

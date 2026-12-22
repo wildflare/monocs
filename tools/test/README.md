@@ -48,6 +48,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/debug.sh` | `run -d` のデバッガー: `debug/*.c` を `debug/*.cmd` のコマンド（標準入力）で動かし、出力を `debug/*.expect` と比べる（番地は 0xADDR に。break・run・next・step・finish・print・bt・up・list・tbreak・quit・落ちたとき・スレッドのブレークポイント）。端末から Ctrl-C（ループの中・usleep の中）。`UPDATE=1` で期待する出力を作り直す | QEMU（先に `make sdimage`。古いイメージだと kernel8.sym が合わず、落ちたときの表示が変わる） |
 | `sh tools/test/pthread.sh` | `pthread/pthtest.c`（戻り値・mutex・条件変数・once・key・バリア・rwlock・時間切れ・detach など）と `pthread/oversub.c`（コアより多いスレッドが交代で動く）を Linux（gcc -pthread）と比べる。スレッドの exit(5)・例外 139 | QEMU（先に `make sdimage`） |
 | `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
+| `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/leak/run.sh` | カーネル用のヒープが、同じ操作（コマンド・`make`・例外・`timeout`・入れ子・サービスの開始と停止など 23 項目）の繰り返しで増え続けないか。約 2 分 | QEMU（先に `make sdimage`） |
 | `sh tools/test/epoll/run.sh` | `epoll/eptest.c`（epoll・timerfd、pipe・入れ子・EPOLLET・EPOLLONESHOT）を Linux と比べる。SO_REUSEPORT とソケットは実機で `epoll/net.sh` | QEMU（先に `make sdimage`） |
 | `sh tools/test/dup/run.sh` | `dup/duptest.c`（dup・dup2・dup3・F_DUPFD、0〜2 の付け替え）を Linux と比べる。終わった後のシェルの出力が戻るか | QEMU（先に `make sdimage`） |

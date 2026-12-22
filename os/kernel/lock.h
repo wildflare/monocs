@@ -42,4 +42,6 @@ void svc_lock_forget(void);
 // コア core が持っているロックをすべて外す（同期例外・中断の後始末）
 void lock_release_all(int core);
 
-// picolibc 用のロック（__retarget_lock_init）を使い切ったとき。テスト用
+// picolibc の FILE ごとのロック（64 個の表）: 捨てるメモリの中の FILE の分を返す、使っている数（mem）
+void lock_pool_forget(const void *lo, const void *hi);
+int lock_pool_used(void);

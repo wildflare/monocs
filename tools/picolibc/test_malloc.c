@@ -27,6 +27,7 @@ void *t_sbrk(ptrdiff_t incr)
     brk_off += incr;
     return p;
 }
+static void lock_pool_forget(const void *lo, const void *hi) { (void)lo; (void)hi; }
 // os/kernel/memory.c の代わり
 uintptr_t memory_heap_brk(void) { return (uintptr_t)heap + brk_off; }
 uintptr_t memory_app_low(void) { return (uintptr_t)heap + app_off; }
