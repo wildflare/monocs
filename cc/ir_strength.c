@@ -106,6 +106,173 @@ static bool ir_sr_used_in_loop(IrInst *v, IrLoopInfo *L, int depth) {
   return false;
 }
 
+// 作った Q。1. の読み書きの番地では [base + phi * K + idx << shift]、2. の掛け算では phi * K（base・idx は NULL）
+typedef struct {
+  IrInst *phi;
+  IrInst *k;          // K。1. で K が定数なら NULL（kval で比べる）
+  int64_t kval;
+  IrInst *base, *idx;
+  int shift;
+  IrInst *q;
+} SrIv;
+
+typedef struct {
+  IrLoopInfo *L;
+  IrBlock *pre;
+  int ip, il;                 // 頭の phi の引数の番号: ループの前から・回ってきたとき
+  int made;                   // 作った phi の数（IR_SR_MAX まで）
+  SrIv addrs[IR_SR_MAX], muls[IR_SR_MAX];
+  int naddrs, nmuls;
+} IrSr;
+
+// 読み書き m の番地を [base + mul << kshift] か [base + mul + idx << shift] に分ける（base・idx はループの外の値か
+// NULL）。分けられなければ false
+static bool ir_sr_split_addr(IrInst *m, IrLoopInfo *L, SrIv *iv, IrInst **mul, int *kshift) {
+  IrInst *x = m->a;
+  *kshift = 0;
+  if (m->c && !ir_licm_outside(m->c, L->in)) {
+    if (!ir_licm_outside(x, L->in))
+      return false;
+    iv->base = x;
+    *mul = m->c;
+    *kshift = m->shift;
+    return true;
+  }
+  iv->idx = m->c;
+  iv->shift = m->c ? m->shift : 0;
+  *mul = x;
+  if (x->op == IR_ADD && !x->fp && !x->wform) {
+    if (ir_licm_outside(x->a, L->in)) {
+      iv->base = x->a;
+      *mul = x->b;
+    } else if (ir_licm_outside(x->b, L->in)) {
+      iv->base = x->b;
+      *mul = x->a;
+    }
+  }
+  return true;
+}
+
+static IrInst *ir_sr_find(const SrIv *ivs, int n, const SrIv *iv) {
+  for (int j = 0; j < n; j++)
+    if (ivs[j].phi == iv->phi && ivs[j].k == iv->k && ivs[j].kval == iv->kval && ivs[j].base == iv->base &&
+        ivs[j].idx == iv->idx && ivs[j].shift == iv->shift)
+      return ivs[j].q;
+  return NULL;
+}
+
+// iv の Q を作る（K は k、P の足す命令は inc）
+static IrInst *ir_sr_make(IrSr *S, const SrIv *iv, IrInst *k, IrInst *inc) {
+  IrBlock *pre = S->pre;
+  IrInst *init = ir_sr_mul_pre(pre, iv->phi->args[S->ip], 0, k);
+  if (iv->base)
+    init = ir_sr_add_pre(pre, iv->base, init);
+  if (iv->idx) {
+    IrInst *ix = iv->idx;
+    if (iv->shift) {
+      IrInst *sh = ir_new(IR_SHL);
+      sh->a = ix;
+      sh->b = ir_const_before(pre->last, iv->shift);
+      ir_insert_before(pre->last, sh);
+      ix = sh;
+    }
+    init = ir_sr_add_pre(pre, init, ix);
+  }
+  IrInst *step = ir_sr_mul_pre(pre, NULL, inc->b->imm, k);
+  S->made++;
+  return ir_sr_new_iv(S->L->head, S->ip, S->il, init, step, inc);
+}
+
+// q + c * k を m の前に作る
+static IrInst *ir_sr_add_ck(IrInst *m, IrInst *q, int64_t c, IrInst *k) {
+  IrInst *ck;
+  if (k->op == IR_CONST) {
+    ck = ir_const_before(m, (int64_t)((uint64_t)c * (uint64_t)k->imm));
+  } else {
+    ck = ir_new(IR_MUL);
+    ck->a = ir_const_before(m, c);
+    ck->b = k;
+    ir_insert_before(m, ck);
+  }
+  IrInst *r = ir_new(IR_ADD);
+  r->a = q;
+  r->b = ck;
+  ir_insert_before(m, r);
+  return r;
+}
+
+// 1. 読み書き m の番地 [B + T * K + c' << shift + imm]（B・c' はループの外）を、1 回ごとに進めるポインタ Q に
+//    （[Q + c * K + imm]。2 次元配列 b[k][j] の k のループ。掛け算も番地の足し算もなくなる）。
+//    同じ P・K・B・添字の読み書きは、同じ Q を使う（K は定数なら値で比べる）。もう作れなければ false
+static bool ir_sr_addr(IrSr *S, IrInst *m) {
+  SrIv iv = {0};
+  IrInst *mul, *k, *inc;
+  int kshift;
+  int64_t c;
+  if (!ir_sr_split_addr(m, S->L, &iv, &mul, &kshift) || !ir_sr_match(mul, S->L, S->il, &iv.phi, &c, &k, &inc))
+    return true;
+  bool kc = k->op == IR_CONST;
+  if (kshift && !kc)
+    return true;
+  if (kc)
+    iv.kval = (int64_t)((uint64_t)k->imm << kshift);
+  else
+    iv.k = k;
+  IrInst *q = ir_sr_find(S->addrs, S->naddrs, &iv);
+  if (!q) {
+    if (S->made == IR_SR_MAX)
+      return false;
+    q = iv.q = ir_sr_make(S, &iv, kc ? ir_const_before(S->pre->last, iv.kval) : k, inc);
+    S->addrs[S->naddrs++] = iv;
+  }
+  if (c && kc)
+    m->imm += (int64_t)((uint64_t)c * (uint64_t)iv.kval);
+  m->a = c && !kc ? ir_sr_add_ck(m, q, c, k) : q;
+  m->c = NULL;
+  m->shift = 0;
+  ir_sr_changed = true;
+  return true;
+}
+
+// ループの中の m の使い道を r に置き換える（r 自身は除く）
+static void ir_sr_replace_in_loop(IrLoopInfo *L, IrInst *m, IrInst *r) {
+  for (int j = 0; j < ir_nrpo; j++) {
+    IrBlock *ub = ir_rpo[j];
+    if (!L->in[ub->id])
+      continue;
+    for (IrInst *u = ub->first; u; u = u->next) {
+      if (u == r)
+        continue;
+      if (u->a == m) u->a = r;
+      if (u->b == m) u->b = r;
+      if (u->c == m) u->c = r;
+      for (int a = 0; a < u->nargs; a++)
+        if (u->args[a] == m)
+          u->args[a] = r;
+    }
+  }
+}
+
+// 2. 残りの T * K（m）を、Q（初めは P の初めの値 * K、1 回ごとに s * K を足す）と Q + c * K に。もう作れなければ false
+static bool ir_sr_mul(IrSr *S, IrInst *m) {
+  SrIv iv = {0};
+  IrInst *inc;
+  int64_t c;
+  // ループの中で使われていなければ（読み書きの番地を 1. で置き換え、番地の足し算も使われなくなった）、何もしない
+  if (!ir_sr_match(m, S->L, S->il, &iv.phi, &c, &iv.k, &inc) || !ir_sr_used_in_loop(m, S->L, 1))
+    return true;
+  IrInst *q = ir_sr_find(S->muls, S->nmuls, &iv);
+  if (!q) {
+    if (S->made == IR_SR_MAX)
+      return false;
+    q = iv.q = ir_sr_make(S, &iv, iv.k, inc);
+    S->muls[S->nmuls++] = iv;
+  }
+  ir_sr_replace_in_loop(S->L, m, c ? ir_sr_add_ck(m, q, c, iv.k) : q);
+  ir_sr_changed = true;
+  return true;
+}
+
 void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
   IrBlock *h = L->head;
   if (h->npreds != 2)
@@ -113,163 +280,16 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
   int ip = h->preds[0] == pre ? 0 : h->preds[1] == pre ? 1 : -1;
   if (ip < 0 || !L->in[h->preds[1 - ip]->id])
     return;
-  int il = 1 - ip;
-  int made = 0;   // 作った phi の数（IR_SR_MAX まで）
+  IrSr S = {.L = L, .pre = pre, .ip = ip, .il = 1 - ip};
 
-  // 1. 読み書きの番地 [B + T * K + c' << shift + imm]（B・c' はループの外）を、1 回ごとに進めるポインタ Q に
-  //    （[Q + c * K + imm]。2 次元配列 b[k][j] の k のループ。掛け算も番地の足し算もなくなる）
-  // 同じ P・K・B・添字の読み書きは、同じ Q を使う（K は定数なら値で比べる）
-  typedef struct { IrInst *phi, *k, *base, *idx; int64_t kval; int shift; IrInst *q; } SrPtr;
-  SrPtr ptrs[IR_SR_MAX];
-  int nptrs = 0;
-  for (int i = 0; i < ir_nrpo && made < IR_SR_MAX; i++) {
-    IrBlock *bb = ir_rpo[i];
-    if (!L->in[bb->id])
-      continue;
-    for (IrInst *m = bb->first; m && made <= IR_SR_MAX; m = m->next) {
-      if ((m->op != IR_LOAD && m->op != IR_STORE) || m->fp_base || !m->a)
-        continue;
-      // 形: [T*K + c'<<s]、[B + T*K + c'<<s]（c' はループの外）、[B + (T*K)<<s]（K は定数）
-      IrInst *x = m->a, *base = NULL, *mul = NULL, *idx = NULL;
-      int shift = 0, kshift = 0;
-      if (m->c && !ir_licm_outside(m->c, L->in)) {
-        if (!ir_licm_outside(x, L->in))
-          continue;
-        base = x;
-        mul = m->c;
-        kshift = m->shift;
-      } else {
-        idx = m->c;
-        shift = m->shift;
-        mul = x;
-        if (x->op == IR_ADD && !x->fp && !x->wform) {
-          if (ir_licm_outside(x->a, L->in))
-            base = x->a, mul = x->b;
-          else if (ir_licm_outside(x->b, L->in))
-            base = x->b, mul = x->a;
-        }
-      }
-      IrInst *phi, *k, *inc;
-      int64_t c;
-      if (!ir_sr_match(mul, L, il, &phi, &c, &k, &inc))
-        continue;
-      if (kshift && k->op != IR_CONST)
-        continue;
-      bool kc = k->op == IR_CONST;
-      int64_t kval = kc ? (int64_t)((uint64_t)k->imm << kshift) : 0;
-      IrInst *q = NULL;
-      for (int j = 0; j < nptrs; j++)
-        if (ptrs[j].phi == phi && (kc ? ptrs[j].k == NULL && ptrs[j].kval == kval : ptrs[j].k == k) &&
-            ptrs[j].base == base && ptrs[j].idx == idx && (!idx || ptrs[j].shift == shift))
-          q = ptrs[j].q;
-      if (!q) {
-        if (made == IR_SR_MAX)
+  for (int i = 0; i < ir_nrpo && S.made < IR_SR_MAX; i++)
+    if (L->in[ir_rpo[i]->id])
+      for (IrInst *m = ir_rpo[i]->first; m; m = m->next)
+        if ((m->op == IR_LOAD || m->op == IR_STORE) && !m->fp_base && m->a && !ir_sr_addr(&S, m))
           break;
-        IrInst *kk = kc ? ir_const_before(pre->last, kval) : k;
-        IrInst *init = ir_sr_mul_pre(pre, phi->args[ip], 0, kk);
-        if (base)
-          init = ir_sr_add_pre(pre, base, init);
-        if (idx) {
-          IrInst *ix = idx;
-          if (shift) {
-            IrInst *sh = ir_new(IR_SHL);
-            sh->a = ix;
-            sh->b = ir_const_before(pre->last, shift);
-            ir_insert_before(pre->last, sh);
-            ix = sh;
-          }
-          init = ir_sr_add_pre(pre, init, ix);
-        }
-        IrInst *step = ir_sr_mul_pre(pre, NULL, inc->b->imm, kk);
-        q = ir_sr_new_iv(h, ip, il, init, step, inc);
-        ptrs[nptrs++] = (SrPtr){phi, kc ? NULL : k, base, idx, kval, shift, q};
-        made++;
-      }
-      if (c && kc) {
-        m->imm += (int64_t)((uint64_t)c * (uint64_t)kval);
-        m->a = q;
-      } else if (c) {
-        IrInst *ck = ir_new(IR_MUL);
-        ck->a = ir_const_before(m, c);
-        ck->b = k;
-        ir_insert_before(m, ck);
-        IrInst *r = ir_new(IR_ADD);
-        r->a = q;
-        r->b = ck;
-        ir_insert_before(m, r);
-        m->a = r;
-      } else {
-        m->a = q;
-      }
-      m->c = NULL;
-      m->shift = 0;
-      ir_sr_changed = true;
-    }
-  }
-
-  // 2. 残りの T * K を、Q（初めは P の初めの値 * K、1 回ごとに s * K を足す）と Q + c * K に
-  IrInst *qp[IR_SR_MAX], *qk[IR_SR_MAX], *qq[IR_SR_MAX];
-  int nq = 0;
-  for (int i = 0; i < ir_nrpo && made < IR_SR_MAX; i++) {
-    IrBlock *bb = ir_rpo[i];
-    if (!L->in[bb->id])
-      continue;
-    for (IrInst *m = bb->first; m; m = m->next) {
-      IrInst *phi, *k, *inc;
-      int64_t c;
-      if (!ir_sr_match(m, L, il, &phi, &c, &k, &inc))
-        continue;
-      // ループの中で使われていなければ（読み書きの番地を 1. で置き換え、番地の足し算も使われなくなった）、何もしない
-      if (!ir_sr_used_in_loop(m, L, 1))
-        continue;
-      IrInst *q = NULL;
-      for (int j = 0; j < nq; j++)
-        if (qp[j] == phi && qk[j] == k)
-          q = qq[j];
-      if (!q) {
-        if (made == IR_SR_MAX)
+  for (int i = 0; i < ir_nrpo && S.made < IR_SR_MAX; i++)
+    if (L->in[ir_rpo[i]->id])
+      for (IrInst *m = ir_rpo[i]->first; m; m = m->next)
+        if (!ir_sr_mul(&S, m))
           break;
-        IrInst *init = ir_sr_mul_pre(pre, phi->args[ip], 0, k);
-        IrInst *step = ir_sr_mul_pre(pre, NULL, inc->b->imm, k);
-        q = ir_sr_new_iv(h, ip, il, init, step, inc);
-        qp[nq] = phi;
-        qk[nq] = k;
-        qq[nq++] = q;
-        made++;
-      }
-      IrInst *r = q;
-      if (c) {
-        IrInst *ck;
-        if (k->op == IR_CONST)
-          ck = ir_const_before(m, (int64_t)((uint64_t)c * (uint64_t)k->imm));
-        else {
-          ck = ir_new(IR_MUL);
-          ck->a = ir_const_before(m, c);
-          ck->b = k;
-          ir_insert_before(m, ck);
-        }
-        r = ir_new(IR_ADD);
-        r->a = q;
-        r->b = ck;
-        ir_insert_before(m, r);
-      }
-      // ループの中の使い道を置き換える
-      for (int j = 0; j < ir_nrpo; j++) {
-        IrBlock *ub = ir_rpo[j];
-        if (!L->in[ub->id])
-          continue;
-        for (IrInst *u = ub->first; u; u = u->next) {
-          if (u == r)
-            continue;
-          if (u->a == m) u->a = r;
-          if (u->b == m) u->b = r;
-          if (u->c == m) u->c = r;
-          for (int a = 0; a < u->nargs; a++)
-            if (u->args[a] == m)
-              u->args[a] = r;
-        }
-      }
-      ir_sr_changed = true;
-    }
-  }
 }

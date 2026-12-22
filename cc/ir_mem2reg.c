@@ -60,57 +60,54 @@ static int ir_m2r_cmp(const void *x, const void *y) {
   return a < b ? -1 : a > b;
 }
 
-bool ir_mem2reg(void) {
-  int ns = ir_nslots;
-  if (!ns)
-    return false;
-  ir_m2r_order = ir_alloc(sizeof(int) * ns);
-  for (int i = 0; i < ns; i++)
-    ir_m2r_order[i] = i;
-  qsort(ir_m2r_order, ns, sizeof(int), ir_m2r_cmp);
-  int *aslot = ir_alloc(sizeof(int) * (ir_nvals + 1));      // 場所の番号 + 1（0 はなし）
-  int64_t *aoff = ir_alloc(sizeof(int64_t) * (ir_nvals + 1));
-  bool *esc = ir_alloc(ns), *acc = ir_alloc(ns);
-  for (int i = 0; i < ns; i++) {
-    Type *ty = ir_slots[i].var->ty;
-    if (ir_slots[i].ofs >= 0 || ty->size <= 0 || ty->size > IR_M2R_MAX)
-      esc[i] = true;    // スタックで渡された引数（入口で書かない）・大きいもの
-  }
+typedef struct {
+  int *aslot;       // 命令（番号で引く）が指す場所の番号 + 1（0 はなし）
+  int64_t *aoff;    // その場所の中の位置
+  bool *esc, *acc;  // 場所ごと: アドレスが漏れる（値にできない）、読み書きがある
+  Obj ***fobj;      // 場所ごとの、8 バイトの塊の変数
+  bool *filled;     // ブロックごと: 書き換えが済んだ
+} IrM2r;
+
+// 場所を指す命令を調べる
+static void ir_m2r_find_addrs(IrM2r *M) {
   // アドレス: LADDR と、それに定数を足したもの
   for (int bi = 0; bi < ir_nrpo; bi++)
     for (IrInst *in = ir_rpo[bi]->first; in; in = in->next) {
       if (in->op == IR_LADDR) {
         int i = ir_m2r_find(in->imm);
         if (i >= 0) {
-          aslot[in->id] = i + 1;
-          aoff[in->id] = in->imm - ir_slots[i].ofs;
+          M->aslot[in->id] = i + 1;
+          M->aoff[in->id] = in->imm - ir_slots[i].ofs;
         }
-      } else if (in->op == IR_ADD && in->a && aslot[in->a->id] && in->b && in->b->op == IR_CONST) {
-        int s = aslot[in->a->id] - 1;
-        int64_t o = aoff[in->a->id] + in->b->imm;
+      } else if (in->op == IR_ADD && in->a && M->aslot[in->a->id] && in->b && in->b->op == IR_CONST) {
+        int s = M->aslot[in->a->id] - 1;
+        int64_t o = M->aoff[in->a->id] + in->b->imm;
         if (o < 0 || o >= ir_slots[s].var->ty->size)
-          esc[s] = true;
-        aslot[in->id] = s + 1;
-        aoff[in->id] = o;
+          M->esc[s] = true;
+        M->aslot[in->id] = s + 1;
+        M->aoff[in->id] = o;
       }
       // 命令が直接書く場所（構造体の戻り値・レジスタで渡された構造体の引数）
       if ((in->op == IR_CALL && in->ty && in->rtn_slot) || in->op == IR_PARAM_STRUCT) {
         int i = ir_m2r_find(in->rtn_slot);
         if (i >= 0)
-          esc[i] = true;
+          M->esc[i] = true;
       }
     }
-  // 使い方を調べる
+}
+
+// 場所を指す値の使い方を調べる
+static void ir_m2r_find_uses(IrM2r *M) {
   for (int bi = 0; bi < ir_nrpo; bi++)
     for (IrInst *in = ir_rpo[bi]->first; in; in = in->next) {
       IrInst *ops[3] = {in->a, in->b, in->c};
       for (int k = 0; k < 3 + in->nargs; k++) {
         IrInst *o = k < 3 ? ops[k] : in->args[k - 3];
-        if (!o || !aslot[o->id])
+        if (!o || !M->aslot[o->id])
           continue;
-        int s = aslot[o->id] - 1;
+        int s = M->aslot[o->id] - 1;
         bool ok = false;
-        int64_t off = aoff[o->id] + in->imm;
+        int64_t off = M->aoff[o->id] + in->imm;
         if (in->op == IR_LOAD && k == 0 && !in->c && !in->vol && !in->acq && !in->fp)
           ok = ir_m2r_size_ok(off, in->size);
         else if (in->op == IR_STORE && k == 0 && in->b != o && !in->c && !in->vol && !in->b->fp)
@@ -118,21 +115,65 @@ bool ir_mem2reg(void) {
         else if (in->op == IR_ADD && k == 0 && in->b && in->b->op == IR_CONST)
           ok = true;    // 足した先の使い方はその命令で調べる
         if (!ok)
-          esc[s] = true;
+          M->esc[s] = true;
         else if (in->op == IR_LOAD || in->op == IR_STORE)
-          acc[s] = true;
+          M->acc[s] = true;
       }
     }
-  bool any = false;
-  for (int i = 0; i < ns; i++)
-    if (acc[i] && !esc[i])
-      any = true;
-  if (!any)
-    return false;
+}
 
-  // 塊の変数
-  Obj ***fobj = ir_alloc(sizeof(Obj **) * ns);
-  bool *filled = ir_alloc(ir_nblocks);
+// 場所 s の k 番目の塊の変数
+static Obj *ir_m2r_obj(IrM2r *M, int s, int64_t k) {
+  if (!M->fobj[s])
+    M->fobj[s] = ir_alloc(sizeof(Obj *) * (IR_M2R_MAX / 8));
+  if (!M->fobj[s][k]) {
+    M->fobj[s][k] = ir_alloc(sizeof(Obj));
+    M->fobj[s][k]->ty = ty_ulong;
+  }
+  return M->fobj[s][k];
+}
+
+// 読み書き in を、塊の変数 f の読み書きに（sh は塊の中の位置のビット数）
+static void ir_m2r_access(IrBlock *bb, IrInst *in, Obj *f, int64_t sh) {
+  ir_m2r_begin();
+  if (in->op == IR_LOAD) {
+    IrInst *v = ir_read_var(f, bb);
+    ir_cur = &ir_m2r_tmp;   // ir_read_var は phi を bb に足すだけ（ir_cur は変えない）
+    if (sh)
+      v = ir_bin(IR_SHR, v, ir_const(sh));
+    v = ir_ext(v, in->size, in->sign);
+    ir_m2r_end(in);
+    in->repl = v;
+    ir_repl_pending = true;
+    ir_remove(in);
+    return;
+  }
+  IrInst *val = ir_resolve(in->b);
+  if (in->size < 8) {
+    IrInst *old = ir_read_var(f, bb);
+    ir_cur = &ir_m2r_tmp;
+    uint64_t m = (in->size == 4 ? 0xffffffffULL : in->size == 2 ? 0xffffULL : 0xffULL) << sh;
+    IrInst *part = ir_ext(val, in->size, false);
+    if (sh)
+      part = ir_bin(IR_SHL, part, ir_const(sh));
+    val = ir_bin(IR_OR, ir_bin(IR_AND, old, ir_const((int64_t)~m)), part);
+  }
+  ir_m2r_end(in);
+  ir_write_var(f, bb, val);
+  ir_remove(in);
+}
+
+// 前任がすべて済んだブロックなら封じる
+static void ir_m2r_try_seal(IrM2r *M, IrBlock *bb) {
+  if (bb->sealed)
+    return;
+  for (int q = 0; q < bb->npreds; q++)
+    if (!M->filled[bb->preds[q]->id])
+      return;
+  ir_seal(bb);
+}
+
+static void ir_m2r_rewrite(IrM2r *M) {
   // 元の変数の「ブロックの最新の値」は SSA を作り終えたので要らない（空にして、塊の変数だけを引く。大きな関数で
   // ir_read_var が何百もの元の変数をたどっていた）
   for (int bi = 0; bi < ir_nrpo; bi++) {
@@ -142,70 +183,20 @@ bool ir_mem2reg(void) {
   IrBlock *saved_cur = ir_cur;
   for (int bi = 0; bi < ir_nrpo; bi++) {
     IrBlock *bb = ir_rpo[bi];
-    bool all = true;
-    for (int q = 0; q < bb->npreds; q++)
-      if (!filled[bb->preds[q]->id])
-        all = false;
-    if (all)
-      ir_seal(bb);
+    ir_m2r_try_seal(M, bb);
     for (IrInst *in = bb->first, *next; in; in = next) {
       next = in->next;
-      if ((in->op != IR_LOAD && in->op != IR_STORE) || !in->a || !aslot[in->a->id])
+      if ((in->op != IR_LOAD && in->op != IR_STORE) || !in->a || !M->aslot[in->a->id])
         continue;
-      int s = aslot[in->a->id] - 1;
-      if (esc[s] || !acc[s])
+      int s = M->aslot[in->a->id] - 1;
+      if (M->esc[s] || !M->acc[s])
         continue;
-      int64_t off = aoff[in->a->id] + in->imm;
-      int64_t k = off / 8, sh = (off % 8) * 8;
-      if (!fobj[s])
-        fobj[s] = ir_alloc(sizeof(Obj *) * (IR_M2R_MAX / 8));
-      if (!fobj[s][k]) {
-        fobj[s][k] = ir_alloc(sizeof(Obj));
-        fobj[s][k]->ty = ty_ulong;
-      }
-      Obj *f = fobj[s][k];
-      ir_m2r_begin();
-      if (in->op == IR_LOAD) {
-        IrInst *v = ir_read_var(f, bb);
-        ir_cur = &ir_m2r_tmp;   // ir_read_var は phi を bb に足すだけ（ir_cur は変えない）
-        if (sh)
-          v = ir_bin(IR_SHR, v, ir_const(sh));
-        v = ir_ext(v, in->size, in->sign);
-        ir_m2r_end(in);
-        in->repl = v;
-        ir_repl_pending = true;
-        ir_remove(in);
-      } else {
-        IrInst *val = ir_resolve(in->b);
-        IrInst *nv;
-        if (in->size == 8) {
-          nv = val;
-        } else {
-          IrInst *old = ir_read_var(f, bb);
-          ir_cur = &ir_m2r_tmp;
-          uint64_t m = (in->size == 4 ? 0xffffffffULL : in->size == 2 ? 0xffffULL : 0xffULL) << sh;
-          IrInst *part = ir_ext(val, in->size, false);
-          if (sh)
-            part = ir_bin(IR_SHL, part, ir_const(sh));
-          nv = ir_bin(IR_OR, ir_bin(IR_AND, old, ir_const((int64_t)~m)), part);
-        }
-        ir_m2r_end(in);
-        ir_write_var(f, bb, nv);
-        ir_remove(in);
-      }
+      int64_t off = M->aoff[in->a->id] + in->imm;
+      ir_m2r_access(bb, in, ir_m2r_obj(M, s, off / 8), (off % 8) * 8);
     }
-    filled[bb->id] = true;
-    for (int q = 0; q < bb->nsucc; q++) {
-      IrBlock *sb = bb->succ[q];
-      if (sb->sealed)
-        continue;
-      bool ready = true;
-      for (int r = 0; r < sb->npreds; r++)
-        if (!filled[sb->preds[r]->id])
-          ready = false;
-      if (ready)
-        ir_seal(sb);
-    }
+    M->filled[bb->id] = true;
+    for (int q = 0; q < bb->nsucc; q++)
+      ir_m2r_try_seal(M, bb->succ[q]);
   }
   for (int bi = 0; bi < ir_nrpo; bi++)
     ir_seal(ir_rpo[bi]);
@@ -221,5 +212,36 @@ bool ir_mem2reg(void) {
       ir_resolve_operands(in);
       in->c = ir_resolve(in->c);
     }
+}
+
+bool ir_mem2reg(void) {
+  int ns = ir_nslots;
+  if (!ns)
+    return false;
+  ir_m2r_order = ir_alloc(sizeof(int) * ns);
+  for (int i = 0; i < ns; i++)
+    ir_m2r_order[i] = i;
+  qsort(ir_m2r_order, ns, sizeof(int), ir_m2r_cmp);
+
+  IrM2r M = {.aslot = ir_alloc(sizeof(int) * (ir_nvals + 1)), .aoff = ir_alloc(sizeof(int64_t) * (ir_nvals + 1)),
+             .esc = ir_alloc(ns), .acc = ir_alloc(ns)};
+  for (int i = 0; i < ns; i++) {
+    Type *ty = ir_slots[i].var->ty;
+    if (ir_slots[i].ofs >= 0 || ty->size <= 0 || ty->size > IR_M2R_MAX)
+      M.esc[i] = true;    // スタックで渡された引数（入口で書かない）・大きいもの
+  }
+  ir_m2r_find_addrs(&M);
+  ir_m2r_find_uses(&M);
+
+  bool any = false;
+  for (int i = 0; i < ns; i++)
+    if (M.acc[i] && !M.esc[i])
+      any = true;
+  if (!any)
+    return false;
+
+  M.fobj = ir_alloc(sizeof(Obj **) * ns);
+  M.filled = ir_alloc(ir_nblocks);
+  ir_m2r_rewrite(&M);
   return true;
 }

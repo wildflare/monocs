@@ -84,6 +84,119 @@ static void ir_save_regs(const int *save, int nsave, bool restore) {
   }
 }
 
+// 分岐の行き先になるブロック（IR_BR・IR_CBR の出力と同じ決め方）。ならないブロックのラベルは、
+// 並べ替えの区切りにしない（SCH_FREE_LABEL の行を前に置く）
+// どのブロックからも飛んでこず、前のブロックからも落ちてこないブロック（分岐を飛び越して先へ直接飛ぶように
+// したので、使われなくなった分けた辺など）は出さない（2026-11-16。前は届かない b が残っていた）
+static bool *ir_branch_targets(void) {
+  bool *ref = ir_alloc(ir_nblocks);
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i], *next = ir_fallthrough(i);
+    IrInst *t = bb->last;
+    if (!t)
+      continue;
+    if (t->op == IR_BR) {
+      if (bb->succ[0] != next && ir_thread(bb->succ[0]) != next)
+        ref[ir_thread(bb->succ[0])->id] = true;
+    } else if (t->op == IR_INDBR) {
+      for (int k = 0; k < bb->nsucc; k++)
+        ref[bb->succ[k]->id] = true;    // 番地で飛んでくる（間を飛ばさない）
+    } else if (t->op == IR_SWTAB) {
+      for (int k = 0; k < bb->nsucc; k++)
+        ref[ir_thread(bb->succ[k])->id] = true;   // 表から飛んでくる
+    } else if (t->op == IR_CBR) {
+      IrBlock *tb = ir_thread(bb->succ[0]), *fb = ir_thread(bb->succ[1]);
+      if (tb == next) {
+        ref[fb->id] = true;
+      } else {
+        ref[tb->id] = true;
+        if (fb != next)
+          ref[fb->id] = true;
+      }
+    }
+  }
+  return ref;
+}
+
+// i 番目に出すブロックの終わりから、次に出すブロックへ落ちるか
+static bool ir_falls_into_next(int i) {
+  IrBlock *bb = ir_order[i], *next = ir_fallthrough(i);
+  IrInst *t = bb->last;
+  if (!t)
+    return true;
+  switch (t->op) {
+  case IR_RET:
+  case IR_INDBR:
+  case IR_SWTAB:
+    return false;
+  case IR_BR:
+    return bb->succ[0] == next || ir_thread(bb->succ[0]) == next;
+  case IR_CBR:
+    return ir_thread(bb->succ[0]) == next || ir_thread(bb->succ[1]) == next;
+  default:
+    return true;
+  }
+}
+
+// 並べ替える範囲（ループの中のブロック）の始めと終わりの印
+static void ir_mark_hot(bool hot) {
+  if (hot == ir_sched_on)
+    return;
+  ir_rec_push(NULL, 0, hot ? IRR_HOT_BEGIN : IRR_HOT_END);
+  ir_sched_on = hot;
+}
+
+static void ir_emit_label(IrBlock *bb) {
+  char buf[STRBUF_SZ];
+  int n = ir_label(buf, bb);
+  buf[n++] = ':';
+  if (ir_rpart_len || reg_analysis) {
+    buf[n++] = '\n';
+    emit_out("%.*s", n, buf);   // 行の途中に続ける（ふつうは来ない）
+  } else {
+    ir_rec_push(buf, n, IRR_LINE);
+  }
+  if (bb->jmp_id)
+    Printfsn(".L.jmp.%" PRIi64 ":", bb->jmp_id);   // &&label の番地（goto *p の飛び先）
+}
+
+static void ir_emit_blocks(void) {
+  bool *hot = opt_sched ? ir_hot_blocks() : NULL;
+  bool *ref = ir_branch_targets();
+  bool falls = true;   // 前に出したブロックの終わりから落ちてくる
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i];
+    if (i > 0 && !falls && !ref[bb->id])
+      continue;
+    falls = ir_falls_into_next(i);
+    ir_mark_hot(hot && hot[i]);
+    if (ir_sched_on && !ref[bb->id])
+      Printstn(SCH_FREE_LABEL);
+    ir_emit_label(bb);
+    IrBlock *next_bb = ir_fallthrough(i);
+    for (IrInst *in = bb->first; in; in = in->next)
+      ir_emit_inst(in, bb, next_bb);
+  }
+  ir_mark_hot(false);
+}
+
+// フレームの土台（ir_fmem）。x29 から届かない所（-256 より先）があるときだけ
+static void ir_setup_fbase(int frame) {
+  ir_fbase_on = false;
+  ir_fbase_frame = frame;
+  ir_sp_adj = 0;
+  if (frame <= 256 || ir_has_asm)
+    return;
+  if (!ir_has_alloca) {
+    ir_fbase = aSP();
+    ir_fbase_on = true;
+  } else if (ir_reg_used[28]) {
+    E2("mov", aX(28), aSP());
+    ir_fbase = aX(28);
+    ir_fbase_on = true;
+  }
+}
+
 static void ir_emit_fn2(Obj *fn) {
   ir_rec_line = ir_rec_file = 0;
   // 入口: 退避するレジスタの場所を決めてからフレームを作る
@@ -111,102 +224,12 @@ static void ir_emit_fn2(Obj *fn) {
   }
   if (frame)
     ir_add_imm(aSP(), aSP(), -frame);
-  char buf[STRBUF_SZ];
   if (ir_has_asm)
     E3("stp", aX(19), aX(20), aMem(aX(29), -16));
   ir_save_regs(save, nsave, false);
-  // フレームの土台（ir_fmem）。x29 から届かない所（-256 より先）があるときだけ
-  ir_fbase_on = false;
-  ir_fbase_frame = frame;
-  ir_sp_adj = 0;
-  if (frame > 256 && !ir_has_asm) {
-    if (!ir_has_alloca) {
-      ir_fbase = aSP();
-      ir_fbase_on = true;
-    } else if (ir_reg_used[28]) {
-      E2("mov", aX(28), aSP());
-      ir_fbase = aX(28);
-      ir_fbase_on = true;
-    }
-  }
+  ir_setup_fbase(frame);
 
-  bool *hot = opt_sched ? ir_hot_blocks() : NULL;
-  // 分岐の行き先になるブロック（IR_BR・IR_CBR の出力と同じ決め方）。ならないブロックのラベルは、
-  // 並べ替えの区切りにしない（SCH_FREE_LABEL の行を前に置く）
-  // どのブロックからも飛んでこず、前のブロックからも落ちてこないブロック（分岐を飛び越して先へ直接飛ぶように
-  // したので、使われなくなった分けた辺など）は出さない（2026-11-16。前は届かない b が残っていた）
-  bool *ref = ir_alloc(ir_nblocks);
-  for (int i = 0; i < ir_norder; i++) {
-    IrBlock *bb = ir_order[i], *next = ir_fallthrough(i);
-    IrInst *t = bb->last;
-    if (!t)
-      continue;
-    if (t->op == IR_BR) {
-      if (bb->succ[0] != next && ir_thread(bb->succ[0]) != next)
-        ref[ir_thread(bb->succ[0])->id] = true;
-    } else if (t->op == IR_INDBR) {
-      for (int k = 0; k < bb->nsucc; k++)
-        ref[bb->succ[k]->id] = true;    // 番地で飛んでくる（間を飛ばさない）
-    } else if (t->op == IR_SWTAB) {
-      for (int k = 0; k < bb->nsucc; k++)
-        ref[ir_thread(bb->succ[k])->id] = true;   // 表から飛んでくる
-    } else if (t->op == IR_CBR) {
-      IrBlock *tb = ir_thread(bb->succ[0]), *fb = ir_thread(bb->succ[1]);
-      if (tb == next) {
-        ref[fb->id] = true;
-      } else {
-        ref[tb->id] = true;
-        if (fb != next)
-          ref[fb->id] = true;
-      }
-    }
-  }
-  bool falls = true;   // 前に出したブロックの終わりから落ちてくる
-  for (int i = 0; i < ir_norder; i++) {
-    IrBlock *bb = ir_order[i];
-    if (i > 0 && !falls && !ref[bb->id])
-      continue;
-    {
-      IrInst *t = bb->last;
-      IrBlock *next = ir_fallthrough(i);
-      if (t && (t->op == IR_RET || t->op == IR_INDBR || t->op == IR_SWTAB))
-        falls = false;
-      else if (t && t->op == IR_BR)
-        falls = bb->succ[0] == next || ir_thread(bb->succ[0]) == next;
-      else if (t && t->op == IR_CBR)
-        falls = ir_thread(bb->succ[0]) == next || ir_thread(bb->succ[1]) == next;
-      else
-        falls = true;
-    }
-    if (hot && hot[i] && !ir_sched_on) {
-      ir_rec_push(NULL, 0, IRR_HOT_BEGIN);
-      ir_sched_on = true;
-    } else if (ir_sched_on && !(hot && hot[i])) {
-      ir_rec_push(NULL, 0, IRR_HOT_END);
-      ir_sched_on = false;
-    }
-    if (ir_sched_on && !ref[bb->id])
-      Printstn(SCH_FREE_LABEL);
-    {
-      int n = ir_label(buf, bb);
-      buf[n++] = ':';
-      if (ir_rpart_len || reg_analysis) {
-        buf[n++] = '\n';
-        emit_out("%.*s", n, buf);   // 行の途中に続ける（ふつうは来ない）
-      } else {
-        ir_rec_push(buf, n, IRR_LINE);
-      }
-    }
-    if (bb->jmp_id)
-      Printfsn(".L.jmp.%" PRIi64 ":", bb->jmp_id);   // &&label の番地（goto *p の飛び先）
-    IrBlock *next_bb = ir_fallthrough(i);
-    for (IrInst *in = bb->first; in; in = in->next)
-      ir_emit_inst(in, bb, next_bb);
-  }
-  if (ir_sched_on) {
-    ir_rec_push(NULL, 0, IRR_HOT_END);
-    ir_sched_on = false;
-  }
+  ir_emit_blocks();
 
   Printfsn(".L.ir.%" PRIi64 ".rtn:", ir_label_base);
   ir_save_regs(save, nsave, true);

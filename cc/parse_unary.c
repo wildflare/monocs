@@ -16,6 +16,95 @@ static Type *sizeof_arg(Token **rest, Token *tok, Node **expr) {
   return (*expr)->ty;
 }
 
+static Node *alignof_expr(Token **rest, Token *tok) {
+  Type *ty;
+  VarAttr attr = {0};
+  int attr_align = 0;
+  if (is_typename_paren(rest, tok->next, &ty, &attr)) {
+    attr_align = attr.align;
+  } else {
+    Node *node = unary(rest, tok->next);
+    switch (node->kind) {
+    case ND_MEMBER:
+      return new_size_t(MAX(node->m.member->ty->align, node->m.member->alt_align), tok);
+    case ND_VAR:
+      return new_size_t(node->m.var->alt_align ? node->m.var->alt_align
+                                               : node->m.var->ty->align,
+                        tok);
+    }
+    add_type(node);
+    ty = node->ty;
+  }
+  ty = get_elem(ty);
+  if (ty->size < 0)
+    error_tok(tok, "alignof applied to incomplete type");
+  return new_size_t(MAX(ty->align, attr_align), tok);
+}
+
+static Node *countof_expr(Token **rest, Token *tok) {
+  Node *expr = NULL;
+  Type *ty = sizeof_arg(rest, tok->next, &expr);
+
+  if (ty->kind == TY_VLA) {
+    if (!ty->vla_len_expr)
+      expr = NULL;
+    chain_expr(&expr, vla_count(ty, tok));
+    return expr;
+  }
+  if (ty->kind == TY_ARRAY) {
+    if (ty->size < 0)
+      error_tok(tok, "countof applied to incomplete array");
+    return new_size_t(ty->array_len, tok);
+  }
+  error_tok(tok, "countof applied to non-array type");
+}
+
+static Node *sizeof_expr(Token **rest, Token *tok) {
+  Node *expr = NULL;
+  Type *ty = sizeof_arg(rest, tok->next, &expr);
+
+  if (ty->kind == TY_VLA) {
+    chain_expr(&expr, vla_size(ty, tok));
+    return expr;
+  }
+  if (ty->is_flexible && ty->origin)
+    ty = ty->origin;
+  if (ty->size < 0)
+    error_tok(tok, "sizeof applied to incomplete type");
+  return new_size_t(ty->size, tok);
+}
+
+// ( の次から: キャスト・複合リテラル・文の式・括弧の式
+static Node *paren_expr(Token **rest, Token *tok) {
+  if (is_typename(tok)) {
+    Type *ty;
+    VarAttr attr = {0};
+    if (is_typename_paren2(&tok, tok, &ty, &attr)) {
+      // Casts
+      Node *calc = calc_vla2(ty, tok, &attr);
+      Node *node = new_cast(unary(rest, tok), ty);
+      node->is_nonlval = true;
+      if (calc)
+        return new_binary(ND_COMMA, calc, node, tok);
+      return node;
+    }
+
+    Node *node = compound_literal(&tok, tok);
+    return postfix(node, rest, tok);
+  }
+
+  if (tok->kind == TK_LCURLY) {
+    if (!fnctx)
+      error_tok(tok, "statement expression not in a function");
+
+    Node *node = compound_stmt(&tok, tok->next, ND_STMT_EXPR);
+    return postfix(node, rest, skip_tk(tok, TK_RPAREN));
+  }
+
+  Node *node = expression(&tok, tok);
+  return postfix(node, rest, skip_tk(tok, TK_RPAREN));
+}
+
 Node *unary(Token **rest, Token *tok) {
   if (tok->kind == TK_IDENT && (equal(tok, "__real__") || equal(tok, "__imag__") ||
                                 equal(tok, "__real") || equal(tok, "__imag")))
@@ -78,100 +167,22 @@ Node *unary(Token **rest, Token *tok) {
     return node;
   }
 
-  if (tok->kind == TK_alignof) {
-    Type *ty;
-    VarAttr attr = {0};
-    int attr_align = 0;
-    if (is_typename_paren(rest, tok->next, &ty, &attr)) {
-      attr_align = attr.align;
-    } else {
-      Node *node = unary(rest, tok->next);
-      switch (node->kind) {
-      case ND_MEMBER:
-        return new_size_t(MAX(node->m.member->ty->align, node->m.member->alt_align), tok);
-      case ND_VAR:
-        return new_size_t(node->m.var->alt_align ? node->m.var->alt_align
-                                                 : node->m.var->ty->align,
-                          tok);
-      }
-      add_type(node);
-      ty = node->ty;
-    }
-    ty = get_elem(ty);
-    if (ty->size < 0)
-      error_tok(tok, "alignof applied to incomplete type");
-    return new_size_t(MAX(ty->align, attr_align), tok);
-  }
+  if (tok->kind == TK_alignof)
+    return alignof_expr(rest, tok);
 
-  if (tok->kind == TK_Countof) {
-    Node *expr = NULL;
-    Type *ty = sizeof_arg(rest, tok->next, &expr);
+  if (tok->kind == TK_Countof)
+    return countof_expr(rest, tok);
 
-    if (ty->kind == TY_VLA) {
-      if (!ty->vla_len_expr)
-        expr = NULL;
-      chain_expr(&expr, vla_count(ty, tok));
-      return expr;
-    }
-    if (ty->kind == TY_ARRAY) {
-      if (ty->size < 0)
-        error_tok(tok, "countof applied to incomplete array");
-      return new_size_t(ty->array_len, tok);
-    }
-    error_tok(tok, "countof applied to non-array type");
-  }
-
-  if (tok->kind == TK_sizeof) {
-    Node *expr = NULL;
-    Type *ty = sizeof_arg(rest, tok->next, &expr);
-
-    if (ty->kind == TY_VLA) {
-      chain_expr(&expr, vla_size(ty, tok));
-      return expr;
-    }
-    if (ty->is_flexible && ty->origin)
-      ty = ty->origin;
-    if (ty->size < 0)
-      error_tok(tok, "sizeof applied to incomplete type");
-    return new_size_t(ty->size, tok);
-  }
+  if (tok->kind == TK_sizeof)
+    return sizeof_expr(rest, tok);
 
   if (tok->kind == TK_static_assert) {
     eval_static_assert(rest, tok->next);
     return new_node(ND_NULL_EXPR, tok);
   }
 
-  if (tok->kind == TK_LPAREN) {
-    tok = tok->next;
-
-    if (is_typename(tok)) {
-      Type *ty;
-      VarAttr attr = {0};
-      if (is_typename_paren2(&tok, tok, &ty, &attr)) {
-        // Casts
-        Node *calc = calc_vla2(ty, tok, &attr);
-        Node *node = new_cast(unary(rest, tok), ty);
-        node->is_nonlval = true;
-        if (calc)
-          return new_binary(ND_COMMA, calc, node, tok);
-        return node;
-      }
-
-      Node *node = compound_literal(&tok, tok);
-      return postfix(node, rest, tok);
-    }
-
-    if (tok->kind == TK_LCURLY) {
-      if (!fnctx)
-        error_tok(tok, "statement expression not in a function");
-
-      Node *node = compound_stmt(&tok, tok->next, ND_STMT_EXPR);
-      return postfix(node, rest, skip_tk(tok, TK_RPAREN));
-    }
-
-    Node *node = expression(&tok, tok);
-    return postfix(node, rest, skip_tk(tok, TK_RPAREN));
-  }
+  if (tok->kind == TK_LPAREN)
+    return paren_expr(rest, tok->next);
 
   Node *node = primary(&tok, tok);
   return postfix(node, rest, tok);

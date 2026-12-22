@@ -277,153 +277,65 @@ Node *conditional(Token **rest, Token *tok) {
   return node;
 }
 
+// 二項演算子の優先順位（違えば -1）
+static int binop_prec(TokenKind kind) {
+  switch (kind) {
+  case TK_MUL: case TK_DIV: case TK_REM:
+    return PCD_MUL;
+  case TK_ADD: case TK_SUB:
+    return PCD_ADD;
+  case TK_LANGLE2: case TK_RANGLE2:
+    return PCD_SHFT;
+  case TK_LANGLE: case TK_LANGLE_EQ: case TK_RANGLE: case TK_RANGLE_EQ:
+    return PCD_CMP;
+  case TK_EQ2: case TK_NOT_EQ:
+    return PCD_EQ;
+  case TK_AND:  return PCD_BITAND;
+  case TK_XOR:  return PCD_XOR;
+  case TK_OR:   return PCD_BITOR;
+  case TK_AND2: return PCD_LOGAND;
+  case TK_OR2:  return PCD_LOGOR;
+  default:      return -1;
+  }
+}
+
+static Node *new_binop(Token *op, Node *lhs, Node *rhs) {
+  switch (op->kind) {
+  case TK_MUL:       return new_binary(ND_MUL, lhs, rhs, op);
+  case TK_DIV:       return new_binary(ND_DIV, lhs, rhs, op);
+  case TK_REM:       return new_binary(ND_REM, lhs, rhs, op);
+  case TK_ADD:       return new_add(lhs, rhs, op);
+  case TK_SUB:       return new_sub(lhs, rhs, op);
+  case TK_LANGLE2:   return new_binary(ND_SHL, lhs, rhs, op);
+  case TK_RANGLE2:
+    add_type(lhs);
+    return new_binary(lhs->ty->is_unsigned ? ND_SHR : ND_SAR, lhs, rhs, op);
+  case TK_LANGLE:    return new_binary(ND_LT, lhs, rhs, op);
+  case TK_LANGLE_EQ: return new_binary(ND_LE, lhs, rhs, op);
+  case TK_RANGLE:    return new_binary(ND_GT, lhs, rhs, op);
+  case TK_RANGLE_EQ: return new_binary(ND_GE, lhs, rhs, op);
+  case TK_EQ2:       return new_binary(ND_EQ, lhs, rhs, op);
+  case TK_NOT_EQ:    return new_binary(ND_NE, lhs, rhs, op);
+  case TK_AND:       return new_binary(ND_BITAND, lhs, rhs, op);
+  case TK_XOR:       return new_binary(ND_BITXOR, lhs, rhs, op);
+  case TK_OR:        return new_binary(ND_BITOR, lhs, rhs, op);
+  case TK_AND2:      return new_binary(ND_LOGAND, cond_cast(lhs), cond_cast(rhs), op);
+  case TK_OR2:       return new_binary(ND_LOGOR, cond_cast(lhs), cond_cast(rhs), op);
+  default:           internal_error();
+  }
+}
+
+// stop までの優先順位の二項演算を読む（どれも左から結びつく。右の項は 1 つ強い優先順位で読む）
 static Node *binary(Token **rest, Token *tok, Preced stop) {
   Node *node = unary(&tok, tok);
 
   for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_MUL) {
-      node = new_binary(ND_MUL, node, unary(&tok, tok->next), start);
-      continue;
-    }
-    if (tok->kind == TK_DIV) {
-      node = new_binary(ND_DIV, node, unary(&tok, tok->next), start);
-      continue;
-    }
-    if (tok->kind == TK_REM) {
-      node = new_binary(ND_REM, node, unary(&tok, tok->next), start);
-      continue;
-    }
-    if (stop == PCD_MUL)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_ADD) {
-      node = new_add(node, binary(&tok, tok->next, PCD_MUL), start);
-      continue;
-    }
-    if (tok->kind == TK_SUB) {
-      node = new_sub(node, binary(&tok, tok->next, PCD_MUL), start);
-      continue;
-    }
-    if (stop == PCD_ADD)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_LANGLE2) {
-      node = new_binary(ND_SHL, node, binary(&tok, tok->next, PCD_ADD), start);
-      continue;
-    }
-    if (tok->kind == TK_RANGLE2) {
-      add_type(node);
-      if (node->ty->is_unsigned)
-        node = new_binary(ND_SHR, node, binary(&tok, tok->next, PCD_ADD), start);
-      else
-        node = new_binary(ND_SAR, node, binary(&tok, tok->next, PCD_ADD), start);
-      continue;
-    }
-    if (stop == PCD_SHFT)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_LANGLE) {
-      node = new_binary(ND_LT, node, binary(&tok, tok->next, PCD_SHFT), start);
-      continue;
-    }
-    if (tok->kind == TK_LANGLE_EQ) {
-      node = new_binary(ND_LE, node, binary(&tok, tok->next, PCD_SHFT), start);
-      continue;
-    }
-    if (tok->kind == TK_RANGLE) {
-      node = new_binary(ND_GT, node, binary(&tok, tok->next, PCD_SHFT), start);
-      continue;
-    }
-    if (tok->kind == TK_RANGLE_EQ) {
-      node = new_binary(ND_GE, node, binary(&tok, tok->next, PCD_SHFT), start);
-      continue;
-    }
-    if (stop == PCD_CMP)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_EQ2) {
-      node = new_binary(ND_EQ, node, binary(&tok, tok->next, PCD_CMP), start);
-      continue;
-    }
-    if (tok->kind == TK_NOT_EQ) {
-      node = new_binary(ND_NE, node, binary(&tok, tok->next, PCD_CMP), start);
-      continue;
-    }
-    if (stop == PCD_EQ)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_AND) {
-      node = new_binary(ND_BITAND, node, binary(&tok, tok->next, PCD_EQ), start);
-      continue;
-    }
-    if (stop == PCD_BITAND)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_XOR) {
-      node = new_binary(ND_BITXOR, node, binary(&tok, tok->next, PCD_BITAND), start);
-      continue;
-    }
-    if (stop == PCD_XOR)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_OR) {
-      node = new_binary(ND_BITOR, node, binary(&tok, tok->next, PCD_XOR), start);
-      continue;
-    }
-    if (stop == PCD_BITOR)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_AND2) {
-      node = new_binary(ND_LOGAND, cond_cast(node),
-                        cond_cast(binary(&tok, tok->next, PCD_BITOR)), start);
-      continue;
-    }
-    if (stop == PCD_LOGAND)
-      return *rest = tok, node;
-    break;
-  }
-
-  for (;;) {
-    Token *start = tok;
-    if (tok->kind == TK_OR2) {
-      node = new_binary(ND_LOGOR, cond_cast(node),
-                        cond_cast(binary(&tok, tok->next, PCD_LOGAND)), start);
-      continue;
-    }
-    break;
+    Token *op = tok;
+    int prec = binop_prec(op->kind);
+    if (prec < 0 || prec > (int)stop)
+      break;
+    Node *rhs = prec == PCD_MUL ? unary(&tok, op->next) : binary(&tok, op->next, prec - 1);
+    node = new_binop(op, node, rhs);
   }
   *rest = tok;
   return node;

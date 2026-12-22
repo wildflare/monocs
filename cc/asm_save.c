@@ -160,149 +160,184 @@ static bool get_str(AsmRd *f, char **out) {
   return get_bytes(f, *out, n);
 }
 
+// リロケーションの宛先は、シンボル・セクションを読んでから名前を入れる（番号で覚えておく）
+typedef struct {
+  AsmReloc *r;
+  uint32_t idx;
+  bool is_sect;
+} PendingRel;
+
+typedef struct {
+  AsmRd *f;
+  AsmObj *o;
+  PendingRel *pend;
+  int npend, cappend;
+} AsmLoader;
+
+static void add_pending(AsmLoader *l, AsmReloc *r, uint32_t idx, bool is_sect) {
+  if (l->npend == l->cappend)
+    l->pend = realloc(l->pend, sizeof(PendingRel) * (l->cappend = l->cappend ? l->cappend * 2 : 64));
+  l->pend[l->npend++] = (PendingRel){r, idx, is_sect};
+}
+
+static bool load_reloc(AsmLoader *l, AsmReloc *r) {
+  AsmRd *f = l->f;
+  uint64_t ofs, addend;
+  uint32_t type, idx;
+  uint8_t kind;
+  if (!get_u64(f, &ofs) || !get_u32(f, &type) || !get_u64(f, &addend) || !get_u8(f, &kind))
+    return false;
+  r->offset = ofs;
+  r->type = type;
+  r->addend = addend;
+  if (kind & 2) {               // 名前で
+    char *name;
+    if (!get_str(f, &name) || !name) {
+      free(name);
+      return false;
+    }
+    AsmObj *o = l->o;
+    o->strs = realloc(o->strs, sizeof(char *) * (o->nstr + 1));
+    o->strs[o->nstr++] = name;
+    r->sym = name;
+    r->is_section = kind & 4;
+    return true;
+  }
+  if (!get_u32(f, &idx))
+    return false;
+  r->is_section = kind == 0;    // セクションの番号か、シンボルの番号
+  add_pending(l, r, idx, kind == 0);
+  return true;
+}
+
+static bool load_section(AsmLoader *l, AsmSection *s) {
+  AsmRd *f = l->f;
+  uint64_t flags, align, size;
+  uint8_t has;
+  if (!get_str(f, &s->name) || !s->name || !get_u32(f, &s->type) || !get_u64(f, &flags) ||
+      !get_u64(f, &align) || !get_u64(f, &size) || !get_u8(f, &has) || size > ASM_LOAD_MAX)
+    return false;
+  s->flags = flags;
+  s->align = align;
+  s->size = s->cap = size;
+  if (has) {
+    s->data = malloc(size ? size : 1);
+    if (!get_bytes(f, s->data, size))
+      return false;
+  }
+  uint32_t nrel;
+  if (!get_u32(f, &nrel) || nrel > ASM_LOAD_MAX / 16)
+    return false;
+  s->rels = calloc(nrel ? nrel : 1, sizeof(AsmReloc));
+  s->nrel = s->caprel = nrel;
+  for (uint32_t j = 0; j < nrel; j++)
+    if (!load_reloc(l, &s->rels[j]))
+      return false;
+  return true;
+}
+
+static bool load_symbol(AsmLoader *l, AsmSymbol *s) {
+  AsmRd *f = l->f;
+  uint32_t sect;
+  uint64_t value, size, calign;
+  uint8_t bits;
+  if (!get_str(f, &s->name) || !s->name || !get_u32(f, &sect) || !get_u64(f, &value) ||
+      !get_u64(f, &size) || !get_u8(f, &s->bind) || !get_u8(f, &s->type) || !get_u8(f, &s->vis) ||
+      !get_u8(f, &bits) || !get_u64(f, &calign) || !get_str(f, &s->equ) ||
+      !(sect == 0xFFFFFFFF || sect < (uint32_t)l->o->nsect))
+    return false;
+  s->sect = sect == 0xFFFFFFFF ? NULL : l->o->sects[sect];
+  s->value = value;
+  s->size = size;
+  s->common_align = calign;
+  s->variant_pcs = bits & 1;
+  s->bind_set = bits >> 1 & 1;
+  s->defined = bits >> 2 & 1;
+  s->is_common = bits >> 3 & 1;
+  s->referenced = bits >> 4 & 1;
+  return true;
+}
+
+static bool load_sections(AsmLoader *l) {
+  AsmObj *o = l->o;
+  uint32_t n;
+  if (!get_u32(l->f, &n) || n > ASM_LOAD_MAX / 64)
+    return false;
+  o->sects = calloc(n ? n : 1, sizeof(AsmSection *));
+  o->capsect = n;
+  for (uint32_t i = 0; i < n; i++) {
+    AsmSection *s = o->sects[o->nsect++] = calloc(1, sizeof(AsmSection));
+    s->index = i;
+    if (!load_section(l, s))
+      return false;
+  }
+  return true;
+}
+
+static bool load_symbols(AsmLoader *l) {
+  AsmObj *o = l->o;
+  uint32_t n;
+  if (!get_u32(l->f, &n) || n > ASM_LOAD_MAX / 64)
+    return false;
+  o->syms = calloc(n ? n : 1, sizeof(AsmSymbol *));
+  o->capsym = n;
+  for (uint32_t i = 0; i < n; i++)
+    if (!load_symbol(l, o->syms[o->nsym++] = calloc(1, sizeof(AsmSymbol))))
+      return false;
+  return true;
+}
+
+static bool resolve_pending(AsmLoader *l) {
+  AsmObj *o = l->o;
+  for (int i = 0; i < l->npend; i++) {
+    PendingRel *p = &l->pend[i];
+    if (p->idx >= (uint32_t)(p->is_sect ? o->nsect : o->nsym))
+      return false;
+    p->r->sym = p->is_sect ? o->sects[p->idx]->name : o->syms[p->idx]->name;
+  }
+  return true;
+}
+
+// 行の表（版 2 から）
+static bool load_lines(AsmRd *f, AsmObj *o) {
+  uint32_t nf;
+  if (!get_u32(f, &nf) || nf > ASM_LOAD_MAX / 4)
+    return false;
+  if (nf)
+    o->lfiles = calloc(nf, sizeof(char *));
+  for (uint32_t i = 0; i < nf; i++) {
+    o->nlfile = i + 1;
+    if (!get_str(f, &o->lfiles[i]))
+      return false;
+  }
+  for (int i = 0; i < o->nsect; i++) {
+    AsmSection *s = o->sects[i];
+    uint32_t nl;
+    if (!get_u32(f, &nl) || nl > ASM_LOAD_MAX / sizeof(AsmLine))
+      return false;
+    if (!nl)
+      continue;
+    s->lines = malloc(sizeof(AsmLine) * nl);
+    if (!s->lines || !get_bytes(f, s->lines, sizeof(AsmLine) * nl))
+      return false;
+    s->nline = s->capline = nl;
+  }
+  return true;
+}
+
 static AsmObj *asm_obj_load_rd(AsmRd *f) {
   char magic[4];
-  uint32_t ver, n;
+  uint32_t ver;
   if (!get_bytes(f, magic, 4) || memcmp(magic, "SLMO", 4) || !get_u32(f, &ver) || ver < 1 || ver > ASM_SAVE_VERSION)
     return NULL;
-  AsmObj *o = calloc(1, sizeof(AsmObj));
-  // リロケーションの宛先は、シンボルを読んでから名前を入れる（番号で覚えておく）
-  typedef struct { AsmReloc *r; uint32_t idx; } Pending;
-  Pending *pend = NULL;
-  int npend = 0, cappend = 0;
-  bool ok = get_u32(f, &n) && n <= ASM_LOAD_MAX / 64;
-  if (ok) {
-    o->sects = calloc(n ? n : 1, sizeof(AsmSection *));
-    o->capsect = n;
-  }
-  for (uint32_t i = 0; ok && i < n; i++) {
-    AsmSection *s = calloc(1, sizeof(AsmSection));
-    o->sects[o->nsect++] = s;
-    uint64_t flags, align, size;
-    uint8_t has;
-    ok = get_str(f, &s->name) && s->name && get_u32(f, &s->type) && get_u64(f, &flags) &&
-         get_u64(f, &align) && get_u64(f, &size) && get_u8(f, &has) && size <= ASM_LOAD_MAX;
-    if (!ok)
-      break;
-    s->flags = flags;
-    s->align = align;
-    s->size = s->cap = size;
-    s->index = i;
-    if (has) {
-      s->data = malloc(size ? size : 1);
-      ok = get_bytes(f, s->data, size);
-    }
-    uint32_t nrel;
-    ok = ok && get_u32(f, &nrel) && nrel <= ASM_LOAD_MAX / 16;
-    if (!ok)
-      break;
-    s->rels = calloc(nrel ? nrel : 1, sizeof(AsmReloc));
-    s->nrel = s->caprel = nrel;
-    for (uint32_t j = 0; ok && j < nrel; j++) {
-      AsmReloc *r = &s->rels[j];
-      uint64_t ofs, addend;
-      uint32_t type, idx;
-      uint8_t kind;
-      ok = get_u64(f, &ofs) && get_u32(f, &type) && get_u64(f, &addend) && get_u8(f, &kind);
-      if (!ok)
-        break;
-      r->offset = ofs;
-      r->type = type;
-      r->addend = addend;
-      if (kind & 2) {
-        char *name;
-        ok = get_str(f, &name) && name;
-        if (ok) {
-          o->strs = realloc(o->strs, sizeof(char *) * (o->nstr + 1));
-          o->strs[o->nstr++] = name;
-          r->sym = name;
-          r->is_section = kind & 4;
-        } else {
-          free(name);
-        }
-      } else if (kind == 0) {
-        ok = get_u32(f, &idx) && idx < n;
-        r->is_section = true;
-        if (ok && idx < (uint32_t)o->nsect)
-          r->sym = o->sects[idx]->name;
-        else if (ok) {
-          // まだ読んでいないセクション: 後で入れる
-          if (npend == cappend)
-            pend = realloc(pend, sizeof(Pending) * (cappend = cappend ? cappend * 2 : 64));
-          pend[npend++] = (Pending){r, idx | 0x80000000u};
-        }
-      } else {
-        ok = get_u32(f, &idx);
-        if (ok) {
-          if (npend == cappend)
-            pend = realloc(pend, sizeof(Pending) * (cappend = cappend ? cappend * 2 : 64));
-          pend[npend++] = (Pending){r, idx};
-        }
-      }
-    }
-  }
-  uint32_t nsym = 0;
-  ok = ok && get_u32(f, &nsym) && nsym <= ASM_LOAD_MAX / 64;
-  if (ok) {
-    o->syms = calloc(nsym ? nsym : 1, sizeof(AsmSymbol *));
-    o->capsym = nsym;
-  }
-  for (uint32_t i = 0; ok && i < nsym; i++) {
-    AsmSymbol *s = calloc(1, sizeof(AsmSymbol));
-    o->syms[o->nsym++] = s;
-    uint32_t sect;
-    uint64_t value, size, calign;
-    uint8_t bits;
-    ok = get_str(f, &s->name) && s->name && get_u32(f, &sect) && get_u64(f, &value) &&
-         get_u64(f, &size) && get_u8(f, &s->bind) && get_u8(f, &s->type) && get_u8(f, &s->vis) &&
-         get_u8(f, &bits) && get_u64(f, &calign) && get_str(f, &s->equ) &&
-         (sect == 0xFFFFFFFF || sect < (uint32_t)o->nsect);
-    if (!ok)
-      break;
-    s->sect = sect == 0xFFFFFFFF ? NULL : o->sects[sect];
-    s->value = value;
-    s->size = size;
-    s->common_align = calign;
-    s->variant_pcs = bits & 1;
-    s->bind_set = bits >> 1 & 1;
-    s->defined = bits >> 2 & 1;
-    s->is_common = bits >> 3 & 1;
-    s->referenced = bits >> 4 & 1;
-  }
-  for (int i = 0; ok && i < npend; i++) {
-    uint32_t idx = pend[i].idx & 0x7FFFFFFF;
-    if (pend[i].idx & 0x80000000u)
-      ok = idx < (uint32_t)o->nsect && (pend[i].r->sym = o->sects[idx]->name);
-    else
-      ok = idx < (uint32_t)o->nsym && (pend[i].r->sym = o->syms[idx]->name);
-  }
-  free(pend);
-  if (ok && ver >= 2) {
-    uint32_t nf = 0;
-    ok = get_u32(f, &nf) && nf <= ASM_LOAD_MAX / 4;
-    if (ok && nf) {
-      o->lfiles = calloc(nf, sizeof(char *));
-      for (uint32_t i = 0; ok && i < nf; i++) {
-        ok = get_str(f, &o->lfiles[i]);
-        o->nlfile = i + 1;
-      }
-    }
-    for (int i = 0; ok && i < o->nsect; i++) {
-      AsmSection *s = o->sects[i];
-      uint32_t nl = 0;
-      ok = get_u32(f, &nl) && nl <= ASM_LOAD_MAX / sizeof(AsmLine);
-      if (ok && nl) {
-        s->lines = malloc(sizeof(AsmLine) * nl);
-        ok = s->lines && get_bytes(f, s->lines, sizeof(AsmLine) * nl);
-        s->nline = s->capline = ok ? (int32_t)nl : 0;
-      }
-    }
-  }
+  AsmLoader l = {.f = f, .o = calloc(1, sizeof(AsmObj))};
+  bool ok = load_sections(&l) && load_symbols(&l) && resolve_pending(&l) && (ver < 2 || load_lines(f, l.o));
+  free(l.pend);
   if (!ok) {
-    asm_free(o);
+    asm_free(l.o);
     return NULL;
   }
-  return o;
+  return l.o;
 }
 
 AsmObj *asm_obj_load(FILE *in) {
