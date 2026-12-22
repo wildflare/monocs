@@ -1,4 +1,4 @@
-// 同じ文字列リテラルを 1 つにまとめる（parse.c の string_literal_var）。GCC と同じく、同じ関数の中・
+// 同じ文字列リテラルを 1 つにまとめる（parse_scope.c の string_literal_var）。GCC と同じく、同じ関数の中・
 // 関数の外どうしの同じ文字列は同じ番地になる（run.sh の 8c で GCC と比べる）
 #include <stdio.h>
 #include <string.h>

@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenMP（cc/omp.inc・os/libc/omp.c）を、GCC の -fopenmp（libgomp）と比べる。
+# OpenMP（cc/omp*.c・os/libc/omp.c）を、GCC の -fopenmp（libgomp）と比べる。
 #   sh tools/test/openmp.sh [KERNEL]   （既定は標準の slimcc 版 build/kslim/kernel8.img。GCC 版は build/kernel8.img。先に make sdimage）
 # 1. Linux: slimcc -fopenmp でコンパイルし、os/libc/omp.c・omp_target.c（MONOCS_OMP_LINUX）とつないだものが、GCC と同じ出力
 #    （スレッドの数 1・2・3・既定）

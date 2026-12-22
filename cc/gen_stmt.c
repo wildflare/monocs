@@ -43,7 +43,7 @@ void gen_defr(Node *node) {
   }
 }
 
-// 今までのコード生成の行の印（opt_line_info。内蔵アセンブラが行の表に足す。中間表現の関数は ir.inc。2026-12-03）
+// 今までのコード生成の行の印（opt_line_info。内蔵アセンブラが行の表に足す。中間表現の関数は ir_*.c。2026-12-03）
 TLS int lm_file = -1, lm_line;
 
 void line_mark(Token *tok) {

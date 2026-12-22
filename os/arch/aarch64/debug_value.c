@@ -1,4 +1,4 @@
-// デバッガーの値の表示: 型の形（cc/codegen.c の type_desc）を読み、メモリの値を C の書き方で出す
+// デバッガーの値の表示: 型の形（cc/gen_debug.c の type_desc）を読み、メモリの値を C の書き方で出す
 
 #include <ctype.h>
 #include <inttypes.h>
@@ -7,7 +7,7 @@
 #include <string.h>
 #include "debug_int.h"
 
-// ---- 型の形（cc/codegen.c の type_desc）----
+// ---- 型の形（cc/gen_debug.c の type_desc）----
 
 static const char *struct_entry(const char *st, int k)
 {

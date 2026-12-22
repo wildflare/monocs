@@ -1,4 +1,4 @@
-// OpenMP のランタイム（os/libc/omp.c）の、コンパイラが生成するコードから呼ばれる関数（cc/omp.inc）
+// OpenMP のランタイム（os/libc/omp.c）の、コンパイラが生成するコードから呼ばれる関数（cc/omp*.c）
 #pragma once
 
 void __monocs_omp_parallel(void (*fn)(void **), void **ctx, int nthreads, int cond);

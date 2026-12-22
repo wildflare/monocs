@@ -35,7 +35,7 @@ StringArray as_args;
 int incl_cnt;
 
 // -c で内蔵アセンブラを使うとき、cc1（子のプロセス）が .o まで作る（中間表現の関数を、文字列を経ずに
-// かけらで内蔵アセンブラに渡すため。cc/ir.inc）。-fno-slimcc-direct で今までどおり（文字列を一時ファイルに）
+// かけらで内蔵アセンブラに渡すため。cc/ir_*.c）。-fno-slimcc-direct で今までどおり（文字列を一時ファイルに）
 bool opt_slimcc_direct = true;
 bool cc1_make_obj;
 

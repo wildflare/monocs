@@ -234,7 +234,7 @@ Token *preprocess3(Token *tok) {
         continue;
       }
       if (equal(tok, "omp") && opt_openmp) {
-        // OpenMP: 行の字句を、TK_PRAGMA の omp から次の行の頭までパーサーに渡す（cc/omp.inc）
+        // OpenMP: 行の字句を、TK_PRAGMA の omp から次の行の頭までパーサーに渡す（cc/omp*.c）
         tok->kind = TK_PRAGMA;
         tok->at_bol = true;
         Token *end = tok->next;

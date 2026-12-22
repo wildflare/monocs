@@ -327,7 +327,7 @@ static void ir_emit_select(IrInst *in) {
 }
 
 static void ir_emit_tlsaddr(IrInst *in) {
-  // codegen.c の gen_tls_addr と同じ計算を、スレッドポインタ（a）から
+  // gen_addr.c の gen_tls_addr と同じ計算を、スレッドポインタ（a）から
   AOp tp = ir_srcA(in->a, aX(16));
   AOp d = ir_dstA(in);
   const char *sym = gen_symbol(in->sym);

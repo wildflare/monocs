@@ -4,7 +4,7 @@
 #include <string.h>
 #include "debug_int.h"
 
-// ---- run -g の変数の表（cc/codegen.c の emit_dbg_table）----
+// ---- run -g の変数の表（cc/gen_debug.c の emit_dbg_table）----
 
 typedef struct {
     uint64_t fn, n;

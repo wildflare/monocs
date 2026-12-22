@@ -1,5 +1,5 @@
 // omp.h: OpenMP のランタイムの関数（Monocs。os/libc/omp.c）。-fopenmp でコンパイルすると #pragma omp が使える
-// （コンパイラの側は cc/omp.inc）。スレッドは pthread（スレッド 1 つに空いたコアを 1 つ）で、チームは
+// （コンパイラの側は cc/omp*.c）。スレッドは pthread（スレッド 1 つに空いたコアを 1 つ）で、チームは
 // 「空いたコアの数 + 1（main）」まで（omp_get_max_threads。OMP_NUM_THREADS・omp_set_num_threads で減らせる）。
 #pragma once
 

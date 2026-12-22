@@ -1,4 +1,4 @@
-// 型による別名の判定（ir.inc の ir_tbaa・ir_may_alias）とループの外への読み出しの移動（ir_licm_load）で、
+// 型による別名の判定（ir_mem.c の ir_tbaa・ir_may_alias）とループの外への読み出しの移動（ir_licm_load）で、
 // C の規則で許される別名（char での読み書き、符号だけ違う整数、共用体の読み替え、同じ型どうし）を
 // 正しく扱うこと。GCC（-O2）と同じ結果になる（run.sh の 8c）
 #include <stdio.h>

@@ -74,15 +74,15 @@ bool add_flag(Flags *f, const char *a)
             flag_overflow(f, a, MAX_FLAGS);
     }
     else if (!strcmp(a, "-g") || !strcmp(a, "-d"))   // -d: run -d のデバッガー（os/arch/aarch64/debug.c）
-        f->opt.debug_vars = true;   // 最適化せず、落ちたときに局所変数の値を出す（cc/codegen.c の emit_var_table。2026-12-03）
+        f->opt.debug_vars = true;   // 最適化せず、落ちたときに局所変数の値を出す（cc/gen_debug.c の emit_var_table。2026-12-03）
     else if (!strcmp(a, "-fopenmp"))
-        f->opt.openmp = true;   // #pragma omp（cc/omp.inc。ランタイムは os/libc/omp.c）
+        f->opt.openmp = true;   // #pragma omp（cc/omp*.c。ランタイムは os/libc/omp.c）
     else if (!strcmp(a, "-fno-schedule-insns2") || !strcmp(a, "-fschedule-insns2"))
-        f->opt.no_schedule = a[2] == 'n';   // 命令の並べ替え（cc/sched.inc。既定でする）
+        f->opt.no_schedule = a[2] == 'n';   // 命令の並べ替え（cc/sched_*.c。既定でする）
     else if (!strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops"))
-        f->opt.no_unroll = a[2] == 'n';     // ループの展開（cc/ir.inc。既定でする）
+        f->opt.no_unroll = a[2] == 'n';     // ループの展開（cc/ir_*.c。既定でする）
     else if (!strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing"))
-        f->opt.no_strict_aliasing = a[2] == 'n';  // 型による別名の判定（cc/ir.inc。既定でする）
+        f->opt.no_strict_aliasing = a[2] == 'n';  // 型による別名の判定（cc/ir_*.c。既定でする）
     else if (!strncmp(a, "-I", 2) && a[2]) {
         if (f->ninc < MAX_FLAGS)
             f->includes[f->ninc++] = a + 2;

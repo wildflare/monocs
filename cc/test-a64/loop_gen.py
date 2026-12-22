@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ループの変形（ir.inc の反転 ir_stmt・展開 ir_unroll_for・LICM ir_licm、sched.inc の並べ替え）の試験を
+# ループの変形（ir_*.c の反転 ir_stmt・展開 ir_unroll_for・LICM ir_licm、sched_*.c の並べ替え）の試験を
 # 生成する。いろいろな形の for ループを持つ関数を作り、いろいろな引数で呼んで結果を出す。
 # GCC と slimcc でコンパイルしたものの出力が同じことを確かめる（run.sh の 8）。
 # 未定義動作（符号つきのあふれ、範囲外の添字）にならない値だけを使う。

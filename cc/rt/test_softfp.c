@@ -1,5 +1,5 @@
 // cc/rt/softfp128.c を、Pi 5 の libgcc とビット単位で比べる（結果と FPSR の例外フラグ、4 つの丸めモード）
-//   gcc -O2 -DRT_TEST -o test_softfp test_softfp.c softfp128.c && ./test_softfp [回数]
+//   gcc -O2 -DRT_TEST -o test_softfp test_softfp.c softfp128.c softfp128_conv.c && ./test_softfp [回数]
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

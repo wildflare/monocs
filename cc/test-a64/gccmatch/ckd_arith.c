@@ -1,4 +1,4 @@
-// __builtin_*_overflow（ir.inc の ir_ckd_arith）が GCC と同じ結果か（run.sh の 8c）
+// __builtin_*_overflow（ir_call.c の ir_ckd_arith）が GCC と同じ結果か（run.sh の 8c）
 #include <stdio.h>
 #include <stdint.h>
 #include <limits.h>

@@ -111,7 +111,7 @@ bool ir_is_binary(NodeKind k) {
   }
 }
 
-// 複合代入・後置の増減の右辺: codegen.c の gen_expr_null_lhs と同じ式を作り、ND_NULL_EXPR を cur にする
+// 複合代入・後置の増減の右辺: gen_int.h の gen_expr_null_lhs と同じ式を作り、ND_NULL_EXPR を cur にする
 IrInst *ir_update(NodeKind kind, Type *ty, Node *rhs, IrInst *cur) {
   Node null = {.kind = ND_NULL_EXPR, .ty = ty, .tok = rhs->tok};
   Node expr = {.kind = kind, .m.lhs = &null, .m.rhs = rhs, .tok = rhs->tok};

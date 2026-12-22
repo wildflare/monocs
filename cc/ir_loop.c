@@ -98,7 +98,7 @@ bool ir_unroll_ok(Node *node, IrUnroll *u) {
   Node *cond = node->ctrl.cond, *inc = node->ctrl.for_inc;
   if (!cond || !inc || !node->ctrl.then)
     return false;
-  // 値を使わない式（void への変換）、後置の増減を「足してから戻す」にした形（parse.c の new_inc_dec）
+  // 値を使わない式（void への変換）、後置の増減を「足してから戻す」にした形（parse_expr.c の new_inc_dec）
   while (inc->kind == ND_CAST)
     inc = inc->m.lhs;
   if (inc->kind == ND_ADD && inc->m.rhs && inc->m.rhs->kind == ND_NUM)

@@ -147,7 +147,7 @@ void arena_on(Arena *arena) {
 }
 
 // 真なら、次の arena_off で ast_arena を解放しない（インライン展開する関数の AST を、後の関数で使うため。
-// codegen.c の ir.inc が設定する。解放しなかったメモリは、ライブラリではゾーンと一緒に捨てる）
+// ir_*.c が設定する。解放しなかったメモリは、ライブラリではゾーンと一緒に捨てる）
 TLS bool ast_arena_keep;
 
 void arena_off(Arena *arena) {

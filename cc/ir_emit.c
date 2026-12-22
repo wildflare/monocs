@@ -18,7 +18,7 @@ void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d) {
   r->op[3] = d;
 }
 
-// 型付きの補助（codegen.c の mov_imm・add_imm・mem_op・gen_sym_addr と同じ命令を出す）
+// 型付きの補助（gen_core.c の mov_imm・add_imm・mem_op・gen_sym_addr と同じ命令を出す）
 void ir_mov_imm(AOp reg, int64_t v) {
   bool is64 = reg.c == 'x';
   uint64_t val = is64 ? (uint64_t)v : (uint32_t)v;
@@ -234,7 +234,7 @@ int ir_label(char *buf, IrBlock *bb) {
   return n;
 }
 
-// 命令の並べ替え（sched.inc）で動かさないもの: インラインアセンブリ、volatile・アトミックの読み書き
+// 命令の並べ替え（sched_*.c）で動かさないもの: インラインアセンブリ、volatile・アトミックの読み書き
 TLS bool ir_sched_on;    // ir_emit_fn が出力を取り込んでいる
 
 static bool ir_sched_fixed(IrInst *in) {

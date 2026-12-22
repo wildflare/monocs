@@ -1,4 +1,4 @@
-// va_arg・va_copy（ir.inc の ir_va_arg）が GCC と同じ結果か（run.sh の 8c）
+// va_arg・va_copy（ir_call.c の ir_va_arg）が GCC と同じ結果か（run.sh の 8c）
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>

@@ -1,5 +1,5 @@
 // OpenMP のランタイムの続き: #pragma omp target のループ（2026-12-04。並列のループなどは omp.c）
-// コンパイラ（cc/omp_qpu.inc）が GPU（QPU）の機械語にできたループは、ここで GPU と CPU のどちらで動かすかを決める。
+// コンパイラ（cc/qpu_*.c）が GPU（QPU）の機械語にできたループは、ここで GPU と CPU のどちらで動かすかを決める。
 // GPU で動かすのは先頭の 16 回分の塊の分で、済ませた外側の繰り返しの数を返す。残り（と GPU を使わないとき全部）は、
 // 呼んだ側が parallel for と同じに CPU で動かす。
 //   code: 機械語（NULL なら直せなかったループで、where に理由）。info: 命令の数 | 配列の数 << 16 | reduction の数 << 20
@@ -164,7 +164,7 @@ static const char *check_arrays(const Target *t)
     return why;
 }
 
-// QPU q に渡すユニフォーム（cc/omp_qpu.inc が読む順）
+// QPU q に渡すユニフォーム（cc/qpu_*.c が読む順）
 static void fill_uniforms(uint32_t *u, const Target *t, int q, int nqpu, long long blocks, long long lb, long long inner,
                           uint32_t (*part)[TARGET_MAX_QPUS][16], const uint32_t *dummy)
 {

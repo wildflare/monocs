@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "libslimcc.h"
 
-// run -g の変数の表の 1 項目（cc/codegen.c の emit_dbg_table）
+// run -g の変数の表の 1 項目（cc/gen_debug.c の emit_dbg_table）
 typedef struct {
     const char *name;
     const char *type;   // 「表示用の名前|型の形」

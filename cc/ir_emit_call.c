@@ -117,7 +117,7 @@ void ir_emit_call(IrInst *in) {
 
 // __builtin_alloca
 void ir_emit_alloca(IrInst *in) {
-  // codegen.c の builtin_alloca と同じ（2026-11-21）。sp を下げ、ガードページを飛び越えないよう上から 4KB
+  // parse_builtin.c の builtin_alloca と同じ（2026-11-21）。sp を下げ、ガードページを飛び越えないよう上から 4KB
   // ごとに触る。使うのは x16・x17 だけ。sp は関数の出口で x29 から戻る
   AOp n = ir_srcA(in->a, aX(16));
   int64_t c = count();
@@ -142,7 +142,7 @@ void ir_emit_memzero(IrInst *in) {
     gen_mem_zero(ao_name(dst), in->imm); // 使うのは土台と x17 だけ（大きいものは文字列の行のまま）
     return;
   }
-  // codegen.c の gen_mem_zero と同じ命令を、型付きの記録で（2026-11-16）
+  // gen_copy.c の gen_mem_zero と同じ命令を、型付きの記録で（2026-11-16）
   for (int64_t i = 0; i < in->imm;) {
     int64_t rem = in->imm - i;
     int p2 = rem >= 8 ? 8 : rem >= 4 ? 4 : rem >= 2 ? 2 : 1;
@@ -152,7 +152,7 @@ void ir_emit_memzero(IrInst *in) {
 }
 
 void ir_emit_cas(IrInst *in) {
-  // codegen.c の gen_cas と同じ。x3 = アドレス、x2 = 期待する値のアドレス、x0 = 新しい値、x1 = 期待する値、
+  // gen_atomic.c の gen_cas と同じ。x3 = アドレス、x2 = 期待する値のアドレス、x0 = 新しい値、x1 = 期待する値、
   // x4 = 今の値、w5 = stlxr の結果（x0〜x7 は割り当てないので、作業用に使える）
   int sz = in->size;
   E2("mov", aX(3), ir_srcA(in->a, aX(16)));
@@ -179,7 +179,7 @@ void ir_emit_cas(IrInst *in) {
 }
 
 void ir_emit_xchg(IrInst *in) {
-  // codegen.c の gen_exch と同じ。x3 = アドレス、x0 = 書く値、x4 = 前の値、w5 = stlxr の結果
+  // gen_atomic.c の gen_exch と同じ。x3 = アドレス、x0 = 書く値、x4 = 前の値、w5 = stlxr の結果
   int sz = in->size;
   E2("mov", aX(3), ir_srcA(in->a, aX(16)));
   E2("mov", aX(0), ir_srcA(in->b, aX(16)));
@@ -206,7 +206,7 @@ void ir_emit_memcpy(IrInst *in) {
     gen_mem_copy(ao_name(src), ao_name(dst), in->imm);
     return;
   }
-  // codegen.c の gen_mem_copy と同じ命令を、型付きの記録で（2026-11-16）
+  // gen_copy.c の gen_mem_copy と同じ命令を、型付きの記録で（2026-11-16）
   for (int64_t i = 0; i < in->imm;) {
     int64_t rem = in->imm - i;
     int p2 = rem >= 8 ? 8 : rem >= 4 ? 4 : rem >= 2 ? 2 : 1;

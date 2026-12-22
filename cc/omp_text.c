@@ -2,7 +2,7 @@
 
 #include "omp_int.h"
 
-// OpenMP（-fopenmp。parse.c の終わりで取り込む）
+// OpenMP（-fopenmp）
 //
 // #pragma omp parallel の文は、新しい関数（__omp_fn_N(void **ctx)）として、今の関数の中にいるまま読む
 // （omp_outline）。中から外の関数の局所変数を名前で見つけたら、ctx で渡されたポインタを通して使う形にする

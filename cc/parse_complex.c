@@ -17,7 +17,7 @@
 
 #include "parse_int.h"
 
-// _Complex（2026-12-11。parse.c の終わりで取り込む）
+// _Complex（2026-12-11）
 //
 // float・double・long double の _Complex を、中では「同じ型の 2 つのメンバー（実部・虚部）の
 // 構造体」（type.c の complex_type）として持ち、演算は型を決めるとき（add_type → cx_lower）に
@@ -312,7 +312,7 @@ bool cx_lower(Node *node) {
     break;
   case ND_MUL:
   case ND_DIV:
-    if (a.im && b.im || (kind == ND_DIV && !a.im)) {
+    if ((a.im && b.im) || (kind == ND_DIV && !a.im)) {
       // 両方が複素数（実数 ÷ 複素数も）: 関数で
       CxVal *sa = cx_save(a), *sb = cx_save(b);
       if (!fnctx) {

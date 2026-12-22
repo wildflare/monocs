@@ -246,7 +246,7 @@ IrInst *ir_cond_value(Node *node) {
   return ir_read_var(tmp, end);
 }
 
-// va_arg(ap, T): 引数の番地（2026-11-15。codegen.c の gen_va_arg と同じ手順。AAPCS64 の va_list:
+// va_arg(ap, T): 引数の番地（2026-11-15。gen_call.c の gen_va_arg と同じ手順。AAPCS64 の va_list:
 // stack・gr_top・vr_top・gr_offs・vr_offs）。それまでは va_arg を使う関数（vfprintf など）は丸ごと
 // 今までのコード生成だった
 IrInst *ir_va_arg(Node *node) {

@@ -431,7 +431,7 @@ Node *compound_stmt2(Token **rest, Token *tok, NodeKind kind) {
     if (consume_tk(&tok, tok, TK_SEMI))
       continue;
     if (tok->kind == TK_PRAGMA) {
-      if (equal(tok, "omp")) {      // OpenMP（cc/omp.inc）
+      if (equal(tok, "omp")) {      // OpenMP（cc/omp*.c）
         Node *n = omp_directive(&tok, tok);
         if (n)
           cur = cur->next = n;

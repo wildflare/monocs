@@ -21,9 +21,9 @@ typedef struct {
   bool nostdinc;                    // -nostdinc（プラットフォームのシステムのパスを使わない）
   bool function_sections;           // -ffunction-sections
   bool openmp;                      // -fopenmp（#pragma omp を使う。ランタイムは Monocs の os/libc/omp.c）
-  bool no_schedule;                 // -fno-schedule-insns2（命令を並べ替えない。cc/sched.inc）
-  bool no_strict_aliasing;          // -fno-strict-aliasing（型による別名の判定をしない。cc/ir.inc）
-  bool no_unroll;                   // -fno-unroll-loops（ループを展開しない。cc/ir.inc）
+  bool no_schedule;                 // -fno-schedule-insns2（命令を並べ替えない。cc/sched_*.c）
+  bool no_strict_aliasing;          // -fno-strict-aliasing（型による別名の判定をしない。cc/ir_*.c）
+  bool no_unroll;                   // -fno-unroll-loops（ループを展開しない。cc/ir_*.c）
   bool debug_vars;                  // run -g: 最適化しない今までのコード生成で、変数の表（.slimcc_vars）を出す（2026-12-03）
   bool line_info;                   // 命令にソースの行を付け、行の表を作る（slimcc_line_at。落ちたときの表示。2026-12-03）
   const char *const *forced_includes; // -include FILE（ソースの頭で #include "FILE" したのと同じ。NULL で終わる。NULL 可）
@@ -74,7 +74,7 @@ const char *const *slimcc_absent(int *n);
 // __TIMESTAMP__ を使ったら false）
 bool slimcc_cacheable(void);
 
-// コンパイルした結果をファイルに書く・読む（キャッシュ用。形式は assembler.c の asm_obj_save）。
+// コンパイルした結果をファイルに書く・読む（キャッシュ用。形式は asm_save.c の asm_obj_save）。
 // 読み込みは、壊れていれば NULL
 bool slimcc_obj_save(SlimccObj *obj, FILE *out);
 SlimccObj *slimcc_obj_load(FILE *in);
@@ -95,7 +95,7 @@ const char *slimcc_symbol_at(SlimccImage *img, const void *addr, size_t *off);
 bool slimcc_line_at(SlimccImage *img, const void *addr, const char **file, int *line);
 // 行の表の i 番目（番地の順。file が NULL の項目は、そこから先の位置がわからない）。なければ false（run -d）
 bool slimcc_line_entry(SlimccImage *img, int i, const void **addr, const char **file, int *line);
-// run -g（debug_vars）の変数の表の i 番目の範囲（.slimcc_vars。形は cc/codegen.c の emit_var_table）。なければ false
+// run -g（debug_vars）の変数の表の i 番目の範囲（.slimcc_vars。形は cc/gen_debug.c の emit_var_table）。なければ false
 bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size);
 void slimcc_free_image(SlimccImage *img);
 // 配置したメモリ（コード・データ・BSS がひと続き）の場所と大きさ（Monocs がつないだ結果を覚えて使い回すため）

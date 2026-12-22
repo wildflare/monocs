@@ -56,7 +56,7 @@ int emit_out(const char *fmt, ...) {
   bool ok;
   int r = slimcc_vformat(buf, sizeof(buf), fmt, ap, &ok);
   if (ir_rec_on) {
-    // 中間表現の関数の出力は記録にためる（ir.inc の ir_emit_fn）
+    // 中間表現の関数の出力は記録にためる（ir_emit_fn.c の ir_emit_fn）
     if (!ok || r >= (int)sizeof(buf)) {
       va_list ap3;
       va_copy(ap3, ap2);

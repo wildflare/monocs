@@ -2,12 +2,6 @@
 
 #include "ir_int.h"
 
-// slimcc-a64: 中間表現の関数から AArch64 の命令を出す（ir.inc が取り込む。2026-11-27 に ir.inc から分けた）
-//
-// 命令の記録（IrRec・AOp。内蔵アセンブラがかけらとして読む）、tbz の届く範囲の書き直し、命令ごとの出力
-// （ir_emit_inst1）、比較と分岐・csel・tbz をまとめる印（ir_mark_fused）、フレームの入口と出口（ir_emit_fn2）。
-// ターゲットの記述（レジスタ・即値）は ir_a64.inc。
-
 //
 // 出力
 //
@@ -16,7 +10,7 @@ TLS int64_t ir_label_base;
 // ir_emit_fn: 出力を記録にためる（emit_out が ir_rec_text を呼ぶ）
 TLS IrRec *ir_recs;
 TLS int ir_nrecs, ir_caprecs;
-TLS bool ir_rec_on;                 // emit_out が記録に足す（codegen.c）
+TLS bool ir_rec_on;                 // emit_out が記録に足す（gen_core.c）
 TLS char *ir_rtext, *ir_rtext_end;
 TLS char *ir_rpart;          // 改行で終わっていない行の続き
 TLS int ir_rpart_len, ir_rpart_cap;

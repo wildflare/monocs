@@ -416,7 +416,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   }
 
   AsmObj *obj = asm_assemble(asm_text, path);
-  slimcc_frag_free_all();   // かけら（cc/ir.inc）は内蔵アセンブラが読んだら要らない
+  slimcc_frag_free_all();   // かけら（cc/ir_*.c）は内蔵アセンブラが読んだら要らない
   in_compile = false;
 
   free(asm_text);

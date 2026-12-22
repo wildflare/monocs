@@ -1,6 +1,6 @@
 #!/bin/sh
 # -c の .o が、かけらの道（既定。中間表現の関数の記録を内蔵アセンブラが直接読む）と、文字列の道
-# （-fno-slimcc-direct）で 1 バイトも変わらないかを比べる。cc/ir.inc の記録・cc/assembler.c の frag_insn を
+# （-fno-slimcc-direct）で 1 バイトも変わらないかを比べる。cc/ir_*.c の記録・cc/asm_frag.c の frag_insn を
 # 変えたときに使う。かけらの道でだけ失敗したファイルも数える。
 #   sh tools/slimcc/cmp_o.sh       （リポジトリの一番上で。先に make -C cc slimcc）
 # test/macro.c は __TIME__ を使うので、2 回のコンパイルの間に秒が変わると違う（もう一度流す）

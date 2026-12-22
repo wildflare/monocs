@@ -1,4 +1,4 @@
-// OpenMP のランタイム（コンパイラの側は cc/omp.inc。アプリ用のヘッダーは os/api/include/omp.h）。
+// OpenMP のランタイム（コンパイラの側は cc/omp*.c。アプリ用のヘッダーは os/api/include/omp.h）。
 // pthread の関数だけで作る（Monocs では os/libc/pthread.c。MONOCS_OMP_LINUX を定義すれば Linux でも動く。
 // tools/test/openmp.sh が Linux で GCC の -fopenmp と比べるのに使う）。
 //

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# switch の振り分け（ir.inc の ir_switch・ir_switch_tree。case が多いときは二分探索）の試験を生成する。
+# switch の振り分け（ir_switch.c の ir_switch・ir_switch_tree。case が多いときは二分探索）の試験を生成する。
 # いろいろな型・case の値（まばら・密集・負・型の端）・範囲（case a ... b）・default のある・ない・
 # 落ちる流れを持つ関数を作り、境界のまわりの値で呼んで結果を出す。GCC と slimcc の出力が同じことを
 # 確かめる（run.sh の 8d）。2026-11-27 から、表引き（ir_switch_table）にかかる密なもの（型の端に接したもの、

@@ -321,14 +321,15 @@ else
 fi
 
 echo "13. 実行時ライブラリ（rt/softfp128.c を libgcc と比べる。結果と例外フラグ、4 つの丸めモード）"
-if gcc -O2 -DRT_TEST -DTEST_ALL -o "$TMP/test_softfp" rt/test_softfp.c rt/softfp128.c &&
+if gcc -O2 -DRT_TEST -DTEST_ALL -o "$TMP/test_softfp" rt/test_softfp.c rt/softfp128.c rt/softfp128_conv.c &&
    r=$("$TMP/test_softfp" 1000000 | tail -1) && echo "$r" | grep -q ' 0 failures'; then
     ok "GCC でコンパイルした版: $r"
 else
     ng "GCC でコンパイルした版: $r"
 fi
 if ./slimcc -DRT_TEST -c -o "$TMP/softfp_slim.o" rt/softfp128.c &&
-   gcc -O2 -DRT_TEST -DTEST_ALL -o "$TMP/test_softfp_slim" rt/test_softfp.c "$TMP/softfp_slim.o" &&
+   ./slimcc -DRT_TEST -c -o "$TMP/softfp_conv_slim.o" rt/softfp128_conv.c &&
+   gcc -O2 -DRT_TEST -DTEST_ALL -o "$TMP/test_softfp_slim" rt/test_softfp.c "$TMP/softfp_slim.o" "$TMP/softfp_conv_slim.o" &&
    r=$("$TMP/test_softfp_slim" 300000 | tail -1) && echo "$r" | grep -q ' 0 failures'; then
     ok "slimcc でコンパイルした版: $r"
 else

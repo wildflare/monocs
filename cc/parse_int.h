@@ -524,7 +524,7 @@ static inline void chk_vardecl(Type *ty, Token *name, Token *tok) {
     error_tok(tok, "variable declared void");
 }
 
-static void chk_inline(VarAttr *attr, Token *tok) {
+static inline void chk_inline(VarAttr *attr, Token *tok) {
   if (attr->strg & SC_INLINE)
     error_tok(tok, "only function declarations can be 'inline'");
 }

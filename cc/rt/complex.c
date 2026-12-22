@@ -1,7 +1,7 @@
 // 複素数の掛け算・割り算（libgcc の __mulsc3・__muldc3・__multc3・__divsc3・__divdc3・__divtc3 の代わり。
 // 2026-12-11）
 //
-// slimcc は、両方が複素数の * / をこれらの呼び出しにする（cc/complex.inc。GCC と同じ）。C の規格の
+// slimcc は、両方が複素数の * / をこれらの呼び出しにする（cc/parse_complex.c。GCC と同じ）。C の規格の
 // 附属書 G のとおり、inf・NaN を含むときも無限大を無限大として返す。
 // 結果を libgcc（GCC 14、aarch64）と 1 ビットも違わないようにするため、手順・定数・積和（fma）の
 // 使いどころを libgcc の機械語に合わせた（Pi 5 の libgcc.a を逆アセンブルして確かめた）:

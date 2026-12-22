@@ -1,7 +1,7 @@
 // 命令の並べ替え（-fschedule-insns2。既定で使う。-fno-schedule-insns2 でしない。2026-11-15）
 //
 // 中間表現から出した関数のうち、ループの中のブロックのアセンブリ（レジスタを割り当てた後の文字列。
-// ir_emit_fn が取り込む。ir_hot_blocks）を、基本ブロックの中で Cortex-A53（Zero 2 W）に合わせて並べ替える。A53 は命令を順にしか実行せず
+// ir_emit_fn が渡す。ir_hot_blocks）を、基本ブロックの中で Cortex-A53（Zero 2 W）に合わせて並べ替える。A53 は命令を順にしか実行せず
 // （1 サイクルに 2 つまで）、結果がまだできていない値を使う命令が来ると、そこで後ろも全部止まる。
 // そこで、結果が遅い命令（ロード・掛け算・浮動小数点）を前へ、その結果を使う命令を後ろへ動かし、
 // 間にほかの仕事を入れる。
@@ -32,7 +32,7 @@
 
 #include "ir_int.h"
 
-// SCH_FIXED_BEGIN・SCH_FIXED_END・SCH_FREE_LABEL は ir.inc にある（ir_emit_inst・ir_emit_fn が出す）
+// SCH_FIXED_BEGIN・SCH_FIXED_END・SCH_FREE_LABEL は ir_*.c にある（ir_emit_inst・ir_emit_fn が出す）
 #define SCH_MAX 64          // 1 回に並べ替える命令の数（長いブロックはここで切る）
 
 // i の結果を j が待つサイクル数（依存がなければ -1）
@@ -313,7 +313,7 @@ static void sch_block(const char **lines, const int *lens, const IrRec **rps, in
   sch_region(ins + start, n - start, tp, out);
 }
 
-// 行の並び（ir.inc の記録 IrRec。s と len）を並べ替えて out に書く
+// 行の並び（ir_*.c の記録 IrRec。s と len）を並べ替えて out に書く
 void sch_lines(const IrRec *recs, int nrec, FILE *out) {
   const char *lines[SCH_MAX];
   int lens[SCH_MAX];

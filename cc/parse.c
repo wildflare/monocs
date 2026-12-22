@@ -87,7 +87,7 @@ void global_declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) {
 }
 
 static Token *free_parsed_tok(Token *tok, Token *end) {
-  // OpenMP（omp.inc）は文の字句をつなぎ替えるので、end に届かず別の並びの終わり（EOF）に出ることがある
+  // OpenMP（omp*.c）は文の字句をつなぎ替えるので、end に届かず別の並びの終わり（EOF）に出ることがある
   while (tok && tok != end && tok->kind != TK_EOF) {
     for (Token *t = tok->attr_next; t;) {
       Token *t2 = t;
