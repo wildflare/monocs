@@ -1,6 +1,6 @@
 // アプリの TLS の変数（_Thread_local。2026-12-11）
 //
-// 各スレッドの TLS（TP からの領域。カーネルの TLS は os/kernel/tls.c）の、カーネルの分の後ろにアプリの変数を置く。
+// 各スレッドの TLS（TP からの領域。カーネルの TLS は os/arch/aarch64/tls.c）の、カーネルの分の後ろにアプリの変数を置く。
 // TP からの位置はつなぐとき（cc/memlink.c の slimcc_link_tls_base）に決め、命令に埋め込む（local-exec。速さは
 // errno と同じ）。system() の子のアプリは、親の分のさらに後ろに積む（写し直さない）。初期値は、アプリを始めるとき
 // （コア 0、os/slimcc/run.c）、コア 1〜3 の仕事（pthread のスレッド・monocs_core_start。os/kernel/smp.c）と

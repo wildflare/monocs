@@ -26,7 +26,7 @@ PICOLIBC       := $(BUILD)/picolibc-install
 PICOLIBC_LIB   := $(PICOLIBC)/lib/libc.a
 # io-long-double: printf・scanf の long double（%Lg など）に対応する
 # single-thread=false: ロック（__retarget_lock_*）を os/kernel/lock.c に任せる（マルチコア）
-# thread-local-storage: errno・strtok・rand などをコアごとにする（TLS の初期化は os/kernel/tls.c）
+# thread-local-storage: errno・strtok・rand などをコアごとにする（TLS の初期化は os/arch/aarch64/tls.c）
 # fstat-bufsiz: FILE のバッファの大きさを fstat の st_blksize にする（VFS は 16KB）。fast-bufio: 大きな fread・fwrite はバッファを通さない
 # stdio-locking: printf などは呼び出しごとに 1 回だけファイルのロックを取る（false だと 1 文字ごとに取り、遅い）
 # （オプションを変えたら rm -rf build/picolibc build/picolibc-install で作り直す）
@@ -136,7 +136,7 @@ $(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(SLIMCC)/slimcc.h $(SLIMCC)/libslimcc.h $(SL
 # os/slimcc と、それを使うもの（デバッガー・perf・kcmd）は cc/libslimcc.h を使う
 $(BUILD)/os/slimcc/%.o: CFLAGS += -I$(SLIMCC)
 $(BUILD)/os/arch/%.o: CFLAGS += -I$(SLIMCC)
-$(BUILD)/os/kernel/kcmd.o: CFLAGS += -I$(SLIMCC)
+$(BUILD)/os/kernel/kcmd.o $(BUILD)/os/kernel/kcmd_%.o: CFLAGS += -I$(SLIMCC)
 
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
@@ -257,7 +257,7 @@ $(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc $(SLIMCC)/pl
 # 中のコンパイラの識別（run のコンパイルのキャッシュの鍵。os/slimcc/cache.c が読む）。コンパイラの出力に効くものから作る
 COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc)) $(SLIMCC)/platform/monocs.c \
                     lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h \
-                    os/slimcc/cache.c os/slimcc/cache.h os/slimcc/run.c
+                    os/slimcc/cache.c os/slimcc/cache.h os/slimcc/flags.c os/slimcc/build.c os/slimcc/run_int.h
 COMPILER_ID      := $(BUILD)/gen/compiler_id.h
 $(COMPILER_ID): $(COMPILER_ID_SRCS) tools/compiler_id.sh
 	@sh tools/compiler_id.sh $@ $(COMPILER_ID_SRCS)

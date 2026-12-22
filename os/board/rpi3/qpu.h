@@ -1,4 +1,4 @@
-// GPU（VideoCore IV の QPU）で計算する（os/kernel/qpu.c。2026-12-03、試しの段階）
+// GPU（VideoCore IV の QPU）で計算する（os/board/rpi3/qpu.c。2026-12-03、試しの段階）
 #pragma once
 
 #include <stdbool.h>

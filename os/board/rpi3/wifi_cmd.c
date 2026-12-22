@@ -1,4 +1,4 @@
-// シェルの wifi コマンド（内蔵 Wi-Fi。ドライバは os/drivers/wifi.c、つなぐ手順と自動の接続は wifi_auto.c）
+// シェルの wifi コマンド（内蔵 Wi-Fi。ドライバは os/board/rpi3/wifi.c、つなぐ手順と自動の接続は wifi_auto.c）
 //
 //   wifi [start]                    チップを動かして、ファームウェアの版と MAC アドレスを表示する
 //   wifi scan                       周りのアクセスポイント（強い順）

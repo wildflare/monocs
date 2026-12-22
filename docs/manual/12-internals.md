@@ -30,7 +30,7 @@
    - カーネルは sh に「シェル」の印を付け、sh が動かすプログラムを外側のアプリとして扱う（`os/kernel/app.c` の
      app_user_running）。sh には Ctrl-C を効かせない（sh が数を見て while などを止める）。
    - sh がカーネルを使う口は `monocs_shell.h`（約束の外）: カーネルのコマンド（`monocs_kcmd`。run・cc・svc・mem・reboot
-     など。`os/kernel/kcmd.c`）、プログラムの実行（`monocs_run`）、入力の待ち（`monocs_shell_wait_input`: 待つ間に ssh の
+     など。`os/kernel/kcmd*.c`）、プログラムの実行（`monocs_run`）、入力の待ち（`monocs_shell_wait_input`: 待つ間に ssh の
      exec の行・記録・時刻・SD カードの書き出し・サービスの見張りを進める）など。リダイレクト・パイプは Linux と同じく
      `dup2`。
    - `system()`・`popen`・ssh の exec は `/usr/bin/sh -c 行`。
@@ -127,9 +127,9 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
 
 ```
 アプリ（open・read・fopen …）
-  → VFS（os/fs/vfs.c）        fd の表、ファイルのキャッシュ、ないパスの覚え、/dev/null、ソケット・パイプへの振り分け
+  → VFS（os/fs/vfs*.c・fcache.c）fd の表、ファイルのキャッシュ、ないパスの覚え、/dev/null、ソケット・パイプへの振り分け
   → FatFs（third_party）      FAT32
-  → diskio（os/fs/diskio.c）  書き込みのまとめ（ライトバック）、先読み、セクタのキャッシュ
+  → diskio（os/fs/diskio.c・writeback.c）書き込みのまとめ（ライトバック）、先読み、セクタのキャッシュ
   → sdhost.c                  SD カードのドライバ（SDHOST、50MHz、PIO）
 ```
 
@@ -139,14 +139,14 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
 ## 12.10 ネットワーク
 
 - lwIP（`third_party/lwip`）は、1 つのロック（`net_lock`。割り込みを止めて取る）の中からだけ呼ぶ（NO_SYS、raw API）。呼ぶのは受信の割り込み、10ms ごとのタイマー割り込み、送信。
-- 口は 2 つ: USB イーサネット（`os/board/rpi3/usb.c` の CDC-ECM）と Wi-Fi（`os/board/rpi3/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
+- 口は 2 つ: USB イーサネット（`os/board/rpi3/usb_eth.c` の CDC-ECM）と Wi-Fi（`os/board/rpi3/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
 - アプリ向け: `os/net/tcp_api.c`・`udp_api.c`・`dns_api.c`（Monocs の API）、その上に `os/libc/socket.c`・`select.c`・`netdb.c`（Linux と同じソケット）。
 
 ## 12.11 プログラムを動かす仕組み
 
 ```
 run hello.c / 名前 / make
-  → os/slimcc/run.c       ファイルを集める（フォルダ、Makefile、compile_flags.txt、-l のライブラリ）
+  → os/slimcc/sources.c   ファイルを集める（フォルダ、Makefile、compile_flags.txt、-l のライブラリ）
   → os/slimcc/cache.c     キャッシュを使えるか（読んだファイルの大きさ・日時・中身のハッシュ）
   → cc/（libslimcc）      前処理 → 構文解析 → 中間表現（SSA）と最適化 → 機械語（内蔵アセンブラ）。3 コアで分担
   → cc/memlink.c          メモリ上でつなぐ。OS の関数は api.def の表で解決

@@ -5,7 +5,7 @@
 //   - SIGWINCH: telnet・ssh から画面の大きさが知らされたとき（os/kernel/contap.c）
 //   - raise・kill(getpid(), sig): その場で
 //   - SIGALRM: alarm の時刻が来たとき
-// 関数を呼ぶのは、アプリが待っているところ（キー入力・sleep・ネットワークの待ち。os/drivers/timer.c の
+// 関数を呼ぶのは、アプリが待っているところ（キー入力・sleep・ネットワークの待ち。os/board/rpi3/timer.c の
 // cpu_idle と uart.c の uart_wait_input から signal_point）で、カーネルのロックを持っていないとき。割り込みの中
 // からは呼ばない（割り込みの経路でアプリの関数を動かすと、戻り方が難しく、止まったときに戻れない）。
 // 待たずに計算し続けるアプリには、Ctrl-C を押しても届かない（raw のときの Ctrl-\ か、SIG_DFL に戻すと止まる）。

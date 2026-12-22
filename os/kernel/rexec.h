@@ -18,7 +18,7 @@ void rexec_release(void);
 // 頼んだ行が、まだ始まっていない（シェルがコマンド・アプリを動かしていて、プロンプトに戻るのを待っている）
 bool rexec_queued(void);
 
-// ---- シェルの側（os/shell/shell.c、os/libc/syscalls.c） ----
+// ---- シェルの側（bin/sh/sh.c、os/libc/syscalls.c） ----
 // 頼まれた行があれば取り出して「動いている」にする（なければ NULL）
 const char *rexec_take(void);
 void rexec_done(int status);

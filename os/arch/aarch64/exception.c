@@ -128,7 +128,7 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
 {
     uint32_t ec = (f->esr >> ESR_EC_SHIFT) & ESR_EC_MASK;
 
-    // run -d のブレークポイント（os/slimcc/debug.c）
+    // run -d のブレークポイント（os/arch/aarch64/debug.c）
     bool (*brk)(struct trap_frame *) = debug_brk_hook;
     if (ec == EC_BRK64 && type == EXC_SYNC && brk && brk(f))
         return;
@@ -153,7 +153,7 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
         return;
     }
 
-    // run -d: 止めて調べさせてから（os/slimcc/debug.c）
+    // run -d: 止めて調べさせてから（os/arch/aarch64/debug.c）
     void (*fh)(struct trap_frame *) = debug_fault_hook;
     if (fh && app_is_running() && type == EXC_SYNC)
         fh(f);
@@ -239,11 +239,11 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
             smp_handle_irq(&frame->elr); // コア 1〜3 はメールボックス（仕事の中断）だけ
             return;
         }
-        pmu_set_irq_frame(frame->elr, frame->x[29], frame->x[30]);  // perf record（os/kernel/pmu.c）
+        pmu_set_irq_frame(frame->elr, frame->x[29], frame->x[30]);  // perf record（os/arch/aarch64/pmu.c）
         core0_pc = frame->elr;
         core0_lr = frame->x[30];
         irq_dispatch();
-        // run -d の Ctrl-C（os/slimcc/debug.c）
+        // run -d の Ctrl-C（os/arch/aarch64/debug.c）
         void (*ih)(struct trap_frame *) = debug_irq_hook;
         if (ih && lock_depth(0) == 0)
             ih(frame);

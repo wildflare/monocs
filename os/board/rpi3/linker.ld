@@ -15,7 +15,7 @@ SECTIONS
         *(.rodata .rodata.*)
     }
 
-    /* TLS（_Thread_local の変数）の初期値。各コアの TLS は .tls_space に置き、os/kernel/tls.c が
+    /* TLS（_Thread_local の変数）の初期値。各コアの TLS は .tls_space に置き、os/arch/aarch64/tls.c が
        ここから写す。.tbss はアドレスを使わない（次の .data は .tbss の先頭から） */
     .tdata : ALIGN(16) {
         __tdata_start = .;
@@ -44,7 +44,7 @@ SECTIONS
 
     /* コア 0 のスタック（8MB。コンパイラとアプリも同じスタックを使う。
        Linux の既定値に合わせた。slimcc の test/countof.c は約 1.4MB の VLA を使う）。
-       いちばん下の 64KB はガードページ（os/kernel/mmu.c）。あふれると例外になる。
+       いちばん下の 64KB はガードページ（os/arch/aarch64/mmu.c）。あふれると例外になる。
        ガードページを飛び越える大きな局所変数（64KB 超の配列・VLA）は捕まえられない */
     .stack (NOLOAD) : ALIGN(16) {
         . += 0x800000;
@@ -58,7 +58,7 @@ SECTIONS
         . += 3 * 0x800000;
     }
 
-    /* コアごとの TLS（1MB ずつ。コア n の TP は __tls_space + n × 1MB。os/kernel/tls.c） */
+    /* コアごとの TLS（1MB ずつ。コア n の TP は __tls_space + n × 1MB。os/arch/aarch64/tls.c） */
     .tls_space (NOLOAD) : ALIGN(4096) {
         __tls_space = .;
         . += 4 * 0x100000;

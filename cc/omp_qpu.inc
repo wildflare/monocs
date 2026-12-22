@@ -1,7 +1,7 @@
 // ---- #pragma omp target のループを GPU（VideoCore IV の QPU）の機械語にする（2026-12-04。段階 2〜5 と続き）----
 // omp.inc から取り込む。ループの本体を木に読み、次の形だけなら QPU のアセンブリを作り、コンパイルの時点で
 // 機械語にする（cc/qpu_asm.c = lib/qpu/qpu_asm.c）。どこで動かすか（GPU か CPU か）は実行のときに
-// ランタイム（os/libc/omp.c の __monocs_omp_target）が決める。直せないループは CPU で動く（理由は
+// ランタイム（os/libc/omp_target.c の __monocs_omp_target）が決める。直せないループは CPU で動く（理由は
 // MONOCS_OMP_REPORT=1 で出る）。
 //   for (int I = LB; I < UB; I++)（<= も。++I・I += 1 も）。collapse(2) なら、その本体が
 //   for (int X = 0; X < W; X++) BODY だけで（W は定数か外の変数）、16 の要素に X を並べる（行をまたぐ）

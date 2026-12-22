@@ -60,7 +60,7 @@ static char line[LINE_MAX_T];
 static int line_len, line_pos;
 static bool line_eof;           // 行の頭の Ctrl-D（次の読み出しで EOF を 1 回返す）
 
-// 入力の IXON（Ctrl-S で出力を止め、Ctrl-Q で再開する。既定はあり。os/drivers/uart.c が見る）
+// 入力の IXON（Ctrl-S で出力を止め、Ctrl-Q で再開する。既定はあり。os/board/rpi3/uart.c が見る）
 bool term_ixon(void)
 {
     return (tio.c_iflag & IXON) != 0;

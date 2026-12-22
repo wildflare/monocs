@@ -1,4 +1,4 @@
-// /etc/wpa_supplicant.conf（os/drivers/wifi_conf.c）
+// /etc/wpa_supplicant.conf（os/board/rpi3/wifi_conf.c）
 #pragma once
 
 #define WIFI_CONF_PATH  "/etc/wpa_supplicant.conf"

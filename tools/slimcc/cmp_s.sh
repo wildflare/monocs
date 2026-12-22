@@ -15,8 +15,8 @@ cd cc
 bad=0
 for f in tokenize.c parse.c codegen.c assembler.c preprocess.c type.c ../tools/test/linuxapi.c test/attribute.c \
          test/asm.c test/inline_asm.c test/atomic.c test/varargs.c test/struct.c test/float.c test/bitfield.c \
-         test-a64/bench/nbody.c ../os/kernel/smp.c ../os/kernel/exception.c ../os/libc/memstream.c ../os/net/tcp_api.c \
-         ../os/shell/shell.c ../os/fs/vfs.c; do
+         test-a64/bench/nbody.c ../os/kernel/smp.c ../os/arch/aarch64/exception.c ../os/libc/memstream.c ../os/net/tcp_api.c \
+         ../os/fs/vfs.c ../os/fs/vfs_file.c; do
     F="-Itest -I../os/api/include -I../os/net/port -I../third_party/lwip/src/include -I../third_party/fatfs/source -w"
     for d in "" -DSLIMCC_LIBRARY; do
         ./slimcc $F $d -S -o "$T/a.s" "$f" 2>/dev/null

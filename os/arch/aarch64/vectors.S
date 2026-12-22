@@ -23,7 +23,7 @@
 #define EXC_OVERFLOW    16      // スタックがあふれた（ガードページの近くで例外になった）
 
 // スタックのあふれ: OS とアプリは SP_EL1 で動き、例外も同じスタックに退避する。スタックがガードページ
-// （os/kernel/mmu.c）まで来て例外になると、退避でまた例外になって止まらないので、入口で SP を調べる。
+// （os/arch/aarch64/mmu.c）まで来て例外になると、退避でまた例外になって止まらないので、入口で SP を調べる。
 // SP が「ガードページの先頭（TPIDR_EL1。exception_init が設定する）から OVERFLOW_PAGES ページ」の中なら、
 // コアごとの非常用のスタック（exception_overflow_stacks）に切り替え、種類に EXC_OVERFLOW を足して
 // handle_exception に渡す（元のスタックには戻らない）。調べる間の作業用には、使っていない SP_EL0 と

@@ -1,4 +1,4 @@
-// シェルの 1 行の編集（os/shell/lineedit.c）
+// シェルの 1 行の編集（bin/sh/lineedit.c）
 #pragma once
 
 #include <stdbool.h>

@@ -9,7 +9,7 @@
 //       psk="パスフレーズ"
 //   }
 //
-// つなぐ手順そのものはカーネルの中（os/drivers/wifi_auto.c）で、ここは呼び続けるだけ。画面には何も出さない
+// つなぐ手順そのものはカーネルの中（os/board/rpi3/wifi_auto.c）で、ここは呼び続けるだけ。画面には何も出さない
 // （様子は wifi status）。手で wifi disconnect したら、wifi connect するまで自動ではつながない。
 // 止めるのは svc stop wifid（つながっている接続はそのまま）。
 #include <monocs.h>

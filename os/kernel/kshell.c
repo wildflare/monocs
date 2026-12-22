@@ -99,7 +99,7 @@ int kshell_run_argv(int argc, char **argv)
     return r < 0 ? 1 : r & 0xFF;
 }
 
-// ---- system()・popen（OS の関数の表の system。os/libc/posix.c の popen）----
+// ---- system()・popen（OS の関数の表の system。os/libc/popen.c の popen）----
 // POSIX の system(): /usr/bin/sh -c CMD を入れ子で動かして、終わるまで待つ。戻り値は Linux と同じ形（終了の値 << 8。
 // シェルがシグナルで終わったら、シグナルの番号。2026-12-18）。
 // 終わったら、カレントディレクトリと環境変数は元に戻る（カーネルが子のアプリの終わりに戻す。Linux で、子のプロセスの

@@ -30,7 +30,7 @@
 | `sh tools/libc/test_wctype.sh` | ワイド文字の分類・大文字小文字（`os/libc/wctype.c`）を、すべての文字で glibc と比べる |
 | `gcc -std=c23 -O2 -o /tmp/tm tools/picolibc/test_malloc.c && /tmp/tm` | malloc（入れ子のアプリのヒープを含む） |
 | `sh tools/test/fsck/test.sh` | `/usr/bin/fsck.fat`（`bin/fsck.fat.c`）を dosfstools と比べる。`-a` で直したイメージを dosfstools が問題なしと言うか、直せない壊れ方ではイメージが変わらないか |
-| `sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]` | 電源断の模擬: FatFs と `os/fs/diskio.c` をそのまま使い、すべての書き込みの切れ目で切ったイメージを fsck.fat と中身で調べる（`REPAIR=1` で `fsck.fat -a` の後も） |
+| `sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]` | 電源断の模擬: FatFs と `os/fs/diskio.c`・`writeback.c` をそのまま使い、すべての書き込みの切れ目で切ったイメージを fsck.fat と中身で調べる（`REPAIR=1` で `fsck.fat -a` の後も） |
 | `sh tools/slimcc/appcount.sh [SLIMCC...]` | slimcc の出すコードの命令の数を GCC -O2 と比べる（Pi 5。出力も確かめる。速さの本当の比べは実機の `appbench.sh`。docs/slimcc-codegen.md の 27） |
 
 Linux のプログラムとの互換（同じソースを Linux と Monocs で動かして、出力を比べる）:

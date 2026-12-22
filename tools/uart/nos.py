@@ -22,7 +22,7 @@
 # kernel・reboot は、起動の表示を UART から読んで表示し（つながっていれば）、USB で開き直す。
 # つなぐたびに Pi 5 の日時とタイムゾーンを送る（シェルの date。Monocs には時計がない）。
 # 送るコマンドは前に空白を付ける（シェルの履歴に残らない）。
-# ファイルは、Monocs の HTTP サーバー（http://192.168.7.2、os/net/httpd.c）に届けば HTTP の PUT で送り、
+# ファイルは、Monocs の HTTP サーバー（http://192.168.7.2、services/httpd.c）に届けば HTTP の PUT で送り、
 # HEAD で大きさを確かめる。届かなければ（または --serial）シェルの recv で送る。
 # オプション: --usb（USB だけを使う）、--uart（UART を使う）、--port（端末を指定する）、
 #             --serial（ファイルを HTTP ではなくコンソールで送る）、
@@ -37,7 +37,7 @@
 #   Monocs の /root/.ssh/authorized_keys に登録しておく。sshd は同時に 3 接続まで（対話の ssh を開いたままでも使える）。
 #   --stop-app（NOS_STOP_APP=1）: コンソールで動いているアプリ（top など）に待たされたら、sshd が止めてから動かす。
 #   --uart・--port を付けたときは、NOS_HOST があっても線を使う
-# 送る手順（os/shell/shell.c の cmd_recv）: 「recv PATH SIZE CRC32 BLOCK」→「recv: ready」→ BLOCK バイト
+# 送る手順（bin/sh/sh.c の cmd_recv）: 「recv PATH SIZE CRC32 BLOCK」→「recv: ready」→ BLOCK バイト
 # （UART は 4096、USB は 32768）ずつ送り、そのたびに「+」を待つ →「recv: ok」
 import argparse
 import codecs
@@ -149,7 +149,7 @@ def set_time(con):
 
 
 def run_cmd(con, line, timeout, echo=True):
-    # 前に空白を付けて送る（シェルの履歴に残らない。os/shell/lineedit.c。bash の ignorespace と同じ）
+    # 前に空白を付けて送る（シェルの履歴に残らない。bin/sh/lineedit.c。bash の ignorespace と同じ）
     con.write(b' ' + line.encode() + b'\r')
     # 入力の折り返し（送ったコマンドの行そのもの）を読み飛ばしてから、出力をプロンプトまで表示する
     con.read_until(line.encode() + b'\r\n', 10)

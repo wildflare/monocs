@@ -17,7 +17,7 @@ for f in "$@"; do
 done
 objs=$(for f in $nm_inputs; do case $f in *.o) echo "$f";; esac; done)
 libs=$(for f in $nm_inputs; do case $f in *.a) echo "$f";; esac; done)
-ld -nostdlib -T os/boot/linker.ld --no-warn-rwx-segments -o "$TMP/$NAME/gnu.elf" \
+ld -nostdlib -T os/board/rpi3/linker.ld --no-warn-rwx-segments -o "$TMP/$NAME/gnu.elf" \
     $objs --start-group $libs --end-group
 objcopy -O binary "$TMP/$NAME/gnu.elf" "$TMP/$NAME/gnu.img"
 cc/slimld -o "$TMP/$NAME/slimld.img" "$@"

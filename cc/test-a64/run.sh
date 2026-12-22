@@ -237,7 +237,7 @@ done
 for f in test-a64/asm/*.asm; do
     cp "$f" "$TMP/asm/hand_$(basename "$f" .asm).s"
 done
-for f in ../os/boot/boot.S ../os/kernel/vectors.S; do
+for f in ../os/arch/aarch64/boot.S ../os/arch/aarch64/vectors.S; do
     gcc -E -P -x assembler-with-cpp -o "$TMP/asm/os_$(basename "$f" .S).s" "$f"
 done
 if sh test-a64/asm_compare.sh "$TMP/asm" "$TMP"/asm/*.s >"$TMP/out" 2>&1; then

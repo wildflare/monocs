@@ -7,7 +7,7 @@
 ## 13.1 Built-in commands
 
 Commands that change the shell's own state (the "Shell" table) are built into `/usr/bin/sh`. Those that run programs or look into or change
-the kernel (the "Programs" and "Kernel and machine" tables) are kernel commands (`os/kernel/kcmd.c`; sh calls them through
+the kernel (the "Programs" and "Kernel and machine" tables) are kernel commands (`os/kernel/kcmd*.c`; sh calls them through
 `monocs_kcmd`, and they also work in the rescue shell `rescue>`). Both kinds appear in `help`, `which` and Tab completion.
 
 ### Shell

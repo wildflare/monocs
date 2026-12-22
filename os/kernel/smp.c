@@ -248,7 +248,7 @@ static int abort_result[SMP_MAX_CORES];
     cpu_irq_off();
     lock_release_all(core); // 同期例外のときは、ロックを持ったまま止まっていることがある
     sched_core_reset(core); // 交代で動かしていたスレッドを捨て、コアの TLS・スタックの基準に戻す
-    pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/kernel/pmu.c）
+    pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/arch/aarch64/pmu.c）
     cpu_barrier();
     cores[core].state = abort_result[core];
     cpu_wake_others();

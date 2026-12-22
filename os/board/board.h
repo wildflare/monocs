@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- メモリの配置（恒等マップ。os/kernel/mmu.c）----
+// ---- メモリの配置（恒等マップ。os/arch/aarch64/mmu.c）----
 #define BOARD_RAM_END       0x20000000UL    // RAM の終わり（512MB。ここまでを Normal でマップする）
 #define BOARD_DEVICE_START  0x3F000000UL    // 周辺機器（Device）
 #define BOARD_LOCAL_START   0x40000000UL    // ARM ローカル周辺（Device）

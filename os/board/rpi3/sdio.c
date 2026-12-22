@@ -3,9 +3,9 @@
 //       SD Host Controller Simplified Specification 3.00、BCM2835 ARM Peripherals 5 章（EMMC）
 //       ピン: Zero 2 W のデバイスツリー（GPIO34〜39 を ALT3、WL_ON は GPIO41）
 //
-// SD カードは SDHOST（os/drivers/sdhost.c）で使い、EMMC は GPIO34〜39 で Wi-Fi のチップにつなぐ。
+// SD カードは SDHOST（os/board/rpi3/sdhost.c）で使い、EMMC は GPIO34〜39 で Wi-Fi のチップにつなぐ。
 // レジスタの書き方（書いた後に SD クロック 2 周期待つ）とクロックの決め方は、前の SD カードの EMMC のドライバ
-// （os/drivers/sd_emmc.c。2026-12-15 に消した。git の履歴にある）と同じ。
+// （os/board/rpi3/sd.c。2026-12-15 に消した。git の履歴にある）と同じ。
 
 #include <string.h>
 #include "sdio.h"
@@ -450,7 +450,7 @@ bool sdio_card_irq_pending(void)
 }
 
 // チップが割り込みを上げていると、コントローラが印を立てているか（読むだけ。検出を入れ直さない）。受信の仕事を
-// サービスのコアでする間（os/drivers/wifi.c の offload）は、割り込みコントローラで EMMC を止めたまま、これを見て
+// サービスのコアでする間（os/board/rpi3/wifi.c の offload）は、割り込みコントローラで EMMC を止めたまま、これを見て
 // 気づく（2026-12-10）
 bool sdio_card_irq_raised(void)
 {

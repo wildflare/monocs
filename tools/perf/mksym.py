@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# カーネルの関数名の表（SD カードの /boot/kernel8.sym。シェルの perf record が使う。os/shell/perf.c）を作る
+# カーネルの関数名の表（SD カードの /boot/kernel8.sym。シェルの perf record が使う。os/arch/aarch64/perf.c）を作る
 #   mksym.py KERNEL8.IMG (--elf KERNEL.ELF | --map KERNEL.MAP) -o OUT.sym
 # 1 行目は「# monocs-kernel-sym 識別」。識別は動いているカーネルと同じ計算（os/kernel/ksym.c の ksym_kernel_id）:
 # .text・.rodata（0x80000〜__tdata_start）の FNV-1a（64 ビット）に 1 を OR したもの。

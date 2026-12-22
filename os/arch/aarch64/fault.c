@@ -1,4 +1,4 @@
-// アプリが止まった場所の記録（os/kernel/fault.h）
+// アプリが止まった場所の記録（os/arch/aarch64/fault.h）
 #include "fault.h"
 #include "exception.h"
 #include "../../kernel/memory.h"

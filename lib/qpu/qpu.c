@@ -1,5 +1,5 @@
 // GPU（VideoCore IV の QPU）で計算する（/usr/lib/qpu。monocs_qpu.h。2026-12-04）。
-// 電源と実行は OS の関数（monocs_qpu_open・close・execute。os/kernel/qpu.c）、ここはメモリとキャッシュとアセンブラ。
+// 電源と実行は OS の関数（monocs_qpu_open・close・execute。os/board/rpi3/qpu.c）、ここはメモリとキャッシュとアセンブラ。
 // メモリは ARM の RAM をそのまま GPU に見せる。GPU からの番地はキャッシュを通らない別名（物理アドレス | 0xC0000000。
 // raspberrypi/userland の hello_fft と同じ）で、ARM の側は渡す前に書き戻し、受け取る前に捨てる。
 #include <errno.h>

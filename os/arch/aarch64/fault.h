@@ -1,4 +1,4 @@
-// アプリが止まった場所の記録（例外・Ctrl-C。os/kernel/fault.c）。表示は、アプリが終わった後で os/slimcc/run.c が
+// アプリが止まった場所の記録（例外・Ctrl-C。os/arch/aarch64/fault.c）。表示は、アプリが終わった後で os/slimcc/run.c が
 // 関数名に直して出す（例外の中ではファイルを読めず、アプリの記号表もまだある）
 #pragma once
 

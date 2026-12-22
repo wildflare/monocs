@@ -98,6 +98,48 @@ done:
     return r;
 }
 
+static int usage(const char *name)
+{
+    fprintf(stderr, "usage: %s [-c] [-o OUT.o] [-I DIR] [-D NAME[=VAL]] [-U NAME] [-isystem DIR] "
+                    "[-nostdinc] [-ffunction-sections] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] [-std=STD] FILE.c\n", name);
+    return 1;
+}
+
+// 値だけの（引数のない）オプション。なければ false
+static bool set_flag(SlimccOptions *opt, const char *a)
+{
+    if (!strcmp(a, "-nostdinc"))
+        opt->nostdinc = true;
+    else if (!strcmp(a, "-ffunction-sections"))
+        opt->function_sections = true;
+    else if (!strcmp(a, "-fno-schedule-insns2") || !strcmp(a, "-fschedule-insns2"))
+        opt->no_schedule = a[2] == 'n';         // 命令の並べ替え（cc/sched.inc。既定でする）
+    else if (!strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops"))
+        opt->no_unroll = a[2] == 'n';           // ループの展開（cc/ir.inc。既定でする）
+    else if (!strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing"))
+        opt->no_strict_aliasing = a[2] == 'n';  // 型による別名の判定（cc/ir.inc。既定でする）
+    else if (!strncmp(a, "-std=", 5))
+        opt->std = a + 5;
+    else
+        return false;
+    return true;
+}
+
+// FILE.c → FILE.o（ディレクトリはそのまま）。呼んだ側が free する
+static char *object_name(const char *in)
+{
+    size_t n = strlen(in);
+    const char *dot = strrchr(in, '.');
+    if (dot && !strchr(dot, '/'))
+        n = (size_t)(dot - in);
+    char *out = malloc(n + 3);
+    if (out) {
+        memcpy(out, in, n);
+        strcpy(out + n, ".o");
+    }
+    return out;
+}
+
 int slimcc_cmd(int argc, char **argv)
 {
     bool compile_only = false;
@@ -106,46 +148,27 @@ int slimcc_cmd(int argc, char **argv)
     if (!compile_only)
         return cc_executable(argc, argv);
 
-    const char *incs[MAX_ARGS + 1];
-    const char *defs[MAX_ARGS + 1];
-    const char *undefs[MAX_ARGS + 1];
-    const char *sysincs[MAX_ARGS + 1];
-    int ninc = 0, ndef = 0, nundef = 0, nsysinc = 0;
-    bool nostdinc = false, func_sections = false, no_schedule = false, no_unroll = false, no_alias = false;
-    const char *out = nullptr, *in = nullptr, *std = nullptr;
-
+    // 値を並べるオプション（終わりは NULL）
+    struct { const char *name; const char *v[MAX_ARGS + 1]; int n; } lists[] = {
+        {.name = "-I"}, {.name = "-D"}, {.name = "-U"}, {.name = "-isystem"},
+    };
+    SlimccOptions opt = {.include_paths = lists[0].v, .defines = lists[1].v, .undefines = lists[2].v,
+                         .system_include_paths = lists[3].v};
+    const char *out = nullptr, *in = nullptr;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "-c"))
+        int k = 0;
+        while (k < 4 && strncmp(a, lists[k].name, strlen(lists[k].name)))
+            k++;
+        if (k < 4) {
+            if (lists[k].n == MAX_ARGS || !(lists[k].v[lists[k].n++] = value(argc, argv, &i, lists[k].name)))
+                return 1;
+        } else if (!strcmp(a, "-c") || set_flag(&opt, a)) {
             continue;
-        if (!strcmp(a, "-o")) {
+        } else if (!strcmp(a, "-o")) {
             if (++i >= argc)
-                goto usage;
+                return usage(argv[0]);
             out = argv[i];
-        } else if (!strncmp(a, "-I", 2)) {
-            if (ninc == MAX_ARGS || !(incs[ninc++] = value(argc, argv, &i, "-I")))
-                return 1;
-        } else if (!strncmp(a, "-D", 2)) {
-            if (ndef == MAX_ARGS || !(defs[ndef++] = value(argc, argv, &i, "-D")))
-                return 1;
-        } else if (!strncmp(a, "-U", 2)) {
-            if (nundef == MAX_ARGS || !(undefs[nundef++] = value(argc, argv, &i, "-U")))
-                return 1;
-        } else if (!strncmp(a, "-isystem", 8)) {
-            if (nsysinc == MAX_ARGS || !(sysincs[nsysinc++] = value(argc, argv, &i, "-isystem")))
-                return 1;
-        } else if (!strcmp(a, "-nostdinc")) {
-            nostdinc = true;
-        } else if (!strcmp(a, "-ffunction-sections")) {
-            func_sections = true;
-        } else if (!strcmp(a, "-fno-schedule-insns2") || !strcmp(a, "-fschedule-insns2")) {
-            no_schedule = a[2] == 'n';  // 命令の並べ替え（cc/sched.inc。既定でする）
-        } else if (!strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops")) {
-            no_unroll = a[2] == 'n';    // ループの展開（cc/ir.inc。既定でする）
-        } else if (!strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing")) {
-            no_alias = a[2] == 'n';     // 型による別名の判定（cc/ir.inc。既定でする）
-        } else if (!strncmp(a, "-std=", 5)) {
-            std = a + 5;
         } else if (a[0] == '-') {
             fprintf(stderr, "%s: unknown option: %s\n", argv[0], a);
             return 1;
@@ -157,39 +180,13 @@ int slimcc_cmd(int argc, char **argv)
         }
     }
     if (!in)
-        goto usage;
-    incs[ninc] = nullptr;
-    defs[ndef] = nullptr;
-    undefs[nundef] = nullptr;
-    sysincs[nsysinc] = nullptr;
-
-    char *tmp = nullptr;
-    if (!out) {
-        // FILE.c → FILE.o（ディレクトリはそのまま）
-        size_t n = strlen(in);
-        const char *dot = strrchr(in, '.');
-        if (dot && !strchr(dot, '/'))
-            n = dot - in;
-        tmp = malloc(n + 3);
-        if (!tmp)
-            return 1;
-        memcpy(tmp, in, n);
-        strcpy(tmp + n, ".o");
-        out = tmp;
-    }
-
-    SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std, .undefines = undefs,
-                         .system_include_paths = sysincs, .nostdinc = nostdinc,
-                         .function_sections = func_sections, .no_schedule = no_schedule,
-                         .no_unroll = no_unroll, .no_strict_aliasing = no_alias};
-    int r = slimcc_compile_file(in, out, &opt);
-    free(tmp);
+        return usage(argv[0]);
+    char *made = out ? nullptr : object_name(in);
+    if (!out && !made)
+        return 1;
+    int r = slimcc_compile_file(in, out ? out : made, &opt);
+    free(made);
     return r;
-
-usage:
-    fprintf(stderr, "usage: %s [-c] [-o OUT.o] [-I DIR] [-D NAME[=VAL]] [-U NAME] [-isystem DIR] "
-                    "[-nostdinc] [-ffunction-sections] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] [-std=STD] FILE.c\n", argv[0]);
-    return 1;
 }
 
 int slimld_cmd(int argc, char **argv)

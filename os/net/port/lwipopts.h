@@ -27,7 +27,7 @@
 #define ARP_QUEUEING            1
 #define LWIP_IPV4               1
 // IPv6（2026-12-22）: アドレスはルーターの知らせ（RA）から自動で（SLAAC）。DNS のサーバーは DHCP（IPv4）、
-// ルーターの知らせ（RDNSS）、DHCPv6（情報だけ。RFC 8415 の stateless）から（os/net/net.c の dns_merge）。待ち受けは IPv4 と IPv6 の両方（os/net/tcp_api.c）
+// ルーターの知らせ（RDNSS）、DHCPv6（情報だけ。RFC 8415 の stateless）から（os/net/net_dns.c の dns_merge）。待ち受けは IPv4 と IPv6 の両方（os/net/tcp_api.c）
 #define LWIP_IPV6               1
 #define LWIP_IPV6_NUM_ADDRESSES 4       // リンクローカル 1 つと、知らされた頭（プレフィックス）3 つ
 #define MEMP_NUM_MLD6_GROUP     16      // 口ごとに、近隣探索（solicited-node）と mDNS
@@ -37,7 +37,7 @@
 #define LWIP_IPV6_DHCP6         1       // stateless（アドレスは SLAAC で作り、DNS のサーバーだけを聞く）
 #define LWIP_ND6_NUM_NEIGHBORS  16
 #define LWIP_ND6_NUM_DESTINATIONS 16
-// 届いた IPv6 のパケットの入口（os/net/net.c の net_ip6_filter）: LAN の外から新しくつなぎに来たものを捨てる
+// 届いた IPv6 のパケットの入口（os/net/net_ip6.c の net_ip6_filter）: LAN の外から新しくつなぎに来たものを捨てる
 struct pbuf;
 struct netif;
 int net_ip6_filter(struct pbuf *p, struct netif *inp);
@@ -54,7 +54,7 @@ int net_ip6_filter(struct pbuf *p, struct netif *inp);
 #define DNS_MAX_SERVERS         4       // IPv4 と IPv6 で 2 つずつ（os/net/net.c）
 #define DNS_TABLE_SIZE          8       // A と AAAA を同時に引くので、既定の 4 の倍
 #define LWIP_IGMP               1       // mDNS の 224.0.0.251 に入る（2026-12-18）
-#define LWIP_MDNS_RESPONDER     1       // monocs.local（os/net/net.c の net_mdns_start。lwIP の apps/mdns）
+#define LWIP_MDNS_RESPONDER     1       // monocs.local（os/net/net_mdns.c の net_mdns_start。lwIP の apps/mdns）
 #define LWIP_NUM_NETIF_CLIENT_DATA 1    // mDNS が口ごとの状態を持つ
 #define LWIP_NETIF_EXT_STATUS_CALLBACK 1    // アドレスが変わったら mDNS が知らせ直す
 #define MDNS_MAX_SERVICES       2       // _ssh._tcp と _http._tcp
@@ -67,7 +67,7 @@ int net_ip6_filter(struct pbuf *p, struct netif *inp);
 #define LWIP_SINGLE_NETIF       0       // USB イーサネットと内蔵 Wi-Fi
 #define SO_REUSE                1       // 待ち受けを SOF_REUSEADDR にする（TIME_WAIT の接続があっても同じポートで）
 // ループバック（2026-12-11）: 口 lo（127.0.0.1/8）と、自分のアドレス（192.168.7.2・Wi-Fi）あてを自分の中で折り返す。
-// 折り返すパケットは待ち行列に入り、os/net/net.c の net_unlock がいちばん外のロックを外す前に渡す（netif_poll）。
+// 折り返すパケットは待ち行列に入り、os/net/net_lock.c の net_unlock がいちばん外のロックを外す前に渡す（netif_poll）。
 // LWIP_HAVE_LOOPIF は LWIP_NETIF_LOOPBACK && !LWIP_SINGLE_NETIF で 1 になる
 #define LWIP_NETIF_LOOPBACK     1
 

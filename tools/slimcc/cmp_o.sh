@@ -10,7 +10,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 bad=0; n=0
 for f in *.c test/*.c ../tools/test/linuxapi.c test-a64/bench/*.c ../os/kernel/*.c ../os/libc/*.c ../os/net/*.c \
-         ../os/shell/*.c ../os/fs/vfs.c ../os/drivers/usb.c ../os/drivers/wifi.c; do
+         ../os/fs/*.c ../os/board/rpi3/usb*.c ../os/board/rpi3/wifi*.c; do
     F="-Itest -I../os/api/include -I../os/net/port -I../third_party/lwip/src/include -I../third_party/fatfs/source -I. -w"
     if ! ./slimcc $F -c -o "$T/d.o" "$f" 2>/dev/null; then
         ./slimcc $F -fno-slimcc-direct -c -o "$T/t.o" "$f" 2>/dev/null && { echo "DIRECT FAIL $f"; bad=1; }

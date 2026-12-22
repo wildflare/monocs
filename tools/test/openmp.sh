@@ -1,7 +1,7 @@
 #!/bin/sh
 # OpenMP（cc/omp.inc・os/libc/omp.c）を、GCC の -fopenmp（libgomp）と比べる。
 #   sh tools/test/openmp.sh [KERNEL]   （既定は標準の slimcc 版 build/kslim/kernel8.img。GCC 版は build/kernel8.img。先に make sdimage）
-# 1. Linux: slimcc -fopenmp でコンパイルし、os/libc/omp.c（MONOCS_OMP_LINUX）とつないだものが、GCC と同じ出力
+# 1. Linux: slimcc -fopenmp でコンパイルし、os/libc/omp.c・omp_target.c（MONOCS_OMP_LINUX）とつないだものが、GCC と同じ出力
 #    （スレッドの数 1・2・3・既定）
 # 2. Monocs（QEMU）: cc -o omptest -fopenmp omptest.c && ./omptest の出力が GCC と同じ（2 回）。target.c（GPU のない QEMU では CPU）も
 set -e
@@ -12,9 +12,11 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 gcc -O1 -fopenmp -o "$T/gcc" "$D/omptest.c"
 "$T/gcc" > "$T/gcc.txt"
-gcc -std=gnu2x -O1 -c -DMONOCS_OMP_LINUX -pthread -o "$T/rt.o" "$R/os/libc/omp.c"
+for f in omp omp_target; do
+    gcc -std=gnu2x -O1 -c -DMONOCS_OMP_LINUX -pthread -o "$T/$f.o" "$R/os/libc/$f.c"
+done
 "$R/cc/slimcc" -fopenmp -I "$R/os/api/include" -c -o "$T/slim.o" "$D/omptest.c"
-gcc -o "$T/slim" "$T/slim.o" "$T/rt.o" -pthread
+gcc -o "$T/slim" "$T/slim.o" "$T/omp.o" "$T/omp_target.o" -pthread
 fail=0
 for n in 1 2 3 ""; do
     if [ -n "$n" ]; then export OMP_NUM_THREADS=$n; else unset OMP_NUM_THREADS; fi
@@ -27,7 +29,7 @@ done
 gcc -O1 -fopenmp -o "$T/tgcc" "$D/target.c" -lm
 "$T/tgcc" > "$T/target_gcc.txt"
 "$R/cc/slimcc" -fopenmp -I "$R/os/api/include" -c -o "$T/tslim.o" "$D/target.c"
-gcc -o "$T/tslim" "$T/tslim.o" "$T/rt.o" -pthread -lm
+gcc -o "$T/tslim" "$T/tslim.o" "$T/omp.o" "$T/omp_target.o" -pthread -lm
 "$T/tslim" > "$T/t.txt"
 if diff "$T/target_gcc.txt" "$T/t.txt" > "$T/d"; then echo "ok: Linux slimcc target = GCC"
 else echo "DIFF: Linux target (< GCC, > slimcc)"; cat "$T/d"; fail=1; fi

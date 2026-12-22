@@ -1,4 +1,4 @@
-// CPU の性能カウンタ（PMU）で、キャッシュのミスなどを数える（シェルの perf。os/kernel/pmu.c）
+// CPU の性能カウンタ（PMU）で、キャッシュのミスなどを数える（シェルの perf。os/arch/aarch64/pmu.c）
 #pragma once
 
 #include <stdbool.h>

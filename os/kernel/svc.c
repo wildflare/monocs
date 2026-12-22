@@ -9,7 +9,7 @@
 //
 // コア 3 は、サービスが 1 つでもある間はサービス用に取っておく（smp_reserve。アプリには 3 コアに見え、
 // アプリが終わっても止めない）。コア 3 では、すべてのサービスの service_poll を順に呼び続ける（協調型）。
-// どのサービスも仕事をしなかったら wfe で眠る（コア 0 の割り込みのたびに sev で起こす。os/drivers/irq.c）。
+// どのサービスも仕事をしなかったら wfe で眠る（コア 0 の割り込みのたびに sev で起こす。os/board/rpi3/irq.c）。
 // サービスが開いたファイルと TCP の接続は持ち主（svc_owner）を付け、アプリが終わっても閉じない。
 // サービスの _Thread_local の変数（2026-12-18）: サービスはみなコア 3 の 1 本のスレッドで動くので、コア 3 の TLS の
 // カーネルの分の後ろに、サービスごとに重ならない場所を取る（svc_tls_base。つなぐときに位置が決まる）。初期値は
@@ -144,7 +144,7 @@ void svc_guard_exclude(uint64_t ticks)
         guard_since += ticks;
 }
 
-// コア 0 のタイマー割り込み（10ms ごと。os/drivers/timer.c）: 時間を過ぎたサービスの関数があれば、コア 3 に
+// コア 0 のタイマー割り込み（10ms ごと。os/board/rpi3/timer.c）: 時間を過ぎたサービスの関数があれば、コア 3 に
 // 知らせる。ロックを持っていて後回しになったときのため、戻るまで毎回知らせる
 void svc_tick(void)
 {
@@ -189,7 +189,7 @@ static int call_guarded(int i, int kind)
 }
 
 // サービスのコアで動き続ける
-// サービスのコアは、タイマーのイベントストリーム（os/drivers/timer.c の cpu_event_stream）で、仕事がなくて眠っている
+// サービスのコアは、タイマーのイベントストリーム（os/board/rpi3/timer.c の cpu_event_stream）で、仕事がなくて眠っている
 // 間も約 0.85ms ごとに起き、サービスに相手からのデータを見させる。これがないと、次の合図（コア 0 の 10ms ごとの
 // タイマー）まで返事が遅れ、ssh の 1 行の往復が 66 → 81ms になった
 
@@ -198,7 +198,7 @@ static void runner(void *arg)
     (void)arg;
     malloc_kernel_begin();  // サービスの確保は、アプリの実行中でもカーネル用のヒープから（os/libc/malloc.c）
     cpu_event_stream(true);
-    wifi_set_offload(true); // Wi-Fi の受信の仕事もこのコアで（os/drivers/wifi.c。2026-12-03）
+    wifi_set_offload(true); // Wi-Fi の受信の仕事もこのコアで（os/board/rpi3/wifi.c。2026-12-03）
     for (;;) {
         if (cmd != CMD_NONE) {
             cpu_barrier();

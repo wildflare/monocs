@@ -159,7 +159,7 @@ static bool valid(int h, int state)
 
 static int listen_on(const ip_addr_t *addr, int port);
 
-// どの口からも、IPv4 と IPv6 の両方で（IPv6 は 2026-12-22 から。LAN の外からの IPv6 は os/net/net.c の net_ip6_filter
+// どの口からも、IPv4 と IPv6 の両方で（IPv6 は 2026-12-22 から。LAN の外からの IPv6 は os/net/net_ip6.c の net_ip6_filter
 // が入口で捨てる）
 int tcp_api_listen(int port)
 {

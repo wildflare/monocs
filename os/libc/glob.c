@@ -291,46 +291,76 @@ int glob(const char *restrict pattern, int flags, int (*errfunc)(const char *, i
     return glob_one(pattern, flags, errfunc, g);
 }
 
+// 先頭の ~ と ~/...（GLOB_TILDE）を HOME に。変えたら buf に書く。GLOB_NOMATCH にするときは NULL
+static const char *expand_tilde(const char *pattern, int flags, char *buf, size_t size)
+{
+    if (!(flags & (GLOB_TILDE | GLOB_TILDE_CHECK)) || pattern[0] != '~')
+        return pattern;
+    const char *home = pattern[1] == '/' || !pattern[1] ? getenv("HOME") : nullptr;     // ~名前: ユーザーの一覧はない
+    if (!home)
+        return flags & GLOB_TILDE_CHECK ? nullptr : pattern;
+    snprintf(buf, size, "%s%s", home, pattern + 1);
+    return buf;
+}
+
+// \/ はただの /（glibc と同じ）。変えたら buf に書く（pat が buf でもよい: 詰めるだけ）
+static const char *unescape_slash(const char *pat, char *buf, size_t size)
+{
+    if (!strstr(pat, "\\/"))
+        return pat;
+    size_t k = 0;
+    for (const char *p = pat; *p && k + 2 < size; p++) {
+        if (p[0] == '\\' && p[1] == '/')
+            continue;
+        if (p[0] == '\\' && p[1])       // ほかの \x はそのまま（fnmatch が読む）
+            buf[k++] = *p++;
+        buf[k++] = *p;
+    }
+    buf[k] = '\0';
+    return buf;
+}
+
+static void free_list(List *l)
+{
+    for (size_t i = 0; i < l->n; i++)
+        free(l->v[i]);
+    free(l->v);
+}
+
+// 結果を gl_pathv に: 先頭に gl_offs 個の NULL（GLOB_DOOFFS）、前の結果（GLOB_APPEND）、今回のもの、NULL
+static bool store_result(glob_t *g, int flags, List *out)
+{
+    size_t offs = (flags & GLOB_DOOFFS) ? g->gl_offs : 0;
+    size_t old = (flags & GLOB_APPEND) && g->gl_pathv ? g->gl_pathc : 0;
+    char **v = realloc((flags & GLOB_APPEND) ? g->gl_pathv : nullptr, sizeof(char *) * (offs + old + out->n + 1));
+    if (!v)
+        return false;
+    if (!old)
+        for (size_t i = 0; i < offs; i++)
+            v[i] = nullptr;
+    memcpy(v + offs + old, out->v, sizeof(char *) * out->n);
+    v[offs + old + out->n] = nullptr;
+    free(out->v);
+    g->gl_pathv = v;
+    g->gl_pathc = old + out->n;
+    return true;
+}
+
+// GLOB_MAGCHAR・GLOB_NOMAGIC の「特別な文字」は、* ? [ と（GLOB_NOESCAPE がなければ）\（glibc と同じ）
+static bool special(const char *s, bool noescape)
+{
+    return has_magic(s, strlen(s), noescape) || (!noescape && strchr(s, '\\'));
+}
+
 static int glob_one(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *g)
 {
-    // ~ と ~/...（GLOB_TILDE）
     char pat_buf[4096];
-    const char *pat = pattern;
-    if ((flags & (GLOB_TILDE | GLOB_TILDE_CHECK)) && pattern[0] == '~') {
-        if (pattern[1] == '/' || !pattern[1]) {
-            const char *home = getenv("HOME");
-            if (home) {
-                snprintf(pat_buf, sizeof pat_buf, "%s%s", home, pattern + 1);
-                pat = pat_buf;
-            } else if (flags & GLOB_TILDE_CHECK) {
-                return GLOB_NOMATCH;
-            }
-        } else if (flags & GLOB_TILDE_CHECK) {
-            return GLOB_NOMATCH;    // ~名前: Monocs にユーザーの一覧はない
-        }
-    }
-    // \/ はただの /（glibc と同じ）
     bool noescape = flags & GLOB_NOESCAPE;
-    if (!noescape && strstr(pat, "\\/")) {
-        char tmp[4096];
-        size_t k = 0;
-        for (const char *p = pat; *p && k + 1 < sizeof tmp; p++) {
-            if (p[0] == '\\' && p[1] == '/')
-                continue;
-            if (p[0] == '\\' && p[1]) {   // ほかの \x はそのまま（fnmatch が読む）
-                tmp[k++] = *p++;
-            }
-            tmp[k++] = *p;
-        }
-        tmp[k] = '\0';
-        memcpy(pat_buf, tmp, k + 1);
-        pat = pat_buf;
-    }
-    // GLOB_MAGCHAR・GLOB_NOMAGIC の「特別な文字」は、* ? [ と（GLOB_NOESCAPE がなければ）\（glibc と同じ）
-    bool magic = has_magic(pat, strlen(pat), noescape) || (!noescape && strchr(pat, '\\'));
-    const char *lastpart = strrchr(pat, '/');
-    lastpart = lastpart ? lastpart + 1 : pat;
-    bool magchar = has_magic(lastpart, strlen(lastpart), noescape) || (!noescape && strchr(lastpart, '\\'));
+    const char *pat = expand_tilde(pattern, flags, pat_buf, sizeof pat_buf);
+    if (!pat)
+        return GLOB_NOMATCH;
+    if (!noescape)
+        pat = unescape_slash(pat, pat_buf, sizeof pat_buf);
 
     List out = {0};
     Ctx c = {flags, errfunc, &out, false, false};
@@ -340,14 +370,12 @@ static int glob_one(const char *pattern, int flags, int (*errfunc)(const char *,
     path[root] = '\0';
     expand(&c, path, sizeof path, pat + root);
     if (c.nomem || c.aborted) {
-        for (size_t i = 0; i < out.n; i++)
-            free(out.v[i]);
-        free(out.v);
+        free_list(&out);
         g->gl_flags = flags;
         return c.nomem ? GLOB_NOSPACE : GLOB_ABORTED;
     }
     if (out.n == 0) {
-        if (!(flags & GLOB_NOCHECK) && !((flags & GLOB_NOMAGIC) && !magic)) {
+        if (!(flags & GLOB_NOCHECK) && !((flags & GLOB_NOMAGIC) && !special(pat, noescape))) {
             free(out.v);
             g->gl_flags = flags;
             return GLOB_NOMATCH;
@@ -359,26 +387,12 @@ static int glob_one(const char *pattern, int flags, int (*errfunc)(const char *,
     } else if (!(flags & GLOB_NOSORT)) {
         qsort(out.v, out.n, sizeof(char *), cmp_str);
     }
-
-    // gl_pathv: 先頭に gl_offs 個の NULL（GLOB_DOOFFS）、前の結果（GLOB_APPEND）、今回のもの、NULL
-    size_t offs = (flags & GLOB_DOOFFS) ? g->gl_offs : 0;
-    size_t old = (flags & GLOB_APPEND) && g->gl_pathv ? g->gl_pathc : 0;
-    char **v = realloc((flags & GLOB_APPEND) ? g->gl_pathv : nullptr, sizeof(char *) * (offs + old + out.n + 1));
-    if (!v) {
-        for (size_t i = 0; i < out.n; i++)
-            free(out.v[i]);
-        free(out.v);
+    if (!store_result(g, flags, &out)) {
+        free_list(&out);
         return GLOB_NOSPACE;
     }
-    if (!old)
-        for (size_t i = 0; i < offs; i++)
-            v[i] = nullptr;
-    memcpy(v + offs + old, out.v, sizeof(char *) * out.n);
-    v[offs + old + out.n] = nullptr;
-    free(out.v);
-    g->gl_pathv = v;
-    g->gl_pathc = old + out.n;
-    g->gl_flags = flags | (magchar ? GLOB_MAGCHAR : 0);
+    const char *slash = strrchr(pat, '/');
+    g->gl_flags = flags | (special(slash ? slash + 1 : pat, noescape) ? GLOB_MAGCHAR : 0);
     return 0;
 }
 

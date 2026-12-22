@@ -851,7 +851,7 @@ static void layout(void) {
   dot += 3 * STACK_SIZE;
   end_out(o);
 
-  // コアごとの TLS の領域（os/kernel/tls.c）
+  // コアごとの TLS の領域（os/arch/aarch64/tls.c）
   o = new_out(".tls_space", SHT_NOBITS);
   begin_out(o, 4096, none);
   define_abs("__tls_space", dot);

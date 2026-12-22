@@ -98,6 +98,26 @@ static const char *tp_skip(const char *p, bool else_too)
     return p;
 }
 
+// 2 つの値の計算（0 で割ると 0。ncurses と同じ）
+static long tp_binary(char op, long a, long b)
+{
+    switch (op) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    case '/': return b ? a / b : 0;
+    case 'm': return b ? a % b : 0;
+    case '&': return a & b;
+    case '|': return a | b;
+    case '^': return a ^ b;
+    case '=': return a == b;
+    case '<': return a < b;
+    case '>': return a > b;
+    case 'A': return a && b;
+    default:  return a || b;    // 'O'
+    }
+}
+
 static char *tparm_v(const char *str, const long *params)
 {
     static char out[TP_OUT];
@@ -173,19 +193,12 @@ static char *tparm_v(const char *str, const long *params)
             break;
         }
         case 'l': { const char *t = (const char *)tp_pop(&s); tp_push(&s, t ? (long)strlen(t) : 0); break; }
-        case '+': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a + b); break; }
-        case '-': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a - b); break; }
-        case '*': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a * b); break; }
-        case '/': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, b ? a / b : 0); break; }
-        case 'm': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, b ? a % b : 0); break; }
-        case '&': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a & b); break; }
-        case '|': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a | b); break; }
-        case '^': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a ^ b); break; }
-        case '=': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a == b); break; }
-        case '<': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a < b); break; }
-        case '>': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a > b); break; }
-        case 'A': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a && b); break; }
-        case 'O': { long b = tp_pop(&s), a = tp_pop(&s); tp_push(&s, a || b); break; }
+        case '+': case '-': case '*': case '/': case 'm': case '&': case '|': case '^':
+        case '=': case '<': case '>': case 'A': case 'O': {
+            long b = tp_pop(&s), a = tp_pop(&s);
+            tp_push(&s, tp_binary(c, a, b));
+            break;
+        }
         case '!': tp_push(&s, !tp_pop(&s)); break;
         case '~': tp_push(&s, ~tp_pop(&s)); break;
         case 'i': par[0]++; par[1]++; break;

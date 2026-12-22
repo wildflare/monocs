@@ -58,7 +58,7 @@ static uint64_t get_compiler_id(void)
 
 // ---- 読んだファイルのハッシュ（どのコアからも使う） ----
 // 2026-11-20 から、アプリの実行をまたいで覚え、VFS がそのパスのファイルを書き換える・消す・名前を変えるときに忘れる
-// （cache_file_changed。os/fs/vfs.c の fc_invalidate から）。前は cache_begin〜cache_end の間だけ覚え、vim を起動する
+// （cache_file_changed。os/fs/fcache.c の fc_invalidate から）。前は cache_begin〜cache_end の間だけ覚え、vim を起動する
 // たびに 134 個のソースとヘッダー（約 13MB）を読み直してハッシュしていた（起動 2.1 秒の大部分）。ファイルの書き換えは
 // すべて VFS を通る（SD カードを PC で書き換えたら再起動する。ファイルのキャッシュと同じ前提）。パスの大文字・小文字は
 // 区別しない（FAT と同じ）

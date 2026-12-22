@@ -1,4 +1,4 @@
-// SDIO（内蔵 Wi-Fi のチップとつなぐ。EMMC コントローラ、GPIO34〜39。os/drivers/sdio.c）
+// SDIO（内蔵 Wi-Fi のチップとつなぐ。EMMC コントローラ、GPIO34〜39。os/board/rpi3/sdio.c）
 #pragma once
 
 #include <stdint.h>

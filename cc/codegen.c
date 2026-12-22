@@ -4766,11 +4766,11 @@ static void reg_select(Obj *fn) {
   }
 }
 
-// run -g の変数の表（.slimcc_vars。os/slimcc/run.c が落ちたときと、run -d のデバッガー（os/slimcc/debug.c）が
+// run -g の変数の表（.slimcc_vars。os/slimcc/run.c が落ちたときと、run -d のデバッガー（os/arch/aarch64/debug.c）が
 // 読む。2026-12-03、型の形は 2026-12-04）。表ごとに:
 //   .quad 関数（0 なら大域変数の表）, .quad 数, .quad 構造体の表の文字列
 //   変数ごとに .quad 名前, .quad 型の文字列, .quad 番地（局所変数は x29 からの位置、大域変数は記号）, .long 大きさ, .long 種類
-// 型の文字列は「表示用の名前|型の形」。型の形（os/slimcc/debug.c が読む）:
+// 型の文字列は「表示用の名前|型の形」。型の形（os/arch/aarch64/debug.c が読む）:
 //   v void, b _Bool, c・C char（符号あり・なし）, iN・uN 整数（N バイト）, f float, d double, L long double,
 //   pT T へのポインタ, F 関数, aN:T 長さ N の配列, sK 構造体の表の K 番目, xN わからない N バイト
 // 構造体の表は「;」で区切った項目で、K 番目は SN{メンバー,…}（共用体も同じ）。メンバーは 名前@位置:型 か、

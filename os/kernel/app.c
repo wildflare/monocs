@@ -143,7 +143,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
         depth++;
         cur = &c;
         // 入れ子のとき、system() は中断を後回しにしている（シェルの解析・コンパイルの途中で外側のアプリが
-        // 止まらないように。os/shell/shell.c の shell_system）。子のアプリの間だけ受け付ける
+        // 止まらないように。bin/sh/sh.c の shell_system）。子のアプリの間だけ受け付ける
         if (c.outer)
             abort_defer_end();
         int s = entry(argc, argv);
@@ -255,7 +255,7 @@ bool app_interrupt_pending(void)
     return cur && interrupt_pending;
 }
 
-// ---- timeout（os/shell/shell.c の timeout コマンド）----
+// ---- timeout（bin/sh/sh.c の timeout コマンド）----
 // 期限ごとに、その timeout が始めるアプリの深さ（level）を覚える。期限を過ぎて、その深さかそれより内側の
 // アプリが動いていれば止める。いちばん内側から 1 つずつ止まり（Ctrl-C と同じ）、外側のアプリが system() から
 // 戻って動き続けていれば、次のタイマー割り込みでまた止める。level より外のアプリ（timeout を呼んだもの）は止めない

@@ -6,7 +6,7 @@
 int slimcc_cmd(int argc, char **argv);
 
 // slimld [-v] [-Map FILE] -o kernel8.img FILE.o... LIB.a...
-// Monocs のカーネル（os/boot/linker.ld と同じ配置）を作る。成功なら 0
+// Monocs のカーネル（os/board/rpi3/linker.ld と同じ配置）を作る。成功なら 0
 int slimld_cmd(int argc, char **argv);
 // アプリから（monocs_cc・monocs_ld）。カーネル用のヒープで動かす
 int slimcc_cmd_app(int argc, char **argv);

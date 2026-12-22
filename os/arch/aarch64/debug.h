@@ -1,4 +1,4 @@
-// run -d: アプリの中で止めて調べるデバッガー（os/slimcc/debug.c。2026-12-04）
+// run -d: アプリの中で止めて調べるデバッガー（os/arch/aarch64/debug.c。2026-12-04）
 #pragma once
 
 #include <stdbool.h>

@@ -27,7 +27,7 @@ const char *net_hostname(void);
 // 状態の表示（シェルの net）
 void net_status(void);
 
-// 内蔵 Wi-Fi の口（os/drivers/wifi.c がつながったら）。アドレスは DHCP
+// 内蔵 Wi-Fi の口（os/board/rpi3/wifi.c がつながったら）。アドレスは DHCP
 void net_wifi_attach(const uint8_t mac[6]);
 void net_wifi_link(bool up);
 void net_wifi_ipv4(bool on);
@@ -48,7 +48,7 @@ bool net_addr_to_ip(const net_addr *a, struct ip_addr *ip);
 void net_addr_from_ip(net_addr *a, const struct ip_addr *ip);
 // IPv6 のあて先に送る道があるか（なければ、待たせずに ENETUNREACH にする）。IPv4 はいつも真。net_lock の中で
 bool net_reachable(const struct ip_addr *ip);
-// IPv6 の UDP を送った相手を覚える（返事だけを通すため。os/net/net.c の net_ip6_filter）。net_lock の中で
+// IPv6 の UDP を送った相手を覚える（返事だけを通すため。os/net/net_ip6.c の net_ip6_filter）。net_lock の中で
 void net_note_udp6(const struct ip_addr *ip, uint16_t port);
 // 使っている DNS のサーバー（先に聞く順）。数を返す
 int net_dns_servers(net_addr *out, int max);

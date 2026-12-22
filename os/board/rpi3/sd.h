@@ -1,4 +1,4 @@
-// SD カード（SDHOST コントローラ。ポーリング、PIO。os/drivers/sdhost.c）。2026-12-15 に、SDHOST が使えないときの
+// SD カード（SDHOST コントローラ。ポーリング、PIO。os/board/rpi3/sdhost.c）。2026-12-15 に、SDHOST が使えないときの
 // 予備の EMMC のドライバ（sd_emmc.c）と、その上で SDHOST を試す sdtest（sd_test.c）を消した（docs/simplify.md の B2。
 // git の履歴にある。SDHOST のドライバを直すときは、それを戻して確かめる）
 #pragma once

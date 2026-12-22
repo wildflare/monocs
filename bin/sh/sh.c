@@ -402,7 +402,7 @@ static void load_apps(void)
     for_each_path(add_apps_in, nullptr);
 }
 
-// 補完に使うコマンドの名前（os/shell/lineedit.c）: 組み込みのコマンド、続けて PATH のアプリ
+// 補完に使うコマンドの名前（bin/sh/lineedit.c）: 組み込みのコマンド、続けて PATH のアプリ
 #define NSHELL_CMDS ((int)(sizeof(commands) / sizeof(commands[0])))
 
 // 組み込みのコマンドの通し番号: シェルのもの、続けてカーネルのもの（monocs_kcmd_list。os/kernel/kcmd.c）

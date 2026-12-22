@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// 切り替えのときに残すもの（os/kernel/sched_switch.S と並びを合わせる）
+// 切り替えのときに残すもの（os/arch/aarch64/sched_switch.S と並びを合わせる）
 struct sched_ctx {
     uint64_t x19_x30[12];   // x19〜x28、x29、x30
     uint64_t sp;

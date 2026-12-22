@@ -30,7 +30,7 @@ This chapter is for when you have forgotten how things are built or want to chan
    - The kernel marks sh as "the shell" and treats the programs it runs as top-level applications (app_user_running in
      `os/kernel/app.c`). Ctrl-C does not stop sh (sh looks at the count and stops loops such as while).
    - sh reaches the kernel through `monocs_shell.h` (not part of the promised API): kernel commands (`monocs_kcmd`: run, cc, svc, mem, reboot
-     and so on; `os/kernel/kcmd.c`), running programs (`monocs_run`), and waiting for input (`monocs_shell_wait_input`: while waiting it advances ssh
+     and so on; `os/kernel/kcmd*.c`), running programs (`monocs_run`), and waiting for input (`monocs_shell_wait_input`: while waiting it advances ssh
      exec lines, logging, the clock, SD card write-back and the service watchdog), among others. Redirections and pipes use `dup2`, as on Linux.
    - `system()`, `popen` and ssh exec run `/usr/bin/sh -c LINE`.
 
@@ -126,9 +126,9 @@ and that the mechanism is very simple. The price is that there is no wall betwee
 
 ```
 application (open, read, fopen …)
-  → VFS (os/fs/vfs.c)        the fd table, the file cache, remembered missing paths, /dev/null, dispatch to sockets and pipes
+  → VFS (os/fs/vfs*.c, fcache.c)  the fd table, the file cache, remembered missing paths, /dev/null, dispatch to sockets and pipes
   → FatFs (third_party)      FAT32
-  → diskio (os/fs/diskio.c)  write collection (write-back), read-ahead, a sector cache
+  → diskio (os/fs/diskio.c, writeback.c)  write collection (write-back), read-ahead, a sector cache
   → sdhost.c                 the SD card driver (SDHOST, 50 MHz, PIO; os/board/rpi3)
 ```
 
@@ -138,14 +138,14 @@ application (open, read, fopen …)
 ## 12.10 Network
 
 - lwIP (`third_party/lwip`) is called only from inside one lock (`net_lock`, taken with interrupts disabled) (NO_SYS, raw API). It is called from the receive path, the 10 ms timer and sends.
-- There are two interfaces (plus loopback): USB Ethernet (CDC-ECM in `os/board/rpi3/usb.c`) and Wi-Fi (`os/board/rpi3/sdio.c` and `wifi.c`; the chip is a CYW43436s, its firmware is in `/usr/lib/firmware/brcm`).
+- There are two interfaces (plus loopback): USB Ethernet (CDC-ECM in `os/board/rpi3/usb_eth.c`) and Wi-Fi (`os/board/rpi3/sdio.c` and `wifi.c`; the chip is a CYW43436s, its firmware is in `/usr/lib/firmware/brcm`).
 - For applications: `os/net/tcp_api.c`, `udp_api.c` and `dns_api.c` (Monocs's API), and on top of them `os/libc/socket.c`, `select.c` and `netdb.c` (Linux-compatible sockets).
 
 ## 12.11 How programs are run
 
 ```
 run hello.c / by name / make
-  → os/slimcc/run.c       collects the files (folders, Makefile, compile_flags.txt, -l libraries)
+  → os/slimcc/sources.c   collects the files (folders, Makefile, compile_flags.txt, -l libraries)
   → os/slimcc/cache.c     can the cache be used? (size, date and content hash of every file read)
   → cc/ (libslimcc)       preprocess → parse → SSA intermediate representation and optimization → machine code (built-in assembler); split across 3 cores
   → cc/memlink.c          links in memory; OS functions are resolved through the api.def table

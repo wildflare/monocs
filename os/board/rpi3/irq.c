@@ -26,7 +26,7 @@ void irq_init(void)
 }
 
 // ほかのコアから、コア 0 を起こす（2026-12-03）。コア 0 は待つ間 wfi で眠り、割り込みでしか起きない（sev では
-// 起きない）。Wi-Fi の受信をサービスのコアでするとき（os/drivers/wifi.c）、アプリが待っているデータが届いたことを
+// 起きない）。Wi-Fi の受信をサービスのコアでするとき（os/board/rpi3/wifi.c）、アプリが待っているデータが届いたことを
 // 知らせる（知らせないと、次の 10ms のタイマーまで寝たままで、ping の往復が 1 → 10ms になった）
 void irq_wake_core0(void)
 {
@@ -46,7 +46,7 @@ void irq_dispatch(void)
     uint32_t source = mmio_read32(CORE0_IRQ_SOURCE);
 
     // 要因が 0: 割り込みを受けてから要因を読むまでに、線が下がった（2026-12-07）。Wi-Fi の受信をサービスのコアで
-    // するようになって（os/drivers/wifi.c の offload）、コア 3 がバスを取るときに EMMC の割り込みを下げる
+    // するようになって（os/board/rpi3/wifi.c の offload）、コア 3 がバスを取るときに EMMC の割り込みを下げる
     // （bus_taken）・コア 0 が割り込みコントローラで EMMC を止める・メールボックスを消す、の書き込みと、コア 0 が
     // 割り込みを受けるのが重なると起きる。線はもう下がっているので、何もせずに戻る（害はない）
     if (source == 0) {
@@ -62,7 +62,7 @@ void irq_dispatch(void)
     }
 
     if (source & IRQ_SOURCE_PMU) {
-        pmu_handle_irq();   // 性能カウンタのあふれ（シェルの perf の間。os/kernel/pmu.c）
+        pmu_handle_irq();   // 性能カウンタのあふれ（シェルの perf の間。os/arch/aarch64/pmu.c）
         if (!(source & (TIMER_CNTPNSIRQ | IRQ_SOURCE_GPU)))
             return;
     }

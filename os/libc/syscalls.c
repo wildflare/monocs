@@ -31,7 +31,7 @@
 #include <stdatomic.h>
 
 // ---- コンソール（stdin・stdout・stderr）とリダイレクト ----
-// stdout・stdin はシェルのリダイレクト・パイプ（>、>>、<、|。os/shell/shell.c）の間、ファイルに向けられる
+// stdout・stdin はシェルのリダイレクト・パイプ（>、>>、<、|。bin/sh/sh.c）の間、ファイルに向けられる
 // （console_redirect_*）。stderr の向け先（2> など）は、シェルが番号 2 を付け替える（os/fs/vfs.c の monocs_fd_put）。
 // サービス（コア 3。svc_owner が 0 でない）の出力は向けない。ファイルへはまとめて書く（out_buf）
 
@@ -105,7 +105,7 @@ static bool redirected_here(int fd)
 
 static int screen_putc(char c)
 {
-    // Ctrl-S で止められていれば、Ctrl-Q（か Ctrl-C）まで待つ（os/drivers/uart.c）。割り込みを止めている所・
+    // Ctrl-S で止められていれば、Ctrl-Q（か Ctrl-C）まで待つ（os/board/rpi3/uart.c）。割り込みを止めている所・
     // サービス（コア 3）では待たない（固まるため）。コア 0 は眠って待つので、Ctrl-C で止められる
     if (uart_output_paused() && svc_owner() <= 0 && !cpu_irqs_off()) {
         while (uart_output_paused())
@@ -473,7 +473,7 @@ void _exit(int status)
 
 // 環境変数（getenv が参照する）。HOME は /root（Linux の root ユーザーと同じ。アプリが ~/.local などに設定を置く）。
 // TZ はタイムゾーン（os/kernel/clock.c。date -z や nos.py が設定する。localtime が使う）
-// PATH はアプリを探す場所（os/shell/shell.c。/root/apps は自分のアプリ、/usr/bin は Monocs に付いてくるもの）。
+// PATH はアプリを探す場所（bin/sh/sh.c。/root/apps は自分のアプリ、/usr/bin は Monocs に付いてくるもの）。
 // LANG は、アプリの setlocale(LC_ALL, "") が選ぶロケール（Monocs の文字はいつも UTF-8。os/libc/posix.c）。
 // TERM は端末の型（2026-11-20、vim）。Monocs の端末はどれも xterm と同じに扱う（os/curses/curses.c、os/libc/termcap.c）。
 // Linux では ssh・端末ソフトが渡すもの

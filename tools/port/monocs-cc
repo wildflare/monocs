@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # configure のための代わりのコンパイラ（2026-12-04）: Monocs のヘッダー（build/monocs-root。tools/port/sysroot.sh）で
-# cc/slimcc-monocs を動かす。Monocs の run・cc と同じ定義（os/slimcc/run.c の app_defines）を渡す。
+# cc/slimcc-monocs を動かす。Monocs の run・cc と同じ定義（os/slimcc/flags.c の app_defines）を渡す。
 #   -c・-E・-S は slimcc-monocs にそのまま。つなぐ（-c も -E もない）ときは、.c をコンパイルしてから、定義されて
 #   いない名前が OS の関数表（os/api/api.def）にあるかだけを確かめ、なければ「undefined reference」で失敗する
 #   （実行ファイルは作らない。中身は空のファイル。configure は cross として流す）。

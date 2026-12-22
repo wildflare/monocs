@@ -63,7 +63,7 @@ static inline uint64_t cpu_counter(void) { return read_sysreg(cntpct_el0); }
 static inline uint64_t cpu_counter_hz(void) { return read_sysreg(cntfrq_el0); }
 
 // タイマーのイベントストリーム（約 0.85ms ごとに wfe を起こす。CNTKCTL_EL1.EVNTEN）が入っているか。
-// 入れる・切るのは os/drivers/timer.c の cpu_event_stream
+// 入れる・切るのは os/board/rpi3/timer.c の cpu_event_stream
 static inline bool cpu_event_stream_on(void)
 {
     uint64_t v;

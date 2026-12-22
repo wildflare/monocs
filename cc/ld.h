@@ -1,6 +1,6 @@
 // slimld: Monocs のカーネル用の静的リンカ
 //
-// AArch64 の ELF の .o と .a（ar 形式）を読み、os/boot/linker.ld と同じ配置で
+// AArch64 の ELF の .o と .a（ar 形式）を読み、os/board/rpi3/linker.ld と同じ配置で
 // kernel8.img（0x80000 から読み込む生のイメージ）を書き出す。
 // 配置はリンカスクリプトを読まずに ld.c の表で持つ（linker.ld を変えたら ld.c も合わせる）。
 #pragma once

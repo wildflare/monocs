@@ -218,6 +218,101 @@ static void join_next(void)
     idle(RETRY_US);
 }
 
+// 待っているとき: チップを動かし、スキャンを始める
+static void poll_idle(uint64_t now)
+{
+    if (wifi_link_up()) {       // シェルの wifi connect でつながっている
+        state = A_CONNECTED;
+        return;
+    }
+    if (wifi_conf_read(WIFI_CONF_PATH, &aconf) <= 0) {
+        idle(RETRY_US);         // 設定がない（後で書かれるかもしれない）
+        return;
+    }
+    if (!wifi_bringup(false)) {
+        forget();
+        state = A_OFF;          // チップがない（QEMU など）・ファームウェアがない
+        return;
+    }
+    if (wifi_get_info()->sdio_fallback)
+        klog_printf("wifi: SDIO high speed failed (%s); using 25 MHz", wifi_get_info()->sdio_fallback);
+    klog_printf("wifi: chip ready (SDIO %u MHz), scanning", sdio_clock_hz() / 1000000);
+    if (wifi_scan_begin() != 0) {
+        idle(RETRY_US);
+        return;
+    }
+    scan_end_us = now + SCAN_US;
+    state = A_SCANNING;
+}
+
+// スキャンの終わりを待ち、見つかったネットワークにつなぎ始める。何かしたら true
+static bool poll_scanning(uint64_t now)
+{
+    alist_n = wifi_scan_poll(&alist);
+    if (alist_n < 0) {
+        if (now < scan_end_us)
+            return false;
+        idle(RETRY_US);
+        return true;
+    }
+    ncand = wifi_pick(&aconf, alist, alist_n, cand, true);
+    klog_printf("wifi: scan done (%d networks), joining", alist_n);
+    icand = 0;
+    memset(&aconf, 0, sizeof aconf);
+    join_next();
+    return true;
+}
+
+// つながるのを待つ。だめなら次の候補へ
+static bool poll_joining(void)
+{
+    int r = wifi_connect_poll();
+    if (r == WIFI_PENDING)
+        return false;
+    const char *ssid = icand > 0 ? cand[icand - 1].ssid : "?";
+    last_result = r;
+    attempts++;
+    if (r == 0 && wifi_net_up()) {
+        klog_printf("wifi: connected to %s", ssid);    // 記録（dmesg。os/kernel/klog.c）
+        addr_logged = addr6_logged = false;
+        fail_logged_r = 0;
+        fail_logged_ssid[0] = 0;
+        forget();
+        state = A_CONNECTED;
+        return true;
+    }
+    // 同じ失敗の繰り返し（30 秒ごとにやり直す）は記録しない
+    if (r != fail_logged_r || strcmp(ssid, fail_logged_ssid) != 0) {
+        klog_printf("wifi: could not join %s (error %d)", ssid, r);
+        fail_logged_r = r;
+        snprintf(fail_logged_ssid, sizeof fail_logged_ssid, "%s", ssid);
+    }
+    join_next();
+    return true;
+}
+
+// つながっている間: アドレスが決まったら記録し、切れたらつなぎ直す
+static bool poll_connected(void)
+{
+    if (!wifi_link_up()) {
+        klog_printf("wifi: link lost; reconnecting");
+        idle(LOST_US);          // 切れた: 少し待ってつなぎ直す
+        return true;
+    }
+    char ip[20], text[46];
+    if (!addr_logged && net_wifi_address(ip, nullptr, nullptr, sizeof ip)) {
+        klog_printf("wifi: address %s (DHCP)", ip);
+        addr_logged = true;
+    }
+    net_addr a6;
+    if (!addr6_logged && net_wifi_address6(&a6)) {
+        net_addr_text(&a6, text, sizeof text);
+        klog_printf("wifi: IPv6 address %s", text);
+        addr6_logged = true;
+    }
+    return false;
+}
+
 // 少しだけ進める（待たない）。何かしたら 1
 int wifi_auto_poll(void)
 {
@@ -228,97 +323,13 @@ int wifi_auto_poll(void)
         return 0;
     if (!manage_trylock())
         return 0;
-    int did = 1;
+    bool did = false;
     switch (state) {
-    case A_IDLE:
-        if (wifi_link_up()) {       // シェルの wifi connect でつながっている
-            state = A_CONNECTED;
-            break;
-        }
-        if (wifi_conf_read(WIFI_CONF_PATH, &aconf) <= 0) {
-            idle(RETRY_US);         // 設定がない（後で書かれるかもしれない）
-            break;
-        }
-        if (!wifi_bringup(false)) {
-            forget();
-            state = A_OFF;          // チップがない（QEMU など）・ファームウェアがない
-            break;
-        }
-        if (wifi_get_info()->sdio_fallback)
-            klog_printf("wifi: SDIO high speed failed (%s); using 25 MHz", wifi_get_info()->sdio_fallback);
-        klog_printf("wifi: chip ready (SDIO %u MHz), scanning", sdio_clock_hz() / 1000000);
-        if (wifi_scan_begin() != 0) {
-            idle(RETRY_US);
-            break;
-        }
-        scan_end_us = now + SCAN_US;
-        state = A_SCANNING;
-        break;
-    case A_SCANNING:
-        alist_n = wifi_scan_poll(&alist);
-        if (alist_n < 0) {
-            if (now < scan_end_us)
-                did = 0;
-            else
-                idle(RETRY_US);
-            break;
-        }
-        ncand = wifi_pick(&aconf, alist, alist_n, cand, true);
-        klog_printf("wifi: scan done (%d networks), joining", alist_n);
-        icand = 0;
-        memset(&aconf, 0, sizeof aconf);
-        join_next();
-        break;
-    case A_JOINING: {
-        int r = wifi_connect_poll();
-        const char *ssid = icand > 0 ? cand[icand - 1].ssid : "?";
-        if (r != WIFI_PENDING) {
-            last_result = r;
-            attempts++;
-        }
-        if (r == WIFI_PENDING)
-            did = 0;
-        else if (r == 0 && wifi_net_up()) {
-            klog_printf("wifi: connected to %s", ssid);    // 記録（dmesg。os/kernel/klog.c）
-            addr_logged = addr6_logged = false;
-            fail_logged_r = 0;
-            fail_logged_ssid[0] = 0;
-            forget();
-            state = A_CONNECTED;
-        } else {
-            // 同じ失敗の繰り返し（30 秒ごとにやり直す）は記録しない
-            if (r != fail_logged_r || strcmp(ssid, fail_logged_ssid) != 0) {
-                klog_printf("wifi: could not join %s (error %d)", ssid, r);
-                fail_logged_r = r;
-                snprintf(fail_logged_ssid, sizeof fail_logged_ssid, "%s", ssid);
-            }
-            join_next();
-        }
-        break;
-    }
-    case A_CONNECTED:
-        if (wifi_link_up()) {
-            did = 0;
-            char ip[20];
-            if (!addr_logged && net_wifi_address(ip, nullptr, nullptr, sizeof ip)) {
-                klog_printf("wifi: address %s (DHCP)", ip);
-                addr_logged = true;
-            }
-            net_addr a6;
-            if (!addr6_logged && net_wifi_address6(&a6)) {
-                char t[46];
-                net_addr_text(&a6, t, sizeof t);
-                klog_printf("wifi: IPv6 address %s", t);
-                addr6_logged = true;
-            }
-        } else {
-            klog_printf("wifi: link lost; reconnecting");
-            idle(LOST_US);          // 切れた: 少し待ってつなぎ直す
-        }
-        break;
-    default:
-        did = 0;
-        break;
+    case A_IDLE:      poll_idle(now); did = true; break;
+    case A_SCANNING:  did = poll_scanning(now); break;
+    case A_JOINING:   did = poll_joining(); break;
+    case A_CONNECTED: did = poll_connected(); break;
+    default:          break;
     }
     wifi_manage_unlock();
     return did;

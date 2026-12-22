@@ -1,5 +1,5 @@
 // カーネルの関数名（/boot/kernel8.sym。ビルドで作る。tools/perf/mksym.py。1 行目に今のカーネルの識別があり、違えば
-// 使わない）。perf record（os/shell/perf.c）と、アプリが落ちたときの表示（os/slimcc/run.c）が使う
+// 使わない）。perf record（os/arch/aarch64/perf.c）と、アプリが落ちたときの表示（os/slimcc/run.c）が使う
 #define _DEFAULT_SOURCE      // strdup
 #include <stdio.h>
 #include <stdlib.h>

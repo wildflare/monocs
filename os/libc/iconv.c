@@ -597,6 +597,34 @@ int iconv_close(iconv_t h)
     return 0;
 }
 
+// 初めの状態に戻す。書く先があれば、戻すための列（ISO-2022-JP の ESC ( B）を書く
+static size_t reset_state(struct ic *cd, char **outbuf, size_t *outleft)
+{
+    if (outbuf && *outbuf && cd->to == C_2022JP && cd->enc_set != SET_ASCII) {
+        if (*outleft < 3) {
+            errno = E2BIG;
+            return (size_t)-1;
+        }
+        memcpy(*outbuf, "\x1b(B", 3);
+        *outbuf += 3;
+        *outleft -= 3;
+    }
+    cd->dec_checked = cd->enc_bom = 0;
+    cd->dec_set = cd->enc_set = SET_ASCII;
+    return 0;
+}
+
+// 文字 u を書けるかを調べる前に要る、出力の空き: その符号の最も短い文字。EUC-JP は ASCII 以外なら 2 バイト
+// （glibc と同じ）
+static size_t need_out(const struct ic *cd, uint32_t u)
+{
+    size_t n = min_out(cd->to);
+    bool two = cd->to == C_2022JP && cd->enc_set == SET_JIS;
+    if (cd->to >= IC_NUNI && ic_tabs[cd->to - IC_NUNI].type == T_EUC)
+        two = u >= 0x80 && u != 0xA5 && u != 0x203E;
+    return two && n < 2 ? 2 : n;
+}
+
 size_t iconv(iconv_t h, char **restrict inbuf, size_t *restrict inleft, char **restrict outbuf, size_t *restrict outleft)
 {
     struct ic *cd = (struct ic *)h;
@@ -605,19 +633,7 @@ size_t iconv(iconv_t h, char **restrict inbuf, size_t *restrict inleft, char **r
         return (size_t)-1;
     }
     if (!inbuf || !*inbuf) {
-        // 初めの状態に戻す。書く先があれば、戻すための列（ISO-2022-JP の ESC ( B）を書く
-        if (outbuf && *outbuf && cd->to == C_2022JP && cd->enc_set != SET_ASCII) {
-            if (*outleft < 3) {
-                errno = E2BIG;
-                return (size_t)-1;
-            }
-            memcpy(*outbuf, "\x1b(B", 3);
-            *outbuf += 3;
-            *outleft -= 3;
-        }
-        cd->dec_checked = cd->enc_bom = 0;
-        cd->dec_set = cd->enc_set = SET_ASCII;
-        return 0;
+        return reset_state(cd, outbuf, outleft);
     }
     const uint8_t *in = (const uint8_t *)*inbuf;
     size_t il = *inleft;
@@ -679,10 +695,7 @@ size_t iconv(iconv_t h, char **restrict inbuf, size_t *restrict inleft, char **r
             ol -= bl;
             cd->enc_bom = 1;
         }
-        // 出力の残りが、この符号の最も短い文字より少なければ、書けるかを調べる前に止まる。EUC-JP は ASCII
-        // 以外なら 2 バイトの空きを先に調べる（glibc と同じ）
-        if (ol < min_out(cd->to) || (cd->to == C_2022JP && cd->enc_set == SET_JIS && ol < 2) ||
-            (cd->to >= IC_NUNI && ic_tabs[cd->to - IC_NUNI].type == T_EUC && u >= 0x80 && u != 0xA5 && u != 0x203E && ol < 2)) {
+        if (ol < need_out(cd, u)) {
             ROLLBACK(E2BIG);
             break;
         }

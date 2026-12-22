@@ -15,7 +15,7 @@
 // システムを守るため（アプリのバグでカーネルが壊れないように）、4KB ページに分けて次の 2 つも行う:
 //   - カーネルの .text・.rodata（0x80000〜.tdata の終わりのページ）は読み出し専用。書くと例外になる
 //   - 各コアのスタックのいちばん下の 64KB（ガードページ）は無効。スタックがあふれたら例外になる
-//     （例外の入口で気づき、別のスタックに切り替えて表示する。os/kernel/vectors.S）
+//     （例外の入口で気づき、別のスタックに切り替えて表示する。os/arch/aarch64/vectors.S）
 // アプリも EL1 で動くので、わざと MMU の設定を書き換えれば外せる。守るのは、うっかりからだけ。
 
 #include <stdint.h>
@@ -80,7 +80,7 @@ static int l3_used;
 
 extern char __tbss_start[], __stack_top[], __stack_smp_base[];
 
-#define STACK_SIZE          0x800000UL          // os/boot/linker.ld の .stack・.stack_smp
+#define STACK_SIZE          0x800000UL          // os/board/rpi3/linker.ld の .stack・.stack_smp
 
 uint64_t mmu_stack_guard(int core)
 {

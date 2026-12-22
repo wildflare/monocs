@@ -1,5 +1,5 @@
 #!/bin/sh
-# run -d のデバッガー（os/slimcc/debug.c）を QEMU で試す（2026-12-04）
+# run -d のデバッガー（os/arch/aarch64/debug.c）を QEMU で試す（2026-12-04）
 #   sh tools/test/debug.sh [KERNEL]   （既定は標準の slimcc 版。先に make sdimage）
 #   UPDATE=1 で期待する出力（debug/*.expect）を作り直す（中身を目で確かめてから）
 # コマンドのファイルを標準入力から読ませ（run -d t.c < t.cmd > t.out）、番地を 0xADDR にして比べる。

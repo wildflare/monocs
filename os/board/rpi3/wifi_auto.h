@@ -1,4 +1,4 @@
-// 内蔵 Wi-Fi をつなぐ手順と、自動の接続（os/drivers/wifi_auto.c）
+// 内蔵 Wi-Fi をつなぐ手順と、自動の接続（os/board/rpi3/wifi_auto.c）
 #pragma once
 
 #include "wifi.h"

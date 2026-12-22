@@ -96,7 +96,7 @@ static int64_t left_us(const Deadline *d)
 }
 
 // fd_set の n ビットを読み書きする。アプリの fd_set の大きさ（FD_SETSIZE）はアプリが決める（Monocs が渡す既定は
-// Linux と同じ 1024。os/slimcc/run.c の app_defines）ので、カーネルの fd_set の型（picolibc の 64）では扱わない
+// Linux と同じ 1024。os/slimcc/flags.c の app_defines）ので、カーネルの fd_set の型（picolibc の 64）では扱わない
 #define WORD_BITS   (8 * sizeof(unsigned long))
 #define SEL_MAX     4096    // 受け付ける n の上限（fd は VFS_MAX_FILES まで。それより先は空でなければ EBADF）
 

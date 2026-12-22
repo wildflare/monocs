@@ -24,6 +24,6 @@ void plan_free(MakeInfo *mi);
 // dir の Makefile が作るプログラムの名前（シェルが DIR/名前 を DIR のプログラムとして動かすため）
 bool plan_program_name(const char *dir, char *name, size_t size);
 
-// .monocs-plan が古ければ make --plan DIR で書き直させる（シェルが入れる。os/shell/shell.c）。
+// .monocs-plan が古ければ make --plan DIR で書き直させる（シェルが入れる。bin/sh/sh.c）。
 // run.c が、プログラムを読み込む前に呼ぶ
 extern void (*slimcc_plan_hook)(const char *path);

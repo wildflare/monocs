@@ -1,4 +1,4 @@
-// 内蔵 Wi-Fi（CYW43436、SDIO。os/drivers/wifi.c）
+// 内蔵 Wi-Fi（CYW43436、SDIO。os/board/rpi3/wifi.c）
 #pragma once
 
 #include <stdint.h>

@@ -224,7 +224,7 @@ API_AS(monocs_netif_list, net_netif_list)    // 口の様子（os/net/net.c。/u
 API_AS(monocs_netif6_list, net_netif6_list)  // IPv6 のアドレスとルーター（/usr/bin/ip）
 API_AS(monocs_netconn6_list, net_netconn6_list)  // IPv6 の接続の一覧（/usr/bin/ss）
 API_AS(monocs_netconn_list, net_netconn_list)    // 接続の一覧（/usr/bin/ss）
-API_AS(monocs_wifi_auto_poll, wifi_auto_poll)    // 内蔵 Wi-Fi の自動の接続を少し進める（services/wifid.c。os/drivers/wifi_auto.c）
+API_AS(monocs_wifi_auto_poll, wifi_auto_poll)    // 内蔵 Wi-Fi の自動の接続を少し進める（services/wifid.c。os/board/rpi3/wifi_auto.c）
 API_AS(monocs_set_timezone, clock_set_tz)    // タイムゾーン（UTC からの分。os/kernel/clock.c）
 API_AS(monocs_clock_known, clock_known)      // 日時が設定されたか
 API_AS(monocs_disk_read, vfs_raw_read)       // SD カードを直接読み書きする（os/fs/vfs.c）
@@ -233,7 +233,7 @@ API_AS(monocs_disk_sync, vfs_sync)
 API_AS(monocs_disk_discard, vfs_discard)
 API_AS(monocs_fs_repair_begin, vfs_repair_begin)
 API_AS(monocs_fs_repair_end, vfs_repair_end)
-API_AS(monocs_reboot, system_reboot)         // 再起動する（os/shell/shell.c）
+API_AS(monocs_reboot, system_reboot)         // 再起動する（bin/sh/sh.c）
 API_AS(monocs_console_open, contap_open)     // コンソールの写し（os/kernel/contap.c）
 API_AS(monocs_console_close, contap_close)
 API_AS(monocs_console_read, contap_read)
@@ -265,7 +265,7 @@ API_AS(monocs_fd_open, vfs_open_console)
 API_AS(monocs_shell_set_status, kcmd_set_shell_status)
 API_AS(monocs_console_logout, contap_request_hangup)
 API_AS(monocs_klog_read, klog_read)           // カーネルの記録（dmesg。httpd の /.log。os/kernel/klog.c）
-API_AS(monocs_qpu_open, qpu_open)        // GPU の QPU（os/kernel/qpu.c。Zero 2 W のための関数、約束の外）
+API_AS(monocs_qpu_open, qpu_open)        // GPU の QPU（os/board/rpi3/qpu.c。Zero 2 W のための関数、約束の外）
 API_AS(monocs_qpu_close, qpu_close)
 API_AS(monocs_qpu_execute, qpu_execute)
 API_AS(monocs_sysstat, sysstat_get)           // システムの様子（/bin/top。os/kernel/sysstat.c）

@@ -10,12 +10,12 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 [ -f "$R/build/fatfs/ff.c" ] || make -C "$R" kernel-gcc > /dev/null
 mkdir -p "$W/inc"
-# diskio.c の SD カード・時計を、sim.c の代わりにつなぐ
-sed -e 's|"../drivers/sd.h"|"sim_sd.h"|' -e 's|"../drivers/timer.h"|"sim_timer.h"|' "$R/os/fs/diskio.c" > "$W/diskio.c"
-printf '#pragma once\n#include <stdint.h>\n#include <stdbool.h>\n#define SD_SECTOR_SIZE 512\nbool sd_init(void);\nbool sd_read(uint32_t, uint32_t, void *);\nbool sd_write(uint32_t, uint32_t, const void *);\n' > "$W/inc/sim_sd.h"
-printf '#pragma once\n#include <stdint.h>\nuint64_t timer_now_us(void);\n' > "$W/inc/sim_timer.h"
+# diskio.c・writeback.c の SD カード・時計（sd.h・timer.h）を、sim.c の代わりにつなぐ
+cp "$R/os/fs/diskio.c" "$R/os/fs/writeback.c" "$R/os/fs/diskio_int.h" "$W/"
+printf '#pragma once\n#include <stdint.h>\n#include <stdbool.h>\n#define SD_SECTOR_SIZE 512\nbool sd_init(void);\nbool sd_read(uint32_t, uint32_t, void *);\nbool sd_write(uint32_t, uint32_t, const void *);\n' > "$W/inc/sd.h"
+printf '#pragma once\n#include <stdint.h>\nuint64_t timer_now_us(void);\n' > "$W/inc/timer.h"
 CC="gcc -std=gnu2x -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -w"
-$CC -I"$W/inc" -I"$R/build/fatfs" -I"$R/os/fs" -o "$W/sim" "$R/tools/test/power/crashsim/sim.c" "$W/diskio.c" \
+$CC -I"$W/inc" -I"$R/build/fatfs" -I"$R/os/fs" -o "$W/sim" "$R/tools/test/power/crashsim/sim.c" "$W/diskio.c" "$W/writeback.c" \
     "$R/build/fatfs/ff.c" "$R/build/fatfs/ffunicode.c"
 gcc -O2 -o "$W/fsck" "$R/bin/fsck.fat.c"
 SIZE=$(( SPC == 1 ? 65536 : 300000 ))

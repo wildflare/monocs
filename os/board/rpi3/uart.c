@@ -310,7 +310,7 @@ static bool is_interrupt_key(char c)
     return true;
 }
 
-// アプリが動いていないときに押された Ctrl-C・Ctrl-\\ の数（シェルの for・while を止める。os/shell/shell.c）
+// アプリが動いていないときに押された Ctrl-C・Ctrl-\\ の数（シェルの for・while を止める。bin/sh/sh.c）
 static volatile uint32_t shell_interrupts;
 
 // 止めるキーがアプリに効いたら、まだ読まれていない入力を捨てる（Linux の端末の ISIG と同じ。NOFLSH はない）。
