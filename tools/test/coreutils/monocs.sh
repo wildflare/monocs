@@ -10,7 +10,7 @@ K=${1:-$R/build/kslim/kernel8.img}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export LC_ALL=C.UTF-8 TZ=UTC
-skip='<<<|\$'"'"'|&|PIPESTATUS|\bod\b|md5sum|\$PWD|-newer|-mtime|sh -c|nosuchcommand|kill|wait|\[\[|tee -a f|hostname|find d -size'
+skip='<<<|\$'"'"'|&|PIPESTATUS|\bod\b|md5sum|\$PWD|-newer|-mtime|sh -c|nosuchcommand|kill|wait|\[\[ |tee -a f|hostname|find d -size'
 mkdir -p "$T/fix" "$T/exp" "$T/mon" "$T/bin"
 # awk の行は、同じソースを Pi 5 の gcc で作った The One True Awk と比べる（Monocs への移し方の確かめ）
 sh "$R/tools/awk/mkawk.sh" "$T/awksrc" && gcc -O2 -w -o "$T/bin/awk" "$T"/awksrc/*.c -lm || exit 1
@@ -22,7 +22,7 @@ for f in "$D"/cases/*.txt; do
     name=$(basename "$f" .txt)
     case "$name" in nc|ss) continue ;; esac
     while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in ''|'#'*) continue ;; esac
+        case "$line" in '# Monocs では違う'*) break ;; ''|'#'*) continue ;; esac
         if printf '%s\n' "$line" | grep -Eq "$skip"; then continue; fi
         if [ "$name" = du ] && ! printf '%s\n' "$line" | grep -q -- '-b\|--apparent'; then continue; fi
         if [ -f "$D/cases/$name.expect" ]; then

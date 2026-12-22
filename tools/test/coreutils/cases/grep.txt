@@ -1,0 +1,56 @@
+printf '%b\n' 'cat\ncow\ndog\nbird' | grep -E 'cat|dog'
+printf '%b\n' 'cat\ncow\ndog\nbird' | grep 'cat\|dog'
+printf '%b\n' 'cat\ncat|dog\ndog' | grep 'cat|dog'
+printf '%b\n' 'cat\ncat|dog\ndog' | grep -E 'cat\|dog'
+printf '%b\n' 'cat\ncow\ndog' | grep -e cat -e dog
+printf '%b\n' 'cat\ncow\ndog' | grep "$(printf 'cat\ndog')"
+printf '%b\n' 'cat\ncow\nbird' | grep -ne cow -e '^b'
+printf '%b\n' 'ab\nabab\naba' | grep -E '^(ab)+$'
+printf '%b\n' 'ab\nabab\naba' | grep '^\(ab\)\+$'
+printf '%b\n' 'ab\naab\naaaab' | grep -E 'a{2,3}b'
+printf '%b\n' 'ab\naab\naaaab' | grep 'a\{2\}b'
+printf '%b\n' 'aa\na{2}' | grep 'a{2}'
+printf '%b\n' 'cat\nconcat\ncats\na cat x' | grep -E '\bcat\b'
+printf '%b\n' 'if (x)\ndiff\nifdef' | grep '\<if\>'
+printf '%b\n' 'a b\nab\na-b c' | grep -E '^\w+\s\w+$'
+printf '%b\n' 'abc\na1\n22' | grep '[[:digit:]]\+'
+printf '%b\n' 'a]\nx\ny' | grep '[]x]'
+printf '%b\n' 'abc\nabd' | grep '[^a-c]'
+printf '%b\n' 'hello\nHELO\nhey' | grep -i 'HeL*o'
+printf '%b\n' 'a\nb\nc' | grep -ic 'A\|B'
+printf '%b\n' 'a\nb\nc' | grep -vE 'a|b'
+printf '%b\n' 'a\n\nb' | grep -c ''
+printf '%b\n' 'a\n\nb' | grep ''
+printf '%b\n' 'a\n\nb' | grep '^$' -c
+printf '%b\n' '*a\na' | grep '*a'
+printf '%b\n' 'b\na' | grep 'a*'
+printf '%b\n' 'b\na' | grep -E 'a+?'
+printf '%b\n' 'a^b\nc$d\nab' | grep 'a^b\|c$d'
+printf '%b\n' '{x\nx' | grep -E '{x'
+printf '%b\n' 'a.b|c*\naxb|c' | grep -F 'a.b|c*'
+printf '%b\n' 'a.b\naxb' | grep -Fi 'A.B'
+printf '%b\n' '[x\n(y\nz' | grep -F -e '[x' -e '(y'
+printf '%b\n' 'a.c\nabc\na.cc' | grep '\.c$'
+printf '%b\n' 'color\ncolour\ncolr' | grep -E 'colou?r'
+printf '%b\n' 'color\ncolour\ncolr' | grep 'colou\?r'
+printf '%b\n' 'x' | grep -E '('
+printf '%b\n' 'x' | grep '\('
+printf '%b\n' 'x' | grep '['
+grep nomatch a.txt
+grep line a.txt b.txt
+grep -n line a.txt
+grep -c line a.txt b.txt
+grep -l line a.txt b.txt words.txt
+grep -rl line . | sort
+grep line - < a.txt
+grep line nofile
+grep line nofile a.txt
+printf '%b\n' '-x\ny' | grep -- -x
+printf '%b\n' '-x\ny' | grep -e -x
+printf '%b\n' '日本語\nab' | grep -E '^.{3}$'
+printf '%b\n' '日本語\n漢字\nかな' | grep '日本\|漢'
+printf '%b\n' 'aab\nb' | grep -E 'a*+b'
+# Monocs では違う（regcomp の限り。monocs.sh はここから下を飛ばす）
+printf '%b\n' 'hello\nworld' | grep -E '(.)\1'
+printf '%b\n' 'hello\nworld' | grep '\(.\)\1'
+printf '%b\n' '日本語\n漢字\nかな' | grep '日.語\|漢'

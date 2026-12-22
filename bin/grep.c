@@ -1,14 +1,18 @@
-// grep [-ivnclrFE] PATTERN [FILE...]: パターンに合う行を出す。ファイルがなければ stdin（パイプ・<）。
+// grep [-ivnclrFE] [-e] PATTERN [FILE...]: パターンに合う行を出す。ファイルがなければ stdin（パイプ・<）。
 // Monocs に付いてくるアプリ（/bin）（grep で動く）。画面に出すときは、合ったところを色付けする（GNU の --color=auto）。
 //
 //   -i 大文字・小文字を区別しない  -v 合わない行  -n 行番号  -c 数だけ  -l ファイル名だけ
 //   -r ディレクトリの中も（ファイルがなければ .）  -F パターンをそのままの文字列として  -E 拡張の書き方
 //
-// パターン（小さな正規表現。GNU grep の一部）: 文字、. （どれでも 1 文字）、[abc]・[a-z]・[^...]、^（行頭）、
-// $（行末）、* （直前を 0 回以上）、\+（1 回以上）、\?（0 か 1 回）、\. などの \ は次の文字そのもの。
-// -E では + と ? を \ なしで書く。グループ ( ) と選択 | は扱わない。
-#include <ctype.h>
+//   -e PATTERN パターンを足す（どれかに合えばよい。何度でも）
+//
+// パターンの書き方は GNU grep と同じ（regcomp に渡す。monocs_regex.h）: 基本形では \| \( \) \{ \} \+ \?、
+// -E では | ( ) { } + ? が記号。\w \s \< \> \b、[[:alpha:]] も使える。\1 などの後方参照は、Monocs では使えない。
+#define _GNU_SOURCE
 #include <dirent.h>
+#include <locale.h>
+#include <monocs_regex.h>
+#include <regex.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,149 +25,102 @@
 #define COLOR_SEP   "\x1b[36m"
 #define COLOR_END   "\x1b[m"
 
-enum { N_CHAR, N_ANY, N_CLASS, N_BOL, N_EOL };
-enum { Q_ONE, Q_STAR, Q_PLUS, Q_OPT };
-
-typedef struct {
-    int type, quant;
-    unsigned char c;
-    unsigned char cls[32];  // N_CLASS: 合う文字のビット表
-} Node;
-
-static Node re[256];
-static int nre;
+static regex_t *res;        // パターン（-e・改行で分けたもの）
+static int nres;
+static bool match_all;      // 空のパターン（どの行にも合う）
 static bool opt_i, opt_v, opt_n, opt_c, opt_l, opt_r, opt_F, opt_E, color, show_name;
-static const char *pattern;
 
-static bool cls_has(const Node *n, unsigned char c)
+// パターン 1 つ（n 文字）を足す。書き方の誤りは知らせて終わる
+static void add_pattern(const char *p, size_t n)
 {
-    return n->cls[c >> 3] & (1 << (c & 7));
-}
-
-static void cls_add(Node *n, unsigned char c)
-{
-    n->cls[c >> 3] |= (unsigned char)(1 << (c & 7));
-    if (opt_i && isalpha(c)) {
-        unsigned char o = (unsigned char)(islower(c) ? toupper(c) : tolower(c));
-        n->cls[o >> 3] |= (unsigned char)(1 << (o & 7));
+    if (n == 0) {
+        match_all = true;
+        return;
     }
-}
-
-static bool compile(const char *p)
-{
-    nre = 0;
+    char *e;
     if (opt_F) {
-        for (; *p && nre < 256; p++)
-            re[nre++] = (Node){N_CHAR, Q_ONE, (unsigned char)*p, {0}};
-        return true;
-    }
-    for (; *p; p++) {
-        if (nre == 256)
-            return false;
-        Node *n = &re[nre];
-        // 量の記号（直前の要素に付ける）
-        int q = -1;
-        if (*p == '*')
-            q = Q_STAR;
-        else if (opt_E && *p == '+')
-            q = Q_PLUS;
-        else if (opt_E && *p == '?')
-            q = Q_OPT;
-        else if (!opt_E && *p == '\\' && p[1] == '+')
-            q = Q_PLUS, p++;
-        else if (!opt_E && *p == '\\' && p[1] == '?')
-            q = Q_OPT, p++;
-        if (q >= 0 && nre > 0 && re[nre - 1].quant == Q_ONE && re[nre - 1].type != N_BOL) {
-            re[nre - 1].quant = q;
-            continue;
+        // そのままの文字列: 記号になる文字に \ を付ける
+        e = malloc(n * 2 + 1);
+        size_t k = 0;
+        for (size_t i = 0; e && i < n; i++) {
+            if (strchr("\\.[]*^$(){}|+?", p[i]))
+                e[k++] = '\\';
+            e[k++] = p[i];
         }
-        *n = (Node){N_CHAR, Q_ONE, 0, {0}};
-        if (*p == '^' && nre == 0) {
-            n->type = N_BOL;
-        } else if (*p == '$' && p[1] == '\0') {
-            n->type = N_EOL;
-        } else if (*p == '.') {
-            n->type = N_ANY;
-        } else if (*p == '[') {
-            n->type = N_CLASS;
-            bool neg = *++p == '^';
-            if (neg)
-                p++;
-            const char *start = p;
-            for (; *p && (*p != ']' || p == start); p++) {
-                if (p[1] == '-' && p[2] && p[2] != ']') {
-                    for (int c = (unsigned char)p[0]; c <= (unsigned char)p[2]; c++)
-                        cls_add(n, (unsigned char)c);
-                    p += 2;
-                } else {
-                    cls_add(n, (unsigned char)*p);
-                }
+        if (e)
+            e[k] = '\0';
+    } else {
+#ifdef __MONOCS__
+        // regcomp に後方参照がなく、\1 が文字の 1 になってしまうので、黙って違う答えを出さずに断る
+        for (size_t i = 0; i + 1 < n; i++) {
+            if (p[i] == '\\' && p[++i] >= '1' && p[i] <= '9') {
+                fprintf(stderr, "grep: %.*s: back-references are not supported\n", (int)n, p);
+                exit(2);
             }
-            if (*p != ']')
-                return false;   // ] がない
-            if (neg)
-                for (int i = 0; i < 32; i++)
-                    n->cls[i] = (unsigned char)~n->cls[i];
-        } else if (*p == '\\' && p[1]) {
-            n->c = (unsigned char)*++p;
-        } else {
-            n->c = (unsigned char)*p;
         }
-        nre++;
+#endif
+        e = monocs_to_ere(p, n, opt_E);
     }
-    return true;
+    regex_t *grown = realloc(res, sizeof *res * (size_t)(nres + 1));
+    if (!e || !grown) {
+        fprintf(stderr, "grep: memory exhausted\n");
+        exit(2);
+    }
+    res = grown;
+    int r = regcomp(&res[nres], e, REG_EXTENDED | (opt_i ? REG_ICASE : 0));
+    if (r) {
+        char msg[128];
+        regerror(r, &res[nres], msg, sizeof msg);
+        fprintf(stderr, "grep: %.*s: %s\n", (int)n, p, msg);
+        exit(2);
+    }
+    nres++;
+    free(e);
 }
 
-static bool node_match(const Node *n, unsigned char c)
+// 改行で分けたパターンの並び（GNU と同じく、どれかに合えばよい）
+static void add_patterns(const char *p)
 {
-    switch (n->type) {
-    case N_ANY:
-        return c != '\0';
-    case N_CLASS:
-        return c != '\0' && cls_has(n, c);
-    case N_CHAR:
-        return c != '\0' && (opt_i ? tolower(c) == tolower(n->c) : c == n->c);
-    }
-    return false;
+    for (const char *nl; (nl = strchr(p, '\n')); p = nl + 1)
+        add_pattern(p, (size_t)(nl - p));
+    add_pattern(p, strlen(p));
 }
 
-// text の位置 t から、re[i..] が合うか。合えば *end に終わりの位置
-static bool match_here(int i, const char *line, const char *t, const char **end)
+static bool line_matches(const char *line)
 {
-    if (i == nre) {
-        *end = t;
+    if (match_all)
         return true;
-    }
-    const Node *n = &re[i];
-    if (n->type == N_BOL)
-        return t == line && match_here(i + 1, line, t, end);
-    if (n->type == N_EOL)
-        return *t == '\0' && match_here(i + 1, line, t, end);
-    if (n->quant == Q_ONE)
-        return node_match(n, (unsigned char)*t) && match_here(i + 1, line, t + 1, end);
-    // 繰り返し: できるだけ多く合わせてから、少しずつ戻す
-    int min = n->quant == Q_PLUS ? 1 : 0;
-    int max = n->quant == Q_OPT ? 1 : 1 << 30;
-    int k = 0;
-    while (k < max && node_match(n, (unsigned char)t[k]))
-        k++;
-    for (; k >= min; k--)
-        if (match_here(i + 1, line, t + k, end))
+    for (int i = 0; i < nres; i++)
+        if (regexec(&res[i], line, 0, nullptr, 0) == 0)
             return true;
     return false;
 }
 
-// line の from から後ろで最初に合うところ。なければ false
+// line の from から後ろで最初に合うところ（同じところなら長いもの）。空の一致は飛ばす。なければ false
 static bool search(const char *line, const char *from, const char **ms, const char **me)
 {
-    for (const char *t = from;; t++) {
-        if (match_here(0, line, t, me)) {
-            *ms = t;
+    for (; *from; from++) {
+        const char *s = nullptr, *e = nullptr;
+        for (int i = 0; i < nres; i++) {
+            regmatch_t m;
+            if (regexec(&res[i], from, 1, &m, from > line ? REG_NOTBOL : 0) != 0)
+                continue;
+            const char *a = from + m.rm_so, *b = from + m.rm_eo;
+            if (!s || a < s || (a == s && b > e))
+                s = a, e = b;
+        }
+        if (!s)
+            return false;
+        if (e > s) {
+            *ms = s;
+            *me = e;
             return true;
         }
-        if (!*t || (nre > 0 && re[0].type == N_BOL))
-            return false;   // 行の終わり、または行頭に限るパターン
+        from = s;
+        if (!*from)
+            return false;
     }
+    return false;
 }
 
 static void print_prefix(const char *name, long lineno)
@@ -181,7 +138,7 @@ static void print_line(const char *line)
         return;
     }
     const char *p = line, *ms, *me;
-    while (*p && search(line, p, &ms, &me) && me > ms) {
+    while (search(line, p, &ms, &me)) {
         fwrite(p, 1, (size_t)(ms - p), stdout);
         printf(COLOR_MATCH);
         fwrite(ms, 1, (size_t)(me - ms), stdout);
@@ -206,8 +163,7 @@ static bool grep_file(FILE *f, const char *name)
             line[--len] = '\0';
         if (memchr(line, '\0', (size_t)len)) {
             // NUL を含む: バイナリのファイル（GNU と同じく、合ったことだけを知らせる）
-            const char *ms, *me;
-            bool hit = search(line, line, &ms, &me) != opt_v;
+            bool hit = line_matches(line) != opt_v;
             if (hit && !opt_c && !opt_l) {
                 printf("Binary file %s matches\n", name);
                 free(line);
@@ -216,8 +172,7 @@ static bool grep_file(FILE *f, const char *name)
             count += hit;
             continue;
         }
-        const char *ms, *me;
-        if (search(line, line, &ms, &me) == opt_v)
+        if (line_matches(line) == opt_v)
             continue;
         count++;
         if (opt_l)
@@ -240,6 +195,11 @@ static bool grep_file(FILE *f, const char *name)
 
 static int grep_path(const char *path, bool *any)
 {
+    if (!strcmp(path, "-")) {
+        if (grep_file(stdin, "(standard input)"))
+            *any = true;
+        return 0;
+    }
     struct stat st;
     if (stat(path, &st) != 0) {
         fprintf(stderr, "grep: %s: No such file or directory\n", path);
@@ -280,35 +240,38 @@ static int grep_path(const char *path, bool *any)
 
 int main(int argc, char **argv)
 {
-    int i = 1;
-    for (; i < argc && argv[i][0] == '-' && argv[i][1] && strcmp(argv[i], "--"); i++) {
-        for (const char *o = argv[i] + 1; *o; o++) {
-            switch (*o) {
-            case 'i': opt_i = true; break;
-            case 'v': opt_v = true; break;
-            case 'n': opt_n = true; break;
-            case 'c': opt_c = true; break;
-            case 'l': opt_l = true; break;
-            case 'r': case 'R': opt_r = true; break;
-            case 'F': opt_F = true; break;
-            case 'E': opt_E = true; break;
-            default:
-                fprintf(stderr, "grep: invalid option -- '%c'\nusage: grep [-ivnclrFE] PATTERN [FILE...]\n", *o);
-                return 2;
-            }
+    setlocale(LC_ALL, "");     // 日本語も 1 文字として合わせる
+    const char **pats = malloc(sizeof *pats * (size_t)(argc + 1));     // -e のもの
+    int npats = 0, o;
+    if (!pats)
+        return 2;
+    while ((o = getopt(argc, argv, "ivnclrRFEGe:")) != -1) {
+        switch (o) {
+        case 'i': opt_i = true; break;
+        case 'v': opt_v = true; break;
+        case 'n': opt_n = true; break;
+        case 'c': opt_c = true; break;
+        case 'l': opt_l = true; break;
+        case 'r': case 'R': opt_r = true; break;
+        case 'F': opt_F = true; break;
+        case 'E': opt_E = true; break;
+        case 'G': opt_E = opt_F = false; break;
+        case 'e': pats[npats++] = optarg; break;
+        default:
+            fprintf(stderr, "usage: grep [-ivnclrFE] [-e] PATTERN [FILE...]\n");
+            return 2;
         }
     }
-    if (i < argc && !strcmp(argv[i], "--"))
-        i++;    // オプションの終わり（GNU と同じ。続くものは、- で始まっても名前）
-    if (i == argc) {
-        fprintf(stderr, "usage: grep [-ivnclrFE] PATTERN [FILE...]\n");
-        return 2;
+    int i = optind;
+    if (npats == 0) {
+        if (i == argc) {
+            fprintf(stderr, "usage: grep [-ivnclrFE] [-e] PATTERN [FILE...]\n");
+            return 2;
+        }
+        pats[npats++] = argv[i++];
     }
-    pattern = argv[i++];
-    if (!compile(pattern)) {
-        fprintf(stderr, "grep: invalid pattern '%s'\n", pattern);
-        return 2;
-    }
+    for (int k = 0; k < npats; k++)
+        add_patterns(pats[k]);
     color = isatty(1);
     bool any = false;
     int status = 0;

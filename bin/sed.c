@@ -3,11 +3,13 @@
 // 命令: { } = a i c d D F g G h H l n N p P q Q r R w W s t T b : x y z #。
 // s の印: g p N I w FILE。置き換えの \1〜\9 & \n \L \U \l \u \E。
 // 正規表現は基本形（BRE。GNU の \+ \? \| \w \W \s \S も）を拡張形（ERE）に書き直してから regcomp に渡す
+// （monocs_regex.h）
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>
+#include <monocs_regex.h>
 #include <regex.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -62,105 +64,11 @@ static void die(const char *fmt, ...)
 static bool ere;            // -E
 static regex_t *last_re;
 
-// GNU の BRE（・ERE）を、regcomp の ERE に書き直す
-static char *to_ere(const char *p, size_t n)
-{
-    Str o = {0};
-    str_reserve(&o, n * 2 + 8);
-    o.n = 0;
-    o.s[0] = '\0';
-    bool start = true;      // 正規表現・グループ・| の始め（BRE の * はここでは文字）
-    for (size_t i = 0; i < n; i++) {
-        char c = p[i];
-        if (c == '[') {
-            // かっこ式はそのまま写す（] が最初なら文字）
-            size_t j = i + 1;
-            if (j < n && p[j] == '^')
-                j++;
-            if (j < n && p[j] == ']')
-                j++;
-            while (j < n && p[j] != ']') {
-                if (p[j] == '[' && j + 1 < n && (p[j + 1] == ':' || p[j + 1] == '.' || p[j + 1] == '=')) {
-                    char close = p[j + 1];
-                    j += 2;
-                    while (j + 1 < n && !(p[j] == close && p[j + 1] == ']'))
-                        j++;
-                    j += 2;
-                } else {
-                    j++;
-                }
-            }
-            str_add(&o, p + i, (j < n ? j + 1 : n) - i);
-            i = j < n ? j : n;
-            start = false;
-            continue;
-        }
-        if (c == '\\' && i + 1 < n) {
-            char d = p[++i];
-            switch (d) {
-            case 'n': str_addc(&o, '\n'); break;
-            case 't': str_addc(&o, '\t'); break;
-            case 'w': str_add(&o, "[[:alnum:]_]", 12); break;
-            case 'W': str_add(&o, "[^[:alnum:]_]", 13); break;
-            case 's': str_add(&o, "[[:space:]]", 11); break;
-            case 'S': str_add(&o, "[^[:space:]]", 12); break;
-            case '(': case ')': case '{': case '}': case '|': case '+': case '?':
-                if (ere) {
-                    str_addc(&o, '\\');
-                    str_addc(&o, d);
-                } else {
-                    str_addc(&o, d);    // BRE の \( は ERE の (
-                    start = d == '(' || d == '|';
-                    continue;
-                }
-                break;
-            default:
-                if (d >= '1' && d <= '9') {
-                    str_addc(&o, '\\');
-                    str_addc(&o, d);
-                } else if (strchr(".[]*^$\\/&", d) || !isalnum((unsigned char)d)) {
-                    str_addc(&o, '\\');
-                    str_addc(&o, d);
-                } else {
-                    str_addc(&o, d);
-                }
-            }
-            start = false;
-            continue;
-        }
-        if (!ere && strchr("(){}|+?", c)) {
-            // BRE では文字
-            str_addc(&o, '\\');
-            str_addc(&o, c);
-            start = false;
-            continue;
-        }
-        if (c == '*' && start) {
-            str_add(&o, "\\*", 2);
-            start = false;
-            continue;
-        }
-        if (!ere && c == '^' && !start) {
-            str_add(&o, "\\^", 2);
-            continue;
-        }
-        if (!ere && c == '$' && i + 1 < n && !(p[i + 1] == '\\' && i + 2 < n && (p[i + 2] == ')' || p[i + 2] == '|'))) {
-            str_add(&o, "\\$", 2);
-            continue;
-        }
-        str_addc(&o, c);
-        start = c == '^' && start;
-        if (ere && (c == '(' || c == '|'))
-            start = true;
-    }
-    return o.s;
-}
-
 static regex_t *compile_re(const char *p, size_t n, bool icase)
 {
     if (n == 0)
         return nullptr;     // 前に使ったもの（動かすときに決める。GNU と同じ）
-    char *e = to_ere(p, n);
+    char *e = monocs_to_ere(p, n, ere);
     regex_t *re = malloc(sizeof(regex_t));
     int r = regcomp(re, e, REG_EXTENDED | (icase ? REG_ICASE : 0));
     if (r) {
