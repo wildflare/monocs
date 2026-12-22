@@ -71,17 +71,6 @@ void svc_lock_forget(void)
     svc_in_lock = false;
 }
 
-static uint64_t irq_save(void)
-{
-    uint64_t daif = cpu_irq_save();
-    return daif;
-}
-
-static void irq_restore(uint64_t daif)
-{
-    cpu_irq_restore(daif);
-}
-
 // defer: 持っている間、そのコアの中断を後回しにする（OS・C ライブラリのロック）。
 // depth は取れたときに増やす（待っている間は中断できるように。待つ間も後回しにすると、ほかのコアが
 // 取り直し続けたときに Ctrl-C が効かなくなる）。取ってから depth を増やすまでは割り込みを止める
@@ -97,16 +86,16 @@ static void take(struct klock *l, bool defer)
     if (defer)
         svc_lock_enter(me);     // 待つ時間も外す
     for (;;) {
-        uint64_t daif = irq_save();
+        uint64_t daif = cpu_irq_save();
         if (!atomic_exchange_explicit(&l->word, 1, memory_order_acquire)) {
             l->owner = me;
             l->count = 1;
             if (defer)
                 depth(me)++;
-            irq_restore(daif);
+            cpu_irq_restore(daif);
             return;
         }
-        irq_restore(daif);
+        cpu_irq_restore(daif);
         while (atomic_load_explicit(&l->word, memory_order_relaxed))
             cpu_relax();
     }

@@ -5,21 +5,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ksym.h"
+#include "fnv.h"
 // カーネルの識別: .text・.rodata（0x80000〜__tdata_start）の FNV-1a（tools/perf/mksym.py も同じ計算）
 extern char __tdata_start[];
 static uint64_t kernel_id;
 
-uint64_t ksym_kernel_id(void)
+static uint64_t ksym_kernel_id(void)
 {
     if (!kernel_id) {
-        uint64_t h = 0xcbf29ce484222325ULL;
-        for (const unsigned char *p = (const unsigned char *)0x80000; p < (const unsigned char *)__tdata_start; p++)
-            h = (h ^ *p) * 0x100000001b3ULL;
-        kernel_id = h | 1;
+        const char *text = (const char *)0x80000;
+        kernel_id = fnv64(FNV_OFFSET, text, (size_t)(__tdata_start - text)) | 1;
     }
     return kernel_id;
 }
-
 
 typedef struct {
     uint64_t addr;

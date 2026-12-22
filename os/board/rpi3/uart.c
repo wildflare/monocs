@@ -19,11 +19,11 @@
 #include "mmio.h"
 #include "sysreg.h"
 #include "timer.h"
+#include "../../kernel/spin.h"
 
 #include <stdatomic.h>
 
 // UART0_FR のビット
-#define FR_BUSY         (1U << 3)   // 送信中（FIFO とシフトレジスタが空になるまで）
 #define FR_RXFE         (1U << 4)   // 受信 FIFO が空
 #define DR_ERRORS       (0xFU << 8) // DR の OE・BE・PE・FE（13.4 節 DR）
 #define FR_TXFF         (1U << 5)   // 送信 FIFO が満杯
@@ -115,21 +115,6 @@ static bool tx_irq_on;              // 送信割り込みを使っている（TX
 static bool tx_buffered;            // バッファを使う（割り込みの準備ができてから。uart_enable_irq）
 static atomic_flag tx_lock = ATOMIC_FLAG_INIT;
 
-static uint64_t tx_lock_take(void)
-{
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
-    while (atomic_flag_test_and_set_explicit(&tx_lock, memory_order_acquire))
-        cpu_relax();
-    return daif;
-}
-
-static void tx_lock_give(uint64_t daif)
-{
-    atomic_flag_clear_explicit(&tx_lock, memory_order_release);
-    write_sysreg(daif, daif);
-}
-
 static bool tx_fifo_full(void)
 {
     return (mmio_read32(UART0_FR) & FR_TXFF) != 0;
@@ -178,12 +163,12 @@ void uart_putc(char c)
     bool mirrored = false;
     for (int i = 0; i < n_mirrors; i++)
         mirrored |= tx_mirror[i](c);
-    uint64_t daif = tx_lock_take();
+    uint64_t daif = spin_lock_irq(&tx_lock);
     contap_track(c);        // 端末のモードを覚える（写しを開く・引き継ぐときに新しい端末へ送り直す。os/kernel/contap.c）
     uint32_t next = (tx_head + 1) % TX_BUF_SIZE;
     if (next == tx_tail && mirrored) {
         tx_dropped++;
-        tx_lock_give(daif);
+        spin_unlock_irq(&tx_lock, daif);
         return;
     }
     if (next == tx_tail) {
@@ -202,7 +187,7 @@ void uart_putc(char c)
         tx_irq_on = true;
         mmio_write32(UART0_IMSC, mmio_read32(UART0_IMSC) | INT_TX);
     }
-    tx_lock_give(daif);
+    spin_unlock_irq(&tx_lock, daif);
 }
 
 // 送信割り込み（コア 0 の irq_dispatch から）
@@ -212,7 +197,7 @@ void uart_handle_irq(void)
         uart_poll_rx();
         mmio_write32(UART0_ICR, INT_RX | INT_RT);
     }
-    uint64_t daif = tx_lock_take();
+    uint64_t daif = spin_lock_irq(&tx_lock);
     if (mmio_read32(UART0_MIS) & INT_TX) {
         tx_fill_fifo();
         if (tx_tail == tx_head) {
@@ -221,7 +206,7 @@ void uart_handle_irq(void)
         }
         mmio_write32(UART0_ICR, INT_TX);
     }
-    tx_lock_give(daif);
+    spin_unlock_irq(&tx_lock, daif);
 }
 
 // 送信・受信の割り込みを使い始める（割り込みの準備ができてから、コア 0 で呼ぶ）
@@ -230,9 +215,9 @@ void uart_enable_irq(void)
     mmio_write32(UART0_IFLS, IFLS_TX_1_8 | IFLS_RX_1_2);
     mmio_write32(UART0_IMSC, mmio_read32(UART0_IMSC) | INT_RX | INT_RT);
     mmio_write32(IRQ_ENABLE_2, IRQ_UART);
-    uint64_t daif = tx_lock_take();
+    uint64_t daif = spin_lock_irq(&tx_lock);
     tx_buffered = true;
-    tx_lock_give(daif);
+    spin_unlock_irq(&tx_lock, daif);
 }
 
 // バッファの中身をすべて FIFO に移し、送り終わるまで待つ（止まる前の表示などで使う）
@@ -246,13 +231,13 @@ void uart_flush(void)
 {
     if (!tx_buffered)
         return;
-    uint64_t daif = tx_lock_take();
+    uint64_t daif = spin_lock_irq(&tx_lock);
     while (tx_tail != tx_head) {
         while (tx_fifo_full())
             ;
         tx_fill_fifo();
     }
-    tx_lock_give(daif);
+    spin_unlock_irq(&tx_lock, daif);
     for (int i = 0; i < n_mirrors; i++)
         if (tx_mirror_flush[i])
             tx_mirror_flush[i]();
@@ -271,21 +256,6 @@ static uint32_t rx_head, rx_tail;
 static uint64_t rx_dropped;
 static uint64_t rx_errors;
 static atomic_flag rx_lock = ATOMIC_FLAG_INIT;
-
-static uint64_t rx_lock_take(void)
-{
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
-    while (atomic_flag_test_and_set_explicit(&rx_lock, memory_order_acquire))
-        __asm__ volatile("yield");
-    return daif;
-}
-
-static void rx_lock_give(uint64_t daif)
-{
-    atomic_flag_clear_explicit(&rx_lock, memory_order_release);
-    write_sysreg(daif, daif);
-}
 
 static bool (*ctrl_c_handler)(void);
 static volatile bool raw_keys;
@@ -374,87 +344,59 @@ void uart_set_ctrl_c_handler(bool (*handler)(void))
     ctrl_c_handler = handler;
 }
 
+// 届いた 1 文字を受信バッファに入れる（rx_lock の中で）。止める・再開するキーは、ここで効かせて入れない。
+// いっぱいで入らなければ false（アプリに効いた中断のキーは、いっぱいでも受け取る: たまった分を捨てるので空く）
+static bool rx_put_locked(char c)
+{
+    if (flow_key(c))
+        return true;
+    if (is_interrupt_key(c)) {
+        out_paused = false;
+        if (ctrl_c_handler && ctrl_c_handler()) {
+            rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
+            return true;
+        }
+        shell_interrupts++;
+    }
+    uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
+    if (next == rx_tail)
+        return false;
+    rx_buf[rx_head] = c;
+    rx_head = next;
+    return true;
+}
+
 // FIFO を受信バッファに移す（rx_lock の中で）
 static void rx_drain(void)
 {
     while (!(mmio_read32(UART0_FR) & FR_RXFE)) {
         uint32_t dr = mmio_read32(UART0_DR);
-        if (dr & DR_ERRORS) {
+        if (dr & DR_ERRORS)
             rx_errors++;    // フレーミング・パリティ・ブレーク・オーバーラン（線を外したときの雑音など）は捨てる
-            continue;
-        }
-        char c = (char)(dr & 0xFF);
-        if (flow_key(c))
-            continue;
-        if (is_interrupt_key(c)) {
-            out_paused = false;
-            if (ctrl_c_handler && ctrl_c_handler()) {
-                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
-                continue;
-            }
-            shell_interrupts++;
-        }
-        uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
-        if (next == rx_tail) {
+        else if (!rx_put_locked((char)(dr & 0xFF)))
             rx_dropped++;   // あふれた分は捨てる
-            continue;
-        }
-        rx_buf[rx_head] = c;
-        rx_head = next;
     }
 }
 
+// あふれた分は捨てる
 void uart_rx_push(const char *p, size_t n)
 {
-    uint64_t daif = rx_lock_take();
-    for (size_t i = 0; i < n; i++) {
-        char c = p[i];
-        if (flow_key(c))
-            continue;
-        if (is_interrupt_key(c)) {
-            out_paused = false;
-            if (ctrl_c_handler && ctrl_c_handler()) {
-                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
-                continue;
-            }
-            shell_interrupts++;
-        }
-        uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
-        if (next == rx_tail) {
+    uint64_t daif = spin_lock_irq(&rx_lock);
+    for (size_t i = 0; i < n; i++)
+        if (!rx_put_locked(p[i]))
             rx_dropped++;
-            continue;
-        }
-        rx_buf[rx_head] = c;
-        rx_head = next;
-    }
-    rx_lock_give(daif);
+    spin_unlock_irq(&rx_lock, daif);
 }
 
 // uart_rx_push と同じだが、受信バッファに入りきらない分は捨てずに残す。受け取ったバイト数を返す
 // （残りは呼んだ側が持ち、空いてから渡し直す。telnet・ssh のサービスが、送り手を待たせるのに使う）
 size_t uart_rx_push_some(const char *p, size_t n)
 {
-    uint64_t daif = rx_lock_take();
+    uint64_t daif = spin_lock_irq(&rx_lock);
     size_t i = 0;
-    for (; i < n; i++) {
-        char c = p[i];
-        if (flow_key(c))
-            continue;
-        if (is_interrupt_key(c)) {     // アプリに効くなら、いっぱいでも受け取る（捨てるので空く）
-            out_paused = false;
-            if (ctrl_c_handler && ctrl_c_handler()) {
-                rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
-                continue;
-            }
-            shell_interrupts++;
-        }
-        uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
-        if (next == rx_tail)
-            break;          // いっぱい: この文字から後は受け取らない
-        rx_buf[rx_head] = c;
-        rx_head = next;
-    }
-    rx_lock_give(daif);
+    while (i < n && rx_put_locked(p[i]))
+        i++;
+    spin_unlock_irq(&rx_lock, daif);
     return i;
 }
 
@@ -473,7 +415,7 @@ uint32_t uart_rx_flushes(void)
 void uart_rx_unread(const char *p, size_t n)
 {
     // 受信バッファの先頭（次に読まれる位置の前）に、後ろから戻す
-    uint64_t daif = rx_lock_take();
+    uint64_t daif = spin_lock_irq(&rx_lock);
     for (size_t i = n; i-- > 0;) {
         uint32_t prev = (rx_tail + RX_BUF_SIZE - 1) % RX_BUF_SIZE;
         if (prev == rx_head)
@@ -481,14 +423,14 @@ void uart_rx_unread(const char *p, size_t n)
         rx_tail = prev;
         rx_buf[rx_tail] = p[i];
     }
-    rx_lock_give(daif);
+    spin_unlock_irq(&rx_lock, daif);
 }
 
 void uart_poll_rx(void)
 {
-    uint64_t daif = rx_lock_take();
+    uint64_t daif = spin_lock_irq(&rx_lock);
     rx_drain();
-    rx_lock_give(daif);
+    spin_unlock_irq(&rx_lock, daif);
 }
 
 bool uart_has_input(void)
@@ -510,15 +452,15 @@ void uart_wait_input(void)
 char uart_getc(void)
 {
     for (;;) {
-        uint64_t daif = rx_lock_take();
+        uint64_t daif = spin_lock_irq(&rx_lock);
         rx_drain();
         if (rx_head != rx_tail) {
             char c = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % RX_BUF_SIZE;
-            rx_lock_give(daif);
+            spin_unlock_irq(&rx_lock, daif);
             return c;
         }
-        rx_lock_give(daif);
+        spin_unlock_irq(&rx_lock, daif);
         uart_wait_input();
     }
 }
@@ -530,13 +472,13 @@ size_t uart_read(void *buf, size_t n, uint64_t timeout_us)
     uint64_t end = timer_now_us() + timeout_us;
     while (got < n) {
         size_t before = got;
-        uint64_t daif = rx_lock_take();
+        uint64_t daif = spin_lock_irq(&rx_lock);
         rx_drain();
         while (got < n && rx_head != rx_tail) {
             p[got++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % RX_BUF_SIZE;
         }
-        rx_lock_give(daif);
+        spin_unlock_irq(&rx_lock, daif);
         if (got > before)
             end = timer_now_us() + timeout_us;  // 届いている間は待ち続ける
         else if (timer_now_us() > end)

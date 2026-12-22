@@ -21,6 +21,7 @@
 #include "../../kernel/klog.h"
 #include "../../kernel/smp.h"
 #include "../../kernel/svc.h"
+#include "../../kernel/spin.h"
 
 // 機能 1 のレジスタ（brcmfmac の sdio.h）
 #define SBSDIO_FUNC1_SBADDRLOW      0x1000A
@@ -1109,7 +1110,7 @@ static void handle_event(const uint8_t *d, uint32_t len)
     }
 }
 
-void wifi_poll(void)
+static void wifi_poll(void)
 {
     if (!info.running)
         return;
@@ -1438,8 +1439,7 @@ bool wifi_send_eth(const uint8_t *frame, uint32_t len)
     if (!info.running || len > 1514)
         return false;
     static atomic_flag qlock = ATOMIC_FLAG_INIT;
-    while (atomic_flag_test_and_set_explicit(&qlock, memory_order_acquire))
-        __asm__ volatile("yield");
+    spin_lock(&qlock);
     unsigned h = atomic_load(&txq_head);
     bool ok = h - atomic_load(&txq_tail) < TXQ_LEN;
     if (ok) {
@@ -1454,7 +1454,7 @@ bool wifi_send_eth(const uint8_t *frame, uint32_t len)
     } else {
         info.tx_dropped++;
     }
-    atomic_flag_clear_explicit(&qlock, memory_order_release);
+    spin_unlock(&qlock);
     if (ok && atomic_load_explicit(&offload, memory_order_relaxed) && cpu_id() != SVC_CORE) {
         __asm__ volatile("dsb sy\n\tsev" ::: "memory");    // サービスのコアが送る
         return ok;

@@ -23,6 +23,7 @@
 #include "apptls.h"
 #include "mmu.h"
 #include "exception.h"
+#include "spin.h"
 
 #define SLICE_HZ        100         // 時間で交代する間隔（10ms）
 #define REDZONE         (72 * 1024) // スタックの下の余り（vectors.S のスタックのあふれの確かめ: 基準から 72KB）
@@ -43,20 +44,6 @@ static struct {
 static atomic_flag zlock;
 static void *zombies[256];          // 終わったスレッドのスタック（ふつうの文脈で返す）
 static int nzombies;
-
-static inline uint64_t irq_save(void) { return cpu_irq_save(); }
-static inline void irq_restore(uint64_t d) { cpu_irq_restore(d); }
-
-static void take(atomic_flag *l)
-{
-    while (atomic_flag_test_and_set_explicit(l, memory_order_acquire))
-        cpu_relax();
-}
-
-static void give(atomic_flag *l)
-{
-    atomic_flag_clear_explicit(l, memory_order_release);
-}
 
 // このコアのタイマー（CNTP）。2 本以上のときだけ入れる
 static void timer_set(bool on)
@@ -88,37 +75,37 @@ static void host_main(void *p)
     h->ctx.tpidr_el1 = rq[core].core_el1;
     h->fn(h->arg);
     // 自分は終わった。足されたスレッドが残っていれば、それが終わるまで（眠りながら）交代し続ける
-    uint64_t d = irq_save();
-    take(&rq[core].lock);
+    uint64_t d = cpu_irq_save();
+    spin_lock(&rq[core].lock);
     h->host_done = true;
     while (rq[core].n > 1) {
-        give(&rq[core].lock);
-        irq_restore(d);
+        spin_unlock(&rq[core].lock);
+        cpu_irq_restore(d);
         if (!sched_yield_wait()) {
             uint64_t t0 = cpu_counter();
             cpu_wait_event_fresh();
             smp_add_idle(core, cpu_counter() - t0);
         }
-        d = irq_save();
-        take(&rq[core].lock);
+        d = cpu_irq_save();
+        spin_lock(&rq[core].lock);
     }
     rq[core].active = false;
     rq[core].n = 0;
     rq[core].cur = nullptr;
-    give(&rq[core].lock);
+    spin_unlock(&rq[core].lock);
     timer_set(false);
-    irq_restore(d);
+    cpu_irq_restore(d);
 }
 
 bool sched_start_host(int core, void (*fn)(void *), void *arg)
 {
     if (core < 1 || core >= SMP_MAX_CORES)
         return false;
-    uint64_t d = irq_save();
-    take(&rq[core].lock);
+    uint64_t d = cpu_irq_save();
+    spin_lock(&rq[core].lock);
     if (rq[core].active || smp_busy(core)) {
-        give(&rq[core].lock);
-        irq_restore(d);
+        spin_unlock(&rq[core].lock);
+        cpu_irq_restore(d);
         return false;
     }
     SchedThread *h = &rq[core].host;
@@ -139,8 +126,8 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
         rq[core].n = 0;
         rq[core].cur = nullptr;
     }
-    give(&rq[core].lock);
-    irq_restore(d);
+    spin_unlock(&rq[core].lock);
+    cpu_irq_restore(d);
     return ok;
 }
 
@@ -152,8 +139,8 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
     t->fn(t->arg);
     // 終わり: 輪から外して次へ（戻らない）。スタックは、次に動くもののふつうの文脈で返す（sched_reap）
     int core = t->core;
-    irq_save();
-    take(&rq[core].lock);
+    cpu_irq_save();
+    spin_lock(&rq[core].lock);
     SchedThread *p = t;
     while (p->next != t)
         p = p->next;
@@ -162,11 +149,11 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
     SchedThread *nx = t->next;
     rq[core].cur = nx;
     rq[core].idle_round = 0;
-    give(&rq[core].lock);
-    take(&zlock);
+    spin_unlock(&rq[core].lock);
+    spin_lock(&zlock);
     if (nzombies < (int)(sizeof zombies / sizeof zombies[0]))
         zombies[nzombies++] = t->mem;   // いっぱいなら、アプリの終わりにヒープごと捨てられる
-    give(&zlock);
+    spin_unlock(&zlock);
     if (rq[core].n < 2)
         timer_set(false);
     struct sched_ctx dead;
@@ -202,11 +189,11 @@ bool sched_add(int core, void (*fn)(void *), void *arg, size_t stack)
     t->ctx.x19_x30[0] = (uint64_t)t;
     t->ctx.x19_x30[11] = (uint64_t)sched_thread_entry;
     t->ctx.fpcr = 0;
-    uint64_t d = irq_save();
-    take(&rq[core].lock);
+    uint64_t d = cpu_irq_save();
+    spin_lock(&rq[core].lock);
     if (!rq[core].active || (rq[core].host.host_done && rq[core].n <= 1)) {
-        give(&rq[core].lock);
-        irq_restore(d);
+        spin_unlock(&rq[core].lock);
+        cpu_irq_restore(d);
         free(mem);
         return false;
     }
@@ -215,8 +202,8 @@ bool sched_add(int core, void (*fn)(void *), void *arg, size_t stack)
     c->next = t;
     rq[core].n++;
     rq[core].idle_round = 0;
-    give(&rq[core].lock);
-    irq_restore(d);
+    spin_unlock(&rq[core].lock);
+    cpu_irq_restore(d);
     cpu_wake_others();
     kick(core);
     return true;
@@ -244,14 +231,14 @@ void *sched_self(void)
 // 割り込みを止めて、ロックの外で: 次へ切り替える（戻ってきたら、このスレッドの番）
 static void switch_next(int core)
 {
-    take(&rq[core].lock);
+    spin_lock(&rq[core].lock);
     SchedThread *prev = rq[core].cur, *nx = prev ? prev->next : nullptr;
     if (!nx || nx == prev) {
-        give(&rq[core].lock);
+        spin_unlock(&rq[core].lock);
         return;
     }
     rq[core].cur = nx;
-    give(&rq[core].lock);
+    spin_unlock(&rq[core].lock);
     sched_switch(&prev->ctx, &nx->ctx);
 }
 
@@ -265,28 +252,28 @@ bool sched_yield_wait(void)
     int core = cpu_id();
     if (core == 0)
         return false;
-    uint64_t d = irq_save();
+    uint64_t d = cpu_irq_save();
     if (!can_switch(core)) {
-        irq_restore(d);
+        cpu_irq_restore(d);
         return false;
     }
     if (++rq[core].idle_round >= rq[core].n) {
         rq[core].idle_round = 0;    // 全員が待っている: 呼んだ側が眠る（受信・sev・10ms のタイマーで起きる）
-        irq_restore(d);
+        cpu_irq_restore(d);
         return false;
     }
     switch_next(core);
-    irq_restore(d);
+    cpu_irq_restore(d);
     return true;
 }
 
 void sched_yield_now(void)
 {
     int core = cpu_id();
-    uint64_t d = irq_save();
+    uint64_t d = cpu_irq_save();
     if (can_switch(core))
         switch_next(core);
-    irq_restore(d);
+    cpu_irq_restore(d);
 }
 
 void sched_nopreempt_begin(void)
@@ -332,22 +319,14 @@ void sched_core_reset(int core)
 void sched_reap(void)
 {
     for (;;) {
-        uint64_t d = irq_save();
-        take(&zlock);
+        uint64_t d = cpu_irq_save();
+        spin_lock(&zlock);
         void *m = nzombies ? zombies[--nzombies] : nullptr;
-        give(&zlock);
-        irq_restore(d);
+        spin_unlock(&zlock);
+        cpu_irq_restore(d);
         if (!m)
             return;
         free(m);
     }
 }
 
-void sched_forget(void)
-{
-    uint64_t d = irq_save();
-    take(&zlock);
-    nzombies = 0;
-    give(&zlock);
-    irq_restore(d);
-}

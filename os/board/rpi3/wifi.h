@@ -58,7 +58,6 @@ int wifi_scan(const struct wifi_bss **list, uint32_t timeout_ms);
 // 待たない形（自動の接続 wifi_auto.c が使う）: 始める（0 で成功）、終わっていれば数・まだなら -1
 int wifi_scan_begin(void);
 int wifi_scan_poll(const struct wifi_bss **list);
-void wifi_poll(void);       // 届いている枠を読む
 
 // 接続（WPA2・WPA の PSK、または暗号なし）。0 で成功、負は WIFI_ERR_*
 #define WIFI_ERR_NOT_RUNNING    -1

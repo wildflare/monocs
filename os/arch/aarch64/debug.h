@@ -18,7 +18,6 @@ enum { DV_SIGNED = 1, DV_UNSIGNED, DV_BOOL, DV_FLOAT, DV_DOUBLE, DV_PTR, DV_CHAR
 
 // 関数 fn（始まりの番地。0 なら大域変数の表の i 番目）の表。structs に構造体の表の文字列
 const DbgVar *dbg_vars_of(SlimccImage *img, uint64_t fn, int *n, const char **structs);
-const DbgVar *dbg_global_table(SlimccImage *img, int i, int *n, const char **structs);
 bool dbg_vars_any(SlimccImage *img);
 
 // デバッガーで動かす: 始める前に (mdb) でブレークポイントなどを受ける。false なら動かさない（quit）

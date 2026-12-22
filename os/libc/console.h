@@ -7,7 +7,6 @@
 // シェルのリダイレクト・パイプの間、stdout をファイルに向ける（append なら後ろに足す）。開けなければ false
 bool console_redirect_out(const char *path, bool append);
 // stderr をファイルに向ける（path が NULL なら stdout と同じところ: 2>&1）
-bool console_redirect_err(const char *path, bool append);
 // どれも /dev/null なら、書いたものを捨て、読むとすぐ終わり
 // stdin をファイルから読む。開けなければ false
 bool console_redirect_in(const char *path);

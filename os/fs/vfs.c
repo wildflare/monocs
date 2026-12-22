@@ -856,9 +856,6 @@ static FRESULT zero_fill(FIL *fil, FSIZE_t end)
     return r;
 }
 
-static bool others_reading(int fd);
-static void mark_others_stale(int fd);
-
 static ssize_t write_unlocked(int fd, const void *buf, size_t count)
 {
     if (fd >= 0 && fd < FD_CONSOLE_COUNT) {
@@ -1271,7 +1268,7 @@ bool vfs_init(void)
 
 // ---- /dev/null（Linux と同じく、ファイルとして開ける: 書いたものを捨て、読むとすぐ終わり）。SD カードには
 // 何もなく、ファイルの表の枠だけを使う。シェルのリダイレクト（> /dev/null。os/libc/syscalls.c）は別の仕組み ----
-static bool is_dev_null(const char *path)
+bool vfs_is_dev_null(const char *path)
 {
     return !strcmp(path, "/dev/null");
 }
@@ -1380,11 +1377,11 @@ int vfs_open_console(int target, const char *path, int flags)
 
 int open(const char *path, int flags, ...)
 {
-    if (is_dev_null(path) || is_dev_tty(path)) {
+    if (vfs_is_dev_null(path) || is_dev_tty(path)) {
         FC_LOCK();
         int fd = slot_alloc_locked();
         if (fd >= 0) {
-            files[fd].null = is_dev_null(path);
+            files[fd].null = vfs_is_dev_null(path);
             files[fd].tty = !files[fd].null;
         }
         FC_UNLOCK();
@@ -1943,7 +1940,7 @@ bool vfs_file_stamp(const char *path, uint64_t *size, uint32_t *stamp)
 
 int stat(const char *restrict path, struct stat *restrict st)
 {
-    if (is_dev_null(path) || is_dev_tty(path)) {
+    if (vfs_is_dev_null(path) || is_dev_tty(path)) {
         null_stat(st);
         return 0;
     }

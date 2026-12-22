@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "cpu.h"
 #include "../../kernel/klog.h"
 #include "sdio.h"
 #include "wifi.h"
@@ -52,7 +53,7 @@ void wifi_manage_lock(void)
         return;
     while (!atomic_compare_exchange_weak(&manage_owner, &expected, me)) {
         expected = -1;
-        __asm__ volatile("yield");
+        cpu_relax();
     }
 }
 

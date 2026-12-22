@@ -50,6 +50,9 @@ void __clear_cache(void *begin, void *end);     // 命令キャッシュとデ�
 #include "../kernel/apptls.h"
 #include "../kernel/svc.h"
 #include "cpu.h"
+#include "../kernel/spin.h"
+#include "../kernel/fnv.h"
+#include "../libc/env.h"
 
 #define CODE_ALIGN 4096
 
@@ -150,9 +153,9 @@ typedef struct Flags {
 static void key_add(Flags *f, const char *a)
 {
     if (!f->key_hash)
-        f->key_hash = 0xcbf29ce484222325ULL;
+        f->key_hash = FNV_OFFSET;
     for (const char *p = a;; p++) {
-        f->key_hash = (f->key_hash ^ (uint8_t)(*p ? *p : 0x1f)) * 0x100000001b3ULL;
+        f->key_hash = (f->key_hash ^ (uint8_t)(*p ? *p : 0x1f)) * FNV_PRIME;
         if (!*p)
             break;
     }
@@ -322,7 +325,7 @@ static void progress_tick(void)
         atomic_store(&prog.next_us, now + PROGRESS_EVERY_US);
         progress_write(nullptr);
     }
-    atomic_flag_clear_explicit(&prog.busy, memory_order_release);
+    spin_unlock(&prog.busy);
 }
 
 void slimcc_progress(void)
@@ -399,9 +402,8 @@ static void progress_end(void)
 {
     if (!atomic_exchange(&prog.on, false))
         return;
-    while (atomic_flag_test_and_set_explicit(&prog.busy, memory_order_acquire))
-        cpu_relax();
-    atomic_flag_clear_explicit(&prog.busy, memory_order_release);
+    spin_lock(&prog.busy);
+    spin_unlock(&prog.busy);
 }
 
 // ファイルを分担してコンパイルする（コアごとに slimcc の状態を持つので、同時にコンパイルできる。
@@ -974,21 +976,6 @@ static SlimccImage *load_executable(const char *path, bool service)
     return img;
 }
 
-bool slimcc_make_executable(const char *path, const char *const *flags, const char *out)
-{
-    int n;
-    SlimccObj **objs = compile_program(path, nullptr, flags, false, &n);
-    if (!objs)
-        return false;
-    // つながるか（足りない関数がないか）を先に確かめる（Linux の ld の undefined reference と同じ時に知らせる）
-    SlimccImage *img = link_objs(objs, n, false);
-    bool ok = img && write_executable(out, objs, n);
-    if (img)
-        slimcc_free_image(img);
-    free_objs(objs, n);
-    return ok;
-}
-
 // cc -o OUT FILE.c...（gcc と同じ書き方）: いくつかの .c を、flags（-D・-U・-I・-std=・-l名前 など）でコンパイルして
 // 1 つの実行ファイルにする
 bool slimcc_make_executable_files(const char *const *files, int nfiles, const char *const *flags, const char *out)
@@ -1421,17 +1408,6 @@ static ImgEntry img_cache[IMG_CACHE_N];
 static uint64_t img_clock;
 static atomic_flag img_lock = ATOMIC_FLAG_INIT;
 
-static void img_lock_take(void)
-{
-    while (atomic_flag_test_and_set_explicit(&img_lock, memory_order_acquire))
-        cpu_relax();
-}
-
-static void img_lock_give(void)
-{
-    atomic_flag_clear_explicit(&img_lock, memory_order_release);
-}
-
 static void img_drop(ImgEntry *e)
 {
     slimcc_free_image(e->img);
@@ -1562,7 +1538,7 @@ int slimcc_run_watch(const char *path, const char *const *flags, int argc, char 
 void image_cache_changed(const char *key)
 {
     watch_note(key);    // run -w（上）
-    img_lock_take();
+    spin_lock(&img_lock);
     for (int i = 0; i < IMG_CACHE_N; i++) {
         ImgEntry *e = &img_cache[i];
         if (!e->img)
@@ -1571,14 +1547,14 @@ void image_cache_changed(const char *key)
         if (!key || !strncmp(key, e->root, rl) || !strncmp(key, "/usr/lib/", 9))
             e->stale = true;
     }
-    img_lock_give();
+    spin_unlock(&img_lock);
 }
 
 // key のつないだ結果があり使えるなら、写しを戻して返す（使っている印を付ける）
 static SlimccImage *img_take(const char *key)
 {
     SlimccImage *img = nullptr;
-    img_lock_take();
+    spin_lock(&img_lock);
     for (int i = 0; i < IMG_CACHE_N; i++) {
         ImgEntry *e = &img_cache[i];
         if (!e->img || strcmp(e->key, key))
@@ -1600,7 +1576,7 @@ static SlimccImage *img_take(const char *key)
         img = e->img;
         break;
     }
-    img_lock_give();
+    spin_unlock(&img_lock);
     return img;
 }
 
@@ -1618,7 +1594,7 @@ static bool img_put(const char *key, const char *root, unsigned gen, SlimccImage
     if (!copy)
         return false;
     memcpy(copy, mem, size);
-    img_lock_take();
+    spin_lock(&img_lock);
     // 場所: 空き、なければ使っていない古いもの。合計が上限を超えるなら、使っていない古いものから捨てる
     for (;;) {
         size_t total = size * 2;
@@ -1638,7 +1614,7 @@ static bool img_put(const char *key, const char *root, unsigned gen, SlimccImage
         if (total <= IMG_CACHE_MAX && !full)
             break;
         if (victim < 0) {
-            img_lock_give();
+            spin_unlock(&img_lock);
             free(copy);
             return false;
         }
@@ -1651,21 +1627,21 @@ static bool img_put(const char *key, const char *root, unsigned gen, SlimccImage
     *e = (ImgEntry){.gen = gen, .busy = true, .img = img, .pristine = copy, .size = size, .used = ++img_clock};
     snprintf(e->key, sizeof e->key, "%s", key);
     snprintf(e->root, sizeof e->root, "%s", root);
-    img_lock_give();
+    spin_unlock(&img_lock);
     return true;
 }
 
 // run_image の終わり: 覚えたものなら残し（使っている印を外す）、そうでなければ捨てる
 static void img_release(SlimccImage *img)
 {
-    img_lock_take();
+    spin_lock(&img_lock);
     for (int i = 0; i < IMG_CACHE_N; i++)
         if (img_cache[i].img == img) {
             img_cache[i].busy = false;
-            img_lock_give();
+            spin_unlock(&img_lock);
             return;
         }
-    img_lock_give();
+    spin_unlock(&img_lock);
     slimcc_free_image(img);
 }
 
@@ -1818,6 +1794,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     clearerr(stdin);
     if (!malloc_app_begin(user_outer)) {      // アプリの確保はアプリ用のヒープから（os/libc/malloc.c）
         fprintf(stderr, "slimcc: too many nested programs\n");
+        env_app_end();
         posix_app_end(&outer_posix);
         term_modes_base(outer_term);
         termios_pop();
@@ -1926,6 +1903,7 @@ static int run_image(SlimccImage *img, const char *path, int argc, char **argv)
     udp_api_close_owner(owner);
     led_set_blink(blink);
     img_release(img);
+    env_app_end();              // 環境変数を親のものに戻す（自分用のものはアプリのヒープにある。捨てる前に）
     malloc_app_discard();
     posix_app_end(&outer_posix);
     return status;

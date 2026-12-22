@@ -109,9 +109,6 @@ static volatile bool runner_on;     // サービスのコアで runner が動い
 static volatile int current;        // サービスのコアで今動いているサービスの番号 + 1
 static uint64_t sleeps;             // 眠った回数（top）
 
-static void dmb(void) { cpu_barrier(); }
-static void sev(void) { cpu_wake_others(); }
-
 int svc_owner(void)
 {
     return runner_on && cpu_id() == SVC_CORE ? current : app_owner();
@@ -168,13 +165,13 @@ static int call_guarded(int i, int kind)
         malloc_kernel_reset();      // malloc_kernel_begin の中で止めたときのため、深さを戻す
         malloc_kernel_begin();
         svcs[i].failed_pc = guard_pc;
-        dmb();
+        cpu_barrier();
         svcs[i].failed = guard_why;
         svcs[i].active = false;
         return -1;
     }
     guard_since = cpu_counter();
-    dmb();
+    cpu_barrier();
     guard_on = true;
     int r = 0;
     if (kind == 0)
@@ -184,7 +181,7 @@ static int call_guarded(int i, int kind)
     else if (svcs[i].stop)
         svcs[i].stop();
     guard_on = false;
-    dmb();
+    cpu_barrier();
     uint64_t out = cpu_counter() - guard_since;
     if (kind == 1 && out > svcs[i].max_out_ticks)
         svcs[i].max_out_ticks = out;
@@ -204,7 +201,7 @@ static void runner(void *arg)
     wifi_set_offload(true); // Wi-Fi の受信の仕事もこのコアで（os/drivers/wifi.c。2026-12-03）
     for (;;) {
         if (cmd != CMD_NONE) {
-            dmb();
+            cpu_barrier();
             int i = cmd_idx;
             current = i + 1;
             if (cmd == CMD_START) {
@@ -219,10 +216,10 @@ static void runner(void *arg)
                 cmd_result = 0;
             }
             current = 0;
-            dmb();
+            cpu_barrier();
             cmd = CMD_NONE;
             cmd_done = true;
-            sev();
+            cpu_wake_others();
         }
         core0_stall_check();
         bool busy = wifi_core_poll();
@@ -339,7 +336,7 @@ void svc_check(void)
 {
     for (int i = 0; i < SVC_MAX; i++)
         if (svcs[i].used && svcs[i].failed && !(cmd != CMD_NONE && cmd_idx == i)) {
-            dmb();
+            cpu_barrier();
             report_failed(i);
             free_service(i);
         }
@@ -370,9 +367,9 @@ static int post(int c, int i)
 {
     cmd_idx = i;
     cmd_done = false;
-    dmb();
+    cpu_barrier();
     cmd = c;
-    sev();
+    cpu_wake_others();
     for (;;) {
         if (cmd_done)
             return cmd_result;
@@ -502,7 +499,7 @@ int svc_stop(const char *name)
     }
     // 最後のサービスなら、runner が戻ってコアが空くのを待つ
     for (int k = 0; k < 1000000 && runner_on && smp_busy(SVC_CORE); k++)
-        sev();
+        cpu_wake_others();
     svc_check();
     return 0;
 }
@@ -545,7 +542,6 @@ void svc_list(void)
 void svc_autostart(void)
 {
     FILE *f = fopen("/etc/services.txt", "r");
-    if (!f)
     if (!f)
         return;
     char line[256];

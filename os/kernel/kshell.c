@@ -145,11 +145,6 @@ int shell_system(const char *cmd)
     return shell_system_redirect(cmd, nullptr, nullptr);
 }
 
-int shell_last_status(void)
-{
-    return kcmd_shell_status();
-}
-
 // ---- 非常用の小さなシェル（/usr/bin/sh を読み込めないとき）----
 // 1 行を空白で分け、カーネルのコマンドか、プログラムのパス（/usr/bin/cp など）を動かすだけ（引用符・変数・パイプ・
 // リダイレクトはない）。recv・nos.py push で /usr/bin/sh を直してから exit で戻す

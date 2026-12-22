@@ -23,6 +23,7 @@
 #include "../kernel/sched.h"
 #include "timer.h"
 #include "cpu.h"
+#include "../kernel/spin.h"
 
 #define MAX_THREADS 64
 
@@ -96,13 +97,12 @@ static void wait_change(unsigned mark)
 static void table_take(void)
 {
     sched_nopreempt_begin();    // 持っている間は交代しない（同じコアのスレッドが回って待たないように）
-    while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        cpu_relax();
+    spin_lock(&table_lock);
 }
 
 static void table_give(void)
 {
-    atomic_flag_clear_explicit(&table_lock, memory_order_release);
+    spin_unlock(&table_lock);
     sched_nopreempt_end();
 }
 

@@ -10,6 +10,7 @@
 
 #include <stdatomic.h>
 #include <string.h>
+#include "cpu.h"
 #include "board.h"
 #include "pmu.h"
 #include "../../kernel/smp.h"
@@ -141,18 +142,6 @@ static void hw_stop_add(int core)
     acc[core][nev] += read_sysreg(pmccntr_el0);
 }
 
-static uint64_t irq_save(void)
-{
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
-    return daif;
-}
-
-static void irq_restore(uint64_t daif)
-{
-    write_sysreg(daif, daif);
-}
-
 void pmu_set_irq_frame(uint64_t elr, uint64_t fp, uint64_t lr)
 {
     int core = cpu_id();
@@ -250,7 +239,7 @@ static void reset_counts(void)
 
 void pmu_begin(const uint16_t *events_, int n)
 {
-    uint64_t daif = irq_save();
+    uint64_t daif = cpu_irq_save();
     nev = n;
     memcpy(evs, events_, sizeof(uint16_t) * (size_t)n);
     reset_counts();
@@ -259,7 +248,7 @@ void pmu_begin(const uint16_t *events_, int n)
     used[0] = true;
     t_start = timer_now_us();
     hw_start();
-    irq_restore(daif);
+    cpu_irq_restore(daif);
 }
 
 void pmu_app_begin(void)
@@ -267,7 +256,7 @@ void pmu_app_begin(void)
     if (!counting)
         return;
     // コンパイルなど、アプリを始めるまでの分は捨てる
-    uint64_t daif = irq_save();
+    uint64_t daif = cpu_irq_save();
     hw_stop_add(0);
     reset_counts();
     atomic_store(&nsamples, 0);     // コンパイルの間のサンプルも捨てる
@@ -276,18 +265,18 @@ void pmu_app_begin(void)
     used[0] = true;
     t_start = timer_now_us();
     hw_start();
-    irq_restore(daif);
+    cpu_irq_restore(daif);
 }
 
 void pmu_app_end(void)
 {
     if (!counting || !app_mode || frozen)
         return;
-    uint64_t daif = irq_save();
+    uint64_t daif = cpu_irq_save();
     hw_stop_add(0);
     t_end = timer_now_us();
     frozen = true;
-    irq_restore(daif);
+    cpu_irq_restore(daif);
 }
 
 void pmu_job_begin(void)
@@ -305,22 +294,22 @@ void pmu_job_end(void)
     int core = cpu_id();
     if (!job_counting[core])
         return;
-    uint64_t daif = irq_save();
+    uint64_t daif = cpu_irq_save();
     hw_stop_add(core);
     job_counting[core] = false;
-    irq_restore(daif);
+    cpu_irq_restore(daif);
 }
 
 void pmu_end(PmuResult *r)
 {
-    uint64_t daif = irq_save();
+    uint64_t daif = cpu_irq_save();
     if (counting && !frozen) {
         hw_stop_add(0);
         t_end = timer_now_us();
     }
     counting = false;
     sampling = false;
-    irq_restore(daif);
+    cpu_irq_restore(daif);
 
     memset(r, 0, sizeof(*r));
     r->n = nev;

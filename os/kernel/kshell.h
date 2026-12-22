@@ -16,4 +16,3 @@ int kshell_run_argv(int argc, char **argv);
 int shell_system(const char *cmd);
 int shell_system_redirect(const char *cmd, const char *in_path, const char *out_path);  // popen 用
 // シェルが最後に動かした行の終了の値（httpd の /.status）
-int shell_last_status(void);

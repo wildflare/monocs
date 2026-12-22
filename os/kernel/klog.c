@@ -7,6 +7,7 @@
 #include <string.h>
 #include "timer.h"
 #include "cpu.h"
+#include "spin.h"
 
 #define KLOG_SIZE   (64 * 1024)
 #define CORES       4
@@ -42,19 +43,11 @@ volatile bool klog_boot = true;
 volatile int klog_tee_any;
 static volatile int tee_depth[CORES];
 
-// MMU（キャッシュ）が有効か。有効になる前は排他アクセス（ldaxr・stxr）が実機で成功しないことがあるので、
-// ロックを取らない（そのときはコア 0 だけが動いている。os/drivers/uart.c の uart_putc と同じ考え）
-static bool mmu_on(void)
-{
-    return cpu_mmu_on();
-}
-
 static uint64_t lock_take(void)
 {
     uint64_t daif = cpu_irq_save();
-    if (mmu_on())
-        while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-            cpu_relax();
+    if (cpu_mmu_on())
+        spin_lock(&lock);
     return daif;
 }
 
@@ -63,8 +56,8 @@ static void persist_clean(void);
 static void lock_give(uint64_t daif)
 {
     persist_clean();
-    if (mmu_on())
-        atomic_flag_clear_explicit(&lock, memory_order_release);
+    if (cpu_mmu_on())
+        spin_unlock(&lock);
     cpu_irq_restore(daif);
 }
 
@@ -117,7 +110,7 @@ static void clean_range(const void *p, size_t n)
 
 static void persist_clean(void)
 {
-    if (!started || !mmu_on())
+    if (!started || !cpu_mmu_on())
         return;
     seal();
     uint64_t from = cleaned, to = written;
@@ -143,7 +136,7 @@ void klog_set_end(int how)
         persist_start();
     KP->end = (uint64_t)how;
     seal();
-    if (mmu_on()) {
+    if (cpu_mmu_on()) {
         clean_range(KP, 32);
         cpu_sync();
     }
@@ -226,7 +219,7 @@ void klog_boot_done(void)
 void klog_tee_begin(void)
 {
     tee_depth[cpu_id()]++;
-    if (mmu_on())
+    if (cpu_mmu_on())
         atomic_fetch_add_explicit((atomic_int *)&klog_tee_any, 1, memory_order_relaxed);
     else
         klog_tee_any++;
@@ -237,7 +230,7 @@ void klog_tee_end(void)
     if (tee_depth[cpu_id()] == 0)
         return;
     tee_depth[cpu_id()]--;
-    if (mmu_on())
+    if (cpu_mmu_on())
         atomic_fetch_sub_explicit((atomic_int *)&klog_tee_any, 1, memory_order_relaxed);
     else
         klog_tee_any--;

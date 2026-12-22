@@ -10,9 +10,10 @@
 #define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include "clock.h"
-#include "../libc/heap.h"
+#include "../libc/env.h"
 #include "timer.h"
 
 #define BOOT_EPOCH_US   (1767225600LL * 1000000)   // 2026-01-01 00:00:00 UTC
@@ -96,16 +97,16 @@ void clock_set_tz(int minutes)
 {
     tz_minutes = minutes;
     // POSIX の TZ は「UTC からの差を引く向き」で書く（JST は UTC+9 なので "JST-9"）。
-    // setenv で設定する（シェルの export で environ が作り直されても効くように）
     int m = minutes < 0 ? -minutes : minutes;
     const char *name = minutes == 540 ? "JST" : minutes == 0 ? "UTC" : "LOC";
-    char tz[32];
+    char tz[sizeof clock_tz_string - 3];
     if (m % 60)
         snprintf(tz, sizeof(tz), "%s%c%d:%02d", name, minutes > 0 ? '-' : '+', m / 60, m % 60);
     else
         snprintf(tz, sizeof(tz), "%s%c%d", name, minutes > 0 ? '-' : '+', m / 60);
-    malloc_kernel_begin();  // アプリ（monocs_set_timezone）から呼ばれても、environ はカーネル用のヒープに
-    setenv("TZ", tz, 1);
-    malloc_kernel_end();
+    snprintf(clock_tz_string, sizeof clock_tz_string, "TZ=%s", tz);     // はじめの一覧（environ）が指している
+    const char *now = getenv("TZ");
+    if (now && strcmp(now, tz))     // 今のアプリ（シェル）が自分用の TZ を持っている（export・サブシェルの後）
+        app_setenv("TZ", tz, 1);
     tzset();
 }

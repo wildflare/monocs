@@ -287,14 +287,6 @@ static int connect_start(const ip_addr_t *addr, int port)
     return h;
 }
 
-int tcp_api_connect_start(const char *ip, int port)
-{
-    ip_addr_t addr;
-    if (!ipaddr_aton(ip, &addr))
-        return -1;
-    return connect_start(&addr, port);
-}
-
 int tcp_api_connect_start_na(const net_addr *a, int port)
 {
     ip_addr_t addr;

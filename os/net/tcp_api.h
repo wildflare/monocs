@@ -14,7 +14,6 @@ int tcp_api_accept(int listener, int timeout_ms);
 int tcp_api_connect(const char *ip, int port, int timeout_ms);
 // つなぎ始める（待たない。ip は数字の形だけ）。ハンドルか -1。tcp_api_connect_state: 1 = つながった、0 = 途中、
 // -1 = つながらなかった（ハンドルは tcp_api_close で閉じる）
-int tcp_api_connect_start(const char *ip, int port);
 int tcp_api_connect_start_na(const net_addr *a, int port);
 int tcp_api_connect_state(int h);
 // 待たずに調べる（select・poll）: 読めるか・書けるか。ハンドルが違えば -1

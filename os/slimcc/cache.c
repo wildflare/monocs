@@ -40,20 +40,11 @@
 #include "../fs/vfs.h"
 #include "cpu.h"
 #include "../../build/gen/compiler_id.h"     // 中のコンパイラの識別（tools/compiler_id.sh）
+#include "../kernel/fnv.h"
 
 #define CACHE_ROOT      "/var/cache"
 #define CACHE_DIR       "/var/cache/slimcc"
 #define CACHE_VERSION   4       // 4: 読んだファイルに FAT の日時（2026-11-21）
-#define FNV_OFFSET      0xcbf29ce484222325ULL
-#define FNV_PRIME       0x100000001b3ULL
-
-static uint64_t fnv64(uint64_t h, const void *p, size_t n)
-{
-    const unsigned char *b = p;
-    for (size_t i = 0; i < n; i++)
-        h = (h ^ b[i]) * FNV_PRIME;
-    return h;
-}
 
 static uint64_t fnv64_str(uint64_t h, const char *s)
 {
@@ -131,7 +122,7 @@ static unsigned dep_bucket(const char *path)
 {
     uint64_t h = FNV_OFFSET;
     for (const char *p = path; *p; p++)
-        h = (h ^ (uint8_t)tolower((unsigned char)*p)) * 0x100000001b3ULL;
+        h = (h ^ (uint8_t)tolower((unsigned char)*p)) * FNV_PRIME;
     return (unsigned)(h % DEP_BUCKETS);
 }
 
@@ -341,7 +332,6 @@ void cache_clear(void)
     remove_tree(CACHE_DIR);
     image_cache_changed(nullptr);   // メモリに覚えたつないだ結果も捨てる（os/slimcc/run.c）
 }
-
 
 // ---- 読み込み ----
 

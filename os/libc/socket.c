@@ -45,6 +45,7 @@
 #include "epoll_os.h"
 #include "pipe_os.h"
 #include "cpu.h"
+#include "../kernel/spin.h"
 #include <stdlib.h>
 
 enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
@@ -84,13 +85,12 @@ static struct klock listen_lock = KLOCK_INIT;  // listen の SO_REUSEPORT の探
 static void lock_table(void)
 {
     sched_nopreempt_begin();    // 持っている間は交代しない（os/kernel/sched.c）
-    while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        cpu_relax();
+    spin_lock(&table_lock);
 }
 
 static void unlock_table(void)
 {
-    atomic_flag_clear_explicit(&table_lock, memory_order_release);
+    spin_unlock(&table_lock);
     sched_nopreempt_end();
 }
 

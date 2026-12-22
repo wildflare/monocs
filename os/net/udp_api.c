@@ -73,15 +73,6 @@ int udp_api_open(int port)
     return open_on(IP_ANY_TYPE, port);
 }
 
-// ip のアドレスで受ける（NULL ならどこでも。bind）。ハンドルか -1
-int udp_api_open_addr(const char *ip, int port)
-{
-    ip_addr_t local;
-    if (ip && !ipaddr_aton(ip, &local))
-        return -1;
-    return open_on(ip ? &local : IP4_ADDR_ANY, port);
-}
-
 int udp_api_open_na(const net_addr *a, bool v6only, int port)
 {
     ip_addr_t local;

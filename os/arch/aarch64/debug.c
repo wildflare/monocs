@@ -28,6 +28,7 @@
 #include "sysreg.h"
 #include "uart.h"
 #include "../../kernel/kshell.h"
+#include "../../kernel/spin.h"
 
 void __clear_cache(void *begin, void *end);
 
@@ -87,7 +88,7 @@ const DbgVar *dbg_vars_of(SlimccImage *img, uint64_t fn, int *n, const char **st
     return nullptr;
 }
 
-const DbgVar *dbg_global_table(SlimccImage *img, int want, int *n, const char **structs)
+static const DbgVar *dbg_global_table(SlimccImage *img, int want, int *n, const char **structs)
 {
     const DbgHead *h;
     const DbgVar *v;
@@ -157,21 +158,13 @@ static struct {
 } S;
 
 // 置いた BRK（番地と元の命令）。ほかのコアの BRK でも読むので、変える間はロック
-static uint64_t *ins_addr;
-static uint32_t *ins_orig;
-static int nins, capins;
+typedef struct {
+    uint64_t addr;
+    uint32_t orig;      // 元の命令
+} Inserted;
+static Inserted *ins;
+static int nins, capins;     // 足りなければ grow で広げる
 static atomic_flag ins_lock = ATOMIC_FLAG_INIT;
-
-static void ins_take(void)
-{
-    while (atomic_flag_test_and_set_explicit(&ins_lock, memory_order_acquire))
-        ;
-}
-
-static void ins_give(void)
-{
-    atomic_flag_clear_explicit(&ins_lock, memory_order_release);
-}
 
 // 元の命令を別の場所で動かす（コアごと。元の命令、brk #0x7d1）
 static uint32_t slot[SMP_MAX_CORES][4] __attribute__((aligned(16)));
@@ -208,10 +201,28 @@ static void put_insn(uint64_t a, uint32_t v)
     __clear_cache((void *)a, (void *)(a + 4));
 }
 
+// 配列 *p（1 つ size バイト、今の大きさ *cap）を、n 個より多く入るように広げる。取れなければ false（中身はそのまま）
+static bool grow(void *p, int n, int *cap, size_t size)
+{
+    if (n < *cap)
+        return true;
+    int want = *cap ? *cap * 2 : 256;
+    void *q;
+    memcpy(&q, p, sizeof q);    // どの型のポインタの変数でも受け取れるように
+    q = realloc(q, (size_t)want * size);
+    if (!q) {
+        printf("(out of memory)\n");
+        return false;
+    }
+    memcpy(p, &q, sizeof q);
+    *cap = want;
+    return true;
+}
+
 static int ins_find(uint64_t a)
 {
     for (int i = 0; i < nins; i++)
-        if (ins_addr[i] == a)
+        if (ins[i].addr == a)
             return i;
     return -1;
 }
@@ -220,46 +231,42 @@ static void insert(uint64_t a)
 {
     if (!in_image(a) || (a & 3) || ins_find(a) >= 0)
         return;
-    if (nins == capins) {
-        capins = capins ? capins * 2 : 64;
-        ins_addr = realloc(ins_addr, capins * sizeof *ins_addr);
-        ins_orig = realloc(ins_orig, capins * sizeof *ins_orig);
-    }
-    ins_addr[nins] = a;
-    ins_orig[nins] = *(volatile uint32_t *)a;
+    if (!grow(&ins, nins, &capins, sizeof *ins))
+        return;
+    ins[nins] = (Inserted){a, *(volatile uint32_t *)a};
     nins++;
     put_insn(a, BRK_STOP);
 }
 
 static void remove_all(void)
 {
-    ins_take();
+    spin_lock(&ins_lock);
     for (int i = nins - 1; i >= 0; i--)
-        put_insn(ins_addr[i], ins_orig[i]);
+        put_insn(ins[i].addr, ins[i].orig);
     nins = 0;
-    ins_give();
+    spin_unlock(&ins_lock);
 }
 
 // 予定の一時的な BRK と、有効なブレークポイントを置く
 static void apply(void)
 {
-    ins_take();
+    spin_lock(&ins_lock);
     for (int i = 0; i < S.nbps; i++)
         if (S.bps[i].enabled)
             insert(S.bps[i].addr);
     for (int i = 0; i < S.ntemps; i++)
         insert(S.temps[i].addr);
-    ins_give();
+    spin_unlock(&ins_lock);
 }
 
 // 元の命令（置いた BRK の下にあるもの）。置いていなければ今の中身
 static bool orig_at(uint64_t a, uint32_t *out)
 {
-    ins_take();
+    spin_lock(&ins_lock);
     int k = ins_find(a);
     if (k >= 0)
-        *out = ins_orig[k];
-    ins_give();
+        *out = ins[k].orig;
+    spin_unlock(&ins_lock);
     if (k >= 0)
         return true;
     *out = *(volatile uint32_t *)a;
@@ -413,10 +420,8 @@ static void build_lines(void)
                    S.ls[S.nls - 1].fn == fn_of(addr)) {
             continue;   // 同じ行の続き
         }
-        if (S.nls == cap) {
-            cap = cap ? cap * 2 : 256;
-            S.ls = realloc(S.ls, cap * sizeof *S.ls);
-        }
+        if (!grow(&S.ls, S.nls, &cap, sizeof *S.ls))
+            return;
         S.ls[S.nls++] = (LineStart){addr, fn_of(addr), file, line};
     }
 }
@@ -469,25 +474,24 @@ static bool load_source(const char *file)
     FILE *fp = fopen(file, "r");
     if (!fp)
         return false;
-    size_t cap = 4096, n = 0;
-    src_text = malloc(cap);
-    size_t k;
-    while ((k = fread(src_text + n, 1, cap - n - 1, fp)) > 0) {
-        n += k;
-        if (n + 1 == cap)
-            src_text = realloc(src_text, cap *= 2);
+    int cap = 0, n = 0;
+    while (grow(&src_text, n + 1, &cap, 1)) {   // 終わりの \0 の分も
+        size_t k = fread(src_text + n, 1, (size_t)(cap - n - 1), fp);
+        if (k == 0)
+            break;
+        n += (int)k;
     }
     fclose(fp);
+    if (!src_text)
+        return false;
     src_text[n] = '\0';
     int cl = 0;
-    for (size_t i = 0; i <= n; i++)
+    for (int i = 0; i <= n; i++)
         if (i == 0 || src_text[i - 1] == '\n') {
             if (i == n && i > 0)
                 break;
-            if (src_nlines == cl) {
-                cl = cl ? cl * 2 : 256;
-                src_lines = realloc(src_lines, cl * sizeof *src_lines);
-            }
+            if (!grow(&src_lines, src_nlines, &cl, sizeof *src_lines))
+                break;
             src_lines[src_nlines++] = src_text + i;
         }
     return true;
@@ -1107,7 +1111,7 @@ static bool parse_unary(Parser *p, Val *v)
                 return false;
             }
             uint64_t a = v->addr;
-            const char *t = ptr_to(*v->t == 'a' && strchr(v->t, ':') ? v->t : v->t);
+            const char *t = ptr_to(v->t);
             *v = (Val){t, v->st, 0, false, {0}};
             memcpy(v->imm, &a, 8);
             return true;
@@ -1304,10 +1308,8 @@ static void cmd_break(const char *arg, bool temporary)
         printf("Function \"%s\" not defined (or no line there).\n", arg);
         return;
     }
-    if (S.nbps == S.capbps) {
-        S.capbps = S.capbps ? S.capbps * 2 : 16;
-        S.bps = realloc(S.bps, S.capbps * sizeof *S.bps);
-    }
+    if (!grow(&S.bps, S.nbps, &S.capbps, sizeof *S.bps))
+        return;
     Breakpoint *b = &S.bps[S.nbps++];
     *b = (Breakpoint){++S.next_num, a, "", true, temporary, 0};
     snprintf(b->what, sizeof b->what, "%s", what);
@@ -1389,10 +1391,8 @@ static void temp_add(uint64_t a, int kind, uint64_t fp)
 {
     if (!in_image(a))
         return;
-    if (S.ntemps == S.captemps) {
-        S.captemps = S.captemps ? S.captemps * 2 : 64;
-        S.temps = realloc(S.temps, S.captemps * sizeof *S.temps);
-    }
+    if (!grow(&S.temps, S.ntemps, &S.captemps, sizeof *S.temps))
+        return;
     S.temps[S.ntemps++] = (Temp){a, (uint8_t)kind, fp};
 }
 
@@ -1832,6 +1832,23 @@ static void on_irq(struct trap_frame *f)
 
 // ---- 始めと終わり ----
 
+// 1 回の run -d の間だけ持つものを、すべて解放する
+static void session_free(void)
+{
+    free(S.ls);
+    free(S.bps);
+    free(S.temps);
+    free(ins);
+    ins = nullptr;
+    capins = nins = 0;
+    free(src_text);
+    free(src_lines);
+    src_text = nullptr;
+    src_lines = nullptr;
+    src_name = nullptr;
+    memset(&S, 0, sizeof S);
+}
+
 bool debug_session_begin(SlimccImage *img, const char *path)
 {
     memset(&S, 0, sizeof S);
@@ -1856,7 +1873,7 @@ bool debug_session_begin(SlimccImage *img, const char *path)
     S.active = true;
     int r = repl(false);
     if (r == R_QUIT) {
-        S.active = false;
+        session_free();
         return false;
     }
     S.started = true;
@@ -1880,18 +1897,5 @@ void debug_session_end(int status, bool faulted)
         printf("[program killed]\n");
     else if (!faulted)
         printf("[program exited with status %d]\n", status);
-    free(S.ls);
-    free(S.bps);
-    free(S.temps);
-    free(ins_addr);
-    free(ins_orig);
-    ins_addr = nullptr;
-    ins_orig = nullptr;
-    capins = nins = 0;
-    free(src_text);
-    free(src_lines);
-    src_text = nullptr;
-    src_lines = nullptr;
-    src_name = nullptr;
-    memset(&S, 0, sizeof S);
+    session_free();
 }

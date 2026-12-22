@@ -98,3 +98,4 @@ int utime(const char *path, const struct utimbuf *times);
 // futimens のため（os/libc/posix.c）: fd のパスを out に写す。書き込みで開いていれば先に書き出す（f_sync。閉じるときに
 // 書き換えた日時を今に戻さないように）。0 は成功、1 は日時を持たないもの（コンソール・/dev/null）、-1 はだめ（errno）
 int vfs_fd_path_for_utime(int fd, char *out, size_t size);
+bool vfs_is_dev_null(const char *path);  // "/dev/null" か（シェルのリダイレクトは os/libc/syscalls.c が自分で捨てる）

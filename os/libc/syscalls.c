@@ -32,13 +32,13 @@
 
 // ---- コンソール（stdin・stdout・stderr）とリダイレクト ----
 // stdout・stdin はシェルのリダイレクト・パイプ（>、>>、<、|。os/shell/shell.c）の間、ファイルに向けられる
-// （console_redirect_*）。stderr はいつも画面（Linux と同じく、エラーはリダイレクトしても見える）。
+// （console_redirect_*）。stderr の向け先（2> など）は、シェルが番号 2 を付け替える（os/fs/vfs.c の monocs_fd_put）。
 // サービス（コア 3。svc_owner が 0 でない）の出力は向けない。ファイルへはまとめて書く（out_buf）
 
 #define REDIR_BUF   4096
 
-static int out_fd = -1, in_fd = -1, err_fd = -1;
-static bool out_null, in_null, err_null, err_to_out;   // /dev/null（捨てる・すぐ終わり）、2>&1
+static int out_fd = -1, in_fd = -1;
+static bool out_null, in_null;                          // /dev/null（捨てる・すぐ終わり）
 static bool out_rexec, in_rexec, err_rexec;             // ssh の exec の輪（os/kernel/rexec.c。行の土台だけが立てる）
 static char out_buf[REDIR_BUF];
 static int out_len;
@@ -192,19 +192,9 @@ static int stderr_putc(char c, FILE *file)
 // stderr の既定の向け先
 static int err_default_putc(char c)
 {
-    if (svc_owner() <= 0) {
-        if (err_to_out)
-            return out_default_putc(c);     // 2>&1 は、そのときの stdout の既定の向け先（後の dup2(f, 1) に従わない）
-        if (err_null)
-            return (unsigned char)c;
-        if (err_fd >= 0) {
-            write(err_fd, &c, 1);   // エラーは少ないので、まとめずに書く
-            return (unsigned char)c;
-        }
-        if (err_rexec) {
-            rexec_putc_locked(c, &out_lock);
-            return (unsigned char)c;
-        }
+    if (svc_owner() <= 0 && err_rexec) {
+        rexec_putc_locked(c, &out_lock);
+        return (unsigned char)c;
     }
     return screen_putc(c);
 }
@@ -307,11 +297,6 @@ int console_read(int fd, void *buf, size_t count)
     return 1;
 }
 
-static bool is_dev_null(const char *path)
-{
-    return !strcmp(path, "/dev/null");
-}
-
 bool console_redirect_out(const char *path, bool append)
 {
     // 今の向け先にまとめていた分を先に書き出す（2026-11-27。前は捨てていて、{ echo a; echo b | cat; } > f の
@@ -321,7 +306,7 @@ bool console_redirect_out(const char *path, bool append)
     out_flush_locked();
     OUT_UNLOCK();
     vfs_fd_console_clear(1);    // シェルのリダイレクトは、外のアプリの dup2(f, 1) より勝つ（console_redirect_end で戻る）
-    if (is_dev_null(path)) {
+    if (vfs_is_dev_null(path)) {
         out_null = true;
         return true;
     }
@@ -338,7 +323,7 @@ bool console_redirect_out(const char *path, bool append)
 bool console_redirect_in(const char *path)
 {
     vfs_fd_console_clear(0);
-    if (is_dev_null(path)) {
+    if (vfs_is_dev_null(path)) {
         in_null = true;
         return true;
     }
@@ -353,38 +338,12 @@ bool console_redirect_in(const char *path)
     return true;
 }
 
-bool console_redirect_err(const char *path, bool append)
-{
-    // 外側（土台。system() を呼んだアプリの 2>&1 など）より、このリダイレクトが勝つ（bash と同じく内側が勝つ）。
-    // stderr_putc は err_to_out・err_null・err_fd の順に見るので、前のものを外す（2026-11-20、Lua の main.lua:
-    // 2>&1 で動かした lua の中の os.execute の「2> FILE」が、外の 2>&1 に負けて FILE が空だった）
-    vfs_fd_console_clear(2);
-    if (!path) {
-        err_to_out = true;  // 2>&1
-        err_null = false;
-        return true;
-    }
-    if (is_dev_null(path)) {
-        err_null = true;
-        err_to_out = false;
-        return true;
-    }
-    int fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
-    if (fd < 0)
-        return false;
-    vfs_keep_open(fd);
-    err_fd = fd;
-    err_to_out = false;
-    err_null = false;
-    return true;
-}
-
 // 入れ子（アプリの中の system()）: 外側のリダイレクトを「土台」として覚える。子のコマンドはそれを引き継ぎ
 // （Linux で、子のプロセスが親のファイルを引き継ぐのと同じ）、console_redirect_end は土台に戻す
 // （土台のファイルは閉じない）。console_redirect_pop で外側に戻る
 typedef struct {
-    int out_fd, in_fd, err_fd;
-    bool out_null, in_null, err_null, err_to_out;
+    int out_fd, in_fd;
+    bool out_null, in_null;
     bool out_rexec, in_rexec, err_rexec;
     char in_buf[REDIR_BUF];     // 外側が読み込んで、まだ渡していない分
     int in_len, in_pos;
@@ -397,7 +356,7 @@ static int nbases;
 
 static const Redirect *base(void)
 {
-    static const Redirect none = {.out_fd = -1, .in_fd = -1, .err_fd = -1};
+    static const Redirect none = {.out_fd = -1, .in_fd = -1};
     return nbases ? &bases[nbases - 1] : &none;
 }
 
@@ -410,8 +369,9 @@ bool console_redirect_push(void)
     out_flush_locked();     // 外側がまとめていた出力を先に書く（子の出力と順が入れ替わらないように）
     OUT_UNLOCK();
     Redirect *b = &bases[nbases++];
-    *b = (Redirect){out_fd, in_fd, err_fd, out_null, in_null, err_null, err_to_out, out_rexec, in_rexec, err_rexec, {},
-                    in_len, in_pos, {}};
+    *b = (Redirect){.out_fd = out_fd, .in_fd = in_fd, .out_null = out_null, .in_null = in_null,
+                    .out_rexec = out_rexec, .in_rexec = in_rexec, .err_rexec = err_rexec,
+                    .in_len = in_len, .in_pos = in_pos};
     memcpy(b->in_buf, in_buf, (size_t)in_len);
     vfs_fd_console_save(b->fdmap);
     return true;
@@ -423,15 +383,9 @@ void console_redirect_end(void)
     const Redirect *b = base();
     out_null = b->out_null;
     in_null = b->in_null;
-    err_null = b->err_null;
-    err_to_out = b->err_to_out;
     out_rexec = b->out_rexec;
     in_rexec = b->in_rexec;
     err_rexec = b->err_rexec;
-    if (err_fd != b->err_fd) {
-        close(err_fd);
-        err_fd = b->err_fd;
-    }
     if (out_fd != b->out_fd) {
         out_flush_locked();
         close(out_fd);
@@ -480,9 +434,7 @@ int console_in_ready(void)
 
 bool console_err_is_file(void)
 {
-    if (err_to_out)
-        return console_out_is_file();
-    return err_fd >= 0 || err_null || err_rexec;
+    return err_rexec;
 }
 
 // ssh の exec の行: 標準出力・標準エラーを出力の輪に、標準入力を入力の輪に向ける（os/kernel/rexec.c）。
@@ -525,14 +477,13 @@ void _exit(int status)
 // LANG は、アプリの setlocale(LC_ALL, "") が選ぶロケール（Monocs の文字はいつも UTF-8。os/libc/posix.c）。
 // TERM は端末の型（2026-11-20、vim）。Monocs の端末はどれも xterm と同じに扱う（os/curses/curses.c、os/libc/termcap.c）。
 // Linux では ssh・端末ソフトが渡すもの
-// export で変えると picolibc の setenv が environ を作り直す。
+// アプリ・シェルが変えると、自分用の写しを指す（os/libc/env.c）。
 // 文字列は書き換えられる配列に置く（Linux と同じ。awk は「=」を一時的に 0 にして名前と値に分ける。2026-11-27。
 // 文字列リテラルのままでは読み出し専用の .rodata にあり、書くと例外になった）
 static char env_home[] = "HOME=/root", env_path[] = "PATH=/root/apps:/usr/bin", env_lang[] = "LANG=C.UTF-8",
             env_term[] = "TERM=xterm-256color";
 static char *default_environ[] = { env_home, env_path, env_lang, env_term, clock_tz_string, nullptr };
 char **environ = default_environ;
-
 
 // 日時は os/kernel/clock.c（設定されるまでは、起動を 2026-01-01 00:00:00 UTC として数える）
 int gettimeofday(struct timeval *restrict tv, void *restrict tz)

@@ -71,7 +71,7 @@ static UINT freed_count;                // freed_hash の数
 static LBA_t big_first[FREED_BIG], big_last[FREED_BIG];
 static UINT big_count;
 static bool freed_overflow;             // 覚えきれなかった（次の書き出しまで、すべてを空いたものとみなす）
-static uint64_t wb_flushes, wb_rewrites, wb_trimmed, wb_reuse_flushes;
+static uint64_t wb_flushes, wb_rewrites, wb_trimmed;
 static FATFS *vol;                      // 区画の配置（diskio_set_volume。なければ順番を考えずに書く）
 // 書き出しの前後に呼ぶもの（os/net/wbtrace.c。電源断の調べ用）
 static void (*wb_trace)(bool after, uint32_t start, uint32_t count, const uint8_t *buf, bool ok);
@@ -437,11 +437,6 @@ void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrite
         *trimmed = wb_trimmed;
 }
 
-uint64_t diskio_reuse_flushes(void)
-{
-    return wb_reuse_flushes;
-}
-
 // 消えたクラスタの範囲 [first, last] の、まだ書いていないセクタを捨てる（CTRL_TRIM）。表を詰め直して、引く表を作り直す
 static void wb_drop_range(LBA_t first, LBA_t last)
 {
@@ -612,7 +607,6 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
         // 前の書き出しの後で空いたクラスタを使い直すなら、先に書き出す（カードのフォルダが古いファイルとして
         // まだ指しているかもしれない。rename で置き換えた古い中身を、新しい中身で上書きしないように）
         if (freed_any() && !is_fat(s) && freed_since_flush(s)) {
-            wb_reuse_flushes++;
             if (!wb_flush())
                 return RES_ERROR;
         }

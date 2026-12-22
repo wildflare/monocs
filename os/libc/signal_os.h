@@ -15,7 +15,6 @@ void signal_app_end(const SignalState *outer);
 // Ctrl-C（raw でないとき）: アプリが SIGINT に関数を登録していれば、届いた印を付けて true（止めない）。
 // SIG_IGN なら何もせず true。SIG_DFL なら false（今までどおり止める）。割り込みから呼ぶ
 bool signal_on_interrupt_key(void);
-void signal_post(int sig);      // 届いた印を付ける（関数があるときだけ。どのコアからでも）
 void signal_post_winch(void);   // 画面の大きさが変わった（SIGWINCH。contap.c からは POSIX の名前が見えないので）
 // シェルの timeout の期限（os/kernel/app.c）: 今のアプリに sig を届ける。既定の動きで終わるなら true（呼んだ側が
 // 止める）。関数があれば届いた印を付け、無視なら何もせず false

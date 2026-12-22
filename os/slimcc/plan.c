@@ -8,12 +8,14 @@
 //   d PATH ハッシュ | d PATH -             フォルダの名前の並び（readdir の順）
 //   v NAME =値 | v NAME -                  環境変数
 //   target NAME / flag OPT / src PATH / end
+#include <inttypes.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include "plan.h"
+#include "../kernel/fnv.h"
 
 void (*slimcc_plan_hook)(const char *path);
 
@@ -49,31 +51,21 @@ bool plan_has_makefile(const char *dir)
     return false;
 }
 
-// FNV-1a（64 ビット）。bin/make/makefile.c と同じ
-static unsigned long long fnv64(const void *p, size_t n, unsigned long long h)
-{
-    const unsigned char *c = p;
-    for (size_t i = 0; i < n; i++)
-        h = (h ^ c[i]) * 0x100000001b3ULL;
-    return h;
-}
-#define FNV64_INIT 0xcbf29ce484222325ULL
-
 static bool same_file(const char *path, const char *want)
 {
     FILE *f = fopen(path, "r");
     if (!f)
         return !strcmp(want, "-");
-    unsigned long long h = FNV64_INIT;
+    uint64_t h = FNV_OFFSET;
     size_t total = 0, n;
     char buf[4096];
     while ((n = fread(buf, 1, sizeof buf, f)) > 0) {
-        h = fnv64(buf, n, h);
+        h = fnv64(h, buf, n);
         total += n;
     }
     fclose(f);
     char v[48];
-    snprintf(v, sizeof v, "%zu %016llx", total, h);
+    snprintf(v, sizeof v, "%zu %016" PRIx64 "", total, h);
     return !strcmp(v, want);
 }
 
@@ -82,13 +74,13 @@ static bool same_dir(const char *path, const char *want)
     DIR *d = opendir(path);
     if (!d)
         return !strcmp(want, "-");
-    unsigned long long h = FNV64_INIT;
+    uint64_t h = FNV_OFFSET;
     struct dirent *e;
     while ((e = readdir(d)))
-        h = fnv64("\n", 1, fnv64(e->d_name, strlen(e->d_name), h));
+        h = fnv64(fnv64(h, e->d_name, strlen(e->d_name)), "\n", 1);
     closedir(d);
     char v[24];
-    snprintf(v, sizeof v, "%016llx", h);
+    snprintf(v, sizeof v, "%016" PRIx64 "", h);
     return !strcmp(v, want);
 }
 

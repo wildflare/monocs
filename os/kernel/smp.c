@@ -28,7 +28,6 @@
 #include "timer.h"
 #include "uart.h"
 
-
 enum { CORE_OFFLINE, CORE_IDLE, CORE_RUNNING, CORE_DONE, CORE_FAILED };
 
 static struct {
@@ -45,7 +44,6 @@ static struct {
 
 extern char secondary_entry[];
 
-static void sev(void) { cpu_wake_others(); }
 static void wfe(void) { cpu_wait_event(); }
 
 // コア 1〜3 が眠っていた（仕事を待っていた）時間（カウント。top。コア 0 は timer.c の cpu_idle が数える）
@@ -82,7 +80,6 @@ int smp_core_state(int core)
         return 1;
     return cores[core].thread ? 3 : 2;
 }
-static void dmb(void) { cpu_barrier(); }
 
 // コア 1〜3 の C の入口（boot.S の secondary_entry から）
 [[noreturn]] void secondary_main(uint64_t core)
@@ -92,7 +89,7 @@ static void dmb(void) { cpu_barrier(); }
     tls_init(core);
     board_core_irq_init((int)core);     // 中断の知らせと、このコアのタイマー（os/kernel/sched.c）の割り込み
     cores[core].state = CORE_IDLE;
-    sev();
+    cpu_wake_others();
 
     setjmp(cores[core].idle);
     cpu_irq_off();
@@ -104,7 +101,7 @@ static void dmb(void) { cpu_barrier(); }
             wfe();
         idle_since[core] = 0;
         idle_ticks[core] += ticks_now() - t0;
-        dmb();
+        cpu_barrier();
         cpu_irq_on(); // 仕事中だけ、中断の割り込みを受ける
         malloc_kernel_reset();  // 前の仕事が malloc_kernel_begin の中で止められていても戻す
         pmu_job_begin();
@@ -113,9 +110,9 @@ static void dmb(void) { cpu_barrier(); }
         cpu_irq_off();
         apptls_cur = nullptr;
         pmu_job_end();
-        dmb();
+        cpu_barrier();
         cores[core].state = CORE_DONE;
-        sev();
+        cpu_wake_others();
     }
 }
 
@@ -187,9 +184,9 @@ static bool run_on(int core, smp_fn fn, void *arg, bool thread)
     cores[core].thread = thread;
     cores[core].apptls = apptls_cur;
     cores[core].abort = false;
-    dmb();
+    cpu_barrier();
     cores[core].state = CORE_RUNNING;
-    sev();
+    cpu_wake_others();
     return true;
 }
 
@@ -199,7 +196,7 @@ bool smp_wait(int core)
         return false;
     while (cores[core].state == CORE_RUNNING)
         wfe();
-    dmb();
+    cpu_barrier();
     bool ok = cores[core].state == CORE_DONE;
     cores[core].state = CORE_IDLE;
     return ok;
@@ -217,7 +214,7 @@ void smp_abort_level(int min_level)
         if (cores[core].state != CORE_RUNNING || !mine(core, min_level))
             continue;
         cores[core].abort = true;
-        dmb();
+        cpu_barrier();
         board_ipi_send(core, 1);
     }
     for (int core = 1; core < SMP_MAX_CORES; core++) {
@@ -252,9 +249,9 @@ static int abort_result[SMP_MAX_CORES];
     lock_release_all(core); // 同期例外のときは、ロックを持ったまま止まっていることがある
     sched_core_reset(core); // 交代で動かしていたスレッドを捨て、コアの TLS・スタックの基準に戻す
     pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/kernel/pmu.c）
-    dmb();
+    cpu_barrier();
     cores[core].state = abort_result[core];
-    sev();
+    cpu_wake_others();
     longjmp(cores[core].idle, 1);
 }
 

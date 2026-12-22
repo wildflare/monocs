@@ -26,6 +26,7 @@
 #include "uart.h"
 #include "sysreg.h"
 #include "../../net/net.h"
+#include "../../kernel/spin.h"
 
 #define USB_BASE        0x3F980000UL    // バスアドレス 0x7E980000
 
@@ -40,7 +41,6 @@
 #define GRXFSIZ         (USB_BASE + 0x024)
 #define GNPTXFSIZ       (USB_BASE + 0x028)
 #define GSNPSID         (USB_BASE + 0x040)
-#define GHWCFG3         (USB_BASE + 0x04C)
 #define DPTXFSIZN(n)    (USB_BASE + 0x104 + ((n) - 1) * 4)
 // 機器側のレジスタ
 #define DCFG            (USB_BASE + 0x800)
@@ -108,7 +108,6 @@
 #define DOEPTSIZ0_SUPCNT(x)     ((x) << 29)
 #define DAINT_IN(n)             (1U << (n))
 #define DAINT_OUT(n)            (1U << ((n) + 16))
-
 
 #define MBOX_DEVICE_USB 3
 
@@ -228,21 +227,6 @@ static bool tx_busy;
 static bool tx_stalled;         // ホストが受け取らない（送信バッファがいっぱいのまま 0.5 秒）。進むまで捨てる
 static uint64_t tx_dropped;
 static uint32_t rx_buf_words[512 / 4];
-
-static uint64_t usb_lock_take(void)
-{
-    uint64_t daif = read_sysreg(daif);
-    irq_disable();
-    while (atomic_flag_test_and_set_explicit(&usb_lock, memory_order_acquire))
-        __asm__ volatile("yield");
-    return daif;
-}
-
-static void usb_lock_give(uint64_t daif)
-{
-    atomic_flag_clear_explicit(&usb_lock, memory_order_release);
-    write_sysreg(daif, daif);
-}
 
 static bool wait_bits(uintptr_t reg, uint32_t mask, uint32_t want, uint32_t timeout_us)
 {
@@ -432,7 +416,7 @@ bool usb_eth_send(const void *frame, uint32_t len)
 {
     if (!eth_active || len == 0 || len > ETH_FRAME_MAX)
         return false;
-    uint64_t daif = usb_lock_take();
+    uint64_t daif = spin_lock_irq(&usb_lock);
     bool ok = eth_active && eth_txq_head - eth_txq_tail < ETH_Q;
     if (ok) {
         uint32_t k = eth_txq_head % ETH_Q;
@@ -443,7 +427,7 @@ bool usb_eth_send(const void *frame, uint32_t len)
     } else {
         eth_tx_dropped++;
     }
-    usb_lock_give(daif);
+    spin_unlock_irq(&usb_lock, daif);
     return ok;
 }
 
@@ -602,7 +586,7 @@ static bool usb_putc(char c)
         return false;
     uint64_t deadline = 0;
     for (;;) {
-        uint64_t daif = usb_lock_take();
+        uint64_t daif = spin_lock_irq(&usb_lock);
         uint32_t next = (tx_head + 1) % TX_BUF_SIZE;
         if (next != tx_tail || tx_stalled) {
             if (next != tx_tail) {
@@ -613,10 +597,10 @@ static bool usb_putc(char c)
             }
             start_tx();
             bool active = !tx_stalled;
-            usb_lock_give(daif);
+            spin_unlock_irq(&usb_lock, daif);
             return active;
         }
-        usb_lock_give(daif);
+        spin_unlock_irq(&usb_lock, daif);
         // いっぱい: 送り終わるのを待つ。割り込みを止めた場所やほかのコアから呼ばれることもあるので、
         // 割り込みの処理を自分で呼ぶ
         uint64_t now = timer_now_us();
@@ -697,7 +681,7 @@ static void read_rx_fifo(void)
 
 void usb_handle_irq(void)
 {
-    uint64_t daif = usb_lock_take();
+    uint64_t daif = spin_lock_irq(&usb_lock);
     uint32_t sts = mmio_read32(GINTSTS) & mmio_read32(GINTMSK);
 
     if (sts & GINTSTS_USBRST) {
@@ -790,20 +774,20 @@ void usb_handle_irq(void)
             }
         }
     }
-    usb_lock_give(daif);
+    spin_unlock_irq(&usb_lock, daif);
 
     // 受け取ったフレームをネットワークの処理に渡す（ロックの外で。返事は usb_eth_send で送る）
     for (;;) {
         static uint8_t frame[ETH_FRAME_MAX];
         uint32_t len = 0;
-        daif = usb_lock_take();
+        daif = spin_lock_irq(&usb_lock);
         if (eth_rxq_tail != eth_rxq_head) {
             uint32_t k = eth_rxq_tail % ETH_RQ;
             len = eth_rxq_len[k];
             memcpy(frame, eth_rxq[k], len);
             eth_rxq_tail++;
         }
-        usb_lock_give(daif);
+        spin_unlock_irq(&usb_lock, daif);
         if (!len)
             break;
         net_input(frame, len);

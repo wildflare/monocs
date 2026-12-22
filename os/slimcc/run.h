@@ -19,7 +19,6 @@ void slimcc_run_as_shell_next(void);
 typedef struct SlimccImage SlimccImage;
 SlimccImage *slimcc_load_program(const char *path, bool service);  // service: サービス（TLS の変数を置かない）
 // 実行ファイル（make・cc -o が作る。Linux と同じく ./prog で動かす）: path（.c かフォルダ）をコンパイルして out に書く
-bool slimcc_make_executable(const char *path, const char *const *flags, const char *out);
 // cc -o OUT FILE.c...: いくつかの .c をコンパイルして 1 つの実行ファイルにする（flags は run と同じ）
 bool slimcc_make_executable_files(const char *const *files, int nfiles, const char *const *flags, const char *out);
 // path が Monocs の実行ファイルか（先頭の印で見る。FAT には実行の許可の印がない）

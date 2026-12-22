@@ -17,6 +17,7 @@
 #include "bcm2837.h"
 #include "mmio.h"
 #include "timer.h"
+#include "../../kernel/spin.h"
 
 #define RNG_BASE            (PERIPHERAL_BASE + 0x104000)
 #define RNG_CTRL            (RNG_BASE + 0x00)
@@ -53,8 +54,7 @@ int getentropy(void *buf, size_t len)
         errno = EIO;
         return -1;
     }
-    while (atomic_flag_test_and_set_explicit(&rng_busy, memory_order_acquire))
-        __asm__ volatile("yield");
+    spin_lock(&rng_busy);
     uint8_t *p = buf;
     bool ok = true;
     while (len > 0 && ok) {
@@ -66,7 +66,7 @@ int getentropy(void *buf, size_t len)
         p += n;
         len -= n;
     }
-    atomic_flag_clear_explicit(&rng_busy, memory_order_release);
+    spin_unlock(&rng_busy);
     if (!ok)
         errno = EIO;
     return ok ? 0 : -1;

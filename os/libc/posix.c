@@ -121,7 +121,6 @@ void posix_app_end(const PosixApp *outer)
     error_print_progname = outer->err_prog;
     popen_app_end();
     tmpfile_app_end();
-    env_app_end();
     signal_app_end(&outer->sig);
     app_pid = outer->pid;
     app_cpu_base = outer->cpu_base;

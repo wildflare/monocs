@@ -131,20 +131,6 @@ bool rexec_running(void)
     return atomic_load(&state) == RUNNING;
 }
 
-void rexec_putc(char c)
-{
-    if (atomic_load(&cancelled))
-        return;
-    unsigned h = atomic_load_explicit(&out_head, memory_order_relaxed);
-    while (h - atomic_load_explicit(&out_tail, memory_order_acquire) >= OUT_SIZE) {
-        if (atomic_load(&cancelled) || timer_now_us() - atomic_load(&last_read_us) > STALL_US)
-            return;             // 読まれない: 捨てる
-        cpu_idle();             // 次の割り込みまで（ネットワークの受信はこの間に進む）
-    }
-    out_ring[h % OUT_SIZE] = (uint8_t)c;
-    atomic_store_explicit(&out_head, h + 1, memory_order_release);
-}
-
 // lock を持って 1 文字入れる。輪がいっぱいなら、lock を外して空くのを待つ（待つ間にアプリが Ctrl-C・timeout で
 // 止められても、lock を持ったまま残らない。2026-11-19）。読まれないまま STALL_US たったら捨てる
 void rexec_putc_locked(char c, struct klock *lock)

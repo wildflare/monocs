@@ -11,7 +11,6 @@ int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len);
 // timeout_ms: 0 = 待たない、負 = いつまでも。受け取ったバイト数、-1 = 時間切れ、-2 = ハンドルが違う
 int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout_ms);
 void udp_api_close(int h);
-int udp_api_open_addr(const char *ip, int port);    // ip のアドレスで受ける（NULL ならどこでも）
 uint32_t udp_api_events(int h);    // 届いたデータグラムの数（epoll の EPOLLET）
 int udp_api_ready(int h, bool *readable);           // 待たずに調べる（select・poll）。ハンドルが違えば -1
 // net_addr で（ソケットの層）。IPv6 の :: は、v6only でなければ IPv4 も

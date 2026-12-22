@@ -163,7 +163,7 @@ bool signal_on_interrupt_key(void)
     return true;
 }
 
-void signal_post(int sig)
+static void signal_post(int sig)
 {
     if (!valid(sig))
         return;

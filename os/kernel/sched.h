@@ -53,7 +53,5 @@ void sched_handle_irq(int core, bool timer, bool kick);
 void sched_core_reset(int core);
 // 使い終わったスタックを返す（ふつうの文脈で。pthread_create・pthread_join から）
 void sched_reap(void);
-// アプリの終わり（スタックはアプリのヒープと一緒に捨てられる）: 返すものの一覧を忘れる
-void sched_forget(void);
 
 void sched_switch(struct sched_ctx *from, const struct sched_ctx *to);    // sched_switch.S

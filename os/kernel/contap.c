@@ -17,6 +17,7 @@
 #include "usb.h"
 #include "../libc/signal_os.h"
 #include "cpu.h"
+#include "spin.h"
 
 #define TAP_SIZE (64 * 1024)
 static uint8_t buf[TAP_SIZE];
@@ -36,30 +37,16 @@ static _Atomic uint64_t real_at_us;     // 本当の大きさに戻す時刻
 #define FAKE_SIZE_US 300000             // 1 行少なく見せる長さ
 #define HANGUP_INPUT_US 2000000         // exit の Enter は、この時間の内に写しから来ているはず
 
-static uint64_t lock_take(void)
-{
-    uint64_t daif = cpu_irq_save();
-    while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-        cpu_relax();
-    return daif;
-}
-
-static void lock_give(uint64_t daif)
-{
-    atomic_flag_clear_explicit(&lock, memory_order_release);
-    cpu_irq_restore(daif);
-}
-
 static bool push(uint8_t c)
 {
-    uint64_t daif = lock_take();
+    uint64_t daif = spin_lock_irq(&lock);
     uint32_t next = (head + 1) % TAP_SIZE;
     bool ok = next != tail;
     if (ok) {
         buf[head] = c;
         head = next;
     }
-    lock_give(daif);
+    spin_unlock_irq(&lock, daif);
     return ok;
 }
 
@@ -119,7 +106,7 @@ static void track_csi(char final)
         }
     } else if (final == 'm' && tr_len >= 3 && tr_par[0] == '>' && tr_par[1] == '4') {
         int v = 0;
-        if (tr_len == 2 || tr_par[2] != ';')
+        if (tr_par[2] != ';')
             return;
         for (int i = 3; i < tr_len; i++) {
             if (tr_par[i] < '0' || tr_par[i] > '9')
@@ -287,10 +274,10 @@ static void open_tap(void)
         uart_add_tx_mirror(tap_putc, nullptr);
         registered = true;
     }
-    uint64_t daif = lock_take();
+    uint64_t daif = spin_lock_irq(&lock);
     head = tail = 0;
     stalled = false;
-    lock_give(daif);
+    spin_unlock_irq(&lock, daif);
     // 新しい端末は何も映していない（前の接続が閉じた後も、アプリ（fd・mi など）は動き続けている）:
     // アプリが使っていた端末のモードを送り直し、前の接続で押したまま切れたマウスのボタンを離し、
     // アプリに描き直させる（ncurses のアプリは、新しい端末の大きさをサービスが知らせたときに contap_set_size が
@@ -359,7 +346,7 @@ int contap_read(void *out, int n)
 {
     restore_size();
     uint8_t *p = out;
-    uint64_t daif = lock_take();
+    uint64_t daif = spin_lock_irq(&lock);
     int k = 0;
     while (k < n && tail != head) {
         p[k++] = buf[tail];
@@ -367,7 +354,7 @@ int contap_read(void *out, int n)
     }
     if (k)
         stalled = false;
-    lock_give(daif);
+    spin_unlock_irq(&lock, daif);
     return k;
 }
 
