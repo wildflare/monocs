@@ -3864,15 +3864,6 @@ static Obj *eval_var(Node *node, int *ofs, bool let_volatile) {
   return eval_var_ofs(node, ofs, vkind);
 }
 
-Obj *eval_var_opt(Node *node, int *ofs, bool let_subarray, bool let_atomic) {
-  EvalVarSpec vkind = 0;
-  if (let_subarray)
-    vkind |= EV_ARRAY;
-  if (let_atomic)
-    vkind |= EV_ATOMIC;
-  return eval_var_ofs(node, ofs, vkind);
-}
-
 static bool is_static_const_var(Obj *var) {
   return var->constexpr_data ||
          (var->init_data && !var->is_weak && is_const_var(var) && !eval_strict);

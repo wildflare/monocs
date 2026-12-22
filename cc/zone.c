@@ -101,7 +101,7 @@ void *zone_malloc(size_t n) {
   return h + 1;
 }
 
-// ゾーンの外（通常のヒープ）に確保する（コンパイルをまたいで持つもの。tokenize.c のファイルの覚え）
+// ゾーンの外（通常のヒープ）に確保する（コンパイルをまたいで持つもの: tokenize のファイルの覚え、内蔵アセンブラに渡すかけら）
 void *heap_malloc(size_t n) {
   return malloc(n);
 }
@@ -151,13 +151,4 @@ char *zone_strndup(const char *s, size_t n) {
   memcpy(p, s, len);
   p[len] = '\0';
   return p;
-}
-
-// ゾーンの外（ふつうのヒープ）から確保する。コンパイルの終わりにゾーンを捨てた後も使うもの（かけら）
-void *zone_heap_malloc(size_t n) {
-  return malloc(n);
-}
-
-void zone_heap_free(void *p) {
-  free(p);
 }

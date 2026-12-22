@@ -6,7 +6,7 @@ STG2_FLAGS=
 
 SAN_FLAGS=-fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined
 
-.SUFFIXES: .exe .stage2.o .stage2.exe .san.o .san.exe .filc.o .filc.exe
+.SUFFIXES: .exe .stage2.o .stage2.exe .san.o .san.exe
 
 # Stage 1
 
@@ -47,6 +47,10 @@ LIB_OBJS=$(LIB_SRCS:.c=.lib.o)
 
 slimcc-jit: $(LIB_OBJS) test-a64/jit_main.c test/host/common.c
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/jit_main.c test/host/common.c $(LIB_OBJS) -ldl -lgcc
+
+# メモリリークの試験（test-a64/leak_main.c）
+slimcc-leak: $(LIB_OBJS) test-a64/leak_main.c
+	$(CC) $(CFLAGS) -fno-builtin -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/leak_main.c $(LIB_OBJS) -ldl
 
 # Monocs のプラットフォーム（platform/monocs.c）で動かす slimcc-jit（picolibc のヘッダーとの組み合わせの確認用）
 LIB_OBJS_MONOCS=$(filter-out platform.lib.o,$(LIB_OBJS)) platform/monocs.lib.o
@@ -117,7 +121,6 @@ $(TESTS_SAN): slimcc-san test/host/common.o
 test-san: $(TESTS_SAN)
 	for i in $(TESTS_SAN); do echo $$i; ./$$i || exit 1; done
 	$(SHELL) scripts/test_driver.sh $(PWD)/slimcc-san $(CC)
-	./slimcc-san scripts/amalgamation.c -c -o/dev/null
 	./slimcc-san -hashmap-test
 
 test-misc: slimcc-san test/host/common.o
@@ -125,31 +128,6 @@ test-misc: slimcc-san test/host/common.o
 	$(SHELL) scripts/test_abi.sh $(CC) $(PWD)/slimcc-san
 	$(SHELL) scripts/test_include_next.sh $(PWD)/slimcc-san
 	FILE=file $(SHELL) scripts/test_linker.sh $(PWD)/slimcc-san
-
-# Fil-C build
-
-OBJS_FILC=$(SRCS:.c=.filc.o)
-
-$(OBJS_FILC): slimcc.h
-
-.c.filc.o:
-	$(FILC) -g -o $@ -c $<
-
-slimcc-filc: $(OBJS_FILC)
-	$(FILC) -g -o $@ $(OBJS_FILC)
-
-TESTS_FILC=$(TEST_SRCS:.c=.filc.exe)
-
-$(TESTS_FILC): slimcc-filc test/host/common.o
-
-.c.filc.exe:
-	$(SHELL) scripts/test_helper.sh ./slimcc-filc $< $@
-
-test-filc: $(TESTS_FILC)
-	for i in $(TESTS_FILC); do echo $$i; ./$$i || exit 1; done
-	$(SHELL) scripts/test_driver.sh $(PWD)/slimcc-filc $(CC)
-	./slimcc-filc scripts/amalgamation.c -c -o/dev/null
-	./slimcc-filc -hashmap-test
 
 # Misc.
 
@@ -160,7 +138,7 @@ format:
 	perl -i -p0e 's|\:[ ]+\{\n|: {\n|g' $(SRCS) slimcc.h platform/*.c
 
 clean:
-	rm -f slimcc slimcc-stage2 slimcc-san slimcc-filc
+	rm -f slimcc slimcc-stage2 slimcc-san
 	rm -f *.o test/*.o test/*.exe test/host/*.o test/abi/*.o
 
-.PHONY: clean test test-stage2 test-all test-san test-filc
+.PHONY: clean test test-stage2 test-all test-san

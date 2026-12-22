@@ -144,27 +144,6 @@ static bool set_true(const char *p, const char *str, bool *opt) {
   return set_bool(p, true, str, opt);
 }
 
-static void set_std(bool is_iso, const char *arg) {
-  char *end;
-  int val = strtoul(arg, &end, 10);
-
-  if (end - arg == 2) {
-    is_iso_std = is_iso;
-
-    switch (val) {
-    case 89:
-    case 90: opt_std = STD_C89; return;
-    case 99: opt_std = STD_C99; return;
-    case 11: opt_std = STD_C11; return;
-    case 17:
-    case 18: opt_std = STD_C17; return;
-    case 23: opt_std = STD_C23; return;
-    case 29: opt_std = STD_C2Y; return;
-    }
-  }
-  error("unknown c standard");
-}
-
 static void set_std_iso(const char *arg) {
   char *end;
   int val = strtoul(arg, &end, 10);
@@ -230,19 +209,7 @@ static void build_incl_paths(const char *opt_B, bool opt_nostdinc, StringArray *
   for (int i = 0; i < idirafter->len; i++)
     add_include_path(&sysincl_paths, idirafter->data[i]);
 
-  // Filter system directories passed as -I
-  for (int i = 0; i < include_paths.len; i++) {
-    bool match = false;
-    for (int j = 0; j < sysincl_paths.len; j++)
-      if ((match = !strcmp(sysincl_paths.data[j], include_paths.data[i])))
-        break;
-    if (!match)
-      include_paths.data[incl_cnt++] = include_paths.data[i];
-  }
-  include_paths.len = incl_cnt;
-
-  for (int i = 0; i < sysincl_paths.len; i++)
-    strarray_push(&include_paths, sysincl_paths.data[i]);
+  incl_cnt = append_system_paths(&include_paths, &sysincl_paths);
 }
 
 static void build_ld_paths(const char *opt_B, StringArray *paths) {
@@ -868,7 +835,7 @@ static char *create_pipefile(void) {
   return path;
 }
 
-void run_subprocess(const char **argv) {
+static void run_subprocess(const char **argv) {
   if (opt_verbose) {
     fprintf(stderr, "\"%s\"", argv[0]);
     for (int i = 1; argv[i]; i++)
@@ -1163,7 +1130,16 @@ bool file_exists(const char *path) {
   return !stat(path, &st);
 }
 
-LinkType link_type_gnustyle(void) {
+typedef enum {
+  LT_RELO,
+  LT_SHARED,
+  LT_DYNAMIC,
+  LT_STATIC_PIE,
+  LT_STATIC,
+  LT_PIE,
+} LinkType;
+
+static LinkType link_type_gnustyle(void) {
   if (opt_r)
     return LT_RELO;
   if (opt_shared)
@@ -1177,7 +1153,7 @@ LinkType link_type_gnustyle(void) {
   return LT_DYNAMIC;
 }
 
-void ldarg_gnu_base(StringArray *arr, const char *output) {
+static void ldarg_gnu_base(StringArray *arr, const char *output) {
   strarray_push(arr, opt_use_ld ? opt_use_ld : default_ld);
   strarray_push(arr, "-o");
   strarray_push(arr, output);
@@ -1189,7 +1165,7 @@ void ldarg_gnu_base(StringArray *arr, const char *output) {
     strarray_push(arr, "-s");
 }
 
-void ldarg_gnu_linktype(StringArray *arr, LinkType lt, const char *ldso_path) {
+static void ldarg_gnu_linktype(StringArray *arr, LinkType lt, const char *ldso_path) {
   switch (lt) {
   case LT_RELO:       strarray_push(arr, "-r"); break;
   case LT_SHARED:     strarray_push(arr, "-shared"); break;
@@ -1216,7 +1192,7 @@ void ldarg_gnu_linktype(StringArray *arr, LinkType lt, const char *ldso_path) {
   }
 }
 
-void ldarg_gnu_crtbegin(StringArray *arr, LinkType lt, const char *gcc_libpath) {
+static void ldarg_gnu_crtbegin(StringArray *arr, LinkType lt, const char *gcc_libpath) {
   if (gcc_libpath) {
     switch (lt) {
     case LT_STATIC_PIE:
@@ -1228,7 +1204,7 @@ void ldarg_gnu_crtbegin(StringArray *arr, LinkType lt, const char *gcc_libpath) 
   }
 }
 
-void ldarg_gnu_inputs(StringArray *arr, StringArray *paths, StringArray *args) {
+static void ldarg_gnu_inputs(StringArray *arr, StringArray *paths, StringArray *args) {
   for (int i = 0; i < paths->len; i++) {
     strarray_push(arr, "-L");
     strarray_push(arr, paths->data[i]);
@@ -1265,7 +1241,7 @@ static void link_libc(StringArray *arr) {
   }
 }
 
-void ldarg_gnu_lc_lgcc(StringArray *arr, LinkType lt, bool has_libgcc) {
+static void ldarg_gnu_lc_lgcc(StringArray *arr, LinkType lt, bool has_libgcc) {
   if (lt == LT_STATIC_PIE || lt == LT_STATIC) {
     strarray_push(arr, "--start-group");
     link_libgcc(arr, has_libgcc, true);
@@ -1278,7 +1254,7 @@ void ldarg_gnu_lc_lgcc(StringArray *arr, LinkType lt, bool has_libgcc) {
   }
 }
 
-void ldarg_gnu_crtend(StringArray *arr, LinkType lt, const char *gcc_libpath) {
+static void ldarg_gnu_crtend(StringArray *arr, LinkType lt, const char *gcc_libpath) {
   if (gcc_libpath) {
     switch (lt) {
     case LT_STATIC_PIE:

@@ -1,6 +1,5 @@
 #include "slimcc.h"
 
-#define FREE_THRESHOLD (100 * 1024)
 #define ARENA_POOL_SIZE 8160
 
 // 塊: 頭に次への鎖、後ろに中身（ふつうは ARENA_POOL_SIZE。それより大きい 1 つの確保は、その大きさの塊を
@@ -24,7 +23,7 @@ bool check_mem_usage(void) {
 #else
   struct rusage stat;
   getrusage(RUSAGE_SELF, &stat);
-  return stat.ru_maxrss > FREE_THRESHOLD;
+  return stat.ru_maxrss > 100 * 1024;
 #endif
 }
 #endif

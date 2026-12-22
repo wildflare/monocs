@@ -21,6 +21,14 @@ void strarray_push(StringArray *arr, const char *s) {
   arr->data[arr->len++] = s;
 }
 
+// FNV-1a（32 ビット。ファイルの覚えの表を引く）
+uint32_t fnv32(const char *s) {
+  uint32_t h = 2166136261u;
+  for (; *s; s++)
+    h = (h ^ (uint8_t)*s) * 16777619u;
+  return h;
+}
+
 // Takes a printf-style format string and returns a formatted string.
 char *format(const char *fmt, ...) {
   char *buf;

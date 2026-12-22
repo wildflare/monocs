@@ -1480,12 +1480,6 @@ struct CachedFile {
 static CachedFile *file_cache[FILE_CACHE_BUCKETS];
 static int file_cache_users;
 
-static unsigned file_cache_hash(const char *s) {
-  unsigned h = 2166136261u; // FNV-1a
-  for (; *s; s++)
-    h = (h ^ (unsigned char)*s) * 16777619u;
-  return h % FILE_CACHE_BUCKETS;
-}
 static atomic_flag file_cache_lock = ATOMIC_FLAG_INIT;
 TLS static bool file_cache_on;
 
@@ -1593,7 +1587,7 @@ const char *const *deps_get(int *n) {
 
 static CachedFile *find_cached(const char *path) {
   cache_lock();
-  CachedFile *c = file_cache[file_cache_hash(path)];
+  CachedFile *c = file_cache[fnv32(path) % FILE_CACHE_BUCKETS];
   for (; c; c = c->next)
     if (!strcmp(c->path, path))
       break;
@@ -1780,7 +1774,7 @@ Token *tokenize_file(const char *path, Token *tok, Token **end) {
     c->recs = NULL;
     c->nrec = 0;
     c->std = 0;
-    unsigned h = file_cache_hash(path);
+    unsigned h = fnv32(path) % FILE_CACHE_BUCKETS;
     cache_lock();
     c->next = file_cache[h];
     file_cache[h] = c;

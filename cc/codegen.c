@@ -147,7 +147,6 @@ void ir_rec_text(const char *s, size_t n);
 static void gen_stmt(Node *node);
 static void gen_asm(Node *node);
 
-#define Prints(str) fprintf(output_file, str)
 #define Printsts(str) fprintf(output_file, "\t" str)
 #define Printssn(str) fprintf(output_file, str "\n")
 // レジスタ割り当ての下見（reg_analysis）では出力を捨てるので、文字列を作らない。

@@ -131,8 +131,8 @@ const SlimccFrag *slimcc_frag_get(int id) {
 
 void slimcc_frag_free_all(void) {
   for (int i = 0; i < nfrags; i++)
-    zone_heap_free(frags[i].recs);
-  zone_heap_free(frags);
+    heap_free(frags[i].recs);
+  heap_free(frags);
   frags = NULL;
   nfrags = capfrags = 0;
 }
@@ -153,7 +153,7 @@ static int frag_make(void) {
            (r->op[k].kind == AO_MEM && r->op[k].mode == AOM_GOTLO)) && r->op[k].s)
         strs += strlen(r->op[k].s) + 1;
   }
-  IrRec *recs = zone_heap_malloc(sizeof(IrRec) * nfrag_order + strs + 1);
+  IrRec *recs = heap_malloc(sizeof(IrRec) * nfrag_order + strs + 1);
   char *pool = (char *)(recs + nfrag_order);
   for (int i = 0; i < nfrag_order; i++) {
     IrRec *r = &recs[i];
@@ -176,10 +176,10 @@ static int frag_make(void) {
   }
   if (nfrags == capfrags) {
     capfrags = capfrags ? capfrags * 2 : 64;
-    SlimccFrag *nf = zone_heap_malloc(sizeof(SlimccFrag) * capfrags);
+    SlimccFrag *nf = heap_malloc(sizeof(SlimccFrag) * capfrags);
     if (nfrags)
       memcpy(nf, frags, sizeof(SlimccFrag) * nfrags);
-    zone_heap_free(frags);
+    heap_free(frags);
     frags = nf;
   }
   frags[nfrags] = (SlimccFrag){recs, nfrag_order};

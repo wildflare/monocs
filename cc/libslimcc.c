@@ -39,12 +39,6 @@ struct ExistEntry {
 #define EXIST_BUCKETS 1024
 static ExistEntry *exist_cache[EXIST_BUCKETS];
 
-static unsigned path_hash(const char *s) {
-  unsigned h = 2166136261u; // FNV-1a
-  for (; *s; s++)
-    h = (h ^ (unsigned char)*s) * 16777619u;
-  return h % EXIST_BUCKETS;
-}
 static int exist_users;
 static atomic_flag exist_lock = ATOMIC_FLAG_INIT;
 TLS static bool caching;
@@ -90,7 +84,7 @@ bool file_exists(const char *path) {
 }
 
 static bool file_exists2(const char *path) {
-  unsigned h = path_hash(path);
+  unsigned h = fnv32(path) % EXIST_BUCKETS;
   if (caching) {
     exist_lock_take();
     ExistEntry *e = exist_cache[h];
@@ -196,34 +190,17 @@ void run_linker_gnustyle(StringArray *paths, StringArray *inputs, const char *ou
 // コンパイル
 //
 
-// "c17"、"gnu2y" などを opt_std と is_iso_std にする（main.c の set_std と同じ値）
-static void set_std(const char *s) {
+// "c17"、"gnu2y" などを opt_std と is_iso_std にする
+static void set_std_name(const char *s) {
   is_iso_std = false;
   opt_std = STD_C17;
   if (!s)
     return;
-  if (!strncmp(s, "gnu", 3)) {
-    s += 3;
-  } else if (s[0] == 'c') {
-    is_iso_std = true;
-    s += 1;
-  } else {
+  bool iso = s[0] == 'c';
+  if (!iso && strncmp(s, "gnu", 3))
     error("unknown c standard '%s'", s);
-  }
-  if (!strcmp(s, "89") || !strcmp(s, "90"))
-    opt_std = STD_C89;
-  else if (!strcmp(s, "99"))
-    opt_std = STD_C99;
-  else if (!strcmp(s, "11"))
-    opt_std = STD_C11;
-  else if (!strcmp(s, "17") || !strcmp(s, "18"))
-    opt_std = STD_C17;
-  else if (!strcmp(s, "23"))
-    opt_std = STD_C23;
-  else if (!strcmp(s, "2y") || !strcmp(s, "29"))
-    opt_std = STD_C2Y;
-  else
-    error("unknown c standard");
+  s += iso ? 1 : 3;
+  set_std(iso, strcmp(s, "2y") ? s : "29");
 }
 
 static void reset_all(void) {
@@ -274,6 +251,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
     in_compile = true;
     if (setjmp(error_jb)) {
       in_compile = false;
+      asm_abort();
       free(text);
       return NULL;
     }
@@ -288,7 +266,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
     in_compile = false;
     return NULL;
   }
-  set_std(opt ? opt->std : NULL);
+  set_std_name(opt ? opt->std : NULL);
   in_compile = false;
   opt_gnu_keywords = !is_iso_std;
 
@@ -328,18 +306,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
     for (int i = 0; i < platform_paths.len; i++)
       add_include_path(&sysincl_paths, platform_paths.data[i]);
   }
-  int n = 0;
-  for (int i = 0; i < include_paths.len; i++) {
-    bool match = false;
-    for (int j = 0; j < sysincl_paths.len && !match; j++)
-      match = !strcmp(sysincl_paths.data[j], include_paths.data[i]);
-    if (!match)
-      include_paths.data[n++] = include_paths.data[i];
-  }
-  include_paths.len = n;
-  user_incl_cnt = include_paths.len;
-  for (int i = 0; i < sysincl_paths.len; i++)
-    strarray_push(&include_paths, sysincl_paths.data[i]);
+  user_incl_cnt = append_system_paths(&include_paths, &sysincl_paths);
 
   set_memory_file(source ? path : NULL, source);
 
@@ -355,6 +322,8 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
     if (out)
       fclose(out);
     free(asm_text);
+    asm_abort();
+    slimcc_frag_free_all();
     set_memory_file(NULL, NULL);
     reset_all();
     alloc_reset();

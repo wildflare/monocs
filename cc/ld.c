@@ -48,7 +48,6 @@
 
 #define SHT_PROGBITS 1
 #define SHT_SYMTAB 2
-#define SHT_STRTAB 3
 #define SHT_RELA 4
 #define SHT_NOBITS 8
 #define SHT_GROUP 17
@@ -61,14 +60,10 @@
 #define SHN_ABS 0xFFF1
 #define SHN_COMMON 0xFFF2
 
-#define STB_LOCAL 0
 #define STB_GLOBAL 1
 #define STB_WEAK 2
 
 #define STT_FUNC 2
-#define STT_SECTION 3
-#define STT_FILE 4
-#define STT_TLS 6
 
 #define R_AARCH64_NONE 0
 #define R_AARCH64_ABS64 257

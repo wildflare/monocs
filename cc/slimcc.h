@@ -274,6 +274,7 @@ typedef struct {
 } StringArray;
 
 void *grow_array(void *data, size_t sz, int32_t *cap);
+uint32_t fnv32(const char *s);
 void strarray_push(StringArray *arr, const char *s);
 char *format(const char *fmt, ...) FMTCHK(1, 2);
 
@@ -911,7 +912,6 @@ bool is_const_expr(Node *node, int64_t *val);
 bool is_const_expr_strict(Node *node, int64_t *val);
 bool is_const_fp(Node *node, FPVal *fval);
 bool is_const_zero_bitint(Node *node);
-Obj *eval_var_opt(Node *node, int *ofs, bool let_array, bool let_atomic);
 bool equal_tok(Token *a, Token *b);
 Obj *get_symbol_var(const char *);
 Type *vla_cond_result_len(Type *ty1, Type *ty2, Type *base, Node **cond, Obj **cond_var);
@@ -1269,6 +1269,7 @@ typedef struct {
 } AsmObj;
 
 AsmObj *asm_assemble(const char *text, const char *filename);
+void asm_abort(void); // 誤りで asm_assemble の途中から抜けたとき、作りかけのものを捨てる
 void asm_set_line_files(char **files, int n);   // 次の asm_assemble の行の表のファイルの名前（持ち主が移る）
 void asm_dump(AsmObj *obj, FILE *out);
 void asm_write_elf(AsmObj *obj, FILE *out);
@@ -1305,14 +1306,9 @@ void run_linker(StringArray *paths, StringArray *args, const char *output);
 
 typedef enum { STD_C89, STD_C94, STD_C99, STD_C11, STD_C17, STD_C23, STD_C2Y } StdVer;
 
-typedef enum {
-  LT_RELO,
-  LT_SHARED,
-  LT_DYNAMIC,
-  LT_STATIC_PIE,
-  LT_STATIC,
-  LT_PIE,
-} LinkType;
+// options.c
+void set_std(bool is_iso, const char *arg);
+int append_system_paths(StringArray *incl, StringArray *sys);
 
 NORETURN void cleanup_exit(int status);
 bool file_exists(const char *path);
@@ -1320,16 +1316,8 @@ bool in_sysincl_path(int idx);
 bool ignore_missing_dep(const char *path, const char *filename, Token *tok);
 void add_dep_file(const char *path, bool is_sys);
 char *find_dir_w_file(const char *pattern);
-void run_subprocess(const char **argv);
 void add_include_path(StringArray *arr, const char *s);
 
-LinkType link_type_gnustyle(void);
-void ldarg_gnu_base(StringArray *arr, const char *output);
-void ldarg_gnu_linktype(StringArray *arr, LinkType lt, const char *ldso_path);
-void ldarg_gnu_crtbegin(StringArray *arr, LinkType lt, const char *gcc_libpath);
-void ldarg_gnu_inputs(StringArray *arr, StringArray *paths, StringArray *args);
-void ldarg_gnu_lc_lgcc(StringArray *arr, LinkType lt, bool has_libgcc);
-void ldarg_gnu_crtend(StringArray *arr, LinkType lt, const char *gcc_libpath);
 void run_assembler_gnustyle(StringArray *as_args, const char *input, const char *output);
 void run_linker_gnustyle(StringArray *paths, StringArray *inputs, const char *output,
                          const char *ldso_path, const char *libpath,
@@ -1463,13 +1451,6 @@ typedef struct {
   int n;
 } SlimccFrag;
 
-#ifdef SLIMCC_LIBRARY
-void *zone_heap_malloc(size_t n);
-void zone_heap_free(void *p);
-#else
-#define zone_heap_malloc malloc
-#define zone_heap_free free
-#endif
 extern TLS bool opt_debug_vars;   // run -g: 最適化せず局所変数をスタックに置き、変数の表を出す（落ちたときの値。2026-12-03）
 extern TLS bool opt_line_info;    // 中間表現の関数の命令に、ソースの行を付ける（Monocs のアプリ。2026-12-03）
 extern TLS bool opt_direct;       // 中間表現の関数をかけらで内蔵アセンブラに渡す（同じプロセスで .o まで作るとき）

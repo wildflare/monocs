@@ -65,6 +65,44 @@ void macrochange_push(MacroChangeArr *arr, const char *arg, bool is_def) {
   m->is_def = is_def;
 }
 
+// -std=c17・gnu17 の、2 桁の数の部分（2y は 29 で渡す）
+void set_std(bool is_iso, const char *arg) {
+  char *end;
+  int val = strtoul(arg, &end, 10);
+
+  if (end - arg == 2) {
+    is_iso_std = is_iso;
+
+    switch (val) {
+    case 89:
+    case 90: opt_std = STD_C89; return;
+    case 99: opt_std = STD_C99; return;
+    case 11: opt_std = STD_C11; return;
+    case 17:
+    case 18: opt_std = STD_C17; return;
+    case 23: opt_std = STD_C23; return;
+    case 29: opt_std = STD_C2Y; return;
+    }
+  }
+  error("unknown c standard");
+}
+
+// システムのパスを -I の表の後ろに足す（同じパスの -I は、システムのパスとして扱うので除く）。-I だけの数を返す
+int append_system_paths(StringArray *incl, StringArray *sys) {
+  int n = 0;
+  for (int i = 0; i < incl->len; i++) {
+    bool match = false;
+    for (int j = 0; j < sys->len && !match; j++)
+      match = !strcmp(sys->data[j], incl->data[i]);
+    if (!match)
+      incl->data[n++] = incl->data[i];
+  }
+  incl->len = n;
+  for (int i = 0; i < sys->len; i++)
+    strarray_push(incl, sys->data[i]);
+  return n;
+}
+
 // コマンドラインのオプションに応じたマクロを定義する（-D・-U もここで反映する）
 void define_cli_macros(bool is_asm_pp) {
   if (is_asm_pp) {

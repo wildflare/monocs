@@ -363,5 +363,14 @@ for f in test-a64/diag/*.c; do
 done
 [ $bad -eq 0 ] && ok "$n ファイル" || ng "$bad / $n ファイルが違う"
 
+echo "16. メモリリーク（libslimcc で何度もコンパイルして、使っているヒープが増えないか。誤りのあるソースも）"
+make -s -f Makefile CFLAGS="-O2" slimcc-leak > /dev/null 2>&1 || ng "slimcc-leak を作れない"
+if ls test-a64/leak/* test-a64/diag/*.c test-a64/gccmatch/*.c test/*.c | xargs -P4 -n6 ./slimcc-leak > "$TMP/leak"; then
+    ok "$(awk '{ n += $2 } END { print n }' "$TMP/leak") ファイル"
+else
+    ng "もれがある"
+    head -8 "$TMP/leak" | sed 's/^/      /'
+fi
+
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

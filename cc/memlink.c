@@ -26,7 +26,6 @@
 #define R_ABS16 259
 #define R_PREL64 260
 #define R_PREL32 261
-#define R_PREL16 262
 #define R_LD_PREL_LO19 273
 #define R_ADR_PREL_LO21 274
 #define R_ADR_PREL_PG_HI21 275

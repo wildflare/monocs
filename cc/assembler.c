@@ -3436,7 +3436,7 @@ static bool directive(const char *name, const char *args) {
   }
   if (DIR_IS(".ascii") || DIR_IS(".asciz") || DIR_IS(".string")) {
     const char *p = args;
-    char *out = malloc(strlen(args) + 1);
+    char *out = tmp_alloc(strlen(args) + 1);
     for (;;) {
       int64_t len = parse_string(&p, p, out);
       emit_bytes(out, len);
@@ -3447,7 +3447,6 @@ static bool directive(const char *name, const char *args) {
         break;
       p++;
     }
-    free(out);
     return true;
   }
   if (DIR_IS(".balign") || DIR_IS(".p2align") || DIR_IS(".align")) {
@@ -3476,7 +3475,7 @@ static bool directive(const char *name, const char *args) {
   }
   if (DIR_IS(".error")) {
     const char *p = args;
-    char *out = malloc(strlen(args) + 1);
+    char *out = tmp_alloc(strlen(args) + 1);
     int64_t len = parse_string(&p, p, out);
     out[len] = '\0';
     asm_error("%s", out);
@@ -3642,7 +3641,7 @@ static void expand_macro(Macro *m, const char *args) {
 
   // 本体の \名前 を置き換える
   size_t cap = m->len * 2 + 64, len = 0;
-  char *out = malloc(cap);
+  char *out = tmp_alloc(cap);
   int id = macro_counter++;
   for (const char *p = m->body; *p;) {
     const char *rep = NULL;
@@ -3676,8 +3675,11 @@ static void expand_macro(Macro *m, const char *args) {
       num[1] = '\0';
     }
     size_t rl = strlen(rep);
-    while (len + rl + 1 >= cap)
-      out = realloc(out, cap *= 2);
+    if (len + rl + 1 >= cap) {
+      while (len + rl + 1 >= cap)
+        cap *= 2;
+      out = memcpy(tmp_alloc(cap), out, len);
+    }
     memcpy(out + len, rep, rl);
     len += rl;
     p += skip;
@@ -3687,7 +3689,6 @@ static void expand_macro(Macro *m, const char *args) {
   int line = src_line;
   assemble_text(out);
   src_line = line;
-  free(out);
   macro_depth--;
 }
 
@@ -3790,11 +3791,37 @@ static void assemble_text(const char *text) {
   assemble_chunk(text);
 }
 
+// 組み立てている文の入れ物。マクロの展開などで入れ子になるので積む。文の途中で誤りになったとき（longjmp）に、
+// asm_abort が残りを捨てられるように、ここから手繰れるようにしておく
+typedef struct StmtBuf StmtBuf;
+struct StmtBuf {
+  StmtBuf *outer;
+  char buf[];
+};
+TLS static StmtBuf *stmt_bufs;
+
+// いちばん内側の入れ物を cap バイトにする（old が NULL なら新しく積む）
+static StmtBuf *stmt_buf_grow(StmtBuf *old, size_t cap) {
+  StmtBuf *b = realloc(old, sizeof(StmtBuf) + cap);
+  if (!b)
+    error("out of memory");
+  if (!old)
+    b->outer = stmt_bufs;
+  return stmt_bufs = b;
+}
+
+static void stmt_buf_pop(void) {
+  StmtBuf *b = stmt_bufs;
+  stmt_bufs = b->outer;
+  free(b);
+}
+
 // 文字列を文（改行・;）に分けて組み立てる（かけらの文字列の行からも。インラインアセンブリは 1 行に
 // ; で複数の文を書ける）
 static void assemble_chunk(const char *text) {
   size_t cap = 256, len = 0;
-  char *stmt = malloc(cap);
+  StmtBuf *sb = stmt_buf_grow(NULL, cap);
+  char *stmt = sb->buf;
   bool in_str = false;
   bool line_start = true;
 
@@ -3808,7 +3835,7 @@ static void assemble_chunk(const char *text) {
       if (q > p) {
         size_t k = (size_t)(q - p);
         while (len + k + 2 >= cap)
-          stmt = realloc(stmt, cap *= 2);
+          stmt = (sb = stmt_buf_grow(sb, cap *= 2))->buf;
         memcpy(stmt + len, p, k);
         len += k;
         p = q;
@@ -3847,10 +3874,10 @@ static void assemble_chunk(const char *text) {
       continue;
     }
     if (len + 2 >= cap)
-      stmt = realloc(stmt, cap *= 2);
+      stmt = (sb = stmt_buf_grow(sb, cap *= 2))->buf;
     stmt[len++] = c;
   }
-  free(stmt);
+  stmt_buf_pop();
 }
 
 static void finish(void) {
@@ -3908,11 +3935,25 @@ void asm_set_line_files(char **files, int n) {
   pending_nlfile = n;
 }
 
+// asm_assemble の途中（誤りがあると error() が longjmp で抜けるので、作りかけのものは asm_abort が捨てる）
+TLS static bool assembling;
+
+void asm_abort(void) {
+  if (assembling)
+    asm_free(obj);
+  assembling = false;
+  asm_set_line_files(NULL, 0);
+  while (stmt_bufs)
+    stmt_buf_pop();
+  tmp_free_all();
+}
+
 AsmObj *asm_assemble(const char *text, const char *filename) {
   tmp_free_all();
   free(symmap.buckets);
   free(sectmap.buckets);
   obj = calloc(1, sizeof(AsmObj));
+  assembling = true;
   symmap = (HashMap){0};
   sectmap = (HashMap){0};
   // 記号の表は、文字列の長さから数を見込んで最初から大きく（何度も作り直さない。2026-11-16）
@@ -3958,6 +3999,7 @@ AsmObj *asm_assemble(const char *text, const char *filename) {
   // セクション名の表は ELF の書き出し（find_section）で使うので残す
   free(symmap.buckets);
   symmap = (HashMap){0};
+  assembling = false;
   return obj;
 }
 
