@@ -166,6 +166,52 @@ static FileType get_file_type(const char *filename) {
   return FILE_LDARG;
 }
 
+// 前処理・コンパイルの行き先: リンクまでするなら一時ファイル（リンカの引数に足す）、ほかは -o か既定の名前
+static const char *object_path(const char *input, StringArray *ld_args) {
+  if (opt_c)
+    return opt_o ? opt_o : replace_extn(input, ".o");
+  char *tmp = create_tmpfile();
+  strarray_push(ld_args, tmp);
+  return tmp;
+}
+
+// C のソース・前処理する .S（asm_pp）
+static void compile_input(const char *input, bool asm_pp, StringArray *ld_args) {
+  if (opt_M)
+    run_cc1(input, print_dep_outpath(input), asm_pp);
+  else if (opt_E || (opt_S && asm_pp))
+    run_cc1(input, opt_o ? opt_o : "-", asm_pp);
+  else if (opt_fsyntax_only && !asm_pp)
+    run_cc1(input, "/dev/null", asm_pp);
+  else if (opt_S)
+    run_cc1(input, opt_o ? opt_o : replace_extn(input, ".s"), asm_pp);
+  else
+    run_cc1_as(input, object_path(input, ld_args), asm_pp);
+}
+
+static void process_input(const char *input, FileType type, StringArray *ld_args) {
+  bool no_link = opt_M || opt_E || opt_S || opt_c;
+  switch (type) {
+  case FILE_LDARG:
+    if (!no_link) {
+      strarray_push(ld_args, input);
+    } else if (!file_exists(input)) {
+      fprintf(stderr, "linker input file '%s' not found\n", input);
+      cleanup_exit(1);
+    }
+    return;
+  case FILE_ASM:
+    if (!(opt_M || opt_E || opt_S))
+      run_assembler(&as_args, input, object_path(input, ld_args));
+    return;
+  case FILE_PP_ASM:
+    compile_input(input, true, ld_args);
+    return;
+  default:
+    compile_input(input, false, ld_args);
+  }
+}
+
 int main(int argc, char **argv) {
   argv0 = argv[0];
   platform_init_driver();
@@ -213,77 +259,7 @@ int main(int argc, char **argv) {
       continue;
     }
 
-    FileType type = opt_x ? opt_x : get_file_type(input);
-
-    if (type == FILE_LDARG) {
-      if (opt_M || opt_E || opt_S || opt_c) {
-        if (!file_exists(input)) {
-          fprintf(stderr, "linker input file '%s' not found\n", input);
-          cleanup_exit(1);
-        }
-        continue;
-      }
-      strarray_push(&ld_args, input);
-      continue;
-    }
-
-    if (type == FILE_ASM) {
-      if (opt_M || opt_E || opt_S)
-        continue;
-
-      if (opt_c) {
-        run_assembler(&as_args, input, opt_o ? opt_o : replace_extn(input, ".o"));
-        continue;
-      }
-      char *tmp = create_tmpfile();
-      run_assembler(&as_args, input, tmp);
-      strarray_push(&ld_args, tmp);
-      continue;
-    }
-
-    if (type == FILE_PP_ASM) {
-      if (opt_M) {
-        run_cc1(input, print_dep_outpath(input), true);
-        continue;
-      }
-      if (opt_E || opt_S) {
-        run_cc1(input, (opt_o ? opt_o : "-"), true);
-        continue;
-      }
-      if (opt_c) {
-        run_cc1_as(input, (opt_o ? opt_o : replace_extn(input, ".o")), true);
-        continue;
-      }
-      char *tmp = create_tmpfile();
-      run_cc1_as(input, tmp, true);
-      strarray_push(&ld_args, tmp);
-      continue;
-    }
-
-    if (opt_M) {
-      run_cc1(input, print_dep_outpath(input), false);
-      continue;
-    }
-    if (opt_E) {
-      run_cc1(input, (opt_o ? opt_o : "-"), false);
-      continue;
-    }
-    if (opt_fsyntax_only) {
-      run_cc1(input, "/dev/null", false);
-      continue;
-    }
-    if (opt_S) {
-      run_cc1(input, (opt_o ? opt_o : replace_extn(input, ".s")), false);
-      continue;
-    }
-    if (opt_c) {
-      run_cc1_as(input, (opt_o ? opt_o : replace_extn(input, ".o")), false);
-      continue;
-    }
-    char *tmp = create_tmpfile();
-    run_cc1_as(input, tmp, false);
-    strarray_push(&ld_args, tmp);
-    continue;
+    process_input(input, opt_x ? opt_x : get_file_type(input), &ld_args);
   }
 
   if (ld_args.len)

@@ -68,6 +68,36 @@ static void store_params(Obj *fn) {
 // 関数の本体（プロローグからエピローグまで）を生成する。レジスタ割り当ての下見でも使う
 TLS static bool reg_used[REG_FP_BASE + 32];
 
+// レジスタに置いた変数のための、呼び出し先保存レジスタ（x21〜x28、d8〜d15）。返すのは数
+static int list_saved_regs(int regs[16]) {
+  int n = 0;
+  for (int r = 21; r <= 28; r++)
+    if (reg_used[r])
+      regs[n++] = r;
+  for (int r = 8; r <= 15; r++)
+    if (reg_used[REG_FP_BASE + r])
+      regs[n++] = REG_FP_BASE + r;
+  return n;
+}
+
+// op（str・ldr）で、退避場所 -ofs から並べて退避・復元する
+static void gen_saved_regs(const char *op, const int *regs, int n, int ofs) {
+  char buf[STRBUF_SZ];
+  for (int i = 0; i < n; i++)
+    Printftn("%s %c%d, %s", op, regs[i] >= REG_FP_BASE ? 'd' : 'x', regs[i] % REG_FP_BASE,
+             mem_op(buf, -ofs + 8 * i, lvar_ptr, 8, "x17"));
+}
+
+// 可変長引数の関数: 汎用レジスタ 8 本 × 8 バイト、SIMD レジスタ 8 本 × 16 バイトの保存領域に書く
+static void gen_va_save(void) {
+  add_imm("x16", lvar_ptr, va_gr_top_ofs - 64);
+  for (int i = 0; i < 8; i += 2)
+    Printftn("stp x%d, x%d, [x16, #%d]", i, i + 1, i * 8);
+  add_imm("x16", lvar_ptr, va_vr_top_ofs - 128);
+  for (int i = 0; i < 8; i += 2)
+    Printftn("stp q%d, q%d, [x16, #%d]", i, i + 1, i * 16);
+}
+
 void gen_fn_code(Obj *fn) {
   int gp_count = 0, fp_count = 0;
   int arg_stk_size = calling_convention(fn->ty->param_list, &gp_count, &fp_count);
@@ -112,15 +142,8 @@ void gen_fn_code(Obj *fn) {
   if (rtn_by_stk)
     rtn_ptr_ofs = lvar_stk_sz += 8;
 
-  // レジスタに置いた変数のための、呼び出し先保存レジスタの退避場所
-  int nsave = 0;
   int save_regs[16];
-  for (int r = 21; r <= 28; r++)
-    if (reg_used[r])
-      save_regs[nsave++] = r;
-  for (int r = 8; r <= 15; r++)
-    if (reg_used[REG_FP_BASE + r])
-      save_regs[nsave++] = REG_FP_BASE + r;
+  int nsave = list_saved_regs(save_regs);
   int save_ofs = lvar_stk_sz += 8 * nsave;
 
   lvar_stk_sz = assign_lvar_offsets(fn->ty->scopes, lvar_stk_sz);
@@ -128,14 +151,8 @@ void gen_fn_code(Obj *fn) {
 
   char buf[STRBUF_SZ];
 
-  if (fn->ty->is_variadic) {
-    add_imm("x16", lvar_ptr, va_gr_top_ofs - 64);
-    for (int i = 0; i < 8; i += 2)
-      Printftn("stp x%d, x%d, [x16, #%d]", i, i + 1, i * 8);
-    add_imm("x16", lvar_ptr, va_vr_top_ofs - 128);
-    for (int i = 0; i < 8; i += 2)
-      Printftn("stp q%d, q%d, [x16, #%d]", i, i + 1, i * 16);
-  }
+  if (fn->ty->is_variadic)
+    gen_va_save();
 
   if (fn->dealloc_vla) {
     Printstn("mov x16, sp");
@@ -145,11 +162,7 @@ void gen_fn_code(Obj *fn) {
   if (rtn_by_stk)
     Printftn("str x8, %s", mem_op(buf, -rtn_ptr_ofs, lvar_ptr, 8, "x17"));
 
-  for (int i = 0; i < nsave; i++) {
-    int r = save_regs[i];
-    Printftn("str %c%d, %s", r >= REG_FP_BASE ? 'd' : 'x', r % REG_FP_BASE,
-             mem_op(buf, -save_ofs + 8 * i, lvar_ptr, 8, "x17"));
-  }
+  gen_saved_regs("str", save_regs, nsave, save_ofs);
 
   store_params(fn);
 
@@ -161,11 +174,7 @@ void gen_fn_code(Obj *fn) {
 
   // エピローグ
   Printfsn(".L.rtn.%" PRIi64 ":", rtn_label);
-  for (int i = 0; i < nsave; i++) {
-    int r = save_regs[i];
-    Printftn("ldr %c%d, %s", r >= REG_FP_BASE ? 'd' : 'x', r % REG_FP_BASE,
-             mem_op(buf, -save_ofs + 8 * i, lvar_ptr, 8, "x17"));
-  }
+  gen_saved_regs("ldr", save_regs, nsave, save_ofs);
   Printstn("ldp x19, x20, [x29, #-16]");
   Printstn("mov sp, x29");
   Printstn("ldp x29, x30, [sp], #16");

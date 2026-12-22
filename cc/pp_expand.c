@@ -234,6 +234,41 @@ static Token *paste(Token *lhs, Token *rhs) {
   return lhs;
 }
 
+static Token *subst(Token *tok, MacroContext *ctx);
+
+// __VA_TAIL__( の次から: 可変長の引数の残りで、マクロ（省けば自分）をもう一度展開する。残りがなければ NULL
+static Token *subst_va_tail(Token **rest, Token *tok, Token *start, MacroContext *ctx) {
+  Macro *tail_m = NULL;
+  Token *rparen = NULL;
+  if (tok->kind == TK_RPAREN) {
+    tail_m = ctx->m;
+    rparen = tok;
+    tok = tok->next;
+  } else if (tok->kind == TK_IDENT) {
+    tail_m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+    rparen = tok->next;
+    tok = skip_tk(tok->next, TK_RPAREN);
+  }
+  if (!(tail_m && tail_m->arg_cnt))
+    error_tok(start,
+              "expected function-like macro with at least one named parameter");
+
+  MacroArg *vaarg;
+  *rest = tok;
+  if (!has_non_empty_va_arg(ctx, &vaarg))
+    return NULL;
+  Token *tail_arg_tok = copy_line(&(Token *){0}, vaarg->expanded);
+  find_last_tok(tail_arg_tok)->next = rparen;
+
+  MacroContext tail_ctx = read_macro_args(tail_arg_tok, tail_m);
+  for (int i = 0; i < tail_m->arg_cnt; i++)
+    tail_ctx.args[i].expanded = tail_ctx.args[i].tok;
+
+  Token *res = subst(tail_m->body, &tail_ctx);
+  free(tail_ctx.args);
+  return res;
+}
+
 // Replace func-like macro parameters with given arguments.
 static Token *subst(Token *tok, MacroContext *ctx) {
   Token head = {0};
@@ -305,36 +340,9 @@ static Token *subst(Token *tok, MacroContext *ctx) {
     }
 
     if (equal(tok, "__VA_TAIL__") && consume_tk(&tok, tok->next, TK_LPAREN)) {
-      Macro *tail_m = NULL;
-      Token *rparen = NULL;
-      if (tok->kind == TK_RPAREN) {
-        tail_m = ctx->m;
-        rparen = tok;
-        tok = tok->next;
-      } else if (tok->kind == TK_IDENT) {
-        tail_m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
-        rparen = tok->next;
-        tok = skip_tk(tok->next, TK_RPAREN);
-      }
-      if (!(tail_m && tail_m->arg_cnt))
-        error_tok(start,
-                  "expected function-like macro with at least one named parameter");
-
-      MacroArg *vaarg;
-      if (!has_non_empty_va_arg(ctx, &vaarg)) {
-        cur = cur->next = new_pmark(tok);
-        continue;
-      }
-      Token *tail_arg_tok = copy_line(&(Token *){0}, vaarg->expanded);
-      find_last_tok(tail_arg_tok)->next = rparen;
-
-      MacroContext tail_ctx = read_macro_args(tail_arg_tok, tail_m);
-      for (int i = 0; i < tail_m->arg_cnt; i++)
-        tail_ctx.args[i].expanded = tail_ctx.args[i].tok;
-
-      cur->next = subst(tail_m->body, &tail_ctx);
-      free(tail_ctx.args);
-      cur = find_last_tok(cur);
+      Token *tail = subst_va_tail(&tok, tok, start, ctx);
+      cur->next = tail ? tail : new_pmark(tok);
+      cur = tail ? find_last_tok(cur) : cur->next;
       continue;
     }
 

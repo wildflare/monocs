@@ -558,6 +558,18 @@ IrBlock *ir_fallthrough(int i);
 bool ir_emits_nothing(IrInst *in);
 IrBlock *ir_thread(IrBlock *b);
 
+// ir_emit_call.c
+void ir_emit_call(IrInst *in);
+void ir_emit_alloca(IrInst *in);
+void ir_emit_memzero(IrInst *in);
+void ir_emit_cas(IrInst *in);
+void ir_emit_xchg(IrInst *in);
+void ir_emit_memcpy(IrInst *in);
+void ir_emit_asm(IrInst *in);
+void ir_emit_asmout(IrInst *in);
+void ir_emit_param_struct(IrInst *in);
+void ir_emit_ret(IrInst *in);
+
 // ir_emit_inst.c
 void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb);
 
