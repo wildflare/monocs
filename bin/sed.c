@@ -2,14 +2,13 @@
 // 2026-11-27）。番地: N、$、/RE/（\cREc も、I で大文字・小文字を問わない）、FIRST~STEP、A,B、A,+N、A,~N、0,/RE/、!。
 // 命令: { } = a i c d D F g G h H l n N p P q Q r R w W s t T b : x y z #。
 // s の印: g p N I w FILE。置き換えの \1〜\9 & \n \L \U \l \u \E。
-// 正規表現は、GNU だけのゆるい書き方を直してから regcomp に渡す（monocs_regex.h）
+// 正規表現は、GNU だけのゆるい書き方を直してから regcomp に渡す（gnu_regex）
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>
 #include <locale.h>
-#include <monocs_regex.h>
 #include <regex.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -64,11 +63,77 @@ static void die(const char *fmt, ...)
 static bool ere;            // -E
 static regex_t *last_re;
 
+// GNU の sed だけの書き方を、regcomp が読む形に直す: \n と \t は改行とタブ。拡張形の、回数でない { は文字、前に何も
+// ない * は読み飛ばす。a** は a*
+// p[i] の [ から始まるかっこ式の、] の次の位置（閉じていなければ n）
+static size_t bracket_end(const char *p, size_t i, size_t n)
+{
+    i++;
+    if (i < n && p[i] == '^')
+        i++;
+    if (i < n && p[i] == ']')
+        i++;
+    while (i < n && p[i] != ']') {
+        char k = p[i] == '[' && i + 1 < n ? p[i + 1] : 0;
+        i++;
+        if (k == ':' || k == '.' || k == '=') {     // [:alpha:] など
+            for (i++; i + 1 < n && !(p[i] == k && p[i + 1] == ']'); i++)
+                ;
+            i += 2;
+        }
+    }
+    return i < n ? i + 1 : n;
+}
+
+static char *gnu_regex(const char *p, size_t n)
+{
+    char *s = malloc(n * 2 + 1);
+    if (!s)
+        return NULL;
+    size_t k = 0;
+    bool start = true, star = false;    // 始め・( ・| ・^ のすぐ後か、* のすぐ後か
+    for (size_t i = 0; i < n;) {
+        char c = p[i], d = i + 1 < n ? p[i + 1] : 0;
+        bool was_start = start, was_star = star;
+        start = star = false;
+        if (c == '[') {
+            size_t e = bracket_end(p, i, n);
+            memcpy(s + k, p + i, e - i);
+            k += e - i;
+            i = e;
+        } else if (c == '\\' && d) {
+            if (d == 'n' || d == 't') {
+                s[k++] = d == 'n' ? '\n' : '\t';
+            } else {
+                s[k++] = c;
+                s[k++] = d;
+                start = !ere && (d == '(' || d == '|');
+            }
+            i += 2;
+        } else {
+            i++;
+            if (c == '*' && was_star) {
+                star = true;
+                continue;
+            }
+            if (ere && c == '*' && was_start)
+                continue;
+            if (ere && c == '{' && !isdigit((unsigned char)d) && d != ',')
+                s[k++] = '\\';
+            star = c == '*' && !was_start;
+            s[k++] = c;
+            start = c == '^' ? was_start : ere && (c == '(' || c == '|');
+        }
+    }
+    s[k] = '\0';
+    return s;
+}
+
 static regex_t *compile_re(const char *p, size_t n, bool icase)
 {
     if (n == 0)
         return nullptr;     // 前に使ったもの（動かすときに決める。GNU と同じ）
-    char *e = monocs_gnu_regex(p, n, ere);
+    char *e = gnu_regex(p, n);
     regex_t *re = malloc(sizeof(regex_t));
     int r = regcomp(re, e, (ere ? REG_EXTENDED : 0) | (icase ? REG_ICASE : 0));
     if (r) {

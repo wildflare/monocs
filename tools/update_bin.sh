@@ -14,6 +14,8 @@ $N cmd 'rm -rf /usr/bin.new /usr/sbin.new' > /dev/null
 $N pushdir bin /usr/bin.new | tail -1
 sh tools/awk/mkawk.sh build/awk
 $N pushdir build/awk /usr/bin.new/awk | tail -1
+sh tools/grep/mkgrep.sh build/grep
+$N pushdir build/grep /usr/bin.new/grep | tail -1
 sh tools/tls/mklib.sh > /dev/null     # curl のコマンド（build/curl-bin。libcurl は /usr/lib/curl）
 $N pushdir build/curl-bin /usr/bin.new/curl | tail -1
 $N pushdir services /usr/sbin.new | tail -1

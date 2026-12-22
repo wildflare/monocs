@@ -165,9 +165,9 @@ int main(int argc, char **argv)
             limit(0);
             int rb = mine(pat, ere, icase, nl, nosub, s, notbol, noteol, so, eo, 8, b);
             int kind = -1;
-            // 基本形の a** は、GNU の grep・sed と同じく受ける（glibc の regcomp は誤りにする）
+            // a**、拡張形の頭の *・回数でない { は、GNU の grep・sed と同じく受ける（glibc の regcomp は誤りにする）
             // {\\0,1} は glibc だけが受ける。[|-é] のような ASCII の外への範囲は glibc（C.UTF-8）だけが断る
-            if ((ra == -REG_BADRPT && rb >= 0 && !ere) || (ra == -REG_ECOLLATE && rb >= 0) ||
+            if ((ra == -REG_BADRPT && rb >= 0) || (ere && rb >= 0 && (ra == -REG_BADBR || ra == -REG_EBRACE)) || (ra == -REG_ECOLLATE && rb >= 0) ||
                 (rb == -10 && (strstr(pat, "\\0") || strstr(pat, "\\,") || strstr(pat, "\\1") || strstr(pat, "\\2"))))
                 both_err++;
             else if ((ra < 0) != (rb < 0)) kind = 0, compile++;

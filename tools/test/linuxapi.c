@@ -134,6 +134,12 @@ int main(int argc, char **argv)
     char *p = buf, *t;
     while ((t = strsep(&p, ",")))
         printf("strsep [%s]\n", t);
+    char sep2[] = ",a,,b,", sep3[] = "";
+    for (p = sep2; (t = strsep(&p, ","));)
+        printf("strsep2 [%s]\n", t);
+    p = sep3;
+    printf("strsep3 %d", (t = strsep(&p, ",")) && !*t);
+    printf(" %d\n", strsep(&p, ",") == NULL);
     char d[16];
     printf("stpcpy %td\n", stpcpy(d, "hello") - d);
     printf("strlcpy %zu [%s]\n", strlcpy(d, "truncate me please", 8), d);
@@ -221,7 +227,7 @@ int main(int argc, char **argv)
         }
         regfree(&re);
     }
-    static const char *const bad[] = {"[a", "a{2,1}", "(a", "*", "\\1", "[[:foo:]]", "a\\", "[b-a]", "a{x"};
+    static const char *const bad[] = {"[a", "a{2,1}", "(a", "\\1", "[[:foo:]]", "a\\", "[b-a]"};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         char msg[80];
         regerror(regcomp(&re, bad[i], REG_EXTENDED), &re, msg, sizeof msg);

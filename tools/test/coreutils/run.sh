@@ -10,8 +10,7 @@ R=$(cd "$(dirname "$0")/../../.." && pwd)
 D=$R/tools/test/coreutils
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/mine" "$T/work" "$T/inc"
-cp "$R/os/api/include/monocs_regex.h" "$T/inc/"      # 付いてくるコマンドが使う、OS に頼らないヘッダーだけ
+mkdir -p "$T/mine" "$T/work"
 export LC_ALL=C.UTF-8 TZ=UTC
 # 自分のもの: bin/NAME.c か bin/NAME/ の .c
 names=${*:-$(ls "$D/cases" | sed -n 's/\.txt$//p')}
@@ -21,10 +20,15 @@ for n in $names; do
         sh "$R/tools/awk/mkawk.sh" "$T/awksrc" && gcc -O2 -w -o "$T/mine/awk" "$T"/awksrc/*.c -lm || { echo "BUILD FAILED: awk"; exit 1; }
         continue
     fi
+    # grep は third_party の FreeBSD のもの（正規表現は os/libc）。本物は Pi 5 の GNU grep
+    if [ "$n" = grep ]; then
+        sh "$R/tools/grep/mkgrep.sh" -linux "$T/mine/grep" || { echo "BUILD FAILED: grep"; exit 1; }
+        continue
+    fi
     src="$R/bin/$n.c"
     [ -d "$R/bin/$n" ] && src="$R/bin/$n/*.c"
     # shellcheck disable=SC2086
-    if ! gcc -std=c2x -O1 -Wall -Wextra -Werror -I"$T/inc" -o "$T/mine/$n" $src -lm 2> "$T/cc.log"; then
+    if ! gcc -std=c2x -O1 -Wall -Wextra -Werror -o "$T/mine/$n" $src -lm 2> "$T/cc.log"; then
         echo "BUILD FAILED: $n"; cat "$T/cc.log"; exit 1
     fi
 done

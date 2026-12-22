@@ -26,6 +26,7 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |
 | ncurses（端末の画面のライブラリ。6.6。作者の公式のリポジトリ ThomasDickey/ncurses-snapshots の v6_6。GNU の配布物と中身が同じことを確かめた） | `third_party/ncurses`（元のまま。configure と生成するソースは `tools/ncurses/mkncurses.sh`） | X11 型（MIT 相当） | `third_party/ncurses/COPYING` |
 | The One True Awk（awk。上流の bsd-features 版 20250804 を FreeBSD の contrib/one-true-awk（b45a181a）から写した。上流の github.com/onetrue-awk/awk は 2026-11-27 に取れなかった） | `third_party/awk`（元のまま） | Lucent Technologies の許諾（MIT 相当） | `third_party/awk/LICENSE` |
+| FreeBSD の grep（grep。「2.6.0-FreeBSD」、freebsd-src の usr.bin/grep、a74c77cc） | `third_party/grep`（元のまま。動かすための部品は `tools/grep`） | BSD 2 条項 | `third_party/grep/LICENSE` |
 | XZ Utils（xz・unxz・xzcat と liblzma。5.8.5） | `third_party/xz`（元のまま。config.h とファイルの一覧は `lib/lzma`・`lib/xzcli`） | liblzma は 0BSD。xz のコマンドは 0BSD と、一部が GPLv2+・LGPLv2.1+ | `third_party/xz/COPYING`・`COPYING.0BSD`・`COPYING.GPLv2` |
 | Zstandard（zstd・unzstd・zstdcat と libzstd。1.6.0） | `third_party/zstd`（元のまま） | BSD 3 条項か GPLv2（どちらかを選べる） | `third_party/zstd/LICENSE`・`COPYING` |
 | Wi-Fi のファームウェア（CYW43436s） | `third_party/firmware` | Synaptics・Cypress のバイナリの再配布の許諾（変更・逆アセンブルは禁止） | `third_party/firmware/brcm/LICENCE.cypress`・`LICENCE.synaptics`、`third_party/firmware/README.md` |

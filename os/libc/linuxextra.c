@@ -336,3 +336,17 @@ void app_warnx(const char *fmt, ...)
     va_start(ap, fmt);
     app_verrx(eval, fmt, ap);
 }
+
+// ---- strsep ----（2026-12-22、FreeBSD の grep）
+// picolibc のものは、空の文字列・終わりの空の項目（「a,」の 2 つ目）で NULL を返す。BSD・glibc は "" を返す
+
+char *strsep(char **restrict sp, const char *restrict delim)
+{
+    char *s = *sp;
+    if (!s)
+        return nullptr;
+    char *end = s + strcspn(s, delim);
+    *sp = *end ? end + 1 : nullptr;
+    *end = '\0';
+    return s;
+}

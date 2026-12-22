@@ -59,6 +59,9 @@ mcopy -s -i "$PART" build/curl-bin/* ::/usr/bin/curl/
 # awk（The One True Awk。third_party/awk の文法から作ったものと一緒に、フォルダ /usr/bin/awk。tools/awk/mkawk.sh）
 sh tools/awk/mkawk.sh build/awk
 mcopy -s -i "$PART" build/awk ::/usr/bin/
+# grep（FreeBSD のもの。third_party/grep。tools/grep/mkgrep.sh）
+sh tools/grep/mkgrep.sh build/grep
+mcopy -s -i "$PART" build/grep ::/usr/bin/
 # エディタ mi（作者の別のプロジェクト、MIT）。ソースのフォルダ MI_SRC の .c・.h・Makefile・LICENSE を /usr/bin/mi に入れる。
 # なければ入れない（イメージはできる）
 MI_SRC=${MI_SRC:-$HOME/dev/tools/mini-editor}

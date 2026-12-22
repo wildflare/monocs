@@ -1286,4 +1286,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 速さ（実機、parse.c の 6,841 行を 1 行ずつ、前 → 後）: `[0-9]+` 41 → 8ms、`wchar|strlen` 92 → 19ms、大文字小文字を見ない static 53 → 18ms、`.*;$` 96 → 82ms、`static` 3.3 → 4.0ms、`[[:alpha:]_]+\(` 33 → 56ms。
   - TLS の試験は badssl.com をやめ、Pi 5 で動かす tools/test/curl/tlssrv.py（証明書を自分で作る）に。これで、libtls の形の層の `tls_config_set_ca_file` が効かず、いつも既定の認証局の一覧で確かめていた不具合を見つけて直した。
   - pthread: 大きさを頼まれていないスタックは、8MB か空きの 1/16 の小さいほう（何十本も作ると使い切って、最後の 1 本が作れないことがあった）。
+- grep を FreeBSD のものに（2026-12-22。ユーザーと合意）: `third_party/grep`（無改造。freebsd-src の usr.bin/grep、a74c77cc、BSD 2 条項）。`tools/grep/mkgrep.sh` が `port.h`（画面に出すときの `--color=auto` もここ）と一緒に /usr/bin/grep のフォルダにする。`-linux PROG` で Linux でも作れる（正規表現は os/libc のもの）。
+  - 比べた結果: GNU grep と同じ項目は 90 のうち 77（自作は 37）、実機の速さは自作の 1.6〜3.5 倍。sed は、GNU の書き方（`\U`・`1~2`・`0,/RE/`）に近い自作のまま。
+  - 考え方（ユーザーと合意）: Linux と同じに動いてほしい定番の道具は、ライセンス・大きさの合う本物があれば本物を使い、Monocs 独自のものと合う本物がないものは自作。
+  - 足したもの: `<fts.h>`（os/libc/fts.c。glibc と 384 通りが同じ: tools/libc/test_fts.sh）、`setlinebuf`。直した不具合: picolibc の `strsep` が空の文字列・終わりの空の項目で NULL を返した（os/libc/linuxextra.c）。`regcomp` の拡張形は、頭の `*` を読み飛ばし、回数でない `{` を文字にする（GNU の grep -E と同じ。glibc の regcomp は誤りにする）。`monocs_regex.h` は sed の中へ移して消した。
+  - つまずき: 作れなかったプログラムへのリンクを PATH に置いて比べたら、後ろの本物が動いて「全部同じ」になった。比べる前に、相手のプログラムがあることを確かめる。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

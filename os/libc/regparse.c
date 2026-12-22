@@ -303,6 +303,23 @@ static bool parse_interval(Parser *P, int *min, int *max)
     return !P->err;
 }
 
+// 拡張形の {: 回数の形（{n}・{n,}・{,m}・{n,m}）でなければ、文字の {（GNU の grep -E と同じ）
+static bool is_interval(const Parser *P)
+{
+    if (!at_op(P, '{'))
+        return false;
+    if (!P->ere)
+        return true;
+    const char *q = P->p + 1, *start = q;
+    while (q < P->end && *q >= '0' && *q <= '9')
+        q++;
+    bool digits = q > start, comma = q < P->end && *q == ',';
+    if (comma)
+        for (q++; q < P->end && *q >= '0' && *q <= '9'; q++)
+            ;
+    return q < P->end && *q == '}' && (digits || comma);
+}
+
 // 後ろに付いた * + ? {…} を、付いているだけ
 static Node *parse_repeats(Parser *P, Node *n)
 {
@@ -317,7 +334,7 @@ static Node *parse_repeats(Parser *P, Node *n)
         } else if (at_op(P, '?')) {
             skip_op(P);
             min = 0, max = 1;
-        } else if (at_op(P, '{')) {
+        } else if (is_interval(P)) {
             skip_op(P);
             if (!parse_interval(P, &min, &max))
                 return nullptr;
@@ -341,9 +358,14 @@ static Node *parse_atom(Parser *P, bool start, bool *anchor)
     char c = *P->p;
     bool ere = P->ere;
     *anchor = false;
-    if (c == '*' || at_op(P, '+') || at_op(P, '?') || at_op(P, '{')) {
-        // 前に何もない繰り返し: 拡張形は誤り。基本形は \{ だけ誤りで、ほかは文字
-        if (ere || at_op(P, '{'))
+    if (c == '*' || at_op(P, '+') || at_op(P, '?') || (!ere && at_op(P, '{'))) {
+        // 前に何もない繰り返し: 拡張形では読み飛ばす（GNU の grep -E・sed -E と同じ。glibc の regcomp は誤りにする）。
+        // 基本形は \{ だけ誤りで、ほかは文字
+        if (ere) {
+            P->p++;
+            return node(P, N_EMPTY);
+        }
+        if (at_op(P, '{'))
             return fail(P, REG_BADRPT);
         P->p += c == '*' ? 0 : 1;
         return parse_repeats(P, inst_node(P, I_CHAR, next_char(P)));

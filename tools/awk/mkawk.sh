@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 SRC=third_party/awk
 OUT=${1:-build/awk}
 command -v bison > /dev/null || { echo "mkawk: bison がありません（sudo apt install bison）" >&2; exit 1; }
-TMP=build/awk-gen
+TMP=build/awk-gen.$$           # 同時に流しても、ぶつからないように
 rm -rf "$OUT" "$TMP"
 mkdir -p "$OUT" "$TMP"
 cp "$SRC"/awkgram.y "$SRC"/awk.h "$SRC"/proto.h "$SRC"/maketab.c "$TMP"/

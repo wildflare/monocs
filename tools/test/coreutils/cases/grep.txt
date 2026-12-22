@@ -61,3 +61,81 @@ printf '%b\n' 'abc123' | sed 's/.*\([0-9]*\)$/[\1]/'
 printf '%b\n' 'foo bar foo' | sed -E 's/\bfoo\b/<&>/g; s/\Boo/00/g'
 printf '%b\n' 'x=1;y=22' | sed -E 's/(a|[a-z]=)([0-9]+);?/\2\1/g'
 printf '%b\n' 'かきくけこ' | LC_ALL=C.UTF-8 sed 's/./&-/g; s/[かく]/X/g'
+# オプションの組み合わせ（2026-12-22。FreeBSD の grep にしたとき）。GNU と違うので入れていないもの: -P・-T・-Z がない、
+# grep -r で . を省くと ./ が付く、grep PATTERN フォルダ が 1、-L の終了の値、--color のファイル名と行番号の色
+cd g; grep foo a
+cd g; grep -n foo a b
+cd g; grep -c foo a b
+cd g; grep -l foo a b pats
+cd g; grep -i foo b
+cd g; grep -v foo a
+cd g; grep -o foo a
+cd g; grep -on 'fo*' a
+cd g; grep -ob foo a
+cd g; grep -w foo a b
+cd g; grep -ow foo b
+cd g; grep -x foo pats
+cd g; grep -A1 five a
+cd g; grep -B1 five a
+cd g; grep -C1 foo a
+cd g; grep -nC1 three a
+cd g; grep -1 three a
+cd g; grep -m1 foo a
+cd g; grep -m2 -A1 foo a
+cd g; grep -r foo d | sort
+cd g; grep -rn foo d --include='*.c'
+cd g; grep -rl foo . | sort
+cd g; grep -r foo d --exclude-dir=sub
+cd g; grep -h foo a b
+cd g; grep -H foo a
+cd g; grep -q foo a
+cd g; grep -q nope a
+cd g; grep -s foo nofile
+cd g; grep foo nofile a
+cd g; grep -F 'a.b' b
+cd g; grep -F -f pats a b
+cd g; grep -f pats a
+cd g; grep -E '(abc)\1' b
+cd g; grep '\(abc\)\1' b
+cd g; grep -E 'one|two' a
+cd g; grep -e one -e two a
+cd g; grep '日.語' a
+cd g; grep -o '日.' a
+cd g; grep -oE '[a-z]+' b
+cd g; grep -E '^$' a
+cd g; grep -c '' a
+cd g; grep '' b
+cd g; grep -n '' b
+cd g; grep -v '' b
+cd g; grep --color=always foo a
+cd g; grep --color=always -v foo a
+cd g; cat a | grep foo
+cd g; cat a | grep -H foo
+cd g; cat a | grep -c foo -
+cd g; cat a | grep --label=in -H foo
+cd g; grep -E 'a{' b
+cd g; grep -E '*a' b
+cd g; grep 'a**b' b
+cd g; grep '[' a
+cd g; grep -E '(' a
+cd g; grep -E 'a+?b' b
+cd g; grep '\bfoo\b' a
+cd g; grep '\<foo' a
+cd g; grep 'foo\>' b
+cd g; grep -z foo a | tr '\0' '@'
+cd g; grep --null -l foo a | tr '\0' '@'
+cd g; grep -io 'FOO' a b
+cd g; grep -vn foo a
+cd g; grep -vc foo a
+cd g; grep -wo 'foo\|foobar' a
+cd g; grep --count foo a
+cd g; grep --only-matching foo a
+cd g; grep -e
+cd g; grep -nH -e foo -- a
+cd g; grep -E 'foo( bar)?' a
+cd g; grep -oE 'foo( bar)?' a
+cd g; grep -Eo '(a|ab)(c|bcd)?' b
+cd g; grep -x -E 'foo|ab' pats
+cd g; grep -A1 -B1 -n foo a
+cd g; grep --no-messages foo nofile
+cd g; grep -d skip foo d a

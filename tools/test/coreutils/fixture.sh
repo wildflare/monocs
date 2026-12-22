@@ -13,3 +13,9 @@ printf 'x\n' > d/f1.c
 printf 'yy\n' > d/sub/f2.h
 printf 'zzz\n' > d/sub/deep/f3.c
 : > d/zero.txt
+mkdir -p g/d/sub
+printf 'one\ntwo foo\nthree\nfoo bar foo\nfive\nsix\nseven foobar\n日本語 foo\n\nlast foo\n' > g/a
+printf 'Foo\nxfoo_ foo\nabcabc\na.b\n' > g/b
+printf 'foo\nab\n' > g/pats
+cp g/a g/d/x.c
+cp g/b g/d/sub/y.h
