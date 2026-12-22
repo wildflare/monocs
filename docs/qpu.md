@@ -58,7 +58,7 @@ C で書いたマンデルブロ集合（`samples/omp_mandel.c`。640×480、最
 - 命令を並べ直し、add の側と mul の側の演算を 1 つの命令にまとめる。そのために、近くで一緒に読むレジスタを A と B の regfile に分けて置く。
 - ループの戻りの分岐の後ろの 3 命令（分岐の前に必ず動く）に、ループの先頭の命令を写す。
 
-GPU の float は正しく丸めません（1 回の演算で約 1 ulp。実機で測った）。target を付けることが「答えが少し違ってもよい」という印です。試験は `tools/test/openmp/target.c`（実機で `./target gpu`、速さは `./target bench`）。しくみは `cc/omp_qpu.inc`（ループの本体を QPU のアセンブリにし、コンパイルの時点で機械語にする）と `os/libc/omp_target.c` の `__monocs_omp_target`。
+GPU の float は正しく丸めません（1 回の演算で約 1 ulp。実機で測った）。target を付けることが「答えが少し違ってもよい」という印です。試験は `tools/test/openmp/target.c`（実機で `./target gpu`、速さは `./target bench`）。しくみは `cc/qpu_*.c`（ループの本体を QPU のアセンブリにし、コンパイルの時点で機械語にする）と `os/libc/omp_target.c` の `__monocs_omp_target`。
 
 ## 使い方（アセンブリで書く）
 

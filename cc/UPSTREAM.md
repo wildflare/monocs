@@ -9,3 +9,8 @@
   ```
 
 slimcc は x86-64 専用。`cc/` ではこれを AArch64（Linux、および Monocs）向けに書き換えていく。
+
+2026-12-22 に、長いファイルを役割ごとに分けた（parse.c → parse*.c、codegen.c → codegen.c・gen_*.c、preprocess.c → pp_*.c、
+tokenize.c → tok_*.c、type.c → type*.c、slimcc.h → slimcc*.h）。元と関数ごとに比べるときは、`d563424` までの `cc/` を使うと
+ファイルが対応している。どのファイルに何があるかは、`*_int.h` の頭の一覧（parse_int.h・gen_int.h・ir_int.h・asm_int.h・
+pp_int.h・tok_int.h など）。

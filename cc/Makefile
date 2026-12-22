@@ -144,3 +144,9 @@ clean:
 	rm -f *.o test/*.o test/*.exe test/host/*.o test/abi/*.o
 
 .PHONY: clean test test-stage2 test-all test-san
+
+# slimcc のソースの一覧（test-a64/run.sh・bench.sh が使う）
+print-srcs:
+	@echo $(SRCS)
+
+.PHONY: print-srcs

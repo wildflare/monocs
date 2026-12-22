@@ -60,7 +60,7 @@ The Mandelbrot set written in C (`samples/omp_mandel.c`; 640×480, at most 256 i
 - Instructions are reordered, and add-side and mul-side operations are combined into one instruction. For that, registers read together nearby are placed in different regfiles, A and B.
 - The 3 instructions after the loop's backward branch (which always run, before the branch takes effect) are filled with copies of the first instructions of the loop.
 
-The GPU's floats do not round correctly (about 1 ulp per operation; measured on the board). Adding target is a marker meaning "a slightly different answer is acceptable". The tests are in `tools/test/openmp/target.c` (on the board, `./target gpu`; speed with `./target bench`). How it works: `cc/omp_qpu.inc` (turns the loop body into QPU assembly and assembles it into machine code at compile time) and `__monocs_omp_target` in `os/libc/omp_target.c`.
+The GPU's floats do not round correctly (about 1 ulp per operation; measured on the board). Adding target is a marker meaning "a slightly different answer is acceptable". The tests are in `tools/test/openmp/target.c` (on the board, `./target gpu`; speed with `./target bench`). How it works: `cc/qpu_*.c` (turns the loop body into QPU assembly and assembles it into machine code at compile time) and `__monocs_omp_target` in `os/libc/omp_target.c`.
 
 ## Usage (writing assembly)
 

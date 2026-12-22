@@ -193,9 +193,10 @@ sdimage-smp-auto: $(KSLIM_IMG)
 
 # セルフホスト用: /usr/src/kernel にカーネルのソース一式とビルドスクリプトを入れたイメージ build/sdcard-self.img
 # （Monocs 上で cd /usr/src/kernel、cc -o build-kernel build.c && ./build-kernel。結果は Linux 上の make kernel-slimcc と比べる）
+# 128MB: C ライブラリとカーネルの両方の .o を書くので、64MB では足りない（2026-12-22）
 sdimage-self: $(KSLIM_IMG) $(FATFS_STAMP) $(KSLIM_LIBC)
 	tools/mksd.sh
-	tools/mkimg.sh
+	SIZE_MB=128 tools/mkimg.sh
 	tools/selfhost/mksrc.sh $(BUILD)/selfsrc $(KSLIM_LIBC) $(KSLIM_OBJS)
 	python3 tools/selfhost/mklibc.py $(BUILD)/selfsrc
 	mmd -i "$(SDIMG)@@1048576" ::/usr/src/kernel

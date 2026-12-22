@@ -71,7 +71,7 @@ static uint64_t to_int(long double x, int bits, bool is_signed) {
     raise_flags(EX_INVALID);
     if (!is_signed)
       return u.sign ? 0 : max;
-    return u.sign ? (uint64_t)-(int64_t)min_mag : max;
+    return u.sign ? 0 - min_mag : max;
   }
   int32_t e = u.exp - BIAS; // 値 = 1.xxx × 2^e
   if (e < 0) {
@@ -82,7 +82,7 @@ static uint64_t to_int(long double x, int bits, bool is_signed) {
     raise_flags(EX_INVALID);
     if (!is_signed)
       return u.sign ? 0 : max;
-    return u.sign ? (uint64_t)-(int64_t)min_mag : max;
+    return u.sign ? 0 - min_mag : max;
   }
   // 整数部（e + 1 ビット）と、捨てる小数部
   U128 ip = u_shr(u.sig, 112 - e);
@@ -95,11 +95,11 @@ static uint64_t to_int(long double x, int bits, bool is_signed) {
     }
     if (mag > min_mag) {
       raise_flags(EX_INVALID);
-      return (uint64_t)-(int64_t)min_mag;
+      return 0 - min_mag;
     }
     if (!u_is_zero(frac))
       raise_flags(EX_INEXACT);
-    return (uint64_t)-(int64_t)mag;
+    return 0 - mag;
   }
   if (mag > max) {
     raise_flags(EX_INVALID);

@@ -112,7 +112,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   ├── libc/        picolibc のつなぎ込み（syscall スタブ、POSIX の補い posix.c、wcwidth.c、malloc.c、ldtoa.c）
 │   ├── slimcc/      slimcc-a64 のつなぎ込み（実行 run.c、コマンド cmd.c: シェルの cc・ld）
 │   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
-├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。中間表現のコード生成は ir.inc（ターゲットに依存しない）と ir_a64.inc・ir_a64_emit.inc（AArch64）。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
+├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c（AArch64 は ir_a64.c・ir_emit*.c）、gen_*.c（今までのコード生成）、sched_*.c、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
 ├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
@@ -1291,4 +1291,11 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 考え方（ユーザーと合意）: Linux と同じに動いてほしい定番の道具は、ライセンス・大きさの合う本物があれば本物を使い、Monocs 独自のものと合う本物がないものは自作。
   - 足したもの: `<fts.h>`（os/libc/fts.c。glibc と 384 通りが同じ: tools/libc/test_fts.sh）、`setlinebuf`。直した不具合: picolibc の `strsep` が空の文字列・終わりの空の項目で NULL を返した（os/libc/linuxextra.c）。`regcomp` の拡張形は、頭の `*` を読み飛ばし、回数でない `{` を文字にする（GNU の grep -E と同じ。glibc の regcomp は誤りにする）。`monocs_regex.h` は sed の中へ移して消した。
   - つまずき: 作れなかったプログラムへのリンクを PATH に置いて比べたら、後ろの本物が動いて「全部同じ」になった。比べる前に、相手のプログラムがあることを確かめる。
+- コンパイラ（cc/）の全体の見直し（2026-12-22。ユーザーの依頼「重複や使われていないコードは整理してメモリリークもチェック、複雑な部分はシンプルに、1 ファイル数百行に」。カーネルの見直しと同じ）:
+  - 分けたファイル: **この文書のこれより前の記録にある ir.inc・codegen.c・assembler.c・parse.c などの関数は、今は分けたファイルにある**（対応の表は docs/slimcc-codegen.md の 0.1、どのファイルに何があるかは `*_int.h` の頭）。.inc はなくなった。slimcc.h は slimcc_tok・ast・type・asm・opts.h を順に読む。rt/softfp128.c は比較・変換を softfp128_conv.c に。新しいファイルは wildcard で拾われる（cc/Makefile・Makefile・mksrc.sh）。rt/ だけは RT_SRCS と mksrc.sh に足す。
+  - 長い関数も役割ごとに分けた。130 行を超えて残るのは、短い case の並び（_add_type・ir_emit_inst1・gen_expr2・ir_scan_addr）だけ。
+  - 確かめ方: 分ける前のコンパイラと、test/ と自分のソースなどの -S・.o・エラーの文（2,160 通り）、オプション 147 通り、GPU の機械語が 1 バイトも変わらないことを、1 組ごとに比べた。
+  - 速さ: slimcc で作った slimcc は、命令の数が 0.4% 増えた（ファイルをまたぐインライン展開がないため）。
+  - 見つけて直したもの: rt の long double → 整数の変換に未定義動作（INT64_MIN の符号の反転）があり、GCC でコンパイルした版だけ、ファイルを分けたら libgcc と違う答えになった（slimcc 版は前から正しい）。符号なしの引き算に。セルフホストのイメージ（make sdimage-self）は、C ライブラリとカーネルの両方を作ると 64MB では足りず「build failed」になったので 128MB に。
+  - 気をつけること: slimcc はファイルをまたいで展開しないので、よく呼ぶ小さな関数はヘッダーの static inline に（ir_inline.h など）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

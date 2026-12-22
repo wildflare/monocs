@@ -215,8 +215,8 @@ with sftp).
 ## 12.15 The compiler slimcc-a64
 
 - It started as slimcc (a C11 compiler, MIT; `cc/UPSTREAM.md`), was rebuilt for AArch64 and is changed directly in `cc/`.
-- C23, an SSA intermediate representation (`cc/ir.inc`; AArch64 registers and the calling convention are in `cc/ir_a64.inc`, instruction output in `cc/ir_a64_emit.inc`; hints for adding another CPU are in section 0.1 of `docs/slimcc-codegen.md`), inlining, loop optimizations, instruction scheduling for the Cortex-A53 (`cc/sched.inc`), strict aliasing, OpenMP (`cc/omp.inc`).
-- A built-in assembler (`cc/assembler.c`) and the linker slimld (`cc/ld.c`). Both are checked to give the same results as GNU as and ld.
+- C23, an SSA intermediate representation (`cc/ir_*.c`; AArch64 registers and the calling convention are in `cc/ir_a64.c`, instruction output in `cc/ir_emit*.c`; hints for adding another CPU are in section 0.1 of `docs/slimcc-codegen.md`), inlining, loop optimizations, instruction scheduling for the Cortex-A53 (`cc/sched_*.c`), strict aliasing, OpenMP (`cc/omp*.c`).
+- A built-in assembler (`cc/asm_*.c`) and the linker slimld (`cc/ld*.c`). Both are checked to give the same results as GNU as and ld.
 - Branch-reducing transformations (csel, ccmp, tbz, cset), table lookups and bit tables for switch, and register allocation that uses x0–x7 for values even in functions that make calls (2026-11-27).
 - Compared with GCC -O2, its code is about 1.02 times slower for integer and string work, about 1.3 times for floating-point work, and about 1.3 times for the compiler inside the kernel (2026-11-27). The guide to closing the gap is `docs/slimcc-codegen.md` (Japanese).
 

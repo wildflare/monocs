@@ -213,7 +213,7 @@ else
 fi
 
 echo "9. 自分自身のコンパイル（2 世代目と 3 世代目の一致）"
-srcs="alloc assembler bitint codegen hashmap main options parse platform preprocess qpu_asm strings tokenize type unicode"
+srcs=$(make -s -f Makefile print-srcs | sed "s/\.c\b//g")
 mkdir -p "$TMP/s2" "$TMP/s3"
 for f in $srcs; do $CC -c -o "$TMP/s2/$f.o" "$f.c" || ng "2 世代目: $f.c"; done
 (cd "$TMP/s2" && "$OLDPWD/$CC" -o slimcc *.o) || ng "2 世代目のリンク"

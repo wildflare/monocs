@@ -45,9 +45,9 @@ GCC 版と交互に 2 回ずつ）:
 make && make kernel-gcc
 export NOS_HOST=monocs.local
 N="python3 tools/uart/nos.py"
-$N cmd ' perf record -e inst -p 20000 -n 400 cc -c -o /dev/null /usr/src/kernel/cc/codegen.c' > slim.txt
+$N cmd ' perf record -e inst -p 20000 -n 400 cc -c -o /dev/null /usr/src/kernel/cc/ir_simplify.c' > slim.txt
 $N kernel build/kernel8.img; sleep 25
-$N cmd ' perf record -e inst -p 20000 -n 400 cc -c -o /dev/null /usr/src/kernel/cc/codegen.c' > gcc.txt
+$N cmd ' perf record -e inst -p 20000 -n 400 cc -c -o /dev/null /usr/src/kernel/cc/ir_simplify.c' > gcc.txt
 $N kernel build/kslim/kernel8.img          # 標準に戻す
 join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{print $4, $2}' gcc.txt | sort) |
   awk '{print $2-$3, $2, $3, $1}' | sort -rn | head -30
@@ -71,7 +71,7 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 ### 2026-11-27 に学んだこと（同じことでつまずかない）
 
-- 新しい命令を出すようにしたら、内蔵アセンブラのかけらの道（cc/assembler.c の frag_insn）でも直接組み立てる。
+- 新しい命令を出すようにしたら、内蔵アセンブラのかけらの道（cc/asm_frag.c の frag_insn）でも直接組み立てる。
   でないと文字列の道を通り、命令が減ってもコンパイラが遅くなる（tbz・ccmp で 0.5% 遅くなった）。cmp_o.sh で .o が同じか確かめる。
 - 命令が減っても実機で遅くなることがある: ループの反転を広げたもの（命令 +0.8%・1.5〜2% 遅い。戻した）、ccmp
   （命令・分岐・読み違いは減ったが命令キャッシュのミスが増えた）。必ず前後のカーネルを交互に測る。命令の数・分岐・
@@ -79,7 +79,7 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 - GCC と比べる試験に未定義動作（符号つきのあふれ）を入れない。GCC の -O0・-O2・-fwrapv で出力が同じか、
   `gcc -fsanitize=undefined` で確かめる（run.sh は `gcc -w`（-O0）と比べる）。
 - `git stash` で前のコンパイラと比べた後は、作り直しが漏れることがある（古いコンパイラの結果で「誤り」に見えた）。
-  `touch cc/ir.inc` してから `make -C cc slimcc slimcc-monocs`。
+  `touch cc/*.c` してから `make -C cc slimcc slimcc-monocs`。
 - verify.sh はコンパイラを作り直すので、流している間に cc/ を書き換えない（直しは別のファイルに用意しておく）。
 - 実機は Wi-Fi だけ（NOS_HOST=monocs.local）。前のカーネルは build の外（作業用のフォルダ）に写してから比べる。
 
@@ -93,21 +93,28 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 | ファイル | ターゲット | 中身 |
 |---|---|---|
-| cc/ir.inc | 依存しない（下の「ir.inc に残る前提」を除く） | 中間表現を作る・最適化・SSA を抜ける・生存区間・線形走査の手順・全体の流れ（ir_gen_fn） |
-| cc/ir_a64.inc | AArch64 | レジスタの組と順・呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）・即値（ir_imm_operand・ir_mul_shape）・レジスタなしで使える定数（ir_target_free_const） |
-| cc/ir_a64_emit.inc | AArch64 | 命令の記録とかけら、tbz の書き直し、命令ごとの出力（ir_emit_inst1）、比較と分岐をまとめる印（ir_mark_fused）、フレームの入口と出口 |
-| cc/sched.inc | Cortex-A53 | 命令の並べ替えの模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
-| cc/codegen.c | AArch64 | 今までのコード生成（中間表現で扱えない関数）と、呼び出し規約の分類（classify・calling_convention） |
-| cc/assembler.c | AArch64 | 内蔵アセンブラ（命令の組み立て、かけらの道 frag_insn） |
-| cc/ld.c・cc/memlink.c | AArch64 | ELF のリロケーション、範囲外の分岐の中継（AAPCS64 の IP0）、TLS の配置 |
+| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop）・割り当て（ir_outssa・ir_live・ir_regalloc）。一覧は ir_int.h の頭 |
+| cc/ir_a64.c・ir_a64.h | AArch64 | レジスタの組と順・呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）・即値（ir_imm_operand・ir_mul_shape）・レジスタなしで使える定数（ir_target_free_const） |
+| cc/ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c | AArch64 | 命令の記録とかけら、tbz の書き直し、命令ごとの出力（ir_emit_inst1）、比較と分岐をまとめる印（ir_mark_fused）、フレームの入口と出口（ir_emit_fn） |
+| cc/sched_ops.c・sched_model.c | Cortex-A53 | 命令の並べ替えの模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
+| cc/codegen.c・gen_*.c | AArch64 | 今までのコード生成（中間表現で扱えない関数）と、呼び出し規約の分類（classify・calling_convention）。一覧は gen_int.h の頭 |
+| cc/asm_*.c | AArch64 | 内蔵アセンブラ（命令の組み立て asm_insn など、かけらの道 asm_frag.c）。一覧は asm_int.h の頭 |
+| cc/ld*.c・cc/memlink*.c | AArch64 | ELF のリロケーション、範囲外の分岐の中継（AAPCS64 の IP0）、TLS の配置 |
 | cc/rt/ | AArch64 | long double（binary128）の演算（AAPCS64 の long double）、__clear_cache（dc・ic） |
-| cc/platform/*.c、preprocess.c の init_macros | AArch64 | ターゲットの名前・パス・予定義マクロ（`__aarch64__`・`__ARM_*`） |
-| cc/type.c・parse.c | AArch64 の ABI | char は符号なし、`_BitInt`・`__int128` の大きさと境界、名前のないビットフィールド、va_list の形（preprocess.c） |
-| ほかの前処理・字句・構文解析・型・omp.inc | 依存しない | |
+| cc/platform/*.c、pp_*.c の init_macros | AArch64 | ターゲットの名前・パス・予定義マクロ（`__aarch64__`・`__ARM_*`） |
+| cc/type*.c・parse*.c | AArch64 の ABI | char は符号なし、`_BitInt`・`__int128` の大きさと境界、名前のないビットフィールド、va_list の形 |
+| ほかの前処理（pp_*.c）・字句（tok_*.c）・構文解析・型・OpenMP（omp*.c） | 依存しない | |
+
+**ファイルの名前（2026-12-22）**: それまでの長いファイルを役割ごとに分けた（出すコードは 1 バイトも変わらない）。この文書の
+下の記録と前のコミットに出てくる名前は、今は次のファイルにある: ir.inc → ir_*.c、ir_a64.inc → ir_a64.c・ir_a64.h、
+ir_a64_emit.inc → ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c、sched.inc → sched_*.c、omp.inc → omp*.c、omp_qpu.inc → qpu_*.c、
+complex.inc → parse_complex.c、codegen.c → codegen.c・gen_*.c、assembler.c → asm_*.c、parse.c → parse*.c、
+preprocess.c → preprocess.c・pp_*.c、tokenize.c → tokenize.c・tok_*.c、type.c → type*.c。関数がどこにあるかは `grep -n "^[a-zA-Z].*関数名(" cc/*.c`。
+parse.c・codegen.c のサイクルの数字は、分ける前のファイルのもの（今の devbench.sh の数字とは比べられない）。
 
 2026-11-27 の分け方は、中身を動かしただけ（出すコードは 1 バイトも変わらない。cmp_s.sh・cmp_o.sh で確かめた）。
 
-### ir.inc に残る前提（ターゲットに聞く形にしていないもの）
+### ir_*.c に残る前提（ターゲットに聞く形にしていないもの）
 
 - 値の表し方: 整数を 64 ビットのレジスタに型に合わせて拡張して持つ。32 ビットの計算を w レジスタでする印
   （wform・nsw の w の命令・low32・ir_cmp_w・ir_use_low32・ir_nsw_w）。RISC-V（64 ビット）も *W の命令があるので
@@ -128,12 +135,12 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 ### 別の CPU のとき（見込み）
 
-- **同じ AArch64 の別のコア**（Pi 4 の Cortex-A72、Pi 5 の A76 など）: 命令は同じ。要るのは sched.inc の模型をコアごとに
+- **同じ AArch64 の別のコア**（Pi 4 の Cortex-A72、Pi 5 の A76 など）: 命令は同じ。要るのは sched_model.c の模型をコアごとに
   選べるようにする（-mcpu。表を測り直す）、使える命令の切り替え（ARMv8.1 の LSE のアトミック命令、ARMv8.2 など）、
   cc/platform と予定義マクロ。if 変換の数（IR_IFCVT_OPS）・展開の大きさなどの目安も、順不同に実行するコアでは測り直す。
-- **別の命令セット**（RISC-V・x86-64 など）: ir_a64.inc・ir_a64_emit.inc に当たる 2 つのファイル、アセンブラ、リロケーション、
-  rt/、platform を新しく作る。ir.inc は、上の「残る前提」をターゲットの記述に聞く形に直してから共有する。
-  codegen.c（今までのコード生成）は中間表現で扱えない関数のためのものなので、新しいターゲットでは、まず中間表現で
+- **別の命令セット**（RISC-V・x86-64 など）: ir_a64.c・ir_a64.h と、ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c に当たるファイル、アセンブラ、リロケーション、
+  rt/、platform を新しく作る。ほかの ir_*.c は、上の「残る前提」をターゲットの記述に聞く形に直してから共有する。
+  codegen.c・gen_*.c（今までのコード生成）は中間表現で扱えない関数のためのものなので、新しいターゲットでは、まず中間表現で
   扱えない関数をなくす（long double・va_start のある可変長引数の関数・setjmp）か、そのターゲットの分も作る。
 - OS（Monocs）の側の CPU に依存するところ（boot.S・vectors.S・MMU・例外・SMP のスピンテーブル・PMU など）は、この文書の外。
 
@@ -162,17 +169,17 @@ slimcc 版 parse.c 655M → 486M、codegen.c 1022M → 764M と測っていた�
 
 ```sh
 make && make kernel-gcc                              # 標準（slimcc 版）と GCC 版
-sh tools/slimcc/devbench.sh                          # 標準のカーネルを送って parse.c・codegen.c を測る
+sh tools/slimcc/devbench.sh                          # 標準のカーネルを送って、決まった組のファイル（front・back）を測る
 sh tools/slimcc/devbench.sh build/kernel8.img build/kslim/kernel8.img   # 両方（最後に標準が残る）
 ```
 
 - 前後を比べるときは、同じ /src（`nos.py pushdir build/selfsrc /src` で変わる）で、前のカーネルと交互に測る。
 - `clock` の measured が 1000 MHz であること（devbench.sh が表示する）。起動して 1 回目は少し遅い（3 回の最小を使う）。
-- どこが重いか（実機）: `nos.py cmd ' perf record -e cycles -n 40 cc -c -o /dev/null /src/cc/parse.c'`。
+- どこが重いか（実機）: `nos.py cmd ' perf record -e cycles -n 40 cc -c -o /dev/null /usr/src/kernel/cc/parse_eval.c'`。
   呼び出し元も見るなら `-g`。命令の数は `-e inst`。slimcc 版はインライン展開が少ないので、関数ごとに細かく見える。
-- 出したコードを見る: `objdump -d --no-show-raw-insn build/kslim/slimcc/codegen.o | awk '/<関数名>:/,/^$/'`。
+- 出したコードを見る: `objdump -d --no-show-raw-insn build/kslim/slimcc/ir_simplify.o | awk '/<関数名>:/,/^$/'`。
   カーネルと同じオプションの -S:
-  `cc/slimcc-monocs -std=c23 -nostdinc -isystem cc/slimcc_headers/include -isystem build/picolibc-install/include -Icc -DSLIMCC_LIBRARY -S -o - cc/codegen.c`
+  `cc/slimcc-monocs -std=c23 -nostdinc -isystem cc/slimcc_headers/include -isystem build/picolibc-install/include -Icc -DSLIMCC_LIBRARY -S -o - cc/ir_simplify.c`
   （`make -C cc slimcc-monocs` で作り直してから。make kernel-slimcc は自動で作り直すが、直接使うときは古いことがある）。
   同じ関数を GCC 版の `objdump -d build/kernel.elf` と並べると、何が多いかがわかる。
 - Pi 5 は命令を順不同に実行するので、差が小さく見える（分岐やレジスタの退避が隠れる）。判断は実機で。
