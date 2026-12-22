@@ -94,6 +94,7 @@
 #define TIMEOUT_BUSY_US     2000000     // 書き込みの後のビジー（カードによっては長い）
 #define TIMEOUT_DATA_US     500000      // 1 ブロックの FIFO の待ち
 #define TIMEOUT_INIT_US     1000000
+#define READ_TRIES          4           // 読み出しは、失敗したらやり直す（sd_rw）
 #define MAX_BLOCKS_PER_CMD  0x1FF       // SDHBLC は 9 ビット
 
 static uint32_t rca;
@@ -103,6 +104,7 @@ static bool high_speed;         // カードを High Speed モードに切り替
 static uint32_t clock_hz;       // 今の SD のクロック（set_clock が返した実際の値）
 static uint32_t hcfg;
 static struct sd_stats stats;
+static uint32_t error_hsts, error_edm;  // 最後に失敗した転送の SDHSTS・SDEDM（記録用）
 
 // 起動のときに High Speed（50MHz）にするか（2026-11-21。実機の sdtest hs 30 回で確かめて 1 に。読み出しが倍の速さ。
 // カードが対応していなければ 25MHz のまま。0 にすると前と同じ 25MHz）
@@ -498,6 +500,8 @@ static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
     return true;
 
 error:
+    error_hsts = mmio_read32(SDHSTS);
+    error_edm = mmio_read32(SDEDM);
     clear_errors();
     kick_fsm();
     if (count > 1)
@@ -527,15 +531,23 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
     }
     while (count > 0) {
         uint32_t n = count > MAX_BLOCKS_PER_CMD ? MAX_BLOCKS_PER_CMD : count;
-        if (!transfer(write, sector, n, p)) {
+        // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: たくさん書いた直後のカードは、中の片付けで 0.5 秒（SDTOUT・
+        // TIMEOUT_DATA_US）を超えて返事をしないことがある。前はすぐ誤りにしていて、アプリの read が EIO になった。
+        // 書き込みはやり直さない（どこまで書けたかわからない）
+        bool ok = false;
+        for (int t = 1; !ok && t <= (write ? 1 : READ_TRIES); t++) {
+            ok = transfer(write, sector, n, p);
+            if (ok)
+                break;
             if (write)
                 stats.write_errors++;
             else
                 stats.read_errors++;
-            klog_printf("sd: %s error at sector %u (%u sectors)", write ? "write" : "read", (unsigned)sector,
-                        (unsigned)n);
-            return false;
+            klog_printf("sd: %s error at sector %u (%u sectors), try %d (hsts 0x%x, edm 0x%x)", write ? "write" : "read",
+                        (unsigned)sector, (unsigned)n, t, (unsigned)error_hsts, (unsigned)error_edm);
         }
+        if (!ok)
+            return false;
         sector += n;
         count -= n;
         p += n * SD_SECTOR_SIZE;
