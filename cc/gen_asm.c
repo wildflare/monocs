@@ -272,13 +272,8 @@ void asm_body(Node *node, int64_t uniq) {
   Printssn("");
 }
 
-void gen_asm(Node *node) {
-  if (is_plain_asm(node)) {
-    Printftn("%s", node->gasm.str_tok->str);
-    return;
-  }
-
-  // 1. オペランドを評価して一時変数に置く
+// 1. オペランドを評価して一時変数に置き、asm_ops に並べる
+static void asm_eval_operands(Node *node) {
   asm_ops_cnt = 0;
   for (AsmParam *ap = node->gasm.outputs; ap; ap = ap->next) {
     gen_addr(ap->arg);
@@ -297,16 +292,16 @@ void gen_asm(Node *node) {
   asm_labels_start = asm_ops_cnt;
   for (AsmParam *ap = node->gasm.labels; ap; ap = ap->next)
     asm_ops[asm_ops_cnt++] = ap;
-  clobber_all_regs();
+}
 
-  // 2. 使えないレジスタ（クロバー、x16〜x30、v8〜v15）を除いてレジスタを割り当てる
+// 2. 使えないレジスタ（クロバー、x16〜x30、v8〜v15）を除いてレジスタを割り当てる
+static void asm_assign_regs(Node *node, bool clobber[64]) {
   bool used[64] = {0};
   for (int i = 16; i <= 30; i++)
     used[i] = true;
   for (int i = 8; i <= 15; i++)
     used[ASM_FP_BASE + i] = true;
 
-  bool clobber[64] = {0};
   if (node->gasm.clobbers) {
     Token *start = node->gasm.clobbers;
     for (Token *t = start; t->kind != TK_COLON && t->kind != TK_COLON2 && t->kind != TK_RPAREN;
@@ -356,9 +351,10 @@ void gen_asm(Node *node) {
     if (ap->reg < 0)
       error_tok(node->tok, "too many asm operands");
   }
+}
 
-  // 3. asm が壊す呼び出し先保存レジスタ（x19〜x28、d8〜d15）を退避する
-  int saved[32];
+// 3. asm が壊す呼び出し先保存レジスタ（x19〜x28、d8〜d15）を退避する。返すのは数
+static int asm_save_regs(const bool clobber[64], int saved[32]) {
   int n_saved = 0;
   for (int r = 19; r <= 28; r++)
     if (clobber[r])
@@ -372,8 +368,11 @@ void gen_asm(Node *node) {
     else
       Printftn("str %s, [sp, #-16]!", xreg[saved[i]]);
   }
+  return n_saved;
+}
 
-  // 4. オペランドをレジスタに読み込む
+// 4. オペランドをレジスタに読み込む
+static void asm_load_operands(Node *node) {
   char buf[STRBUF_SZ];
   for (AsmParam *ap = node->gasm.outputs; ap; ap = ap->next) {
     Printftn("ldr x16, %s", mem_op(buf, ap->ptr->ofs, ap->ptr->ptr, 8, "x17"));
@@ -395,6 +394,38 @@ void gen_asm(Node *node) {
       }
     }
   }
+}
+
+// 退避したレジスタを戻してから、出力を書き戻す（lvar_ptr が x19 のこともあるため）
+static void asm_finish(Node *node, const int *saved, int n_saved) {
+  char buf[STRBUF_SZ];
+  for (int i = n_saved - 1; i >= 0; i--) {
+    if (saved[i] >= ASM_FP_BASE)
+      Printftn("ldr d%d, [sp], #16", saved[i] - ASM_FP_BASE);
+    else
+      Printftn("ldr %s, [sp], #16", xreg[saved[i]]);
+  }
+  for (AsmParam *ap = node->gasm.outputs; ap; ap = ap->next) {
+    if (ap->kind != ASMOP_REG)
+      continue;
+    Printftn("ldr x16, %s", mem_op(buf, ap->ptr->ofs, ap->ptr->ptr, 8, "x17"));
+    asm_store(ap, "x16");
+  }
+}
+
+void gen_asm(Node *node) {
+  if (is_plain_asm(node)) {
+    Printftn("%s", node->gasm.str_tok->str);
+    return;
+  }
+
+  bool clobber[64] = {0};
+  int saved[32];
+  asm_eval_operands(node);
+  clobber_all_regs();
+  asm_assign_regs(node, clobber);
+  int n_saved = asm_save_regs(clobber, saved);
+  asm_load_operands(node);
 
   // 5. 本体
   bool tramp = node->gasm.labels && (node->gasm.outputs || n_saved);
@@ -403,8 +434,7 @@ void gen_asm(Node *node) {
   asm_body(node, count());
   asm_goto_tramp = 0;
 
-  // 6. 退避したレジスタを戻してから、出力を書き戻す（lvar_ptr が x19 のこともあるため）。
-  //    asm goto では、ラベルへ飛ぶ経路ごとにも同じことをする
+  // 6. 退避したレジスタを戻し、出力を書き戻す（asm_finish）。asm goto では、ラベルへ飛ぶ経路ごとにも同じことをする
   int n_paths = 1;
   if (tramp)
     for (AsmParam *ap = node->gasm.labels; ap; ap = ap->next)
@@ -413,18 +443,7 @@ void gen_asm(Node *node) {
   for (int path = 0; path < n_paths; path++) {
     if (path > 0)
       Printfsn(".L.asm_goto.%" PRIi64 ".%d:", tramp_id, path - 1);
-    for (int i = n_saved - 1; i >= 0; i--) {
-      if (saved[i] >= ASM_FP_BASE)
-        Printftn("ldr d%d, [sp], #16", saved[i] - ASM_FP_BASE);
-      else
-        Printftn("ldr %s, [sp], #16", xreg[saved[i]]);
-    }
-    for (AsmParam *ap = node->gasm.outputs; ap; ap = ap->next) {
-      if (ap->kind != ASMOP_REG)
-        continue;
-      Printftn("ldr x16, %s", mem_op(buf, ap->ptr->ofs, ap->ptr->ptr, 8, "x17"));
-      asm_store(ap, "x16");
-    }
+    asm_finish(node, saved, n_saved);
     if (path == 0) {
       if (tramp)
         Printftn("b .L.asm_goto_end.%" PRIi64, tramp_id);

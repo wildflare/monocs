@@ -205,19 +205,18 @@ void gen_bitint_arith(Node *node) {
   internal_error();
 }
 
-void gen_gp_arith(Node *node) {
-  int sz = node->ty->size == 8 || node->ty->base ? 8 : 4;
+// 1 項の演算。違えば false
+static bool gen_gp_unary(Node *node, int sz) {
   const char *a = gp_of("x0", sz);
-
   switch (node->kind) {
   case ND_NEG:
     gen_expr(node->m.lhs);
     Printftn("neg %s, %s", a, a);
-    return;
+    return true;
   case ND_BITNOT:
     gen_expr(node->m.lhs);
     Printstn("mvn x0, x0");
-    return;
+    return true;
   case ND_BSWAP:   // 上位は 0（size 2 の入力は上位が 0）
     gen_expr(node->m.lhs);
     if (node->ty->size == 8)
@@ -226,15 +225,47 @@ void gen_gp_arith(Node *node) {
       Printstn("rev w0, w0");
     else
       Printstn("rev16 w0, w0");
+    return true;
+  }
+  return false;
+}
+
+// a = l 演算 r（r は即値のこともある）
+static void gen_gp_op(Node *node, const char *a, const char *l, const char *r, int sz) {
+  const char *div = node->ty->is_unsigned ? "udiv" : "sdiv";
+  switch (node->kind) {
+  case ND_ADD:    Printftn("add %s, %s, %s", a, l, r); return;
+  case ND_SUB:    Printftn("sub %s, %s, %s", a, l, r); return;
+  case ND_MUL:    Printftn("mul %s, %s, %s", a, l, r); return;
+  case ND_DIV:    Printftn("%s %s, %s, %s", div, a, l, r); return;
+  case ND_REM: {
+    const char *t = gp_of("x16", sz);
+    Printftn("%s %s, %s, %s", div, t, l, r);
+    Printftn("msub %s, %s, %s, %s", a, t, r, l);
     return;
   }
+  case ND_BITAND: Printftn("and %s, %s, %s", a, l, r); return;
+  case ND_BITOR:  Printftn("orr %s, %s, %s", a, l, r); return;
+  case ND_BITXOR: Printftn("eor %s, %s, %s", a, l, r); return;
+  case ND_SHL:    Printftn("lsl %s, %s, %s", a, l, r); return;
+  case ND_SHR:    Printftn("lsr %s, %s, %s", a, l, r); return;
+  case ND_SAR:    Printftn("asr %s, %s, %s", a, l, r); return;
+  case ND_EQ:
+  case ND_NE:
+  case ND_LT:
+  case ND_LE:
+  case ND_GT:
+  case ND_GE:
+    Printftn("cmp %s, %s", l, r);
+    Printftn("cset w0, %s", cmp_cc(node->kind, node->m.lhs->ty->is_unsigned));
+    return;
+  }
+  internal_error();
+}
 
-  // 比較は左辺の型の大きさで行う
-  int opsz = is_cmp(node) ? (node->m.lhs->ty->size == 8 || node->m.lhs->ty->base ? 8 : 4) : sz;
-
-  // 交換できる演算で左辺だけが単純なら、左右を入れ替える
-  Node swapped;
-  switch (node->kind) {
+// 交換できる演算か
+static bool is_commutative(NodeKind kind) {
+  switch (kind) {
   case ND_ADD:
   case ND_MUL:
   case ND_BITAND:
@@ -242,132 +273,98 @@ void gen_gp_arith(Node *node) {
   case ND_BITXOR:
   case ND_EQ:
   case ND_NE:
-    if (is_simple_gp_operand(node->m.lhs) && !is_simple_gp_operand(node->m.rhs) &&
-        node->m.lhs->ty->size == node->m.rhs->ty->size) {
-      swapped = *node;
-      swapped.m.lhs = node->m.rhs;
-      swapped.m.rhs = node->m.lhs;
-      node = &swapped;
-    }
+    return true;
   }
+  return false;
+}
 
-  // 右辺が単純なら、左辺を x0 に、右辺を x1 に（または即値で）置き、一時スタックを使わない
-  if (is_simple_gp_operand(node->m.rhs)) {
-    char lbuf[8];
-    const char *ls = gen_lhs_operand(node->m.lhs, opsz, lbuf);
-    a = gp_of("x0", opsz);
-    int64_t imm;
-    bool small = is_imm12_operand(node->m.rhs, &imm);
-    char immbuf[32];
-    snprintf(immbuf, sizeof(immbuf), "#%" PRIi64, imm);
-    const char *r = immbuf;
-    switch (node->kind) {
-    case ND_ADD:
-    case ND_SUB:
-    case ND_EQ:
-    case ND_NE:
-    case ND_LT:
-    case ND_LE:
-    case ND_GT:
-    case ND_GE:
-      break;
-    case ND_SHL:
-    case ND_SHR:
-    case ND_SAR:
-      small = small && imm < opsz * 8;
-      break;
-    default:
-      small = false;
-    }
-    // 2 のべき乗の掛け算はシフトにする
-    if (node->kind == ND_MUL && node->m.rhs->kind == ND_NUM) {
-      uint64_t v = opsz == 8 ? (uint64_t)node->m.rhs->num.val : (uint32_t)node->m.rhs->num.val;
-      if (v && !(v & (v - 1))) {
-        int sh = 0;
-        while ((1ULL << sh) != v)
-          sh++;
-        if (sh)
-          Printftn("lsl %s, %s, #%d", a, ls, sh);
-        else if (strcmp(ls, a))
-          Printftn("mov %s, %s", a, ls);
-        return;
-      }
-    }
-    char regbuf[8];
-    if (!small && node->m.rhs->kind == ND_VAR && node->m.rhs->m.var->reg) {
-      // レジスタに置いた変数は、そのまま使う
-      snprintf(regbuf, sizeof(regbuf), "%s", var_reg_name(node->m.rhs->m.var, opsz));
-      r = regbuf;
-    } else if (!small) {
-      load_simple_gp("x1", node->m.rhs);
-      r = gp_of("x1", opsz);
-    }
-    bool is_unsigned = node->ty->is_unsigned;
-    switch (node->kind) {
-    case ND_ADD:    Printftn("add %s, %s, %s", a, ls, r); return;
-    case ND_SUB:    Printftn("sub %s, %s, %s", a, ls, r); return;
-    case ND_MUL:    Printftn("mul %s, %s, %s", a, ls, r); return;
-    case ND_DIV:    Printftn("%s %s, %s, %s", is_unsigned ? "udiv" : "sdiv", a, ls, r); return;
-    case ND_REM: {
-      const char *t = gp_of("x16", opsz);
-      Printftn("%s %s, %s, %s", is_unsigned ? "udiv" : "sdiv", t, ls, r);
-      Printftn("msub %s, %s, %s, %s", a, t, r, ls);
-      return;
-    }
-    case ND_BITAND: Printftn("and %s, %s, %s", a, ls, r); return;
-    case ND_BITOR:  Printftn("orr %s, %s, %s", a, ls, r); return;
-    case ND_BITXOR: Printftn("eor %s, %s, %s", a, ls, r); return;
-    case ND_SHL:    Printftn("lsl %s, %s, %s", a, ls, r); return;
-    case ND_SHR:    Printftn("lsr %s, %s, %s", a, ls, r); return;
-    case ND_SAR:    Printftn("asr %s, %s, %s", a, ls, r); return;
-    case ND_EQ:
-    case ND_NE:
-    case ND_LT:
-    case ND_LE:
-    case ND_GT:
-    case ND_GE:
-      Printftn("cmp %s, %s", ls, r);
-      Printftn("cset w0, %s", cmp_cc(node->kind, node->m.lhs->ty->is_unsigned));
-      return;
-    }
-    internal_error();
-  }
-
-  gen_expr(node->m.lhs);
-  gen_push();
-  gen_expr(node->m.rhs);
-
-  sz = opsz;
-  a = gp_of("x0", sz);
-  const char *l = gp_of(pop_inreg("x1"), sz);
-  bool is_unsigned = node->ty->is_unsigned;
-
-  switch (node->kind) {
-  case ND_ADD:    Printftn("add %s, %s, %s", a, l, a); return;
-  case ND_SUB:    Printftn("sub %s, %s, %s", a, l, a); return;
-  case ND_MUL:    Printftn("mul %s, %s, %s", a, l, a); return;
-  case ND_DIV:    Printftn("%s %s, %s, %s", is_unsigned ? "udiv" : "sdiv", a, l, a); return;
-  case ND_REM: {
-    const char *t = gp_of("x16", sz);
-    Printftn("%s %s, %s, %s", is_unsigned ? "udiv" : "sdiv", t, l, a);
-    Printftn("msub %s, %s, %s, %s", a, t, a, l);
-    return;
-  }
-  case ND_BITAND: Printftn("and %s, %s, %s", a, l, a); return;
-  case ND_BITOR:  Printftn("orr %s, %s, %s", a, l, a); return;
-  case ND_BITXOR: Printftn("eor %s, %s, %s", a, l, a); return;
-  case ND_SHL:    Printftn("lsl %s, %s, %s", a, l, a); return;
-  case ND_SHR:    Printftn("lsr %s, %s, %s", a, l, a); return;
-  case ND_SAR:    Printftn("asr %s, %s, %s", a, l, a); return;
+// 12 ビットの即値 imm を、命令の右のオペランドに書けるか
+static bool takes_imm12(NodeKind kind, int64_t imm, int sz) {
+  switch (kind) {
+  case ND_ADD:
+  case ND_SUB:
   case ND_EQ:
   case ND_NE:
   case ND_LT:
   case ND_LE:
   case ND_GT:
   case ND_GE:
-    Printftn("cmp %s, %s", l, a);
-    Printftn("cset w0, %s", cmp_cc(node->kind, node->m.lhs->ty->is_unsigned));
+    return true;
+  case ND_SHL:
+  case ND_SHR:
+  case ND_SAR:
+    return imm < sz * 8;
+  }
+  return false;
+}
+
+// 2 のべき乗の定数の掛け算はシフトにする。違えば false
+static bool gen_mul_pow2(Node *node, const char *a, const char *l, int sz) {
+  if (node->kind != ND_MUL || node->m.rhs->kind != ND_NUM)
+    return false;
+  uint64_t v = sz == 8 ? (uint64_t)node->m.rhs->num.val : (uint32_t)node->m.rhs->num.val;
+  if (!v || (v & (v - 1)))
+    return false;
+  int sh = 0;
+  while ((1ULL << sh) != v)
+    sh++;
+  if (sh)
+    Printftn("lsl %s, %s, #%d", a, l, sh);
+  else if (strcmp(l, a))
+    Printftn("mov %s, %s", a, l);
+  return true;
+}
+
+// 右辺が単純なとき: 左辺を x0 に、右辺を x1 に（または即値で）置き、一時スタックを使わない
+static void gen_gp_simple(Node *node, int sz) {
+  char lbuf[8], rbuf[32];
+  const char *l = gen_lhs_operand(node->m.lhs, sz, lbuf);
+  const char *a = gp_of("x0", sz);
+  if (gen_mul_pow2(node, a, l, sz))
+    return;
+
+  int64_t imm;
+  const char *r = rbuf;
+  if (is_imm12_operand(node->m.rhs, &imm) && takes_imm12(node->kind, imm, sz)) {
+    snprintf(rbuf, sizeof(rbuf), "#%" PRIi64, imm);
+  } else if (node->m.rhs->kind == ND_VAR && node->m.rhs->m.var->reg) {
+    // レジスタに置いた変数は、そのまま使う
+    snprintf(rbuf, sizeof(rbuf), "%s", var_reg_name(node->m.rhs->m.var, sz));
+  } else {
+    load_simple_gp("x1", node->m.rhs);
+    r = gp_of("x1", sz);
+  }
+  gen_gp_op(node, a, l, r, sz);
+}
+
+void gen_gp_arith(Node *node) {
+  int sz = node->ty->size == 8 || node->ty->base ? 8 : 4;
+  if (gen_gp_unary(node, sz))
+    return;
+
+  // 比較は左辺の型の大きさで行う
+  if (is_cmp(node))
+    sz = node->m.lhs->ty->size == 8 || node->m.lhs->ty->base ? 8 : 4;
+
+  // 交換できる演算で左辺だけが単純なら、左右を入れ替える
+  Node swapped;
+  if (is_commutative(node->kind) && is_simple_gp_operand(node->m.lhs) && !is_simple_gp_operand(node->m.rhs) &&
+      node->m.lhs->ty->size == node->m.rhs->ty->size) {
+    swapped = *node;
+    swapped.m.lhs = node->m.rhs;
+    swapped.m.rhs = node->m.lhs;
+    node = &swapped;
+  }
+
+  if (is_simple_gp_operand(node->m.rhs)) {
+    gen_gp_simple(node, sz);
     return;
   }
-  internal_error();
+
+  gen_expr(node->m.lhs);
+  gen_push();
+  gen_expr(node->m.rhs);
+  const char *l = gp_of(pop_inreg("x1"), sz);
+  const char *a = gp_of("x0", sz);
+  gen_gp_op(node, a, l, a, sz);
 }

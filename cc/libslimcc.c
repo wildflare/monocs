@@ -231,47 +231,26 @@ static char *read_text_file(const char *path) {
   return buf;
 }
 
-// コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
-// そうでなければメモリ上の実行用（定義していない変数は GOT 経由。memlink.c が GOT を作る。
-// 外部の変数がどれだけ離れていても届くようにするため。__PIE__ などのマクロは定義しない）
-static AsmObj *compile_body(const char *path, const char *source, const SlimccOptions *opt, bool object,
-                            SrcKind kind) {
-  // main.c のオプションの既定値と後処理に合わせる
-  opt_fpic = 0;
-  opt_fpie = object ? 0 : 2;
-  opt_no_pic_macros = !object;
-  opt_pie = false;
-  opt_g = false;
-  opt_E = opt_dM = opt_P = opt_cc1_asm_pp = false;
-
-  if (kind == SRC_ASM) {
-    char *text = source ? NULL : read_text_file(path);
-    if (!source && !text)
-      return NULL;
-    in_compile = true;
-    if (setjmp(error_jb)) {
-      in_compile = false;
-      asm_abort();
-      free(text);
-      return NULL;
-    }
-    AsmObj *obj = asm_assemble(source ? source : text, path);
-    in_compile = false;
-    free(text);
-    return obj;
-  }
-
+// アセンブリ（.s）をそのまま内蔵アセンブラにかける
+static AsmObj *assemble_source(const char *path, const char *source) {
+  char *text = source ? NULL : read_text_file(path);
+  if (!source && !text)
+    return NULL;
   in_compile = true;
   if (setjmp(error_jb)) {
     in_compile = false;
+    asm_abort();
+    free(text);
     return NULL;
   }
-  set_std_name(opt ? opt->std : NULL);
+  AsmObj *obj = asm_assemble(source ? source : text, path);
   in_compile = false;
-  opt_gnu_keywords = !is_iso_std;
+  free(text);
+  return obj;
+}
 
-  reset_all();
-
+// opt の内容を、オプションの変数に
+static void apply_options(const SlimccOptions *opt) {
   // -D（コマンドラインの順に、define_cli_macros が定義する）
   macrodefs.len = 0;
   if (opt && opt->defines)
@@ -307,7 +286,85 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
       add_include_path(&sysincl_paths, platform_paths.data[i]);
   }
   user_incl_cnt = append_system_paths(&include_paths, &sysincl_paths);
+}
 
+static Token *preprocess_source(const char *path, const SlimccOptions *opt, bool is_asm_pp) {
+  arena_on(&cc1_arena);
+  arena_on(&pp_arena);
+
+  init_macros();
+  platform_init_cc1();
+  define_cli_macros(is_asm_pp);
+
+  StringArray none = {0}, forced = {0};
+  if (opt && opt->forced_includes)
+    for (const char *const *p = opt->forced_includes; *p; p++)
+      strarray_push(&forced, (char *)*p);
+  deps_reset();
+  absent_reset();
+  return preprocess(path, &forced, &none);
+}
+
+// 前処理した字句から、アセンブリのテキストを作る
+static void generate(Token *tok, FILE *out, bool is_asm_pp) {
+  if (is_asm_pp) {
+    // .S: 前処理の結果をそのまま内蔵アセンブラにかける（main.c の cc1 の -E と同じ）
+    print_tokens(tok, out);
+    arena_off(&pp_arena);
+  } else {
+    tok = prepare_parse(tok);
+    arena_off(&pp_arena);
+    Obj *prog = parse(tok);
+    codegen(prog, out);
+  }
+}
+
+// 行の表のファイルの名前を、捨てる前に写す（opt_line_info。2026-12-03）
+static void keep_line_files(void) {
+  if (opt_line_info && display_files.len) {
+    char **files = calloc(display_files.len, sizeof(char *));
+    for (int i = 0; files && i < display_files.len; i++)
+      files[i] = display_files.data[i] ? strdup(display_files.data[i]) : NULL;
+    if (files)
+      asm_set_line_files(files, display_files.len);
+  }
+}
+
+// 前処理・構文解析・コード生成の状態を、ゾーンごと捨てる
+static void drop_state(void) {
+  set_memory_file(NULL, NULL);
+  reset_all();
+  alloc_reset();
+  zone_end();
+}
+
+// コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
+// そうでなければメモリ上の実行用（定義していない変数は GOT 経由。memlink.c が GOT を作る。
+// 外部の変数がどれだけ離れていても届くようにするため。__PIE__ などのマクロは定義しない）
+static AsmObj *compile_body(const char *path, const char *source, const SlimccOptions *opt, bool object,
+                            SrcKind kind) {
+  // main.c のオプションの既定値と後処理に合わせる
+  opt_fpic = 0;
+  opt_fpie = object ? 0 : 2;
+  opt_no_pic_macros = !object;
+  opt_pie = false;
+  opt_g = false;
+  opt_E = opt_dM = opt_P = opt_cc1_asm_pp = false;
+
+  if (kind == SRC_ASM)
+    return assemble_source(path, source);
+
+  in_compile = true;
+  if (setjmp(error_jb)) {
+    in_compile = false;
+    return NULL;
+  }
+  set_std_name(opt ? opt->std : NULL);
+  in_compile = false;
+  opt_gnu_keywords = !is_iso_std;
+
+  reset_all();
+  apply_options(opt);
   set_memory_file(source ? path : NULL, source);
 
   // コンパイル中の確保はゾーンから行い、最後にまとめて捨てる（zone.c）
@@ -324,10 +381,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
     free(asm_text);
     asm_abort();
     slimcc_frag_free_all();
-    set_memory_file(NULL, NULL);
-    reset_all();
-    alloc_reset();
-    zone_end();
+    drop_state();
     opt_E = opt_cc1_asm_pp = false;
     return NULL;
   }
@@ -339,55 +393,21 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   bool is_asm_pp = kind == SRC_PP_ASM;
   if (is_asm_pp)
     opt_E = opt_cc1_asm_pp = true;
-
-  arena_on(&cc1_arena);
-  arena_on(&pp_arena);
-
-  init_macros();
-  platform_init_cc1();
-  define_cli_macros(is_asm_pp);
-
-  StringArray none = {0}, forced = {0};
-  if (opt && opt->forced_includes)
-    for (const char *const *p = opt->forced_includes; *p; p++)
-      strarray_push(&forced, (char *)*p);
-  deps_reset();
-  absent_reset();
-  Token *tok = preprocess(path, &forced, &none);
-
   // 出力（アセンブリのテキスト）は通常のヒープ（open_memstream）に置く
   size_t asm_len;
+  Token *tok = preprocess_source(path, opt, is_asm_pp);
   out = open_memstream(&asm_text, &asm_len);
-  if (is_asm_pp) {
-    // .S: 前処理の結果をそのまま内蔵アセンブラにかける（main.c の cc1 の -E と同じ）
-    print_tokens(tok, out);
-    arena_off(&pp_arena);
-  } else {
-    tok = prepare_parse(tok);
-    arena_off(&pp_arena);
-    Obj *prog = parse(tok);
-    codegen(prog, out);
-  }
+  generate(tok, out, is_asm_pp);
   fclose(out);
   out = NULL;
   arena_off(&cc1_arena);
   opt_E = opt_cc1_asm_pp = false;
 
-  // 行の表のファイルの名前を、捨てる前に写す（opt_line_info。2026-12-03）
-  if (opt_line_info && display_files.len) {
-    char **files = calloc(display_files.len, sizeof(char *));
-    for (int i = 0; files && i < display_files.len; i++)
-      files[i] = display_files.data[i] ? strdup(display_files.data[i]) : NULL;
-    if (files)
-      asm_set_line_files(files, display_files.len);
-  }
+  keep_line_files();
 
   // 前処理・構文解析・コード生成の状態を捨ててから、内蔵アセンブラにかける
   size_t zone_bytes = zone_total();
-  set_memory_file(NULL, NULL);
-  reset_all();
-  alloc_reset();
-  zone_end();
+  drop_state();
   if (slimcc_mem_report && zone_bytes >= SLIMCC_MEM_REPORT) {
     const char *big_fn;
     size_t big_bytes;

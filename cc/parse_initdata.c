@@ -219,93 +219,157 @@ long_double_t read_double_buf(char *buf, Type *ty) {
 }
 
 static void write_gvar_data(Relocation **cur, Initializer *init, char *buf, int offset,
+                            EvalKind ev_kind);
+
+static void add_rel(Relocation **cur, int offset, const Relocation *src) {
+  Relocation *rel = arena_calloc(fnctx ? &ast_arena : &cc1_arena, sizeof(Relocation));
+  *rel = *src;
+  rel->next = NULL;
+  rel->offset = offset;
+  (*cur) = (*cur)->next = rel;
+}
+
+// const の変数・複合リテラルの中身をそのまま写せるなら、写して true
+static bool copy_const_var(Relocation **cur, Initializer *init, char *buf, int offset) {
+  int sofs;
+  Obj *var = NULL;
+  if (is_compatible(init->ty, init->expr->ty))
+    var = eval_var(init->expr, &sofs, false);
+  if (!var || !(var->is_compound_lit || is_static_const_var(var)))
+    return false;
+
+  Relocation *srel = var->rel;
+  while (srel && srel->offset < sofs)
+    srel = srel->next;
+
+  int end = MIN(init->ty->size, var->ty->size - sofs);
+  char *data = var->init_data ? var->init_data : var->constexpr_data;
+  for (int pos = 0; pos < end;) {
+    if (srel && srel->offset == pos + sofs) {
+      add_rel(cur, pos + offset, srel);
+      srel = srel->next;
+      pos += 8;
+    } else {
+      buf[pos + offset] = data[pos + sofs];
+      pos++;
+    }
+  }
+  return true;
+}
+
+// 1 つの式（か数の字句）
+static void write_gvar_expr(Relocation **cur, Initializer *init, char *buf, int offset,
+                            EvalKind ev_kind) {
+  Type *ty = init->ty;
+  Node *node = init_num_tok(init, &(Node){.kind = ND_NUM, .tok = init->tok});
+  node = assign_cast(ty, node);
+
+  if (ty->kind == TY_ARRAY)
+    error_tok(node->tok, "array initializer must be an initializer list");
+
+  // Direct initialization with a const variable
+  if (init->kind == INIT_EXPR && copy_const_var(cur, init, buf, offset))
+    return;
+
+  if (ty->is_complex) {
+    cx_write_const(node, buf + offset, ty);
+    return;
+  }
+
+  if (is_integer(ty) || ty->kind == TY_PTR || ty->kind == TY_NULLPTR) {
+    EvalContext ctx = {.kind = (ty->size != ty_nullptr->size) ? EV_CONST : ev_kind};
+    int64_t val = eval2(node, &ctx);
+    if (ctx.label || ctx.var)
+      add_rel(cur, offset, &(Relocation){.label = ctx.label, .var = ctx.var, .addend = val});
+    else
+      memcpy(buf + offset, &val, ty->size);
+    return;
+  }
+
+  if (is_flonum(ty)) {
+    FPVal fval = {0};
+    eval_fp(node, &fval);
+    memcpy(buf + offset, &fval, ty->size);
+    return;
+  }
+
+  if (ty->kind == TY_BITINT) {
+    BitBuf *val = eval_bitint(node);
+    clean_bitint(val, node->ty);
+    memcpy(buf + offset, val, ty->size);
+    free(val);
+    return;
+  }
+
+  error_tok(node->tok, "invalid initializer");
+}
+
+// ビットフィールド mem に val を書く（loc は mem の始まりのバイト）
+static void write_bitfield(char *loc, Member *mem, uint64_t val) {
+  if (mem->is_aligned_bitfield) {
+    int sz = next_pow_of_two(mem->bit_offset + mem->bit_width) / 8;
+    uint64_t oldval = read_buf(loc, sz);
+    uint64_t mask = ((uint64_t)1 << mem->bit_width) - 1;
+    uint64_t combined = oldval | ((val & mask) << mem->bit_offset);
+    memcpy(loc, &combined, sz);
+    return;
+  }
+  int rem = mem->bit_offset + mem->bit_width;
+  if (mem->bit_offset) {
+    int shft = 8 - mem->bit_offset;
+    *loc = ((uint8_t)(*loc << shft) >> shft) | (val << mem->bit_offset);
+    val >>= shft;
+    rem -= 8;
+    loc++;
+  }
+  for (; rem >= 8; rem -= 8, loc++, val >>= 8)
+    *loc = val;
+  if (rem > 0) {
+    val &= (1 << rem) - 1;
+    *loc = (*loc >> rem) << rem | val;
+  }
+}
+
+static void write_gvar_bitfield(Initializer *init, Member *mem, char *loc) {
+  Node *node = init_num_tok(init, &(Node){.kind = ND_NUM, .tok = init->tok});
+  node = assign_cast(mem->ty, node);
+
+  if (mem->ty->kind == TY_BITINT) {
+    BitBuf *val = eval_bitint(node);
+    eval_bitint_bitfield_save(mem->ty->bit_cnt, val, (void *)loc, mem->bit_width,
+                              mem->bit_offset);
+    free(val);
+    return;
+  }
+  write_bitfield(loc, mem, eval(node));
+}
+
+// 構造体・共用体の { … }
+static void write_gvar_members(Relocation **cur, Initializer *init, char *buf, int offset,
+                               EvalKind ev_kind) {
+  for (Member *mem = init->ty->members; mem_iter(&mem); mem = mem->next) {
+    if (init->ty->kind == TY_UNION && init->list.union_idx != mem->idx)
+      continue;
+
+    Initializer *init2 = &init->list.data[mem->idx];
+    if (mem->is_bitfield && (init2->kind == INIT_EXPR || init2->kind == INIT_TOK))
+      write_gvar_bitfield(init2, mem, buf + offset + mem->offset);
+    else
+      write_gvar_data(cur, init2, buf, offset + mem->offset, ev_kind);
+  }
+}
+
+static void write_gvar_data(Relocation **cur, Initializer *init, char *buf, int offset,
                             EvalKind ev_kind) {
   switch (init->kind) {
   case INIT_NONE:
   case INIT_FLEX:
-  case INIT_FLEX_NESTED: {
+  case INIT_FLEX_NESTED:
     return;
-  }
   case INIT_TOK:
-  case INIT_EXPR: {
-    Node *node = init_num_tok(init, &(Node){.kind = ND_NUM, .tok = init->tok});
-    node = assign_cast(init->ty, node);
-
-    if (init->ty->kind == TY_ARRAY)
-      error_tok(node->tok, "array initializer must be an initializer list");
-
-    // Direct initialization with a const variable
-    if (init->kind == INIT_EXPR) {
-      int sofs;
-      Obj *var = NULL;
-      if (is_compatible(init->ty, init->expr->ty))
-        var = eval_var(init->expr, &sofs, false);
-
-      if (var && (var->is_compound_lit || is_static_const_var(var))) {
-        Relocation *srel = var->rel;
-        while (srel && srel->offset < sofs)
-          srel = srel->next;
-
-        int end = MIN(init->ty->size, var->ty->size - sofs);
-        char *data = var->init_data ? var->init_data : var->constexpr_data;
-        for (int pos = 0; pos < end;) {
-          if (srel && srel->offset == pos + sofs) {
-            Relocation *rel = arena_calloc(fnctx ? &ast_arena : &cc1_arena,
-                                           sizeof(Relocation));
-            rel->offset = pos + offset;
-            rel->label = srel->label;
-            rel->var = srel->var;
-            rel->addend = srel->addend;
-            (*cur) = (*cur)->next = rel;
-            srel = srel->next;
-            pos += 8;
-          } else {
-            buf[pos + offset] = data[pos + sofs];
-            pos++;
-          }
-        }
-        return;
-      }
-    }
-
-    if (init->ty->is_complex) {
-      cx_write_const(node, buf + offset, init->ty);
-      return;
-    }
-
-    if (is_integer(init->ty) || init->ty->kind == TY_PTR || init->ty->kind == TY_NULLPTR) {
-      EvalContext ctx = {.kind = (init->ty->size != ty_nullptr->size) ? EV_CONST : ev_kind};
-      int64_t val = eval2(node, &ctx);
-      if (ctx.label || ctx.var) {
-        Relocation *rel = arena_calloc(fnctx ? &ast_arena : &cc1_arena, sizeof(Relocation));
-        rel->offset = offset;
-        rel->label = ctx.label;
-        rel->var = ctx.var;
-        rel->addend = val;
-        (*cur) = (*cur)->next = rel;
-        return;
-      }
-      memcpy(buf + offset, &val, init->ty->size);
-      return;
-    }
-
-    if (is_flonum(init->ty)) {
-      FPVal fval = {0};
-      eval_fp(node, &fval);
-      memcpy(buf + offset, &fval, init->ty->size);
-      return;
-    }
-
-    if (init->ty->kind == TY_BITINT) {
-      BitBuf *val = eval_bitint(node);
-      clean_bitint(val, node->ty);
-      memcpy(buf + offset, val, init->ty->size);
-      free(val);
-      return;
-    }
-
-    error_tok(node->tok, "invalid initializer");
-  }
+  case INIT_EXPR:
+    write_gvar_expr(cur, init, buf, offset, ev_kind);
+    return;
   case INIT_STR_ARRAY: {
     size_t len = MIN(init->ty->array_len, init->tok->ty->array_len);
     memcpy(buf + offset, init->tok->str, init->ty->base->size * len);
@@ -331,58 +395,8 @@ static void write_gvar_data(Relocation **cur, Initializer *init, char *buf, int 
         write_gvar_data(cur, &init->list.data[i], buf, offset + sz * i, ev_kind);
       return;
     }
-
     if (init->ty->kind == TY_STRUCT || init->ty->kind == TY_UNION) {
-      for (Member *mem = init->ty->members; mem_iter(&mem); mem = mem->next) {
-        if (init->ty->kind == TY_UNION && init->list.union_idx != mem->idx)
-          continue;
-
-        Initializer *init2 = &init->list.data[mem->idx];
-        if (mem->is_bitfield && (init2->kind == INIT_EXPR || init2->kind == INIT_TOK)) {
-          Node *node = init_num_tok(init2, &(Node){.kind = ND_NUM, .tok = init2->tok});
-          node = assign_cast(mem->ty, node);
-
-          char *loc = buf + offset + mem->offset;
-
-          if (mem->ty->kind == TY_BITINT) {
-            BitBuf *val = eval_bitint(node);
-            eval_bitint_bitfield_save(mem->ty->bit_cnt, val, (void *)loc, mem->bit_width,
-                                      mem->bit_offset);
-            free(val);
-            continue;
-          }
-          uint64_t val = eval(node);
-          if (mem->is_aligned_bitfield) {
-            int sz = next_pow_of_two(mem->bit_offset + mem->bit_width) / 8;
-            uint64_t oldval = read_buf(loc, sz);
-            uint64_t mask = ((uint64_t)1 << mem->bit_width) - 1;
-            uint64_t combined = oldval | ((val & mask) << mem->bit_offset);
-            memcpy(loc, &combined, sz);
-            continue;
-          }
-          int rem = mem->bit_offset + mem->bit_width;
-          if (mem->bit_offset) {
-            int shft = 8 - mem->bit_offset;
-            *loc = ((uint8_t)(*loc << shft) >> shft) | (val << mem->bit_offset);
-            val >>= shft;
-            rem -= 8;
-            loc++;
-          }
-          for (int start = rem; rem > 0; rem -= 8, loc++) {
-            if (rem != start)
-              val >>= 8;
-            if (rem >= 8) {
-              *loc = val;
-              continue;
-            }
-            val &= (1 << rem) - 1;
-            *loc = (*loc >> rem) << rem | val;
-            break;
-          }
-          continue;
-        }
-        write_gvar_data(cur, init2, buf, offset + mem->offset, ev_kind);
-      }
+      write_gvar_members(cur, init, buf, offset, ev_kind);
       return;
     }
   }
