@@ -102,6 +102,7 @@ static void worker(void *arg)
         size_t i = order[k];
         uint64_t t = timer_now_us();
         make_parent_dirs(files[i].obj);
+        remove(files[i].obj);     // 上書きだと、空けた場所をすぐ使い回して、1 つごとに SD カードへの書き出しを待つ
         int r = compile(files[i].src, files[i].obj, files[i].kind);
         monocs_mutex_lock(&lock);
         if (r) {

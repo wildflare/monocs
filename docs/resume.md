@@ -102,7 +102,7 @@ sh tools/make/test.sh                  # Makefile の解釈器（GNU make と比
 | 自分のアプリ（Linux のフォルダのまま） | `sh tools/apps/push.sh ~/dev/tools/NAME`（.c・.h・Makefile などを /root/apps/名前 に送る。ソースのまま、名前で動く。名前は Makefile のプログラムの名前。`-c` で先に実機のフォルダを消す）。mi は `sh tools/apps/mi.sh` |
 | セルフホストの材料 | `make sdimage-self && nos.py pushdir build/selfsrc /usr/src/kernel`、実機で `cd /usr/src/kernel`、`cc -o buildlibc buildlibc.c && ./buildlibc`、`cc -o build-kernel build.c && ./build-kernel` |
 
-実機の上で作り直して起動する（Monocs の中で完結。2026-11-16 に実機で確かめた: slimcc 版のカーネルの上で C ライブラリ 43 秒、カーネル 8 秒、どちらも Linux 上のビルドと一致。2026-11-21 にも Wi-Fi だけで、材料を送り直して `run buildlibc.c` 40.7 秒・`run build.c` 10.4 秒（3 コア）、どちらも Linux 上のビルドと SHA-256 が一致。2026-12-18 にも、今日の slimcc の改良の後の材料で `./buildlibc` 62 秒・`./build-kernel` 13 秒（3 コア）、どちらも一致。2026-12-22 にも、カーネルの整理の後の材料（0.1.5+9.gd944ebf）で 67 秒・33 秒、どちらも一致。カーネルは続けて作り直すと 31・25・21 秒、1 分休ませると 17〜18 秒: 大量に書いた直後は SD カードの書き込みが遅い。書き出しのコマンドの数は整理の前後で同じ。2026-12-22 からビルドのスクリプトは `monocs_cc_cache` を使うので、材料を新しくする前に、monocs.h とカーネルを先に入れ替える）:
+実機の上で作り直して起動する（Monocs の中で完結。2026-11-16 に実機で確かめた: slimcc 版のカーネルの上で C ライブラリ 43 秒、カーネル 8 秒、どちらも Linux 上のビルドと一致。2026-11-21 にも Wi-Fi だけで、材料を送り直して `run buildlibc.c` 40.7 秒・`run build.c` 10.4 秒（3 コア）、どちらも Linux 上のビルドと SHA-256 が一致。2026-12-18 にも、今日の slimcc の改良の後の材料で `./buildlibc` 62 秒・`./build-kernel` 13 秒（3 コア）、どちらも一致。2026-12-22 にも、カーネルの整理の後の材料（0.1.5+9.gd944ebf）で 67 秒・33 秒、どちらも一致。カーネルは続けて作り直すと 31・25・21 秒、1 分休ませると 17〜18 秒: 大量に書いた直後は SD カードの書き込みが遅い。書き出しのコマンドの数は整理の前後で同じ。2026-12-22 からビルドのスクリプトは `monocs_cc_cache` を使うので、材料を新しくする前に、monocs.h とカーネルを先に入れ替える。同じ日の改良の後は、カーネル 13.6〜15.8 秒・C ライブラリ 31 秒、どちらも一致）:
 
 ```sh
 cd /usr/src/kernel

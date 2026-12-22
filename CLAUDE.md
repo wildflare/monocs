@@ -1298,11 +1298,12 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 速さ: slimcc で作った slimcc は、命令の数が 0.4% 増えた（ファイルをまたぐインライン展開がないため）。
   - 見つけて直したもの: rt の long double → 整数の変換に未定義動作（INT64_MIN の符号の反転）があり、GCC でコンパイルした版だけ、ファイルを分けたら libgcc と違う答えになった（slimcc 版は前から正しい）。符号なしの引き算に。セルフホストのイメージ（make sdimage-self）は、C ライブラリとカーネルの両方を作ると 64MB では足りず「build failed」になったので 128MB に。
   - 実機（2026-12-22、試しの起動で入れ替え。0.1.5+28）: カーネルの中のコンパイラの速さは前と同じ（同じソースで front 342 → 343M、back 441 → 441M サイクル）、primes 44ms・primes_mc 494ms、compat_dev.sh すべて ok、実機の上で作り直した libc.a・kernel8.img が Linux 上のビルドと一致。
-  - セルフホストのカーネルのビルドは、見直しで一度遅くなった（実機で 17〜18 → 26〜28 秒。cc/ のファイルが 17 → 137 に増え、1 ファイルごとの頭の分が効いた）。同じ日に縮めた（QEMU で 53 → 32〜37 秒。実機はまだ測っていない）:
+  - セルフホストのカーネルのビルドは、見直しで一度遅くなった（実機で 17〜18 → 26〜28 秒。cc/ のファイルが 17 → 137 に増え、1 ファイルごとの頭の分が効いた）。同じ日に縮めた（実機でカーネル 13.6〜15.8 秒、C ライブラリ 64 → 31 秒。QEMU のカーネルは 53 → 32〜37 秒。コンパイラの速さ front 343 → 241M・back 441 → 341M サイクル。0.1.5+31 を入れて compat_dev.sh すべて ok、できたものは Linux 上のビルドと一致）:
     - `_BitInt`・`__int128` の補助の関数（slimcc_headers/include/bitint_builtins）を、要る書き方があるときだけ読む（cc/preprocess.c の needs_bitint_builtins。字句の名前で見る。このときキーワードはまだ TK_IDENT）。前はいつもコンパイルして捨てていて、空のファイルのコンパイルの 9 割だった（Pi 5 で 10.9M → 0.95M 命令、printf だけのプログラム 18.5M → 8.8M）。**_BitInt の型ができる書き方を足したら、この一覧と cc/test-a64/bitint_use.sh（cc-test の 8h）にも足す**。
     - OS の関数 `monocs_cc_cache(on)`（os/slimcc/cmd.c）: on の間、読んだヘッダーと字句を monocs_cc の間で使い回す。main（コア 0）から呼び、アプリが終われば（止められても）捨てる。tools/selfhost/build.c・buildlibc.c が使うので、**/usr/src/kernel を新しくする前に、monocs.h とカーネルを入れ替える**。
     - 字句の記録（cc/tok_file.c の TokRecs）は規格（c17・gnu17・c23 など）ごとに持つ。前は GNU のキーワードを使うかを見ておらず、ロックなしで書きかけを見うる作りだった。
     - slimcc.h から、一部のファイルだけが使うシステムのヘッダー（glob.h・sys/wait.h・unistd.h など）を外した。
+    - **同じファイルの上書きを続けると、1 つごとに SD カードへ書き出す**: FatFs は上書き（FA_CREATE_ALWAYS）で空けたクラスタをすぐ使い回し（ff.c の「Reuse the cluster hole」）、Monocs は空いたクラスタに書く前に書き出す（電源断の守り。os/fs/diskio.c の freed_since_flush）。ビルドのやり直しで書き出しが約 270 回・17〜32 秒かかっていた。ビルドのスクリプトは .o を先に remove する（書き出し 約 12 回・約 4〜6 秒）。ふつうのアプリの上書きは今までどおり（VFS で last_clst を戻せば同じように速くなる見込み。していない）。前の「大量に書いた直後は SD カードが遅い」も、多くはこれだったと思われる。
     - あわせて直した不具合: `(double)(x * v)`（x は __int128）のような定数でない式が「unimplemented cast」の誤りになった（cc/parse_evalfp.c）。
   - 気をつけること: slimcc はファイルをまたいで展開しないので、よく呼ぶ小さな関数はヘッダーの static inline に（ir_inline.h など）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

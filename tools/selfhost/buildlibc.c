@@ -67,6 +67,7 @@ static void worker(void *arg)
             return;
         size_t i = order[k];
         make_parent_dirs(libc_files[i].obj);
+        remove(libc_files[i].obj);     // 上書きだと、空けた場所をすぐ使い回して、1 つごとに SD カードへの書き出しを待つ
         int r = compile(i);
         monocs_mutex_lock(&lock);
         done_jobs++;
