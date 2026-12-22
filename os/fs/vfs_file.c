@@ -220,7 +220,7 @@ static int open_file_unlocked(const char *path, int flags)
     }
     FIL *fil = &vfs_files[fd].fil;
     BYTE mode = open_mode(flags);
-    FRESULT r = f_open(fil, path, mode);
+    FRESULT r = diskio_open_file(fil, path, mode);
     if (r != FR_OK) {
         // FatFs はフォルダを開こうとしても FR_NO_FILE（/ と . などは FR_INVALID_NAME）を返す。フォルダなら「ないパス」
         // として覚えない（覚えると、続く stat がフォルダを「ない」と答えた。2026-11-19、run がフォルダのアプリを開け

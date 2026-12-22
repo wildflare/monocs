@@ -2,6 +2,7 @@
 # 電源断の模擬（Linux）。FatFs と os/fs/diskio.c をそのままコンパイルし、pwrtest と同じ書き方をして、すべての
 # コマンドの切れ目で電源が切れたイメージを fsck.fat と中身で調べる
 #   sh tools/test/power/crashsim/test.sh [ITER] [CLUSTER_SECTORS]
+# 環境変数 FILL=N: 空きを N クラスタだけにして、空いた場所を何度も使い直す（1 セクタのクラスタなら 1500 ぐらい）
 set -eu
 R=$(cd "$(dirname "$0")/../../../.." && pwd)
 ITER=${1:-120}

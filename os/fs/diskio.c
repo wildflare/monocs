@@ -52,6 +52,18 @@ void diskio_set_volume(void *fs)
     diskio_vol = fs;
 }
 
+FRESULT diskio_open_file(FIL *fil, const TCHAR *path, BYTE mode)
+{
+    // FA_CREATE_ALWAYS は、消した中身の場所を次に使う場所（last_clst）にする（ff.c の「Reuse the cluster hole」）。
+    // そのまま書くと、disk_write が使い直しの前の書き出しをするので、上書きのたびに SD カードを待つ。元に戻して、
+    // 新しい場所に書く（空きが 1 周するまで使い直さない）
+    DWORD next = diskio_vol ? diskio_vol->last_clst : 0;
+    FRESULT r = f_open(fil, path, mode);
+    if (r == FR_OK && diskio_vol && (mode & FA_CREATE_ALWAYS))
+        diskio_vol->last_clst = next;
+    return r;
+}
+
 // ---- 先読みと、1 セクタの読み出しのキャッシュ ----
 
 // 先読み: 前の読み出しの直後のセクタを読むとき（順に読んでいるとき）は、まとめて読み、

@@ -87,7 +87,7 @@ static void write_file(const char *path, const void *p, size_t n, int do_fsync)
 {
     FIL f;
     UINT bw;
-    if (f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
+    if (diskio_open_file(&f, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
         fprintf(stderr, "open %s failed\n", path);
         exit(1);
     }
@@ -133,6 +133,14 @@ static int run(const char *base, const char *outdir, int iters)
     make_state(st, 0);
     write_file("/pwr/state_a", st, STATE_SIZE, 1);
     write_file("/pwr/state_b", st, STATE_SIZE, 1);
+    if (getenv("FILL")) {       // 空きを FILL クラスタだけにする（空いた場所を何度も使い直すように）
+        FIL big;
+        DWORD keep = (DWORD)atoi(getenv("FILL"));
+        f_open(&big, "/filler", FA_WRITE | FA_CREATE_ALWAYS);
+        f_lseek(&big, (FSIZE_t)(fs.free_clst - keep) * fs.csize * 512);
+        f_close(&big);
+        diskio_writeback(true);
+    }
     static FIL log;
     f_open(&log, "/pwr/log.bin", FA_WRITE | FA_OPEN_APPEND);
     f_sync(&log);
@@ -174,6 +182,12 @@ static int run(const char *base, const char *outdir, int iters)
             f_unlink(p);
             op_end();
         }
+        // 同じ名前への上書き（5 つを順に。頭の 4 バイトが何回目か）
+        snprintf(p, sizeof p, "/pwr/w%u", i % 5);
+        n = small_size(i + 99);
+        fill(small, n, i + 4000000);
+        memcpy(small, &i, 4);
+        write_file(p, small, n, 0);
         // フォルダを作って中にファイルを置き、30 個前のものを消す（mkdir・rmdir の新しいクラスタ）
         if (i % 10 == 5) {
             snprintf(p, sizeof p, "/pwr/s%u", i);
@@ -311,6 +325,32 @@ static int check(const char *img, long minsync)
     }
     if (dbad) {
         m += snprintf(msg + m, sizeof msg - m, " dirs %d (%d BROKEN)", ndirs, dbad);
+        bad = 1;
+    }
+    // 上書きした w0〜w4: 空か、どれかの回の中身がそのまま
+    int wbad = 0;
+    for (unsigned k = 0; k < 5; k++) {
+        static uint8_t buf[9000], want[9000];
+        char p[32];
+        snprintf(p, sizeof p, "/pwr/w%u", k);
+        br = 0;
+        if (f_open(&f, p, FA_READ) != FR_OK)
+            continue;
+        unsigned long size = (unsigned long)f_size(&f);
+        FRESULT r = f_read(&f, buf, sizeof buf, &br);
+        f_close(&f);
+        if (size == 0)
+            continue;
+        uint32_t i = 0;
+        memcpy(&i, buf, 4);
+        size_t wn = small_size(i + 99);
+        fill(want, wn, i + 4000000);
+        memcpy(want, &i, 4);
+        if (r != FR_OK || i % 5 != k || br != wn || memcmp(buf, want, wn))
+            wbad++;
+    }
+    if (wbad) {
+        m += snprintf(msg + m, sizeof msg - m, " overwritten (%d BROKEN)", wbad);
         bad = 1;
     }
     m += snprintf(msg + m, sizeof msg - m, " small %d", n);

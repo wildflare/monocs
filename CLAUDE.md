@@ -1303,7 +1303,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - OS の関数 `monocs_cc_cache(on)`（os/slimcc/cmd.c）: on の間、読んだヘッダーと字句を monocs_cc の間で使い回す。main（コア 0）から呼び、アプリが終われば（止められても）捨てる。tools/selfhost/build.c・buildlibc.c が使うので、**/usr/src/kernel を新しくする前に、monocs.h とカーネルを入れ替える**。
     - 字句の記録（cc/tok_file.c の TokRecs）は規格（c17・gnu17・c23 など）ごとに持つ。前は GNU のキーワードを使うかを見ておらず、ロックなしで書きかけを見うる作りだった。
     - slimcc.h から、一部のファイルだけが使うシステムのヘッダー（glob.h・sys/wait.h・unistd.h など）を外した。
-    - **同じファイルの上書きを続けると、1 つごとに SD カードへ書き出す**: FatFs は上書き（FA_CREATE_ALWAYS）で空けたクラスタをすぐ使い回し（ff.c の「Reuse the cluster hole」）、Monocs は空いたクラスタに書く前に書き出す（電源断の守り。os/fs/diskio.c の freed_since_flush）。ビルドのやり直しで書き出しが約 270 回・17〜32 秒かかっていた。ビルドのスクリプトは .o を先に remove する（書き出し 約 12 回・約 4〜6 秒）。ふつうのアプリの上書きは今までどおり（VFS で last_clst を戻せば同じように速くなる見込み。していない）。前の「大量に書いた直後は SD カードが遅い」も、多くはこれだったと思われる。
+    - **同じファイルの上書きを続けると、1 つごとに SD カードへ書き出す**: FatFs は上書き（FA_CREATE_ALWAYS）で空けたクラスタをすぐ使い回し（ff.c の「Reuse the cluster hole」）、Monocs は空いたクラスタに書く前に書き出す（電源断の守り。os/fs/diskio.c の freed_since_flush）。ビルドのやり直しで書き出しが約 270 回・17〜32 秒かかっていた。ビルドのスクリプトは .o を先に remove する（書き出し 約 12 回・約 4〜6 秒）。続けて、ふつうのアプリの上書きも直した（diskio_open_file が f_open の後で last_clst を元に戻し、新しい場所に書く。空いた場所を使い直す前に書き出す守りはそのまま）。QEMU で 200 個の上書き 1.9〜2.8 → 0.5〜1.4 秒。電源断の模擬 crashsim に、同じ名前への上書きと、空きの少ないとき（FILL=1500）を足し、すべての切れ目で壊れたファイル 0。実機ではまだ。前の「大量に書いた直後は SD カードが遅い」も、多くはこれだったと思われる。
     - あわせて直した不具合: `(double)(x * v)`（x は __int128）のような定数でない式が「unimplemented cast」の誤りになった（cc/parse_evalfp.c）。
   - 気をつけること: slimcc はファイルをまたいで展開しないので、よく呼ぶ小さな関数はヘッダーの static inline に（ir_inline.h など）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
