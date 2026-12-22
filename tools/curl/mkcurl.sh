@@ -38,7 +38,7 @@ if [ "$(cat "$G/stamp" 2>/dev/null)" != "$KEY" ]; then
     (cd "$G" && ./configure --host=aarch64-none-elf --build=aarch64-unknown-linux-gnu \
         CC="$R/tools/port/monocs-cc" CFLAGS="-std=gnu17" CPPFLAGS="-D_GNU_SOURCE -I$R/build/lib/mbedtls -I$R/build/lib/z -I$R/build/lib/nghttp2 -DNGHTTP2_STATICLIB" LIBS="-lmbedtls" \
         --prefix=/usr --disable-shared --enable-static --with-mbedtls --with-zlib --without-brotli --without-zstd \
-        --without-libpsl --without-libidn2 --with-nghttp2 --without-libssh2 --without-libssh --disable-ipv6 \
+        --without-libpsl --without-libidn2 --with-nghttp2 --without-libssh2 --without-libssh --enable-ipv6 \
         --disable-ldap --disable-ldaps --disable-unix-sockets --disable-docs --disable-manual \
         --with-ca-bundle=/etc/ssl/certs/ca-certificates.crt --without-ca-path > configure.log 2>&1) ||
         { echo "$0: configure failed ($G/configure.log)" >&2; exit 1; }

@@ -1,4 +1,4 @@
-// 名前とアドレス（Linux（glibc 2.41）と同じ形。Monocs の実装は os/libc/netdb.c）。IPv4 だけ。名前は DNS
+// 名前とアドレス（Linux（glibc 2.41）と同じ形。Monocs の実装は os/libc/netdb.c）。IPv4 と IPv6。名前は DNS
 // （内蔵 Wi-Fi の DHCP で知らされたサーバー）で引く。逆引き（アドレスから名前）はしない（getnameinfo は数字を返す）
 #ifndef _NETDB_H
 #define _NETDB_H 1
@@ -79,7 +79,8 @@ void freeaddrinfo(struct addrinfo *res);
 const char *gai_strerror(int code);
 int getnameinfo(const struct sockaddr *restrict addr, socklen_t addrlen, char *restrict host, socklen_t hostlen,
                 char *restrict serv, socklen_t servlen, int flags);
-struct hostent *gethostbyname(const char *name);
+struct hostent *gethostbyname(const char *name);              // IPv4 だけ
+struct hostent *gethostbyname2(const char *name, int af);     // AF_INET・AF_INET6
 struct servent *getservbyname(const char *name, const char *proto);
 struct servent *getservbyport(int port, const char *proto);
 const char *hstrerror(int err);

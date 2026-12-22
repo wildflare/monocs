@@ -15,7 +15,7 @@
 #define MEMP_NUM_TCP_PCB        16
 #define MEMP_NUM_TCP_PCB_LISTEN 8
 #define MEMP_NUM_TCP_SEG        512     // 1 つの接続で TCP_SND_QUEUELEN（352）まで
-#define MEMP_NUM_UDP_PCB        17      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、4 まで）+ mDNS（1）
+#define MEMP_NUM_UDP_PCB        22      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、DNS_TABLE_SIZE まで）+ mDNS（1）
 #define PBUF_POOL_SIZE          128
 
 // プロトコル
@@ -26,7 +26,20 @@
 // ある。その間のパケット（ping の応答など）を捨てずに、応答が来てから送る
 #define ARP_QUEUEING            1
 #define LWIP_IPV4               1
-#define LWIP_IPV6               0
+// IPv6（2026-12-22）: アドレスはルーターの知らせ（RA）から自動で（SLAAC）。DHCPv6 はない。DNS のサーバーは今までどおり
+// DHCP（IPv4）でもらったものに AAAA を聞く。サービスと monocs_tcp_listen は IPv4 だけで待つ（os/net/tcp_api.c）
+#define LWIP_IPV6               1
+#define LWIP_IPV6_NUM_ADDRESSES 4       // リンクローカル 1 つと、知らされた頭（プレフィックス）3 つ
+#define MEMP_NUM_MLD6_GROUP     16      // 口ごとに、近隣探索（solicited-node）と mDNS
+#define IPV6_FRAG_COPYHEADER    1       // 64 ビットでは、組み立ての控えが断片の頭に収まらない
+#define LWIP_ICMP6_HL           64      // echo の応答（Linux と同じ）
+#define LWIP_ND6_NUM_NEIGHBORS  16
+#define LWIP_ND6_NUM_DESTINATIONS 16
+// 届いた IPv6 のパケットの入口（os/net/net.c の net_ip6_filter）: LAN の外から新しくつなぎに来たものを捨てる
+struct pbuf;
+struct netif;
+int net_ip6_filter(struct pbuf *p, struct netif *inp);
+#define LWIP_HOOK_IP6_INPUT(p, inp) net_ip6_filter((p), (inp))
 #define LWIP_ICMP               1
 #define LWIP_RAW                1       // ping のソケット（os/net/icmp_api.c。2026-11-27）
 #define LWIP_UDP                1
@@ -36,6 +49,7 @@
 #define LWIP_NETIF_HOSTNAME     1
 #define LWIP_AUTOIP             0
 #define LWIP_DNS                1       // 名前を引く（サーバーは Wi-Fi の DHCP から。os/net/dns_api.c）
+#define DNS_TABLE_SIZE          8       // A と AAAA を同時に引くので、既定の 4 の倍
 #define LWIP_IGMP               1       // mDNS の 224.0.0.251 に入る（2026-12-18）
 #define LWIP_MDNS_RESPONDER     1       // monocs.local（os/net/net.c の net_mdns_start。lwIP の apps/mdns）
 #define LWIP_NUM_NETIF_CLIENT_DATA 1    // mDNS が口ごとの状態を持つ
@@ -44,7 +58,7 @@
 #define LWIP_DNS_SUPPORT_MDNS_QUERIES 1 // Monocs から NAME.local を引く（224.0.0.251:5353 に聞く）
 // lwIP の決まったタイマーの数に、mDNS の分（口ごとに遅らせた答え・1 秒の間を空ける・調べる・知らせるなど約 10）を
 // 足す（足りないと sys_timeout が黙って失敗し、遅らせて送る答え（サービスの PTR）が出なかった。2026-12-18）
-#define MEMP_NUM_SYS_TIMEOUT    (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 24)
+#define MEMP_NUM_SYS_TIMEOUT    (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 40)    // IPv6 の mDNS の分も
 #define IP_REASSEMBLY           1
 #define IP_FRAG                 1
 #define LWIP_SINGLE_NETIF       0       // USB イーサネットと内蔵 Wi-Fi

@@ -101,11 +101,11 @@
 | コマンド | 意味 |
 |---|---|
 | `curl [オプション] URL` | HTTP・HTTPS |
-| `host NAME` | DNS で引く |
-| `ip [-br] [-s] addr\|link\|route [dev NAME]` | 口・アドレス・経路（Linux の iproute2 と同じ形。見るだけ） |
-| `ping [-c N] [-i 秒] [-W 秒] [-w 秒] [-s N] [-t TTL] [-q] HOST` | 届くか・往復の時間（Linux の iputils と同じ形） |
-| `nc [-l] [-u] [-z] [-v] [-N] [-q 秒] [-w 秒] [HOST] PORT` | TCP・UDP でつなぐ・待ち受ける（Debian の netcat-openbsd と同じ書き方） |
-| `ss [-t] [-u] [-l] [-a] [-n]` | TCP・UDP の接続と待ち受け（iproute2 の ss と同じ形） |
+| `host NAME` | DNS で引く（IPv4 と IPv6 のアドレス） |
+| `ip [-br] [-s] [-4\|-6] addr\|link\|route [dev NAME]` | 口・アドレス・経路（Linux の iproute2 と同じ形。見るだけ） |
+| `ping [-c N] [-i 秒] [-W 秒] [-w 秒] [-s N] [-t TTL] [-q] [-4\|-6] HOST` | 届くか・往復の時間（Linux の iputils と同じ形） |
+| `nc [-4\|-6] [-l] [-u] [-z] [-v] [-N] [-q 秒] [-w 秒] [HOST] PORT` | TCP・UDP でつなぐ・待ち受ける（Debian の netcat-openbsd と同じ書き方） |
+| `ss [-4\|-6] [-t] [-u] [-l] [-a] [-n]` | TCP・UDP の接続と待ち受け（iproute2 の ss と同じ形） |
 | `passwd [-d] [名前]` | Wi-Fi から入るときのパスワード |
 
 ### 様子を見る

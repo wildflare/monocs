@@ -174,5 +174,7 @@ if diff "$T/sr_linux.txt" "$T/sr_out.txt" > "$T/d"; then echo "sysret: ok ($(wc 
 else echo "sysret: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 # 20. mDNS
 sh "$R/tools/test/mdns/run.sh" || fail=1
+# 21. IPv6（::1。Linux と比べる）
+sh "$R/tools/test/ipv6/run.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

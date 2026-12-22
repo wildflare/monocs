@@ -165,18 +165,39 @@ int tcp_api_listen(int port)
 // ip のアドレスに届いた接続だけを受ける（NULL ならどこでも。Linux の bind と同じ）。ip が自分の口（USB・Wi-Fi）の
 // アドレスなら、その口から届いたものだけにする（tcp_bind_netif。lwIP は、ほかの口のアドレスあてのパケットも
 // 受け取るので、アドレスだけでは Wi-Fi の側から USB のアドレスあてに送ったものを受けてしまう）
+static int listen_on(const ip_addr_t *addr, int port);
+
 int tcp_api_listen_addr(const char *ip, int port)
 {
     ip_addr_t addr;
     if (ip && !ipaddr_aton(ip, &addr))
         return -1;
+    return listen_on(ip ? &addr : IP4_ADDR_ANY, port);
+}
+
+int tcp_api_listen_na(const net_addr *a, bool v6only, int port)
+{
+    ip_addr_t addr;
+    uint64_t daif = net_lock();
+    bool ok = net_addr_to_ip(a, &addr);
+    net_unlock(daif);
+    if (!ok)
+        return -1;
+    // AF_INET6 の :: は、IPV6_V6ONLY でなければ IPv4 からも受ける（Linux と同じ）
+    if (a->family == 6 && ip_addr_isany(&addr) && !v6only)
+        ip_addr_copy(addr, *IP_ANY_TYPE);
+    return listen_on(&addr, port);
+}
+
+static int listen_on(const ip_addr_t *addr, int port)
+{
     uint64_t daif = net_lock();
     int h = alloc_conn(svc_owner());
-    struct tcp_pcb *pcb = h >= 0 ? tcp_new() : nullptr;
+    struct tcp_pcb *pcb = h >= 0 ? tcp_new_ip_type(IP_GET_TYPE(addr)) : nullptr;
     if (pcb)    // 閉じたばかりの接続（TIME_WAIT）が残っていても、同じポートで待ち受けられるように
         ip_set_option(pcb, SOF_REUSEADDR);
-    if (pcb && tcp_bind(pcb, ip ? &addr : IP_ADDR_ANY, (u16_t)port) == ERR_OK) {
-        struct netif *nif = ip ? net_netif_of_addr(ip_2_ip4(&addr)) : nullptr;
+    if (pcb && tcp_bind(pcb, addr, (u16_t)port) == ERR_OK) {
+        struct netif *nif = IP_IS_V4(addr) ? net_netif_of_addr(ip_2_ip4(addr)) : nullptr;
         if (nif)
             tcp_bind_netif(pcb, nif);
         struct tcp_pcb *lpcb = tcp_listen_with_backlog(pcb, BACKLOG);
@@ -231,7 +252,7 @@ static int connect_start(const ip_addr_t *addr, int port)
 {
     uint64_t daif = net_lock();
     int h = alloc_conn(svc_owner());
-    struct tcp_pcb *pcb = h >= 0 ? tcp_new() : nullptr;
+    struct tcp_pcb *pcb = h >= 0 && net_reachable(addr) ? tcp_new_ip_type(IP_GET_TYPE(addr)) : nullptr;
     if (!pcb) {
         if (h >= 0)
             conns[h].state = C_FREE;
@@ -256,6 +277,15 @@ int tcp_api_connect_start(const char *ip, int port)
     if (!ipaddr_aton(ip, &addr))
         return -1;
     return connect_start(&addr, port);
+}
+
+int tcp_api_connect_start_na(const net_addr *a, int port)
+{
+    ip_addr_t addr;
+    uint64_t daif = net_lock();
+    bool ok = net_addr_to_ip(a, &addr);
+    net_unlock(daif);
+    return ok ? connect_start(&addr, port) : -1;
 }
 
 // 1 = つながった、0 = つないでいる途中、-1 = つながらなかった（断られた・ハンドルが違う）
@@ -354,16 +384,14 @@ int tcp_api_available(int h)
     return n;
 }
 
-// 自分のアドレス（ip は 16 バイト以上。NULL 可）とポート（NULL 可）。0 で成功
-int tcp_api_local(int h, char *ip, int *port)
+// 自分のアドレスとポート。0 で成功
+int tcp_api_local(int h, net_addr *a, int *port)
 {
     uint64_t daif = net_lock();
     bool ok = h >= 0 && h < MAX_CONNS && conns[h].state != C_FREE && conns[h].pcb;
     if (ok) {
-        if (ip)
-            ipaddr_ntoa_r(&conns[h].pcb->local_ip, ip, 16);
-        if (port)
-            *port = conns[h].pcb->local_port;
+        net_addr_from_ip(a, &conns[h].pcb->local_ip);
+        *port = conns[h].pcb->local_port;
     }
     net_unlock(daif);
     return ok ? 0 : -1;
@@ -393,10 +421,23 @@ int tcp_api_peer(int h, char *ip, int *port)
     uint64_t daif = net_lock();
     bool ok = valid(h, C_CONNECTED) && conns[h].pcb;
     if (ok) {
-        if (ip)
-            ipaddr_ntoa_r(&conns[h].pcb->remote_ip, ip, 16);
+        // 16 バイトに入るのは IPv4 だけ（IPv6 は空の文字列。ソケットの getpeername ならどちらも）
+        if (ip && !ipaddr_ntoa_r(&conns[h].pcb->remote_ip, ip, 16))
+            ip[0] = '\0';
         if (port)
             *port = conns[h].pcb->remote_port;
+    }
+    net_unlock(daif);
+    return ok ? 0 : -1;
+}
+
+int tcp_api_peer_na(int h, net_addr *a, int *port)
+{
+    uint64_t daif = net_lock();
+    bool ok = valid(h, C_CONNECTED) && conns[h].pcb;
+    if (ok) {
+        net_addr_from_ip(a, &conns[h].pcb->remote_ip);
+        *port = conns[h].pcb->remote_port;
     }
     net_unlock(daif);
     return ok ? 0 : -1;

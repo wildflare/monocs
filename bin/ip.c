@@ -1,9 +1,9 @@
 // ip: ネットワークの口・アドレス・経路を見る（Linux の iproute2 の ip と同じ書き方と出力の形。2026-11-27）
-//   ip [-s] [-br] [-4] addr|link|route [show] [dev NAME]
+//   ip [-s] [-br] [-4|-6] addr|link|route [show] [dev NAME]
 // 口は lo（ループバック。127.0.0.1。2026-12-11）、usb0（USB イーサネット。192.168.7.2）と wlan0（内蔵 Wi-Fi。DHCP）。
 // 中身は OS の monocs_netif_list。
 // Linux と違うところ: マルチキャストを使わないので MULTICAST の
-// 印はない、qdisc・group・qlen と DHCP の残り時間（valid_lft）は出さない、IPv6 はない。アドレス・経路を変える
+// 印はない、qdisc・group・qlen と DHCP の残り時間（valid_lft）は出さない。IPv6 のアドレスと経路は 2026-12-22 から。アドレス・経路を変える
 // （add・del・set）ことはできない
 #include <monocs.h>
 #include <arpa/inet.h>
@@ -12,7 +12,9 @@
 
 static monocs_netif ifs[MONOCS_NETIF_MAX];
 static int nifs;
-static bool opt_stats, opt_brief;
+static monocs_netif6 v6[32];
+static int nv6;
+static bool opt_stats, opt_brief, opt_4, opt_6;
 
 static int prefix_len(uint32_t mask)
 {
@@ -120,6 +122,28 @@ static int cmd_link(const char *dev)
     return 0;
 }
 
+static const char *ip6_str(const uint8_t *a, char *buf)
+{
+    return inet_ntop(AF_INET6, a, buf, INET6_ADDRSTRLEN);
+}
+
+static void show_inet6(int idx)
+{
+    for (int i = 0; i < nv6; i++) {
+        const monocs_netif6 *a = &v6[i];
+        char s[INET6_ADDRSTRLEN];
+        if (a->ifindex != idx || a->router)
+            continue;
+        if (opt_brief) {
+            printf("%s/%d ", ip6_str(a->addr, s), a->prefix);
+            continue;
+        }
+        printf("    inet6 %s/%d scope %s %s%s%s%s\n", ip6_str(a->addr, s), a->prefix,
+               a->scope == 0x10 ? "host" : a->scope == 0x20 ? "link" : "global", a->dynamic ? "dynamic " : "",
+               a->tentative ? "tentative " : "", a->duplicated ? "dadfailed " : "", a->deprecated ? "deprecated " : "");
+    }
+}
+
 static int cmd_addr(const char *dev)
 {
     for (int i = 0; i < nifs; i++) {
@@ -130,27 +154,59 @@ static int cmd_addr(const char *dev)
         int plen = prefix_len(f->netmask);
         if (opt_brief) {
             printf("%-16s %-14s ", f->name, state_str(f));
-            if (f->addr)
+            if (f->addr && !opt_6)
                 printf("%s/%d ", ip_str(f->addr, a), plen);
+            if (!opt_4)
+                show_inet6(i + 1);
             printf("\n");
             continue;
         }
         show_link_line(i + 1, f);
-        if (f->addr && is_lo(f)) {
+        if (opt_6) {
+            ;
+        } else if (f->addr && is_lo(f)) {
             printf("    inet %s/%d scope host %s\n", ip_str(f->addr, a), plen, f->name);
         } else if (f->addr) {
             uint32_t brd = f->addr | ~f->netmask;
             printf("    inet %s/%d brd %s scope global %s%s\n", ip_str(f->addr, a), plen, ip_str(brd, b),
                    f->dhcp ? "dynamic " : "", f->name);
         }
+        if (!opt_4)
+            show_inet6(i + 1);
         if (opt_stats)
             show_stats(f);
     }
     return 0;
 }
 
+// 既定のルーターと、ルーターの知らせの頭（/64）・リンクローカル
+static int cmd_route6(const char *dev)
+{
+    char s[INET6_ADDRSTRLEN];
+    for (int i = 0; i < nv6; i++) {
+        const monocs_netif6 *a = &v6[i];
+        if (a->router || a->scope == 0x10 || a->ifindex > nifs || !match(&ifs[a->ifindex - 1], dev))
+            continue;
+        uint8_t net[16] = {0};
+        memcpy(net, a->addr, 8);
+        printf("%s/64 dev %s proto %s", ip6_str(net, s), ifs[a->ifindex - 1].name, a->dynamic ? "ra" : "kernel");
+        if (a->dynamic)
+            printf(" expires %usec", (unsigned)a->valid_lft);
+        printf(" \n");
+    }
+    for (int i = 0; i < nv6; i++) {
+        const monocs_netif6 *a = &v6[i];
+        if (a->router && a->ifindex <= nifs && match(&ifs[a->ifindex - 1], dev))
+            printf("default via %s dev %s proto ra expires %usec \n", ip6_str(a->addr, s), ifs[a->ifindex - 1].name,
+                   (unsigned)a->valid_lft);
+    }
+    return 0;
+}
+
 static int cmd_route(const char *dev)
 {
+    if (opt_6)
+        return cmd_route6(dev);     // Linux と同じく、-6 がなければ IPv4 だけ
     char a[16], b[16];
     for (int i = 0; i < nifs; i++) {
         const monocs_netif *f = &ifs[i];
@@ -172,7 +228,7 @@ static void usage(FILE *out)
 {
     fprintf(out, "Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\n"
                  "where  OBJECT := { address | link | route }\n"
-                 "       OPTIONS := { -s[tatistics] | -br[ief] | -4 }\n"
+                 "       OPTIONS := { -s[tatistics] | -br[ief] | -4 | -6 }\n"
                  "(Monocs: show only; the interfaces are lo, usb0 and wlan0)\n");
 }
 
@@ -192,8 +248,12 @@ int main(int argc, char **argv)
             opt_stats = true;
         else if (is_word(o, "brief", 2))
             opt_brief = true;
-        else if (!strcmp(o, "4") || is_word(o, "color", 1) || is_word(o, "details", 1))
-            ;   // IPv4 だけ・色・詳しく（どれも今の表示と同じ）
+        else if (!strcmp(o, "4"))
+            opt_4 = true;
+        else if (!strcmp(o, "6"))
+            opt_6 = true;
+        else if (is_word(o, "color", 1) || is_word(o, "details", 1))
+            ;   // 色・詳しく（どれも今の表示と同じ）
         else if (is_word(o, "help", 1)) {
             usage(stdout);
             return 0;
@@ -228,6 +288,7 @@ int main(int argc, char **argv)
         dev = argv[i];  // ip link show usb0 のように dev を省いた形
     }
     nifs = monocs_netif_list(ifs, MONOCS_NETIF_MAX);
+    nv6 = monocs_netif6_list(v6, (int)(sizeof v6 / sizeof v6[0]));
     if (dev) {
         bool found = false;
         for (int k = 0; k < nifs; k++)

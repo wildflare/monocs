@@ -1,0 +1,29 @@
+PING localhost (::1) 56 data bytes
+64 bytes from ::1: icmp_seq=1 ttl=64 
+64 bytes from ::1: icmp_seq=2 ttl=64 
+
+--- localhost ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, 
+PING ::1 (::1) 56 data bytes
+PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data.
+ping: 127.0.0.1: Address family for hostname not supported
+rc=2
+PING 2001:db8::1 (2001:db8::1) 56 data bytes
+ping: sendmsg: Network is unreachable
+localhost has address 127.0.0.1
+localhost has IPv6 address ::1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet6 ::1/128 scope host 
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+0
+ss6
+1
+nc: connect to ::1 port 22 (tcp) failed: Connection refused
+rc=1
+nc: connect to localhost (::1) port 22 (tcp) failed: Connection refused
+Connection to localhost 22 port [tcp/*] succeeded!
+rc=0
+Connection to localhost 22 port [tcp/*] succeeded!
+rc=0
+rc=124

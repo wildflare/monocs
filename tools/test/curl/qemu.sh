@@ -18,3 +18,5 @@ run -lz example.c > ex.txt 2>&1; echo "zlib-example=$?"
 run -lz minigzip.c < /etc/services.txt > s.gz && gunzip -c s.gz | cmp - /etc/services.txt && echo zlib-gzip-same
 gzip_src=/usr/share/samples/primes.c
 run -lz minigzip.c < $gzip_src > p.gz && run -lz minigzip.c -d < p.gz | cmp - $gzip_src && echo zlib-roundtrip-same
+curl -s -o /dev/null -w "%{remote_ip} %{http_code}\n" http://localhost/etc/services.txt
+curl -s "http://[::1]:9/"; echo "connect6=$?"

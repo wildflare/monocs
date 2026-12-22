@@ -1,4 +1,4 @@
-// nc [-l] [-k] [-u] [-v] [-n] [-z] [-N] [-q SECS] [-w SECS] [-p PORT] [HOST] PORT: TCP・UDP でつなぐ・待ち受けて、
+// nc [-l] [-k] [-u] [-v] [-n] [-z] [-N] [-4|-6] [-q SECS] [-w SECS] [-p PORT] [HOST] PORT: TCP・UDP でつなぐ・待ち受けて、
 // 標準入力を送り、届いたものを標準出力に出す（Debian の netcat-openbsd と同じ書き方。2026-11-27）。
 //   nc HOST PORT          つなぐ          nc -l PORT（-l -p PORT も）  待ち受ける（-k で続けて受ける）
 //   nc -z [-v] HOST PORT[-PORT]  つながるかだけ調べる
@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 static bool verbose, udp, zero, listen_mode, keep, shut_eof;
+static int family = AF_UNSPEC;     // -4・-6
 static long quit_after = -1, timeout_s = -1;
 
 static long long now_ms(void)
@@ -28,41 +29,57 @@ static long long now_ms(void)
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+static int connect_one(const struct addrinfo *ai)
+{
+    int fd = socket(ai->ai_family, ai->ai_socktype | (timeout_s >= 0 && !udp ? SOCK_NONBLOCK : 0), 0);
+    if (fd < 0)
+        return -1;
+    int r = connect(fd, ai->ai_addr, ai->ai_addrlen);
+    if (r < 0 && errno == EINPROGRESS) {
+        struct pollfd p = {.fd = fd, .events = POLLOUT};
+        int err = 0;
+        socklen_t el = sizeof err;
+        if (poll(&p, 1, (int)(timeout_s * 1000)) <= 0)
+            err = ETIMEDOUT;
+        else
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el);
+        errno = err;
+        r = err ? -1 : 0;
+    }
+    if (r < 0) {
+        int e = errno;
+        close(fd);
+        errno = e;
+        return -1;
+    }
+    return fd;
+}
+
+// 引けたアドレスを順に試す（IPv6 と IPv4。netcat-openbsd と同じ）
 static int connect_to(const char *host, const char *port, bool quiet)
 {
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = udp ? SOCK_DGRAM : SOCK_STREAM}, *res;
+    struct addrinfo hints = {.ai_family = family, .ai_socktype = udp ? SOCK_DGRAM : SOCK_STREAM}, *res;
     int e = getaddrinfo(host, port, &hints, &res);
     if (e) {
         fprintf(stderr, "nc: getaddrinfo for host \"%s\" port %s: %s\n", host, port, gai_strerror(e));
         return -1;
     }
-    int fd = socket(AF_INET, hints.ai_socktype | (timeout_s >= 0 && !udp ? SOCK_NONBLOCK : 0), 0);
-    int r = connect(fd, res->ai_addr, res->ai_addrlen);
-    if (r < 0 && errno == EINPROGRESS) {
-        struct pollfd p = {.fd = fd, .events = POLLOUT};
-        int err = 0;
-        socklen_t el = sizeof err;
-        if (poll(&p, 1, (int)(timeout_s * 1000)) <= 0) {
-            err = ETIMEDOUT;
-        } else {
-            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el);
+    int fd = -1;
+    for (struct addrinfo *ai = res; ai && fd < 0; ai = ai->ai_next) {
+        fd = connect_one(ai);
+        if (fd < 0 && (!quiet || verbose)) {
+            const char *why = strerror(errno);
+            char ip[NI_MAXHOST] = "";
+            getnameinfo(ai->ai_addr, ai->ai_addrlen, ip, sizeof ip, nullptr, 0, NI_NUMERICHOST);
+            if (strcmp(ip, host))
+                fprintf(stderr, "nc: connect to %s (%s) port %s (%s) failed: %s\n", host, ip, port, udp ? "udp" : "tcp", why);
+            else
+                fprintf(stderr, "nc: connect to %s port %s (%s) failed: %s\n", host, port, udp ? "udp" : "tcp", why);
         }
-        if (err) {
-            errno = err;
-            r = -1;
-        } else {
-            r = 0;
-        }
-    }
-    if (r < 0) {
-        if (!quiet || verbose)
-            fprintf(stderr, "nc: connect to %s port %s (%s) failed: %s\n", host, port, udp ? "udp" : "tcp",
-                    strerror(errno));
-        close(fd);
-        freeaddrinfo(res);
-        return -1;
     }
     freeaddrinfo(res);
+    if (fd < 0)
+        return -1;
     if (timeout_s >= 0 && !udp) {
         int one = 0;
         ioctl(fd, FIONBIO, &one);
@@ -70,8 +87,8 @@ static int connect_to(const char *host, const char *port, bool quiet)
     return fd;
 }
 
-// fd と標準入出力の間で写す（UDP の待ち受けは、最初に届いた相手に送る）
-static int relay(int fd, struct sockaddr_in *peer)
+// fd と標準入出力の間で写す（UDP の待ち受けは、最初に届いた相手に送る。peer が NULL なら fd はつないである）
+static int relay(int fd, struct sockaddr_storage *peer)
 {
     bool in_open = true;
     long long eof_at = -1, last = now_ms();
@@ -98,12 +115,12 @@ static int relay(int fd, struct sockaddr_in *peer)
             continue;
         }
         if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
-            struct sockaddr_in from;
+            struct sockaddr_storage from;
             socklen_t fl = sizeof from;
             ssize_t n = udp ? recvfrom(fd, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl) : read(fd, buf, sizeof buf);
             if (n <= 0)
                 return 0;   // 相手が閉じた
-            if (udp && peer && peer->sin_port == 0)
+            if (udp && peer && peer->ss_family == 0)
                 *peer = from;
             fwrite(buf, 1, (size_t)n, stdout);
             fflush(stdout);
@@ -120,7 +137,7 @@ static int relay(int fd, struct sockaddr_in *peer)
                     return 0;
                 continue;
             }
-            ssize_t w = udp && peer ? sendto(fd, buf, (size_t)n, 0, (struct sockaddr *)peer, sizeof *peer)
+            ssize_t w = udp && peer ? sendto(fd, buf, (size_t)n, 0, (struct sockaddr *)peer, sizeof(struct sockaddr_in6))
                                     : write(fd, buf, (size_t)n);
             if (w < 0)
                 return 1;
@@ -154,7 +171,9 @@ int main(int argc, char **argv)
         case 'q': quit_after = atol(optarg); break;
         case 'w': timeout_s = atol(optarg); break;
         case 'p': lport = optarg; break;
-        case '4': case '6': case 'n': case 's': break;
+        case '4': family = AF_INET; break;
+        case '6': family = AF_INET6; break;
+        case 'n': case 's': break;
         default: usage();
         }
     }
@@ -163,31 +182,36 @@ int main(int argc, char **argv)
         const char *port = lport ? lport : rest >= 1 ? argv[argc - 1] : nullptr;
         if (!port)
             usage();
-        int fd = socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, 0);
+        // netcat-openbsd と同じく、-6 がなければ IPv4 だけで待つ
+        int fd = socket(family == AF_INET6 ? AF_INET6 : AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, 0);
         int one = 1;
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
         struct sockaddr_in sa = {.sin_family = AF_INET, .sin_port = htons((uint16_t)atoi(port))};
-        if (bind(fd, (struct sockaddr *)&sa, sizeof sa) < 0) {
+        struct sockaddr_in6 sa6 = {.sin6_family = AF_INET6, .sin6_port = sa.sin_port};
+        if (family == AF_INET6)
+            setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one);
+        if (family == AF_INET6 ? bind(fd, (struct sockaddr *)&sa6, sizeof sa6) < 0
+                               : bind(fd, (struct sockaddr *)&sa, sizeof sa) < 0) {
             fprintf(stderr, "nc: Address already in use\n");
             return 1;
         }
         if (udp) {
-            struct sockaddr_in peer = {0};
+            struct sockaddr_storage peer = {0};
             return relay(fd, &peer);
         }
         listen(fd, 4);
         if (verbose)
-            fprintf(stderr, "Listening on 0.0.0.0 %s\n", port);
+            fprintf(stderr, "Listening on %s %s\n", family == AF_INET6 ? "::" : "0.0.0.0", port);
         do {
-            struct sockaddr_in from;
+            struct sockaddr_storage from;
             socklen_t fl = sizeof from;
             int cfd = accept(fd, (struct sockaddr *)&from, &fl);
             if (cfd < 0)
                 return 1;
             if (verbose) {
-                char ip[16];
-                inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
-                fprintf(stderr, "Connection received on %s %d\n", ip, ntohs(from.sin_port));
+                char ip[NI_MAXHOST] = "", sport[NI_MAXSERV] = "";
+                getnameinfo((struct sockaddr *)&from, fl, ip, sizeof ip, sport, sizeof sport, NI_NUMERICHOST | NI_NUMERICSERV);
+                fprintf(stderr, "Connection received on %s %s\n", ip, sport);
             }
             relay(cfd, nullptr);
             close(cfd);
@@ -222,13 +246,7 @@ int main(int argc, char **argv)
         return 1;
     if (verbose)
         fprintf(stderr, "Connection to %s %s port [%s/*] succeeded!\n", host, port, udp ? "udp" : "tcp");
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *res;
-    struct sockaddr_in peer = {0};
-    if (udp && getaddrinfo(host, port, &hints, &res) == 0) {
-        peer = *(struct sockaddr_in *)res->ai_addr;
-        freeaddrinfo(res);
-    }
-    int r = relay(fd, udp ? &peer : nullptr);
+    int r = relay(fd, nullptr);     // UDP も connect してある
     close(fd);
     return r;
 }

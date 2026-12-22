@@ -65,6 +65,8 @@ static void on_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_add
     cpu_wake_others();     // 待っているほかのコアを起こす（2026-12-04）
 }
 
+static int open_on(const ip_addr_t *local, int port);
+
 int udp_api_open(int port)
 {
     return udp_api_open_addr(nullptr, port);
@@ -76,6 +78,24 @@ int udp_api_open_addr(const char *ip, int port)
     ip_addr_t local;
     if (ip && !ipaddr_aton(ip, &local))
         return -1;
+    return open_on(ip ? &local : IP4_ADDR_ANY, port);
+}
+
+int udp_api_open_na(const net_addr *a, bool v6only, int port)
+{
+    ip_addr_t local;
+    uint64_t daif = net_lock();
+    bool ok = net_addr_to_ip(a, &local);
+    net_unlock(daif);
+    if (!ok)
+        return -1;
+    if (a->family == 6 && ip_addr_isany(&local) && !v6only)
+        ip_addr_copy(local, *IP_ANY_TYPE);      // IPv4 も（tcp_api_listen_na と同じ）
+    return open_on(&local, port);
+}
+
+static int open_on(const ip_addr_t *local, int port)
+{
     uint64_t daif = net_lock();
     int h = -1;
     for (int i = 0; i < MAX_SOCKS; i++)
@@ -83,8 +103,8 @@ int udp_api_open_addr(const char *ip, int port)
             h = i;
             break;
         }
-    struct udp_pcb *pcb = h >= 0 ? udp_new() : nullptr;
-    if (!pcb || udp_bind(pcb, ip ? &local : IP_ADDR_ANY, (u16_t)port) != ERR_OK) {
+    struct udp_pcb *pcb = h >= 0 ? udp_new_ip_type(IP_GET_TYPE(local)) : nullptr;
+    if (!pcb || udp_bind(pcb, local, (u16_t)port) != ERR_OK) {
         if (pcb)
             udp_remove(pcb);
         net_unlock(daif);
@@ -99,14 +119,30 @@ int udp_api_open_addr(const char *ip, int port)
     return h;
 }
 
+static int send_to(int h, const ip_addr_t *addr, int port, const void *buf, int len);
+
 int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len)
 {
     ip_addr_t addr;
     // 名前のときは待たない: まだ引けていなければ問い合わせを始めて -1（引けたら覚えているので、次は送れる）
     if (len < 0 || len > UDP_MAX || dns_api_lookup(ip, &addr, 0) != 0)
         return -1;
+    return send_to(h, &addr, port, buf, len);
+}
+
+int udp_api_sendto_na(int h, const net_addr *a, int port, const void *buf, int len)
+{
+    ip_addr_t addr;
     uint64_t daif = net_lock();
-    if (!valid(h)) {
+    bool ok = net_addr_to_ip(a, &addr);
+    net_unlock(daif);
+    return ok && len >= 0 && len <= UDP_MAX ? send_to(h, &addr, port, buf, len) : -1;
+}
+
+static int send_to(int h, const ip_addr_t *addr, int port, const void *buf, int len)
+{
+    uint64_t daif = net_lock();
+    if (!valid(h) || !net_reachable(addr)) {
         net_unlock(daif);
         return -1;
     }
@@ -114,7 +150,8 @@ int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len)
     err_t err = ERR_MEM;
     if (p) {
         pbuf_take(p, buf, (u16_t)len);
-        err = udp_sendto(socks[h].pcb, p, &addr, (u16_t)port);
+        net_note_udp6(addr, (uint16_t)port);
+        err = udp_sendto(socks[h].pcb, p, addr, (u16_t)port);
         pbuf_free(p);
     }
     net_unlock(daif);
@@ -122,6 +159,15 @@ int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len)
 }
 
 int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout_ms)
+{
+    net_addr a;
+    int n = udp_api_recvfrom_na(h, buf, len, &a, port, timeout_ms);
+    if (n >= 0 && ip)       // monocs_udp_open は IPv4 だけ
+        snprintf(ip, 16, "%u.%u.%u.%u", a.b[0], a.b[1], a.b[2], a.b[3]);
+    return n;
+}
+
+int udp_api_recvfrom_na(int h, void *buf, int len, net_addr *from, int *port, int timeout_ms)
 {
     uint64_t start = timer_now_us();
     for (;;) {
@@ -135,8 +181,7 @@ int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout
             Datagram *d = &s->slots[s->head];
             int n = d->len < len ? d->len : len;
             memcpy(buf, d->data, (size_t)n);
-            if (ip)
-                ipaddr_ntoa_r(&d->from, ip, 16);
+            net_addr_from_ip(from, &d->from);
             if (port)
                 *port = d->port;
             s->head = (s->head + 1) % UDP_SLOTS;
@@ -167,16 +212,14 @@ int udp_api_ready(int h, bool *readable)
     return r;
 }
 
-// 自分のアドレス（ip は 16 バイト以上。NULL 可）とポート（NULL 可）。0 で成功
-int udp_api_local(int h, char *ip, int *port)
+// 自分のアドレスとポート。0 で成功
+int udp_api_local(int h, net_addr *a, int *port)
 {
     uint64_t daif = net_lock();
     bool ok = valid(h);
     if (ok) {
-        if (ip)
-            ipaddr_ntoa_r(&socks[h].pcb->local_ip, ip, 16);
-        if (port)
-            *port = socks[h].pcb->local_port;
+        net_addr_from_ip(a, &socks[h].pcb->local_ip);
+        *port = socks[h].pcb->local_port;
     }
     net_unlock(daif);
     return ok ? 0 : -1;

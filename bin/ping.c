@@ -1,8 +1,9 @@
 // ping: 相手に ICMP の echo を送り、応答と往復の時間を出す（Linux の iputils の ping と同じ書き方と出力の形。
 // 2026-11-27）。Linux と同じ ping のソケット（socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)）と recvmsg の TTL を使う。
-//   ping [-c COUNT] [-i INTERVAL] [-W TIMEOUT] [-w DEADLINE] [-s SIZE] [-t TTL] [-q] [-n] [-4] HOST
+//   ping [-c COUNT] [-i INTERVAL] [-W TIMEOUT] [-w DEADLINE] [-s SIZE] [-t TTL] [-q] [-n] [-4|-6] HOST
 // Ctrl-C で止めると、それまでの数を出して終わる。終了の値は Linux と同じ（応答があれば 0、なければ 1、ほかの誤り 2）。
-// Linux と違うところ: 名前の逆引きはしない（応答の行はいつもアドレス。-n と同じ）、IPv6 はない
+// Linux と違うところ: 名前の逆引きはしない（応答の行はいつもアドレス。-n と同じ）。
+// IPv6 は 2026-12-22 から（AF_INET6 の IPPROTO_ICMPV6）
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -10,6 +11,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/ip_icmp.h>
+#include <netinet/icmp6.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -39,6 +41,7 @@ static void usage(void)
 {
     fprintf(stderr, "\nUsage\n  ping [options] <destination>\n\nOptions:\n"
                     "  <destination>      DNS name or IP address\n"
+                    "  -4, -6             use IPv4 or IPv6\n"
                     "  -c <count>         stop after <count> replies\n"
                     "  -i <interval>      seconds between sending each packet\n"
                     "  -n                 no dns name resolution\n"
@@ -79,10 +82,10 @@ int main(int argc, char **argv)
 {
     long count = -1, size = 56;
     double interval = 1.0, timeout = 10.0, deadline = -1;
-    int ttl = 0;
+    int ttl = 0, family = AF_UNSPEC;
     bool quiet = false;
     int c;
-    while ((c = getopt(argc, argv, "c:i:W:w:s:t:qn4h")) != -1) {
+    while ((c = getopt(argc, argv, "c:i:W:w:s:t:qn46h")) != -1) {
         switch (c) {
         case 'c': count = (long)arg_num(optarg, "argument"); if (count < 1) usage(); break;
         case 'i': interval = arg_num(optarg, "argument"); break;
@@ -91,7 +94,9 @@ int main(int argc, char **argv)
         case 's': size = (long)arg_num(optarg, "argument"); if (size > 1464) size = 1464; break;
         case 't': ttl = (int)arg_num(optarg, "argument"); if (ttl < 1 || ttl > 255) usage(); break;
         case 'q': quiet = true; break;
-        case 'n': case '4': break;
+        case 'n': break;
+        case '4': family = AF_INET; break;
+        case '6': family = AF_INET6; break;
         default: usage();
         }
     }
@@ -99,31 +104,42 @@ int main(int argc, char **argv)
         usage();
     const char *host = argv[optind];
 
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *res;
+    struct addrinfo hints = {.ai_family = family, .ai_flags = AI_ADDRCONFIG, .ai_socktype = SOCK_DGRAM}, *res;
     int gai = getaddrinfo(host, nullptr, &hints, &res);
     if (gai) {
         fprintf(stderr, "ping: %s: %s\n", host, gai_strerror(gai));
         return 2;
     }
-    struct sockaddr_in to = *(struct sockaddr_in *)res->ai_addr;
+    struct sockaddr_storage to = {0};
+    socklen_t tolen = res->ai_addrlen;
+    bool v6 = res->ai_family == AF_INET6;
+    memcpy(&to, res->ai_addr, tolen);
     freeaddrinfo(res);
-    char ip[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &to.sin_addr, ip, sizeof ip);
+    char ip[NI_MAXHOST];    // リンクローカルなら %口 も付く
+    getnameinfo((struct sockaddr *)&to, tolen, ip, sizeof ip, nullptr, 0, NI_NUMERICHOST);
 
-    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+    int fd = socket(v6 ? AF_INET6 : AF_INET, SOCK_DGRAM, v6 ? IPPROTO_ICMPV6 : IPPROTO_ICMP);
     if (fd < 0) {
         fprintf(stderr, "ping: socket: %s\n", strerror(errno));
         return 2;
     }
     int on = 1;
-    setsockopt(fd, IPPROTO_IP, IP_RECVTTL, &on, sizeof on);
-    if (ttl)
+    if (v6)
+        setsockopt(fd, IPPROTO_IPV6, IPV6_RECVHOPLIMIT, &on, sizeof on);
+    else
+        setsockopt(fd, IPPROTO_IP, IP_RECVTTL, &on, sizeof on);
+    if (ttl && v6)
+        setsockopt(fd, IPPROTO_IPV6, IPV6_UNICAST_HOPS, &ttl, sizeof ttl);
+    else if (ttl)
         setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof ttl);
 
     struct sigaction sa = {.sa_handler = on_sigint};  // SA_RESTART なし: poll が EINTR で戻る
     sigaction(SIGINT, &sa, nullptr);
 
-    printf("PING %s (%s) %ld(%ld) bytes of data.\n", host, ip, size, size + 28);
+    if (v6)
+        printf("PING %s (%s) %ld data bytes\n", host, ip, size);
+    else
+        printf("PING %s (%s) %ld(%ld) bytes of data.\n", host, ip, size, size + 28);
     fflush(stdout);
 
     static double sent_at[SEND_TIMES];
@@ -139,13 +155,13 @@ int main(int argc, char **argv)
             break;
         if (!done_sending && t >= next) {
             memset(pkt, 0, sizeof pkt);
-            struct icmphdr *h = (struct icmphdr *)pkt;
-            h->type = ICMP_ECHO;
+            struct icmphdr *h = (struct icmphdr *)pkt;     // echo は ICMPv6 も同じ並び
+            h->type = v6 ? ICMP6_ECHO_REQUEST : ICMP_ECHO;
             h->un.echo.sequence = htons((uint16_t)(ntx + 1));
             for (long k = 0; k < size; k++)
                 pkt[8 + k] = (unsigned char)k;
             sent_at[(ntx + 1) % SEND_TIMES] = t;
-            if (sendto(fd, pkt, (size_t)(8 + size), 0, (struct sockaddr *)&to, sizeof to) < 0 && !quiet)
+            if (sendto(fd, pkt, (size_t)(8 + size), 0, (struct sockaddr *)&to, tolen) < 0 && !quiet)
                 printf("ping: sendmsg: %s\n", strerror(errno));
             ntx++;
             last_tx = t;
@@ -164,7 +180,7 @@ int main(int argc, char **argv)
         struct pollfd p = {.fd = fd, .events = POLLIN};
         if (poll(&p, 1, wait > 0 ? wait : 0) <= 0)
             continue;
-        struct sockaddr_in from;
+        struct sockaddr_storage from = {0};
         char ctl[64];
         struct iovec iov = {buf, sizeof buf};
         struct msghdr m = {.msg_name = &from, .msg_namelen = sizeof from, .msg_iov = &iov, .msg_iovlen = 1,
@@ -175,10 +191,11 @@ int main(int argc, char **argv)
         double rt = now_ms();
         int rttl = -1;
         for (struct cmsghdr *cm = CMSG_FIRSTHDR(&m); cm; cm = CMSG_NXTHDR(&m, cm))
-            if (cm->cmsg_level == SOL_IP && cm->cmsg_type == IP_TTL)
+            if ((cm->cmsg_level == SOL_IP && cm->cmsg_type == IP_TTL) ||
+                (cm->cmsg_level == IPPROTO_IPV6 && cm->cmsg_type == IPV6_HOPLIMIT))
                 memcpy(&rttl, CMSG_DATA(cm), sizeof rttl);
         const struct icmphdr *r = (const struct icmphdr *)buf;
-        if (r->type != ICMP_ECHOREPLY)
+        if (r->type != (v6 ? ICMP6_ECHO_REPLY : ICMP_ECHOREPLY))
             continue;
         long seq = ntohs(r->un.echo.sequence);
         if (seq < 1 || seq > ntx || ntx - seq >= SEND_TIMES)
@@ -193,8 +210,8 @@ int main(int argc, char **argv)
         if (ms > tmax)
             tmax = ms;
         if (!quiet) {
-            char fip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &from.sin_addr, fip, sizeof fip);
+            char fip[NI_MAXHOST] = "";
+            getnameinfo((struct sockaddr *)&from, m.msg_namelen, fip, sizeof fip, nullptr, 0, NI_NUMERICHOST);
             printf("%zd bytes from %s: icmp_seq=%ld", n, fip, seq);
             if (rttl >= 0)
                 printf(" ttl=%d", rttl);

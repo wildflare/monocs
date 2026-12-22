@@ -1,6 +1,6 @@
 // ソケット（Monocs の実装は os/libc/socket.c）。picolibc にないので、Linux（glibc 2.41、aarch64）と同じ形
-// （構造体の並び・定数の値）で書いた。IPv4 の TCP・UDP と ping のソケット（SOCK_DGRAM の IPPROTO_ICMP）だけ
-// （AF_INET6・AF_UNIX は EAFNOSUPPORT）。socketpair(AF_UNIX, SOCK_STREAM) は同じプログラムの中で使える（2026-12-13）。
+// （構造体の並び・定数の値）で書いた。IPv4・IPv6 の TCP・UDP と ping のソケット
+// （SOCK_DGRAM の IPPROTO_ICMP・IPPROTO_ICMPV6）と、AF_UNIX の SOCK_STREAM。socketpair(AF_UNIX, SOCK_STREAM) は同じプログラムの中で使える（2026-12-13）。
 // ソケットは fd（16 から）で、read・write・close・fcntl・select・poll でも使える
 #ifndef _SYS_SOCKET_H
 #define _SYS_SOCKET_H 1
@@ -87,7 +87,7 @@ struct linger {
 #define MSG_WAITALL     0x100
 #define MSG_NOSIGNAL    0x4000
 
-// sendmsg・recvmsg（2026-11-27。制御の情報は IP_RECVTTL の IP_TTL だけ）
+// sendmsg・recvmsg（2026-11-27。制御の情報は IP_RECVTTL の IP_TTL と IPV6_RECVHOPLIMIT の IPV6_HOPLIMIT だけ）
 struct msghdr {
     void *msg_name;
     socklen_t msg_namelen;

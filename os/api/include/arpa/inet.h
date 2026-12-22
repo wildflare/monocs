@@ -1,4 +1,4 @@
-// IPv4 のアドレスの文字列との変換（Linux と同じ関数。Monocs の実装は os/libc/netdb.c）。picolibc の arpa/inet.h
+// IPv4・IPv6 のアドレスの文字列との変換（Linux と同じ関数。Monocs の実装は os/libc/netdb.c）。picolibc の arpa/inet.h
 // （htonl などのマクロだけ）を置き換える
 #ifndef _ARPA_INET_H
 #define _ARPA_INET_H 1

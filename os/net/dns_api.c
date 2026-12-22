@@ -37,43 +37,96 @@ static void on_found(const char *name, const ip_addr_t *addr, void *arg)
     slots[i].done = true;
 }
 
+// 問い合わせ 1 つ
+typedef struct {
+    int state;      // 1 = 引けた、0 = 待っている、-1 = 引けない
+    unsigned i;
+    uint32_t gen;
+    ip_addr_t addr;
+} Query;
+
+static void query_start(Query *q, const char *name, u8_t type)
+{
+    uint64_t daif = net_lock();
+    unsigned i = next_slot++ % SLOTS;
+    uint32_t gen = ++slots[i].gen;
+    slots[i].done = false;
+    err_t err = dns_gethostbyname_addrtype(name, &q->addr, on_found, (void *)((uintptr_t)gen * SLOTS + i), type);
+    net_unlock(daif);
+    q->i = i;
+    q->gen = gen;
+    // ERR_OK = 覚えていた。ERR_INPROGRESS でもなければ、名前が長すぎる・サーバーがない・問い合わせの枠がない
+    q->state = err == ERR_OK ? 1 : err == ERR_INPROGRESS ? 0 : -1;
+}
+
+static void query_poll(Query *q)
+{
+    if (q->state != 0)
+        return;
+    uint64_t daif = net_lock();
+    if (slots[q->i].gen != q->gen) {
+        q->state = -1;  // 枠を使い回された（同時に 8 つを超える問い合わせ）
+    } else if (slots[q->i].done) {
+        q->state = slots[q->i].ok ? 1 : -1;
+        if (slots[q->i].ok)
+            ip_addr_copy(q->addr, slots[q->i].addr);
+    }
+    net_unlock(daif);
+}
+
+int dns_api_resolve_na(const char *name, bool want4, bool want6, net_addr out[2], int timeout_ms)
+{
+    // NAME.local（mDNS）は、IPv6 の答えがないと時間切れまで待つので、どちらでもよければ IPv4 だけを引く
+    size_t len = strlen(name);
+    if (want4 && want6 && len > 6 && !strcmp(name + len - 6, ".local"))
+        want6 = false;
+    Query q[2] = {{.state = -1}, {.state = -1}};    // 0 = IPv6、1 = IPv4
+    if (want6)
+        query_start(&q[0], name, LWIP_DNS_ADDRTYPE_IPV6);
+    if (want4)
+        query_start(&q[1], name, LWIP_DNS_ADDRTYPE_IPV4);
+    uint64_t start = timer_now_us();
+    for (;;) {
+        query_poll(&q[0]);
+        query_poll(&q[1]);
+        if ((q[0].state && q[1].state) || timer_now_us() - start >= (uint64_t)timeout_ms * 1000)
+            break;
+        cpu_idle();
+    }
+    int n = 0;
+    uint64_t daif = net_lock();
+    for (int k = 0; k < 2; k++)
+        if (q[k].state == 1)
+            net_addr_from_ip(&out[n++], &q[k].addr);
+    net_unlock(daif);
+    return n;
+}
+
 int dns_api_lookup(const char *name, ip_addr_t *addr, int timeout_ms)
 {
     if (!name || !*name)
         return -1;
     if (ipaddr_aton(name, addr))
         return 0;
-    uint64_t daif = net_lock();
-    unsigned i = next_slot++ % SLOTS;
-    uint32_t gen = ++slots[i].gen;
-    slots[i].done = false;
-    err_t err = dns_gethostbyname(name, addr, on_found, (void *)((uintptr_t)gen * SLOTS + i));
-    net_unlock(daif);
-    if (err == ERR_OK)
-        return 0;       // 覚えていた
-    if (err != ERR_INPROGRESS)
-        return -1;      // 名前が長すぎる、サーバーがない、問い合わせの枠がない
+    Query q;
+    query_start(&q, name, LWIP_DNS_ADDRTYPE_IPV4);
     uint64_t start = timer_now_us();
     for (;;) {
-        daif = net_lock();
-        bool mine = slots[i].gen == gen, done = slots[i].done, ok = slots[i].ok;
-        if (mine && done && ok)
-            ip_addr_copy(*addr, slots[i].addr);
-        net_unlock(daif);
-        if (!mine)
-            return -1;  // 枠を使い回された（同時に 8 つを超える問い合わせ）
-        if (done)
-            return ok ? 0 : -1;
+        query_poll(&q);
+        if (q.state) {
+            if (q.state == 1)
+                ip_addr_copy(*addr, q.addr);
+            return q.state == 1 ? 0 : -1;
+        }
         if (timeout_ms >= 0 && timer_now_us() - start >= (uint64_t)timeout_ms * 1000)
             return -1;
         cpu_idle();     // 次の割り込みまで眠る（コア 0 だけ）
     }
 }
-
 int dns_api_resolve(const char *name, char *ip, int size, int timeout_ms)
 {
     ip_addr_t addr;
-    if (size < 16 || dns_api_lookup(name, &addr, timeout_ms) != 0)
+    if (size < 16 || dns_api_lookup(name, &addr, timeout_ms) != 0 || (IP_IS_V6(&addr) && size < 46))
         return -1;
     uint64_t daif = net_lock();     // ipaddr_ntoa_r は状態を持たないが、ほかと同じくロックの中で
     ipaddr_ntoa_r(&addr, ip, size);

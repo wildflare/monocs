@@ -22,6 +22,19 @@ typedef struct {
 // 口の様子を out に（max 個まで）書き、口の数を返す（ネットワークがなければ 0。QEMU など）
 int monocs_netif_list(monocs_netif *out, int max);
 
+// IPv6 のアドレスと、既定のルーター（monocs_netif6_list。2026-12-22）
+typedef struct {
+    int ifindex;                // 口の番号（monocs_netif_list の並びで 1 から。if_nametoindex と同じ）
+    bool router;                // 偽 = 口のアドレス、真 = ルーターの知らせで覚えた既定のルーター
+    uint8_t addr[16];
+    int prefix;                 // 64・128
+    int scope;                  // 0 = global、0x20 = link、0x10 = host（Linux の /proc/net/if_inet6 と同じ値）
+    bool dynamic;               // ルーターの知らせで作った（lft が残り時間）
+    bool tentative, duplicated, deprecated;
+    uint32_t valid_lft, preferred_lft;  // 残りの秒（dynamic・router のとき）
+} monocs_netif6;
+int monocs_netif6_list(monocs_netif6 *out, int max);
+
 // TCP・UDP の接続と待ち受け（monocs_netconn_list。/usr/bin/ss が使う。2026-11-27）
 enum {
     MONOCS_TCP_CLOSED, MONOCS_TCP_LISTEN, MONOCS_TCP_SYN_SENT, MONOCS_TCP_SYN_RCVD, MONOCS_TCP_ESTABLISHED,
@@ -36,6 +49,18 @@ typedef struct {
     uint32_t sendq;             // 送ってまだ確かめられていないバイト（TCP）。待ち受けは backlog
     uint32_t recvq;             // 待ち受けで、受け付けを待っている接続の数
 } monocs_netconn;
+
+// 接続のうち IPv6 のもの（IPv4 と両方で待つものも）。monocs_netconn_list には入らない
+typedef struct {
+    int proto, state;           // monocs_netconn と同じ
+    bool dual;                  // IPv4 と IPv6 の両方で待っている（AF_INET6 の :: で、IPV6_V6ONLY なし）
+    uint8_t laddr[16], raddr[16];   // ネットワークの順。全部 0 = どこでも
+    uint32_t lscope;            // リンクローカルの口の番号（0 = なし）
+    uint32_t rscope;
+    uint16_t lport, rport;
+    uint32_t sendq, recvq;
+} monocs_netconn6;
+int monocs_netconn6_list(monocs_netconn6 *out, int max);
 
 // 接続の一覧を out に（max 個まで）書き、数を返す（ネットワークがなければ 0）
 int monocs_netconn_list(monocs_netconn *out, int max);

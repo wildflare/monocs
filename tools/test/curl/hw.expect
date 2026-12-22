@@ -16,3 +16,5 @@ insecure 200
 rc=0 (No error) code=200 bytes=N type=text/html; charset=utf-8
 host=example.com
   [ All tests PASS ]
+v6 200
+v4 200

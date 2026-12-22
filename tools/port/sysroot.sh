@@ -19,7 +19,7 @@ for f in monocs.h monocs_auth.h monocs_sysstat.h monocs_netinfo.h monocs_shell.h
          poll.h netdb.h pthread.h omp.h dlfcn.h termcap.h utime.h ftw.h syslog.h error.h err.h net/if.h \
          sys/random.h sys/epoll.h sys/timerfd.h sys/uio.h sys/utsname.h sys/socket.h sys/un.h sys/poll.h sys/ioctl.h \
          sys/sysinfo.h sys/resource.h sys/termios.h \
-         netinet/in.h netinet/tcp.h netinet/ip_icmp.h arpa/inet.h; do
+         netinet/in.h netinet/tcp.h netinet/ip_icmp.h netinet/icmp6.h arpa/inet.h; do
     mkdir -p "../../../$R/usr/include/$(dirname "$f")"
     cp "$f" "../../../$R/usr/include/$f"
 done

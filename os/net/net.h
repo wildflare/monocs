@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "net_addr.h"
 
 // Monocs のアドレス（Pi 5 側は 192.168.7.1/24。NetworkManager の monocs-usb）
 #define NET_IP_ADDR     192, 168, 7, 2
@@ -29,6 +30,8 @@ void net_status(void);
 // 内蔵 Wi-Fi の口（os/drivers/wifi.c がつながったら）。アドレスは DHCP
 void net_wifi_attach(const uint8_t mac[6]);
 void net_wifi_link(bool up);
+// Wi-Fi のチップに受け取らせるマルチキャストの MAC アドレス（mDNS と、IPv6 の近隣探索・ルーターの知らせ）。数を返す
+int net_wifi_multicast(uint8_t list[][6], int max);
 bool net_wifi_address(char *ip, char *mask, char *gw, int size);   // DHCP でもらえたら true
 
 // どの口か（アプリには monocs.h の MONOCS_NETIF_*）
@@ -38,6 +41,16 @@ struct netif;
 struct ip4_addr;
 // addr を自分のアドレスにしている口（なければ NULL）。net_lock の中で
 struct netif *net_netif_of_addr(const struct ip4_addr *addr);
+// net_addr と lwIP のアドレスの変換（IPv6 のリンクローカルの口の番号も）。net_lock の中で
+struct ip_addr;
+bool net_addr_to_ip(const net_addr *a, struct ip_addr *ip);
+void net_addr_from_ip(net_addr *a, const struct ip_addr *ip);
+// IPv6 のあて先に送る道があるか（なければ、待たせずに ENETUNREACH にする）。IPv4 はいつも真。net_lock の中で
+bool net_reachable(const struct ip_addr *ip);
+// IPv6 の UDP を送った相手を覚える（返事だけを通すため。os/net/net.c の net_ip6_filter）。net_lock の中で
+void net_note_udp6(const struct ip_addr *ip, uint16_t port);
+// インターネットに出られる IPv6 のアドレスを持っているか（getaddrinfo の順番と AI_ADDRCONFIG）
+bool net_has_global6(void);
 // 今処理しているパケットが届いた口（lwIP のコールバックの中で。NET_IF_*）
 int net_input_kind(void);
 
@@ -46,3 +59,5 @@ int net_input_kind(void);
 bool net_ready(void);    // lwIP が使える（USB の機器がない QEMU では偽）
 int net_netif_list(monocs_netif *out, int max);
 int net_netconn_list(monocs_netconn *out, int max);
+int net_netif6_list(monocs_netif6 *out, int max);
+int net_netconn6_list(monocs_netconn6 *out, int max);

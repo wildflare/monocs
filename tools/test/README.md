@@ -55,6 +55,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/sshexec/run.sh` | ssh の exec（`ssh HOST コマンド`）の標準入力: 届く前は poll・select が 0、届いたら読める、終わりで EOF（`ssh HOST telescope` が止まった不具合の試験） | 実機（NOS_HOST） |
 | `sh tools/tls/libtls_test.sh` | libtls の形の層（lib/tls/libtls.c）を Linux で: Gemini のサーバー、証明書のハッシュ、HTTPS の確かめ、badssl で断る、クライアントの証明書（RSA・EC） | Linux（インターネット） |
 | `sh tools/test/loopback/run.sh [KERNEL\|hw]` | `loopback/lotest.c`（127.0.0.1 の TCP・UDP、ECONNREFUSED、待たない connect）を Linux と比べる | QEMU か実機 |
+| `sh tools/test/ipv6/run.sh [KERNEL\|hw]` | `ipv6/ip6test.c`（::1 の TCP・UDP・ping、IPv4 も受ける口、アドレスの文字列、getaddrinfo）を Linux と比べる。QEMU では ping・ip・ss・nc・host も。文字列だけは `sh tools/libc/test_inet6.sh`（Linux で glibc と） | QEMU か実機 |
 | `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |
 | `sh tools/test/complex/run.sh [KERNEL\|hw]` | `_Complex`（演算・inf と NaN・変換・* / の結果の指紋・GCC との呼び合い・`<complex.h>`）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/event/run.sh` | libevent（`/usr/lib/event`）: `event/evtest.c` が Linux と同じ、evhttp のサーバーに Pi 5 から curl | 実機と Pi 5 |

@@ -24,3 +24,6 @@ curl -s --compressed -D hdr.txt -o page.html https://www.wikipedia.org/
 grep -ci "^content-encoding: gzip" hdr.txt; grep -c "</html>" page.html
 run -lcurl easy.c https://example.com/ | sed 's/bytes=[0-9]*/bytes=N/'
 run -lmbedtls selftest.c | grep "tests "
+# IPv6（家の回線と Wi-Fi のルーターが IPv6 に対応していること。-6 で IPv6 だけ、-4 で IPv4 だけ）
+curl -6 -s -o /dev/null -w "%{remote_ip} %{http_code}\n" https://example.com/ | sed 's/^[0-9a-f]*:[0-9a-f:]* /v6 /'
+curl -4 -s -o /dev/null -w "%{remote_ip} %{http_code}\n" https://example.com/ | sed 's/^[0-9]*\.[0-9.]* /v4 /'

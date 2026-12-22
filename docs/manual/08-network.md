@@ -10,7 +10,7 @@
 | 内蔵 Wi-Fi（wlan0） | DHCP（例: 192.168.1.50） | 家の LAN とインターネット | 線なしで使う、外へ出る |
 | ループバック（lo） | 127.0.0.1/8 | Monocs 自身 | 同じ機械の中のプログラムどうし |
 
-- IPv4 だけです（IPv6 はありません）。
+- IPv4 と IPv6 が使えます。IPv6 は外へつなぐためのものです（下の「IPv6」）。
 - 127.0.0.1（`localhost`）・ほかの 127.x.x.x と、自分のアドレスあては Monocs の中で折り返します（Linux と同じ。2026-12-11 から）。アプリから自分のサービス（`curl http://127.0.0.1/` で httpd など）や、同じアプリのスレッドどうしでつなげます。折り返したものは Monocs の中のプログラムからなので、USB と同じくパスワードを聞きません。
 - 両方つながっているときは、外（インターネット）へは Wi-Fi を使います。
 - 中身は lwIP（TCP/IP の部品）です。状態は `usb`（USB 側と、TCP の接続の一覧）と `wifi status` で見られます。
@@ -25,6 +25,23 @@ ping -c 3 example.com
 
   `ip` で見られるだけで、アドレス・経路は変えられません（add・del は「Operation not supported」）。名前の逆引き
   はしないので、`ping` の応答の行はいつもアドレスです。
+
+**IPv6**（2026-12-22）: 家の回線とルーターが IPv6 に対応していれば、Wi-Fi につながると自動でアドレスが付きます（ルーターの
+知らせから作る。設定は要りません）。`curl`・`ping`・`nc`・`host` と自分のプログラムのソケットで使え、IPv6 で外に出られるときは
+IPv6 を先に試します。
+
+```
+ip -6 addr                  # 付いたアドレス（fe80:: で始まるものは、その LAN の中だけのもの）
+ping -6 -c 3 example.com
+curl -6 https://example.com/
+```
+
+- **ssh・telnet・HTTP のサービスは IPv4 だけで待ちます**。つなぐときは今までどおり IPv4 のアドレスか `monocs.local` で。
+- IPv6 のアドレスは、ルーターの設定によってはインターネットから直接届きます。そこで Monocs は、Wi-Fi に LAN の外から届いた
+  もののうち、新しくつなぎに来た TCP と、こちらから送っていない相手の UDP を入口で捨てます（ping には答える）。捨てた数は
+  `usb` に出ます。
+- Wi-Fi のアドレスの後ろ半分は起動ごとの乱数です（MAC アドレスを通信の相手に見せないため）。再起動すると変わります。
+- DNS のサーバーは DHCP（IPv4）で知らされたものを使います。IPv4 のないネットワークでは名前を引けません。DHCPv6 はありません。
 
 ## 8.2 名前（DNS）と時刻（NTP）
 
@@ -61,7 +78,7 @@ curl -T hello.c ftp://…                    # FTP なども
 ```
 
 使えるもの: http・https・ftp・ftps・file・dict・gopher・gophers・imap・pop3・smtp（と s 付き）・mqtt・rtsp・telnet・tftp・ws・wss。
-ないもの: IPv6、HTTP/3、brotli・zstd の圧縮（gzip・deflate は zlib で展開する）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
+ないもの: HTTP/3、brotli・zstd の圧縮（gzip・deflate は zlib で展開する）、IDN（日本語のドメイン名）、ssh（scp・sftp）。
 初めての 1 回は libcurl・mbedTLS・nghttp2 など（約 370 ファイル）のコンパイルに 1 分ほどかかり、その後はキャッシュから動きます。
 
 C のプログラムからは libcurl を使えます（`-lcurl`、`#include <curl/curl.h>`。Linux と同じ）。
@@ -85,10 +102,11 @@ run -lcurl get.c https://example.com/      # Makefile なら LDLIBS = -lcurl
 
 **Linux と同じソケット**が使えます: `socket`・`bind`・`listen`・`accept`・`connect`・`send`・`recv`・`sendto`・`recvfrom`・
 `sendmsg`・`recvmsg`・`select`・`poll`・`getaddrinfo`・`setsockopt`（`SO_RCVTIMEO` など）・`fcntl(O_NONBLOCK)`。TCP と UDP
-（AF_INET）と、ping のソケット（`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`。Linux と同じく ICMP の echo を送って応答を
+（AF_INET・AF_INET6）と、ping のソケット（`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`、IPv6 は `AF_INET6` と `IPPROTO_ICMPV6`。Linux と同じく ICMP の echo を送って応答を
 受ける。`IP_RECVTTL` で TTL も）。
 名前を付けた AF_UNIX の SOCK_STREAM（パスに `bind`・`listen`・`accept`・`connect`）と `socketpair` も使えます。
 `bind(INADDR_ANY)` は USB・Wi-Fi・ループバック（127.0.0.1）のどれからも受けます。
+`AF_INET6` の `::` で待つと IPv4 からも受けます（`IPV6_V6ONLY` で IPv6 だけ。Linux と同じ）。ただし LAN の外からは届きません（8.2）。
 
 **epoll・timerfd**（`<sys/epoll.h>`・`<sys/timerfd.h>`。2026-12-04）も Linux と同じ形と値で使えます。epoll はソケット・パイプ・
 timerfd・ほかの epoll・端末を見張れ（ふつうのファイルは EPERM。Linux と同じ）、`EPOLLET`・`EPOLLONESHOT`・`EPOLLRDHUP` も使えます。

@@ -126,9 +126,9 @@ API_EXT(socket) API_EXT(bind) API_EXT(listen) API_EXT(accept) API_EXT(accept4) A
 API_EXT(send) API_EXT(recv) API_EXT(sendto) API_EXT(recvfrom) API_EXT(shutdown)
 API_EXT(getsockname) API_EXT(getpeername) API_EXT(setsockopt) API_EXT(getsockopt)
 API_EXT(sendmsg) API_EXT(recvmsg) API_EXT(readv) API_EXT(writev) API_EXT(uname)
-API_EXT(getaddrinfo) API_EXT(freeaddrinfo) API_EXT(gai_strerror) API_EXT(getnameinfo) API_EXT(gethostbyname)
+API_EXT(getaddrinfo) API_EXT(freeaddrinfo) API_EXT(gai_strerror) API_EXT(getnameinfo) API_EXT(gethostbyname) API_EXT(gethostbyname2)
 API_EXT(getservbyname) API_EXT(getservbyport) API_EXT(hstrerror) API_EXT(h_errno)
-API_EXT(inet_pton) API_EXT(inet_ntop) API_EXT(inet_aton) API_EXT(inet_addr) API_EXT(inet_ntoa)
+API_EXT(in6addr_any) API_EXT(in6addr_loopback) API_EXT(inet_pton) API_EXT(inet_ntop) API_EXT(inet_aton) API_EXT(inet_addr) API_EXT(inet_ntoa)
 API(gethostname) API(select) API_EXT(pselect) API_EXT(poll) API(alarm) API(fcntl)
 
 // sys/resource.h・dlfcn.h（os/libc/posix.c。2026-11-20。SQLite）
@@ -221,6 +221,8 @@ API_AS(monocs_udp_recvfrom, udp_api_recvfrom)
 API_AS(monocs_udp_close, udp_api_close)
 API_AS(monocs_resolve, dns_api_resolve)      // 名前から IP アドレス（os/net/dns_api.c）
 API_AS(monocs_netif_list, net_netif_list)    // 口の様子（os/net/net.c。/usr/bin/ip）
+API_AS(monocs_netif6_list, net_netif6_list)  // IPv6 のアドレスとルーター（/usr/bin/ip）
+API_AS(monocs_netconn6_list, net_netconn6_list)  // IPv6 の接続の一覧（/usr/bin/ss）
 API_AS(monocs_netconn_list, net_netconn_list)    // 接続の一覧（/usr/bin/ss）
 API_AS(monocs_wifi_auto_poll, wifi_auto_poll)    // 内蔵 Wi-Fi の自動の接続を少し進める（services/wifid.c。os/drivers/wifi_auto.c）
 API_AS(monocs_set_timezone, clock_set_tz)    // タイムゾーン（UTC からの分。os/kernel/clock.c）

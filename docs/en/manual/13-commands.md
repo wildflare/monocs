@@ -101,11 +101,11 @@ All of them are kept as C source and compiled the first time you use them.
 | Command | Meaning |
 |---|---|
 | `curl [options] URL` | HTTP, HTTPS and more |
-| `host NAME` | DNS lookup |
-| `ip [-br] [-s] addr\|link\|route [dev NAME]` | Interfaces, addresses, routes (same format as Linux's iproute2; view only) |
-| `ping [-c N] [-i SECS] [-W SECS] [-w SECS] [-s N] [-t TTL] [-q] HOST` | Reachability and round-trip time (same format as Linux's iputils) |
-| `nc [-l] [-u] [-z] [-v] [-N] [-q SECS] [-w SECS] [HOST] PORT` | Connect or listen over TCP and UDP (same syntax as Debian's netcat-openbsd) |
-| `ss [-t] [-u] [-l] [-a] [-n]` | TCP and UDP connections and listeners (same format as iproute2's ss) |
+| `host NAME` | DNS lookup (IPv4 and IPv6 addresses) |
+| `ip [-br] [-s] [-4\|-6] addr\|link\|route [dev NAME]` | Interfaces, addresses, routes (same format as Linux's iproute2; view only) |
+| `ping [-c N] [-i SECS] [-W SECS] [-w SECS] [-s N] [-t TTL] [-q] [-4\|-6] HOST` | Reachability and round-trip time (same format as Linux's iputils) |
+| `nc [-4\|-6] [-l] [-u] [-z] [-v] [-N] [-q SECS] [-w SECS] [HOST] PORT` | Connect or listen over TCP and UDP (same syntax as Debian's netcat-openbsd) |
+| `ss [-4\|-6] [-t] [-u] [-l] [-a] [-n]` | TCP and UDP connections and listeners (same format as iproute2's ss) |
 | `passwd [-d] [NAME]` | The password for logging in over Wi-Fi |
 
 ### Monitoring

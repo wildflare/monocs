@@ -1,4 +1,4 @@
-// ソケット（BSD ソケットの API。IPv4 の TCP・UDP。2026-11-14）。Linux のネットワークのプログラムを、ソースのまま
+// ソケット（BSD ソケットの API。IPv4・IPv6 の TCP・UDP。2026-11-14、IPv6 は 2026-12-22）。Linux のネットワークのプログラムを、ソースのまま
 // 動かすため。中身は Monocs の TCP・UDP の API（os/net/tcp_api.c・udp_api.c）の上にかぶせたもの。
 //   - ソケットは fd（ファイルと同じ番号の並び。os/fs/vfs.h の VFS_MAX_FILES）。read・write・close・fcntl・ioctl・select・poll でも使える
 //   - bind(INADDR_ANY) は、すべての口（USB と Wi-Fi）から受ける（Linux と同じ。ユーザーと合意）
@@ -11,10 +11,13 @@
 //   - アプリが閉じ忘れたソケットは、アプリの終わりに閉じる（socket_close_owner。サービスのものはサービスを止めたとき）
 //   - ping のソケット（SOCK_DGRAM の IPPROTO_ICMP。Linux と同じ。2026-11-27）: 中身は os/net/icmp_api.c。bind の
 //     sin_port が ICMP の識別子。送るのは ICMP の頭と中身（識別子とチェックサムはこちらで入れる）
-//   - sendmsg・recvmsg（2026-11-27）: iov を集める・配る。制御の情報は IP_RECVTTL のときの IP_TTL だけ
+//   - sendmsg・recvmsg（2026-11-27）: iov を集める・配る。制御の情報は IP_RECVTTL の IP_TTL と IPV6_RECVHOPLIMIT の IPV6_HOPLIMIT だけ
 //   - socketpair(AF_UNIX, SOCK_STREAM)（2026-12-13）: 中身は os/libc/pipe.c の 2 つの向きの pipe
 //   - 名前を付ける AF_UNIX の SOCK_STREAM（2026-12-18）: bind・listen・accept・connect も os/libc/pipe.c
-// ないもの: IPv6、AF_UNIX の SOCK_DGRAM・SOCK_SEQPACKET、SOCK_RAW、マルチキャスト。ループバック（127.0.0.1）は 2026-12-11 から（os/net/net.c）
+//   - AF_INET6（2026-12-22）: 中では IPv4・IPv6 のどちらも net_addr（os/net/net_addr.h）で持つ。::ffff:a.b.c.d は IPv4 の
+//     アドレスにして渡し、返すときに戻す。:: で待つと IPv4 からも受ける（IPV6_V6ONLY でなければ。Linux と同じ）。
+//     Linux と違い、LAN の外から IPv6 で新しくつなぎに来たものは届かない（os/net/net.c の net_ip6_filter）
+// ないもの: AF_UNIX の SOCK_DGRAM・SOCK_SEQPACKET、SOCK_RAW、マルチキャスト。ループバック（127.0.0.1）は 2026-12-11 から（os/net/net.c）
 
 #define _DEFAULT_SOURCE
 #include <errno.h>
@@ -49,19 +52,21 @@ enum { S_NEW, S_LISTEN, S_CONNECTING, S_CONNECTED, S_FAILED };
 typedef struct {
     bool used;
     int owner;              // 開いたもの（svc_owner。0 = アプリ、負 = 入れ子のアプリ、1〜 = サービス）
+    int family;             // AF_INET・AF_INET6
+    bool v6only;            // IPV6_V6ONLY
     int type;               // SOCK_STREAM・SOCK_DGRAM
     bool icmp;              // ping のソケット（SOCK_DGRAM の IPPROTO_ICMP）
-    bool recvttl;           // IP_RECVTTL（recvmsg で TTL を知らせる）
-    int ttl;                // IP_TTL（ping のソケットで送るとき。0 = 既定）
+    bool recvttl;           // IP_RECVTTL・IPV6_RECVHOPLIMIT（recvmsg で TTL を知らせる）
+    int ttl;                // IP_TTL・IPV6_UNICAST_HOPS（ping のソケットで送るとき。0 = 既定）
     int h;                  // TCP・UDP の API のハンドル（まだなければ -1）
     int state;              // TCP（S_*）
     bool nonblock;
     int rcvtimeo, sndtimeo; // ミリ秒（負 = いつまでも）
     bool bound;
-    char bind_ip[16];       // "" = どこでも（INADDR_ANY）
+    net_addr bind_ip;       // family 0 = どこでも（INADDR_ANY・in6addr_any）
     int bind_port;
     bool has_peer;          // UDP の connect
-    char peer_ip[16];
+    net_addr peer_ip;
     int peer_port;
     int so_error;           // SO_ERROR で返すもの（つながらなかったとき）
     bool shut_rd;
@@ -155,34 +160,94 @@ static int wait_more(Wait *w)
 
 // ---- アドレス ----
 
-static bool get_in(const struct sockaddr *addr, socklen_t len, char ip[16], int *port)
+// addr（sockaddr_in・sockaddr_in6）を a と port に。0 か errno（どれを返すかは Linux と同じ）
+static int get_addr(const Sock *s, const struct sockaddr *addr, socklen_t len, net_addr *a, int *port)
 {
-    if (!addr || len < sizeof(struct sockaddr_in) || addr->sa_family != AF_INET)
-        return false;
-    const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
-    uint32_t a = ntohl(in->sin_addr.s_addr);
-    snprintf(ip, 16, "%u.%u.%u.%u", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
-    *port = ntohs(in->sin_port);
-    return true;
+    memset(a, 0, sizeof *a);
+    if (!addr || len < sizeof(sa_family_t))
+        return EINVAL;
+    if (addr->sa_family == AF_INET && (s->family == AF_INET || s->type == SOCK_DGRAM)) {    // UDP の AF_INET6 は IPv4 の形も
+        if (len < sizeof(struct sockaddr_in))
+            return EINVAL;
+        const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
+        a->family = 4;
+        memcpy(a->b, &in->sin_addr, 4);
+        *port = ntohs(in->sin_port);
+        return s->v6only || (s->family == AF_INET6 && s->icmp) ? ENETUNREACH : 0;
+    }
+    if (s->family == AF_INET)
+        return addr->sa_family == AF_INET ? EINVAL : EAFNOSUPPORT;
+    if (len < 24)       // sin6_scope_id のない古い形まで受ける（Linux の SIN6_LEN_RFC2133）
+        return EINVAL;
+    if (addr->sa_family != AF_INET6)
+        return EAFNOSUPPORT;
+    struct sockaddr_in6 in6 = {0};
+    memcpy(&in6, addr, len < sizeof in6 ? len : sizeof in6);
+    *port = ntohs(in6.sin6_port);
+    if (IN6_IS_ADDR_V4MAPPED(&in6.sin6_addr)) {
+        a->family = 4;
+        memcpy(a->b, &in6.sin6_addr.s6_addr[12], 4);
+        return s->v6only || s->icmp ? ENETUNREACH : 0;
+    }
+    a->family = 6;
+    memcpy(a->b, &in6.sin6_addr, 16);
+    if (IN6_IS_ADDR_LINKLOCAL(&in6.sin6_addr) || IN6_IS_ADDR_MC_LINKLOCAL(&in6.sin6_addr)) {
+        a->scope = in6.sin6_scope_id;
+        if (!a->scope)
+            return EINVAL;      // どの口かわからない
+    }
+    return 0;
 }
 
-// ip（"1.2.3.4"。"" は 0.0.0.0）と port を addr に（*len は書ける大きさ。切り詰めて、本当の大きさを返す。POSIX と同じ）
-static void put_in(struct sockaddr *addr, socklen_t *len, const char *ip, int port)
+// つなぐ・送る相手。:: は自分（::1。Linux と同じ）
+static int get_peer(const Sock *s, const struct sockaddr *addr, socklen_t len, net_addr *a, int *port)
+{
+    int e = get_addr(s, addr, len, a, port);
+    if (!e && a->family == 6 && IN6_IS_ADDR_UNSPECIFIED(a->b))
+        a->b[15] = 1;
+    return e;
+}
+
+static bool addr_eq(const net_addr *a, const net_addr *b)
+{
+    return a->family == b->family && a->scope == b->scope && !memcmp(a->b, b->b, sizeof a->b);
+}
+
+// a（family 0 は 0.0.0.0・::）と port を addr に、ソケットの形で（*len は書ける大きさ。切り詰めて、本当の大きさを返す。
+// POSIX と同じ）
+static void put_addr(int family, struct sockaddr *addr, socklen_t *len, const net_addr *a, int port)
 {
     if (!addr || !len)
         return;
-    struct sockaddr_in in = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
-    unsigned a = 0, b = 0, c = 0, d = 0;
-    if (ip && *ip)
-        sscanf(ip, "%u.%u.%u.%u", &a, &b, &c, &d);
-    in.sin_addr.s_addr = htonl(a << 24 | b << 16 | c << 8 | d);
-    memcpy(addr, &in, *len < sizeof in ? *len : sizeof in);
-    *len = sizeof in;
+    union {
+        struct sockaddr_in in;
+        struct sockaddr_in6 in6;
+    } u = {0};
+    socklen_t size;
+    if (family == AF_INET6) {
+        u.in6.sin6_family = AF_INET6;
+        u.in6.sin6_port = htons((uint16_t)port);
+        if (a->family == 4) {       // ::ffff:a.b.c.d
+            u.in6.sin6_addr.s6_addr[10] = u.in6.sin6_addr.s6_addr[11] = 0xff;
+            memcpy(&u.in6.sin6_addr.s6_addr[12], a->b, 4);
+        } else {
+            memcpy(&u.in6.sin6_addr, a->b, 16);
+            u.in6.sin6_scope_id = a->scope;
+        }
+        size = sizeof u.in6;
+    } else {
+        u.in.sin_family = AF_INET;
+        u.in.sin_port = htons((uint16_t)port);
+        memcpy(&u.in.sin_addr, a->b, 4);
+        size = sizeof u.in;
+    }
+    memcpy(addr, &u, *len < size ? *len : size);
+    *len = size;
 }
 
 // ---- ソケットを作る・閉じる ----
 
-static int alloc_sock(int type)
+static int alloc_sock(int family, int type)
 {
     int fd = vfs_fd_take_socket();
     if (fd < 0)
@@ -190,7 +255,7 @@ static int alloc_sock(int type)
     lock_table();
     for (int i = 0; i < SOCKET_MAX; i++)
         if (!socks[i].used) {
-            socks[i] = (Sock){.used = true, .owner = svc_owner(), .type = type, .h = -1, .rcvtimeo = -1,
+            socks[i] = (Sock){.used = true, .owner = svc_owner(), .family = family, .type = type, .h = -1, .rcvtimeo = -1,
                               .sndtimeo = -1, .fd = fd};
             sock_at[fd] = (int8_t)(i + 1);
             unlock_table();
@@ -228,14 +293,14 @@ int socket(int domain, int type, int protocol)
             return fail(EPROTONOSUPPORT);
         return pipe_unix_socket((type & SOCK_NONBLOCK) != 0);
     }
-    if (domain != AF_INET)
+    if (domain != AF_INET && domain != AF_INET6)
         return fail(EAFNOSUPPORT);
     if (base != SOCK_STREAM && base != SOCK_DGRAM)
         return fail(base == SOCK_RAW ? EPERM : EPROTONOSUPPORT);
-    bool icmp = base == SOCK_DGRAM && protocol == IPPROTO_ICMP;
+    bool icmp = base == SOCK_DGRAM && protocol == (domain == AF_INET6 ? IPPROTO_ICMPV6 : IPPROTO_ICMP);
     if (protocol && !icmp && protocol != (base == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP))
         return fail(EPROTONOSUPPORT);
-    int fd = alloc_sock(base);
+    int fd = alloc_sock(domain, base);
     if (fd < 0)
         return fail(EMFILE);
     sock_of(fd)->nonblock = type & SOCK_NONBLOCK;
@@ -280,20 +345,27 @@ void socket_close_owner(int owner)
             socket_close(socks[i].fd);
 }
 
+// どこでも（0.0.0.0・::）
+static net_addr any_addr(const Sock *s)
+{
+    return (net_addr){.family = s->family == AF_INET6 ? 6 : 4};
+}
+
 // UDP の口を開く（bind したアドレスか、どこでも・空いている番号）
 static bool udp_open(Sock *s)
 {
     if (s->h >= 0)
         return true;
     if (s->icmp) {      // ping のソケット: bind の番号が ICMP の識別子（なければ空いている番号）
-        s->h = icmp_api_open();
+        s->h = icmp_api_open(s->family == AF_INET6);
         if (s->h >= 0 && icmp_api_bind(s->h, s->bound ? s->bind_port : 0) != 0) {
             icmp_api_close(s->h);
             s->h = -1;
         }
         return s->h >= 0;
     }
-    s->h = udp_api_open_addr(s->bound && s->bind_ip[0] ? s->bind_ip : nullptr, s->bound ? s->bind_port : 0);
+    net_addr any = any_addr(s);
+    s->h = udp_api_open_na(s->bind_ip.family ? &s->bind_ip : &any, s->v6only, s->bound ? s->bind_port : 0);
     return s->h >= 0;
 }
 
@@ -304,14 +376,17 @@ int bind(int fd, const struct sockaddr *addr, socklen_t len)
     Sock *s = get(fd);
     if (!s)
         return -1;
-    char ip[16];
+    net_addr ip;
     int port;
-    if (!get_in(addr, len, ip, &port))
-        return fail(addr && addr->sa_family != AF_INET ? EAFNOSUPPORT : EINVAL);
+    int e = get_addr(s, addr, len, &ip, &port);
+    if (e)
+        return fail(e == ENETUNREACH ? EINVAL : e);
     if (s->bound || s->h >= 0)
         return fail(EINVAL);
     s->bound = true;
-    snprintf(s->bind_ip, sizeof s->bind_ip, "%s", strcmp(ip, "0.0.0.0") ? ip : "");
+    // ::ffff:0.0.0.0 は、どこでも（IPv4 だけ）
+    net_addr any = any_addr(s);
+    s->bind_ip = addr_eq(&ip, &any) ? (net_addr){0} : ip;
     s->bind_port = port;
     if (s->type == SOCK_DGRAM && !udp_open(s)) {
         s->bound = false;
@@ -344,7 +419,8 @@ int listen(int fd, int backlog)
         for (int i = 0; i < SOCKET_MAX && s->h < 0; i++) {
             Sock *o = &socks[i];
             if (o->used && o != s && o->type == SOCK_STREAM && o->state == S_LISTEN && o->reuseport &&
-                o->owner == s->owner && o->bind_port == s->bind_port && !strcmp(o->bind_ip, s->bind_ip))
+                o->owner == s->owner && o->bind_port == s->bind_port && o->family == s->family &&
+                o->v6only == s->v6only && addr_eq(&o->bind_ip, &s->bind_ip))
                 s->h = o->h;
         }
         unlock_table();
@@ -354,7 +430,8 @@ int listen(int fd, int backlog)
             return 0;
         }
     }
-    s->h = tcp_api_listen_addr(s->bind_ip[0] ? s->bind_ip : nullptr, s->bound ? s->bind_port : 0);
+    net_addr any = any_addr(s);
+    s->h = tcp_api_listen_na(s->bind_ip.family ? &s->bind_ip : &any, s->v6only, s->bound ? s->bind_port : 0);
     if (s->h >= 0)
         s->state = S_LISTEN;
     klock_release(&listen_lock);
@@ -377,7 +454,7 @@ int accept4(int fd, struct sockaddr *restrict addr, socklen_t *restrict len, int
     for (;;) {
         int h = tcp_api_accept(s->h, 0);
         if (h >= 0) {
-            int nfd = alloc_sock(SOCK_STREAM);
+            int nfd = alloc_sock(s->family, SOCK_STREAM);
             if (nfd < 0) {
                 tcp_api_close(h);
                 return fail(EMFILE);
@@ -386,10 +463,10 @@ int accept4(int fd, struct sockaddr *restrict addr, socklen_t *restrict len, int
             n->h = h;
             n->state = S_CONNECTED;
             n->nonblock = flags & SOCK_NONBLOCK;
-            char ip[16] = "";
+            net_addr ip = {0};
             int port = 0;
-            tcp_api_peer(h, ip, &port);
-            put_in(addr, len, ip, port);
+            tcp_api_peer_na(h, &ip, &port);
+            put_addr(s->family, addr, len, &ip, port);
             return nfd;
         }
         int e = wait_more(&w);
@@ -431,8 +508,13 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
             s->has_peer = false;
             return 0;
         }
-        if (!get_in(addr, len, s->peer_ip, &s->peer_port))
-            return fail(EAFNOSUPPORT);
+        net_addr ip;
+        int port;
+        int e = get_peer(s, addr, len, &ip, &port);
+        if (e)
+            return fail(e);
+        s->peer_ip = ip;
+        s->peer_port = port;
         s->has_peer = true;
         return udp_open(s) ? 0 : fail(EADDRINUSE);
     }
@@ -451,11 +533,12 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
     default:
         break;
     }
-    char ip[16];
+    net_addr ip;
     int port;
-    if (!get_in(addr, len, ip, &port))
-        return fail(addr && addr->sa_family != AF_INET ? EAFNOSUPPORT : EINVAL);
-    s->h = tcp_api_connect_start(ip, port);
+    int bad = get_peer(s, addr, len, &ip, &port);
+    if (bad)
+        return fail(bad);
+    s->h = tcp_api_connect_start_na(&ip, port);
     if (s->h < 0)
         return fail(ENETUNREACH);
     s->state = S_CONNECTING;
@@ -563,13 +646,14 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sock
         return -1;
     if (s->type == SOCK_STREAM)
         return tcp_send(s, buf, len, flags);    // つながった TCP では、宛先は使わない
-    char ip[16];
+    net_addr ip;
     int port;
     if (to) {
-        if (!get_in(to, tolen, ip, &port))
-            return fail(EAFNOSUPPORT);
+        int e = get_peer(s, to, tolen, &ip, &port);
+        if (e)
+            return fail(e);
     } else if (s->has_peer) {
-        memcpy(ip, s->peer_ip, sizeof ip);
+        ip = s->peer_ip;
         port = s->peer_port;
     } else {
         return fail(EDESTADDRREQ);
@@ -579,10 +663,10 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags, const struct sock
     if (!udp_open(s))
         return fail(s->icmp ? ENETUNREACH : ENOBUFS);  // ping のソケットはネットワークがないとき（QEMU）
     if (s->icmp) {
-        int n = icmp_api_sendto(s->h, ip, buf, (int)len, s->ttl);
+        int n = icmp_api_sendto(s->h, &ip, buf, (int)len, s->ttl);
         return n == -2 ? fail(EINVAL) : n < 0 ? fail(ENETUNREACH) : n;
     }
-    int n = udp_api_sendto(s->h, ip, port, buf, (int)len);
+    int n = udp_api_sendto_na(s->h, &ip, port, buf, (int)len);
     return n < 0 ? fail(ENETUNREACH) : n;
 }
 
@@ -608,10 +692,10 @@ ssize_t recvfrom(int fd, void *restrict buf, size_t len, int flags, struct socka
     if (s->type == SOCK_STREAM) {
         ssize_t n = tcp_recv(s, buf, len, flags);
         if (n >= 0 && from) {
-            char ip[16] = "";
+            net_addr ip = {0};
             int port = 0;
-            tcp_api_peer(s->h, ip, &port);
-            put_in(from, fromlen, ip, port);
+            tcp_api_peer_na(s->h, &ip, &port);
+            put_addr(s->family, from, fromlen, &ip, port);
         }
         return n;
     }
@@ -630,13 +714,14 @@ static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sock
         return fail(EOPNOTSUPP);
     Wait w = wait_begin(wait_ms(s, flags, false));
     for (;;) {
-        char ip[16];
+        net_addr ip;
         int port = 0;
         int ilen = len > 0x7fffffff ? 0x7fffffff : (int)len;
         *ttl = 64;
-        int n = s->icmp ? icmp_api_recv(s->h, buf, ilen, ip, ttl) : udp_api_recvfrom(s->h, buf, ilen, ip, &port, 0);
+        int n = s->icmp ? icmp_api_recv(s->h, buf, ilen, &ip, ttl)
+                        : udp_api_recvfrom_na(s->h, buf, ilen, &ip, &port, 0);
         if (n >= 0) {
-            put_in(from, fromlen, ip, port);
+            put_addr(s->family, from, fromlen, &ip, port);
             return n;
         }
         if (n == -2)
@@ -729,8 +814,8 @@ ssize_t recvmsg(int fd, struct msghdr *msg, int flags)
         if (msg->msg_control && msg->msg_controllen >= CMSG_SPACE(sizeof(int))) {
             struct cmsghdr *c = msg->msg_control;
             c->cmsg_len = CMSG_LEN(sizeof(int));
-            c->cmsg_level = SOL_IP;
-            c->cmsg_type = IP_TTL;
+            c->cmsg_level = s->family == AF_INET6 ? IPPROTO_IPV6 : SOL_IP;
+            c->cmsg_type = s->family == AF_INET6 ? IPV6_HOPLIMIT : IP_TTL;
             memcpy(CMSG_DATA(c), &ttl, sizeof(int));
             used = CMSG_SPACE(sizeof(int));
         } else {
@@ -796,20 +881,20 @@ int getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
     Sock *s = get(fd);
     if (!s)
         return -1;
-    char ip[16] = "";
+    net_addr ip = {0};
     int port = 0;
     bool ok = s->h >= 0 && !s->icmp &&
-              (s->type == SOCK_STREAM ? tcp_api_local(s->h, ip, &port) : udp_api_local(s->h, ip, &port)) == 0;
+              (s->type == SOCK_STREAM ? tcp_api_local(s->h, &ip, &port) : udp_api_local(s->h, &ip, &port)) == 0;
     if (s->icmp && s->h >= 0) {     // ping のソケット: ポートの代わりに ICMP の識別子（Linux と同じ）
         ok = true;
-        snprintf(ip, sizeof ip, "%s", s->bound ? s->bind_ip : "");
+        ip = s->bind_ip;
         port = icmp_api_id(s->h);
     }
     if (!ok && s->bound) {
-        snprintf(ip, sizeof ip, "%s", s->bind_ip);
+        ip = s->bind_ip;
         port = s->bind_port;
     }
-    put_in(addr, len, ip, port);
+    put_addr(s->family, addr, len, &ip, port);
     return 0;
 }
 
@@ -820,19 +905,19 @@ int getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict len)
     Sock *s = get(fd);
     if (!s)
         return -1;
-    char ip[16] = "";
+    net_addr ip = {0};
     int port = 0;
     if (s->type == SOCK_DGRAM) {
         if (!s->has_peer)
             return fail(ENOTCONN);
-        snprintf(ip, sizeof ip, "%s", s->peer_ip);
+        ip = s->peer_ip;
         port = s->peer_port;
     } else {
         update_connecting(s);
-        if (s->state != S_CONNECTED || tcp_api_peer(s->h, ip, &port) != 0)
+        if (s->state != S_CONNECTED || tcp_api_peer_na(s->h, &ip, &port) != 0)
             return fail(ENOTCONN);
     }
-    put_in(addr, len, ip, port);
+    put_addr(s->family, addr, len, &ip, port);
     return 0;
 }
 
@@ -891,6 +976,26 @@ int setsockopt(int fd, int level, int name, const void *val, socklen_t len)
             return fail(ENOPROTOOPT);
         }
     }
+    if (level == IPPROTO_IPV6 && s->family == AF_INET6) {
+        int v = int_opt(val, len);
+        if (len < sizeof(int))
+            return fail(EINVAL);
+        switch (name) {
+        case IPV6_V6ONLY:
+            if (s->bound || s->h >= 0)
+                return fail(EINVAL);
+            s->v6only = v != 0;
+            return 0;
+        case IPV6_UNICAST_HOPS:
+            if (v < -1 || v > 255)
+                return fail(EINVAL);
+            s->ttl = v < 0 ? 0 : v;
+            return 0;
+        case IPV6_RECVHOPLIMIT: s->recvttl = v != 0; return 0;
+        case IPV6_TCLASS: case IPV6_RECVERR: case IPV6_MTU_DISCOVER: return 0;      // 受け取るだけ
+        default: return fail(ENOPROTOOPT);      // マルチキャストなど
+        }
+    }
     if (level == IPPROTO_IP && name == IP_TTL) {
         int v = int_opt(val, len);
         if (v < -1 || v == 0 || v > 255)
@@ -947,6 +1052,12 @@ int getsockopt(int fd, int level, int name, void *restrict val, socklen_t *restr
     } else if (level == IPPROTO_IP && name == IP_TTL) {
         v = s->ttl ? s->ttl : 64;
     } else if (level == IPPROTO_IP && name == IP_RECVTTL) {
+        v = s->recvttl;
+    } else if (level == IPPROTO_IPV6 && s->family == AF_INET6 && name == IPV6_V6ONLY) {
+        v = s->v6only;
+    } else if (level == IPPROTO_IPV6 && s->family == AF_INET6 && name == IPV6_UNICAST_HOPS) {
+        v = s->ttl ? s->ttl : 64;
+    } else if (level == IPPROTO_IPV6 && s->family == AF_INET6 && name == IPV6_RECVHOPLIMIT) {
         v = s->recvttl;
     } else {
         return fail(ENOPROTOOPT);

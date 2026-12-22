@@ -1,6 +1,6 @@
 /* Monocs（Raspberry Pi Zero 2 W の自作 OS）用の libevent 2.1.12 の設定（2026-12-04）。
  * Pi 5（Linux）で cmake が作ったものから、Monocs にないもの（epoll・eventfd・timerfd・sendfile・splice・
- * AF_UNIX・getifaddrs・gethostbyname_r・getprotobynumber・IPv6 のアドレスの中の配列）を外した。
+ * AF_UNIX・getifaddrs・gethostbyname_r・getprotobynumber）を外した。
  * 待つ仕組みは poll と select（どちらも Monocs にある）。
  */
 /* event-config.h
@@ -307,10 +307,10 @@
 #define EVENT__HAVE_STRUCT_IN6_ADDR 1
 
 /* Define to 1 if `s6_addr16' is member of `struct in6_addr'. */
-/* #define EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR16 1 （Monocs にない） */
+#define EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR16 1
 
 /* Define to 1 if `s6_addr32' is member of `struct in6_addr'. */
-/* #define EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR32 1 （Monocs にない） */
+#define EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR32 1
 
 /* Define to 1 if the system has the type `struct sockaddr_in6'. */
 #define EVENT__HAVE_STRUCT_SOCKADDR_IN6 1

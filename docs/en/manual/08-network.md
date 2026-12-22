@@ -10,7 +10,7 @@
 | Built-in Wi-Fi (wlan0) | From DHCP | Your home LAN and the Internet | Using it without a cable, going online |
 | Loopback (lo) | 127.0.0.1/8 | Monocs itself | Programs talking to each other on the same machine |
 
-- IPv4 only (there is no IPv6).
+- IPv4 and IPv6 both work. IPv6 is for connecting outward (see "IPv6" below).
 - Traffic to 127.0.0.1 (`localhost`), to any other 127.x.x.x address and to Monocs's own addresses is looped back inside Monocs (as on Linux). Applications can connect to their own services (`curl http://127.0.0.1/` reaches httpd, for example) or connect threads of the same application. Looped-back connections come from programs inside Monocs, so, as with USB, no password is asked.
 - When both are connected, the outside world (the Internet) is reached through Wi-Fi.
 - The TCP/IP stack is lwIP. Use `usb` (the USB side and the list of TCP connections) and `wifi status` to see its state.
@@ -25,6 +25,23 @@ ping -c 3 example.com
 
   (The Wi-Fi addresses above are examples.) `ip` only shows things; addresses and routes cannot be changed (add and del give "Operation not supported"). Names are not
   reverse-resolved, so `ping` reply lines always show addresses.
+
+**IPv6** (2026-12-22): if your Internet connection and router support IPv6, Monocs gets an address automatically when Wi-Fi connects (it is
+built from the router's advertisements; there is nothing to configure). `curl`, `ping`, `nc`, `host` and the sockets of your own programs can use it, and
+when the Internet is reachable over IPv6, IPv6 is tried first.
+
+```
+ip -6 addr                  # the addresses (those starting with fe80:: work only inside that LAN)
+ping -6 -c 3 example.com
+curl -6 https://example.com/
+```
+
+- **The ssh, telnet and HTTP services listen on IPv4 only.** Connect to them by IPv4 address or `monocs.local`, as before.
+- Depending on the router's settings, an IPv6 address can be reached directly from the Internet. Monocs therefore drops, at the entrance, new
+  TCP connections and UDP from hosts it has not sent to, when they arrive over Wi-Fi from outside the LAN (pings are answered). `usb`
+  shows how many were dropped.
+- The second half of the Wi-Fi address is random and changes at every boot, so that the MAC address is not shown to the hosts you talk to.
+- The DNS server is the one given by DHCP (IPv4), so names cannot be looked up on a network without IPv4. There is no DHCPv6.
 
 ## 8.2 Names (DNS) and time (NTP)
 
@@ -61,7 +78,7 @@ curl -T hello.c ftp://…                    # FTP and others too
 ```
 
 Supported: http, https, ftp, ftps, file, dict, gopher, gophers, imap, pop3, smtp (and their s variants), mqtt, rtsp, telnet, tftp, ws, wss.
-Not supported: IPv6, HTTP/3, brotli and zstd compression (gzip and deflate are decompressed with zlib), IDN (non-ASCII domain names), ssh (scp and sftp).
+Not supported: HTTP/3, brotli and zstd compression (gzip and deflate are decompressed with zlib), IDN (non-ASCII domain names), ssh (scp and sftp).
 The very first run compiles libcurl, mbedTLS, nghttp2 and so on (about 370 files) and takes about a minute; after that, curl runs from the cache.
 
 C programs can use libcurl (`-lcurl`, `#include <curl/curl.h>`; as on Linux).
@@ -85,9 +102,10 @@ For compression and decompression there is zlib 1.4 (`-lz`, `#include <zlib.h>`;
 
 **Linux-compatible sockets** are available: `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, `sendto`, `recvfrom`,
 `sendmsg`, `recvmsg`, `select`, `poll`, `getaddrinfo`, `setsockopt` (`SO_RCVTIMEO` and others) and `fcntl(O_NONBLOCK)`. TCP and UDP
-(AF_INET), and ping sockets (`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`; as on Linux, send ICMP echo requests and receive the
+(AF_INET and AF_INET6), and ping sockets (`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`, or `AF_INET6` with `IPPROTO_ICMPV6`; as on Linux, send ICMP echo requests and receive the
 replies; `IP_RECVTTL` gives the TTL too). Named AF_UNIX stream sockets (`bind`, `listen`, `accept`, `connect` on a path) and `socketpair` also work.
 `bind(INADDR_ANY)` accepts connections from USB, Wi-Fi and loopback (127.0.0.1) alike.
+Listening on `::` with `AF_INET6` also accepts IPv4 (IPv6 only with `IPV6_V6ONLY`, as on Linux), but nothing from outside the LAN gets through (8.2).
 
 **epoll and timerfd** (`<sys/epoll.h>`, `<sys/timerfd.h>`; 2026-12-04) work with the same layout and values as on Linux. epoll can watch sockets, pipes,
 timerfds, other epolls and the terminal (ordinary files give EPERM, as on Linux), and `EPOLLET`, `EPOLLONESHOT` and `EPOLLRDHUP` are supported.

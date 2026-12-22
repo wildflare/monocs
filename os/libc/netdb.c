@@ -1,7 +1,7 @@
 // 名前とアドレス: getaddrinfo freeaddrinfo gai_strerror getnameinfo gethostbyname getservbyname getservbyport
-// hstrerror、inet_pton inet_ntop inet_aton inet_addr inet_ntoa、gethostname（2026-11-14）。IPv4 だけ。
-// 名前は DNS で引く（os/net/dns_api.c。サーバーは内蔵 Wi-Fi の DHCP から。10 秒で諦める）。"localhost" は 127.0.0.1
-// （ただしループバックはないので、つながらない）。逆引きはしない（getnameinfo は数字の形を返す。NI_NAMEREQD なら
+// hstrerror、inet_pton inet_ntop inet_aton inet_addr inet_ntoa、gethostname（2026-11-14。IPv6 は 2026-12-22）。
+// 名前は DNS で引く（os/net/dns_api.c。サーバーは内蔵 Wi-Fi の DHCP から。10 秒で諦める）。"localhost" は
+// ::1 と 127.0.0.1。名前は A と AAAA を同時に引き、インターネットに出られる IPv6 のアドレスがあれば IPv6 を先に返す。逆引きはしない（getnameinfo は数字の形を返す。NI_NAMEREQD なら
 // EAI_NONAME）。サービスの名前は、よく使うものだけの表（/etc/services は読まない）。
 // 動きは glibc に合わせた: getaddrinfo の hints の ai_socktype が 0 なら、TCP・UDP・RAW の 3 つを返す。エラーの番号と
 // 文字列も glibc と同じ
@@ -14,10 +14,15 @@
 #include <string.h>
 #include "../api/include/netdb.h"
 #include "../api/include/arpa/inet.h"
+#include "../api/include/net/if.h"
 #include "../net/net.h"
+#include "inet6.h"
 
 // 名前から IP アドレス（os/net/dns_api.c）。dns_api.h は lwIP のヘッダー（htons などを決める）を読むので、宣言だけ
-int dns_api_resolve(const char *name, char *ip, int size, int timeout_ms);
+int dns_api_resolve_na(const char *name, bool want4, bool want6, net_addr out[2], int timeout_ms);
+
+const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
+const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
 
 int h_errno;
 
@@ -54,6 +59,13 @@ static bool parse_dotted(const char *s, uint32_t *out)
 
 int inet_pton(int af, const char *restrict src, void *restrict dst)
 {
+    if (af == AF_INET6) {
+        uint8_t v6[16];
+        if (!inet6_parse(src, v6))
+            return 0;
+        memcpy(dst, v6, 16);
+        return 1;
+    }
     if (af != AF_INET) {
         errno = EAFNOSUPPORT;
         return -1;
@@ -68,20 +80,22 @@ int inet_pton(int af, const char *restrict src, void *restrict dst)
 
 const char *inet_ntop(int af, const void *restrict src, char *restrict dst, socklen_t size)
 {
-    if (af != AF_INET) {
+    if (af != AF_INET && af != AF_INET6) {
         errno = EAFNOSUPPORT;
         return nullptr;
     }
-    struct in_addr in;
-    memcpy(&in, src, sizeof in);
-    uint32_t a = ntohl(in.s_addr);
-    char buf[INET_ADDRSTRLEN];
-    int n = snprintf(buf, sizeof buf, "%u.%u.%u.%u", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
-    if ((socklen_t)n >= size) {
+    char buf[INET6_ADDRSTRLEN];
+    const uint8_t *b = src;
+    if (af == AF_INET6)
+        inet6_format(b, buf);
+    else
+        snprintf(buf, sizeof buf, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    size_t n = strlen(buf);
+    if (n >= size) {
         errno = ENOSPC;
         return nullptr;
     }
-    memcpy(dst, buf, (size_t)n + 1);
+    memcpy(dst, buf, n + 1);
     return dst;
 }
 
@@ -193,27 +207,76 @@ struct servent *getservbyport(int port, const char *proto)
 
 // ---- 名前 ----
 
-// name を IPv4 のアドレス（ホストの順）に。0 か EAI_*
-static int lookup(const char *name, bool numeric_only, uint32_t *out)
+// "fe80::1%wlan0"・"fe80::1%3"（glibc と同じく、口の名前か番号）
+static bool parse_v6_scope(const char *name, net_addr *a)
+{
+    char buf[INET6_ADDRSTRLEN];
+    const char *pct = strchr(name, '%');
+    size_t n = pct ? (size_t)(pct - name) : strlen(name);
+    if (n >= sizeof buf)
+        return false;
+    memcpy(buf, name, n);
+    buf[n] = '\0';
+    *a = (net_addr){.family = 6};
+    if (!inet6_parse(buf, a->b))
+        return false;
+    if (pct) {
+        bool link = IN6_IS_ADDR_LINKLOCAL(a->b) || IN6_IS_ADDR_MC_LINKLOCAL(a->b);
+        a->scope = link ? if_nametoindex(pct + 1) : 0;
+        if (!a->scope) {
+            char *end;
+            unsigned long v = strtoul(pct + 1, &end, 10);
+            if (!isdigit((unsigned char)pct[1]) || *end || v > 0xffffffffUL)
+                return false;
+            a->scope = (uint32_t)v;
+        }
+    }
+    return true;
+}
+
+static net_addr v4_addr(uint32_t host_order)
+{
+    net_addr a = {.family = 4};
+    uint32_t n = htonl(host_order);
+    memcpy(a.b, &n, 4);
+    return a;
+}
+
+static const net_addr loopback6 = {.family = 6, .b = {[15] = 1}};
+
+// name を want4・want6 のアドレスに（out に 2 つまで、使うとよい順）。引けた数か EAI_*
+static int lookup(const char *name, bool numeric_only, bool want4, bool want6, net_addr out[2])
 {
     struct in_addr in;
     if (inet_aton(name, &in)) {
-        *out = ntohl(in.s_addr);
-        return 0;
+        out[0] = v4_addr(ntohl(in.s_addr));
+        return want4 ? 1 : EAI_ADDRFAMILY;
     }
-    if (numeric_only)
+    if (parse_v6_scope(name, &out[0])) {
+        if (!want6 && IN6_IS_ADDR_V4MAPPED(out[0].b)) {
+            memcpy(&in, out[0].b + 12, 4);
+            out[0] = v4_addr(ntohl(in.s_addr));
+            return 1;
+        }
+        return want6 ? 1 : EAI_ADDRFAMILY;
+    }
+    if (numeric_only || !*name)
         return EAI_NONAME;
+    int n = 0;
     if (!strcmp(name, "localhost")) {
-        *out = INADDR_LOOPBACK;
-        return 0;
+        if (want6)
+            out[n++] = loopback6;
+        if (want4)
+            out[n++] = v4_addr(INADDR_LOOPBACK);
+        return n;
     }
-    char ip[16];
-    if (dns_api_resolve(name, ip, sizeof ip, RESOLVE_MS) != 0)
-        return EAI_NONAME;
-    if (!inet_aton(ip, &in))
-        return EAI_FAIL;
-    *out = ntohl(in.s_addr);
-    return 0;
+    n = dns_api_resolve_na(name, want4, want6, out, RESOLVE_MS);
+    if (n == 2 && !net_has_global6()) {     // IPv6 では外に出られないので IPv4 を先に
+        net_addr t = out[0];
+        out[0] = out[1];
+        out[1] = t;
+    }
+    return n ? n : EAI_NONAME;
 }
 
 int getaddrinfo(const char *restrict node, const char *restrict service, const struct addrinfo *restrict hints,
@@ -226,8 +289,8 @@ int getaddrinfo(const char *restrict node, const char *restrict service, const s
     *res = nullptr;
     if (!node && !service)
         return EAI_NONAME;
-    if (family != AF_UNSPEC && family != AF_INET)
-        return family == AF_INET6 ? EAI_ADDRFAMILY : EAI_FAMILY;
+    if (family != AF_UNSPEC && family != AF_INET && family != AF_INET6)
+        return EAI_FAMILY;
     if (socktype != 0 && socktype != SOCK_STREAM && socktype != SOCK_DGRAM && socktype != SOCK_RAW)
         return EAI_SOCKTYPE;
     if (flags & ~(AI_PASSIVE | AI_CANONNAME | AI_NUMERICHOST | AI_V4MAPPED | AI_ALL | AI_ADDRCONFIG | AI_NUMERICSERV))
@@ -252,41 +315,75 @@ int getaddrinfo(const char *restrict node, const char *restrict service, const s
             named_service = true;
         }
     }
-    uint32_t addr;
+    bool want4 = family != AF_INET6, want6 = family != AF_INET, mapped = false;
+    net_addr addrs[2];
+    int naddr = 0;
     if (!node) {
-        addr = (flags & AI_PASSIVE) ? INADDR_ANY : INADDR_LOOPBACK;
+        // AI_PASSIVE は 0.0.0.0 が先、そうでなければ ::1 が先（glibc と同じ）
+        if (want4 && (flags & AI_PASSIVE))
+            addrs[naddr++] = v4_addr(INADDR_ANY);
+        if (want6)
+            addrs[naddr++] = (flags & AI_PASSIVE) ? (net_addr){.family = 6} : loopback6;
+        if (want4 && !(flags & AI_PASSIVE))
+            addrs[naddr++] = v4_addr(INADDR_LOOPBACK);
     } else {
-        int e = lookup(node, flags & AI_NUMERICHOST, &addr);
-        if (e)
-            return e;
+        bool numeric = flags & AI_NUMERICHOST;
+        // AI_V4MAPPED: IPv6 のアドレスがなければ（AI_ALL なら、あっても）IPv4 のアドレスを ::ffff:a.b.c.d の形で
+        mapped = family == AF_INET6 && (flags & AI_V4MAPPED);
+        // AI_ADDRCONFIG（hints がないときも。glibc と同じ）: 外に出られる IPv6 のアドレスがなければ AAAA を引かない
+        struct in6_addr lit;
+        if (want4 && want6 && (!hints || (flags & AI_ADDRCONFIG)) && !strchr(node, ':') && strcmp(node, "localhost"))
+            want6 = net_has_global6();
+        naddr = lookup(node, numeric, want4 || (mapped && ((flags & AI_ALL) || inet_aton(node, nullptr))), want6, addrs);
+        if (naddr < 0 && mapped && inet_pton(AF_INET6, node, &lit) != 1)
+            naddr = lookup(node, numeric, true, false, addrs);
+        if (naddr < 0)
+            return naddr;
     }
 
     // ai_socktype が 0 なら、TCP・UDP・RAW の 3 つ（glibc と同じ。サービスを名前で指定したときは RAW を除く）
     static const int types[][2] = {{SOCK_STREAM, IPPROTO_TCP}, {SOCK_DGRAM, IPPROTO_UDP}, {SOCK_RAW, 0}};
     struct addrinfo **tail = res;
-    for (int i = 0; i < 3; i++) {
+    for (int k = 0; k < naddr * 3; k++) {
+        int i = k % 3;
+        const net_addr *a = &addrs[k / 3];
+        bool v6 = a->family == 6 || mapped;
         if (socktype ? types[i][0] != socktype : (types[i][0] == SOCK_RAW && named_service))
             continue;
         if (protocol && types[i][1] && protocol != types[i][1])
             continue;
         size_t canon = (flags & AI_CANONNAME) && !*res ? strlen(node) + 1 : 0;
-        struct addrinfo *ai = calloc(1, sizeof *ai + sizeof(struct sockaddr_in) + canon);
+        struct addrinfo *ai = calloc(1, sizeof *ai + sizeof(struct sockaddr_in6) + canon);
         if (!ai) {
             freeaddrinfo(*res);
             *res = nullptr;
             return EAI_MEMORY;
         }
-        struct sockaddr_in *in = (struct sockaddr_in *)(ai + 1);
-        in->sin_family = AF_INET;
-        in->sin_port = htons((uint16_t)port);
-        in->sin_addr.s_addr = htonl(addr);
-        ai->ai_family = AF_INET;
+        ai->ai_addr = (struct sockaddr *)(ai + 1);
+        if (v6) {
+            struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)(ai + 1);
+            in6->sin6_family = AF_INET6;
+            in6->sin6_port = htons((uint16_t)port);
+            in6->sin6_scope_id = a->scope;
+            if (a->family == 6) {
+                memcpy(&in6->sin6_addr, a->b, 16);
+            } else {
+                in6->sin6_addr.s6_addr[10] = in6->sin6_addr.s6_addr[11] = 0xff;
+                memcpy(&in6->sin6_addr.s6_addr[12], a->b, 4);
+            }
+            ai->ai_addrlen = sizeof *in6;
+        } else {
+            struct sockaddr_in *in = (struct sockaddr_in *)(ai + 1);
+            in->sin_family = AF_INET;
+            in->sin_port = htons((uint16_t)port);
+            memcpy(&in->sin_addr, a->b, 4);
+            ai->ai_addrlen = sizeof *in;
+        }
+        ai->ai_family = v6 ? AF_INET6 : AF_INET;
         ai->ai_socktype = types[i][0];
         ai->ai_protocol = socktype == SOCK_RAW && protocol ? protocol : types[i][1];
-        ai->ai_addrlen = sizeof *in;
-        ai->ai_addr = (struct sockaddr *)in;
         if (canon) {
-            ai->ai_canonname = (char *)(in + 1);
+            ai->ai_canonname = (char *)(ai + 1) + sizeof(struct sockaddr_in6);
             memcpy(ai->ai_canonname, node, canon);
         }
         *tail = ai;
@@ -319,7 +416,7 @@ const char *gai_strerror(int code)
     case EAI_ADDRFAMILY: return "Address family for hostname not supported";
     case EAI_MEMORY: return "Memory allocation failure";
     case EAI_SYSTEM: return "System error";
-    case EAI_OVERFLOW: return "Argument buffer overflow";
+    case EAI_OVERFLOW: return "Result too large for supplied buffer";
     default: return "Unknown error";
     }
 }
@@ -327,14 +424,27 @@ const char *gai_strerror(int code)
 int getnameinfo(const struct sockaddr *restrict addr, socklen_t addrlen, char *restrict host, socklen_t hostlen,
                 char *restrict serv, socklen_t servlen, int flags)
 {
-    if (!addr || addr->sa_family != AF_INET || addrlen < sizeof(struct sockaddr_in))
+    if (!addr || addrlen < sizeof(sa_family_t) || (addr->sa_family != AF_INET && addr->sa_family != AF_INET6) ||
+        addrlen < (addr->sa_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6)))
         return EAI_FAMILY;
-    const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
+    const struct sockaddr_in *in = (const struct sockaddr_in *)addr;    // ポートの場所は sockaddr_in6 も同じ
+    const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)addr;
     if (host && hostlen) {
         if (flags & NI_NAMEREQD)
             return EAI_NONAME;  // 逆引きはしない
-        if (!inet_ntop(AF_INET, &in->sin_addr, host, hostlen))
+        const void *a = addr->sa_family == AF_INET6 ? (const void *)&in6->sin6_addr : (const void *)&in->sin_addr;
+        if (!inet_ntop(addr->sa_family, a, host, hostlen))
             return EAI_OVERFLOW;
+        if (addr->sa_family == AF_INET6 && in6->sin6_scope_id) {    // fe80::1%wlan0
+            char name[IF_NAMESIZE];
+            bool link = IN6_IS_ADDR_LINKLOCAL(&in6->sin6_addr) || IN6_IS_ADDR_MC_LINKLOCAL(&in6->sin6_addr);
+            size_t n = strlen(host);
+            int m = link && if_indextoname(in6->sin6_scope_id, name)
+                        ? snprintf(host + n, hostlen - n, "%%%s", name)
+                        : snprintf(host + n, hostlen - n, "%%%u", (unsigned)in6->sin6_scope_id);
+            if ((size_t)m >= hostlen - n)
+                return EAI_OVERFLOW;
+        }
     }
     if (serv && servlen) {
         int port = ntohs(in->sin_port);
@@ -346,24 +456,32 @@ int getnameinfo(const struct sockaddr *restrict addr, socklen_t addrlen, char *r
     return 0;
 }
 
-struct hostent *gethostbyname(const char *name)
+struct hostent *gethostbyname2(const char *name, int af)
 {
     static struct hostent he;
-    static struct in_addr addr;
+    static net_addr addr[2];
     static char *addrs[2], *aliases[1];
     static char hname[256];
-    uint32_t a;
-    if (!name || lookup(name, false, &a) != 0) {
+    if (af != AF_INET && af != AF_INET6) {
+        errno = EAFNOSUPPORT;
+        h_errno = NO_RECOVERY;
+        return nullptr;
+    }
+    if (!name || lookup(name, false, af == AF_INET, af == AF_INET6, addr) < 1) {
         h_errno = HOST_NOT_FOUND;
         return nullptr;
     }
-    addr.s_addr = htonl(a);
-    addrs[0] = (char *)&addr;
+    addrs[0] = (char *)addr[0].b;
     addrs[1] = nullptr;
     aliases[0] = nullptr;
     snprintf(hname, sizeof hname, "%s", name);
-    he = (struct hostent){hname, aliases, AF_INET, 4, addrs};
+    he = (struct hostent){hname, aliases, af, af == AF_INET ? 4 : 16, addrs};
     return &he;
+}
+
+struct hostent *gethostbyname(const char *name)
+{
+    return gethostbyname2(name, AF_INET);
 }
 
 const char *hstrerror(int err)
