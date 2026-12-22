@@ -42,12 +42,15 @@ curl -6 https://example.com/
   TCP connections and UDP from hosts it has not sent to, when they arrive over Wi-Fi from outside the LAN (pings are answered). `usb`
   shows how many were dropped.
 - The second half of the Wi-Fi address is random and changes at every boot, so that the MAC address is not shown to the hosts you talk to.
-- The DNS server is the one given by DHCP (IPv4), so names cannot be looked up on a network without IPv4. There is no DHCPv6.
+- DNS servers are taken from DHCP (IPv4), router advertisements (RDNSS) and DHCPv6. `wifi status` lists them in the order they are
+  asked (IPv4 first). On a network without IPv4, name lookup, `curl` and time setting still work.
+- `wifi ipv4 off` turns off IPv4 on Wi-Fi so that you can try an IPv6-only state (`wifi ipv4 on` or a reboot brings it back; ssh sessions
+  over IPv4 are cut). DHCPv6 that hands out addresses (stateful) is not supported.
 
 ## 8.2 Names (DNS) and time (NTP)
 
 - The DNS server comes from Wi-Fi's DHCP. Look up names with `host example.com` (the output matches Linux's host).
-- The `sntp` service sets the clock. It asks the Pi 5 (chrony at 192.168.7.1) and `pool.ntp.org` at the same time and uses the first answer
+- The `sntp` service sets the clock. It asks the Pi 5 (chrony at 192.168.7.1) and `2.pool.ntp.org` at the same time and uses the first answer
   (within about 17 s of boot). Until then, the last remembered time (`/etc/fake-hwclock.data`) is used provisionally (`date` marks it as an estimate).
 - The time zone is `-z +0900` (on the sntp line in `/etc/services.txt`). You can also change it with `date -z +0900`.
 - HTTPS does not connect until the clock is set (certificate validity cannot be checked otherwise).

@@ -175,7 +175,7 @@ static int ncand, icand;
 static const struct wifi_bss *alist;
 static int alist_n;
 static int last_result, attempts;   // 最後の接続の結果（WIFI_ERR_*。調べる用）と、試した回数
-static bool addr_logged;            // DHCP のアドレスを記録した
+static bool addr_logged, addr6_logged;  // DHCP・IPv6 のアドレスを記録した
 static int fail_logged_r;           // 最後に記録した接続の失敗
 static char fail_logged_ssid[33];
 
@@ -279,7 +279,7 @@ int wifi_auto_poll(void)
             did = 0;
         else if (r == 0 && wifi_net_up()) {
             klog_printf("wifi: connected to %s", ssid);    // 記録（dmesg。os/kernel/klog.c）
-            addr_logged = false;
+            addr_logged = addr6_logged = false;
             fail_logged_r = 0;
             fail_logged_ssid[0] = 0;
             forget();
@@ -302,6 +302,13 @@ int wifi_auto_poll(void)
             if (!addr_logged && net_wifi_address(ip, nullptr, nullptr, sizeof ip)) {
                 klog_printf("wifi: address %s (DHCP)", ip);
                 addr_logged = true;
+            }
+            net_addr a6;
+            if (!addr6_logged && net_wifi_address6(&a6)) {
+                char t[46];
+                net_addr_text(&a6, t, sizeof t);
+                klog_printf("wifi: IPv6 address %s", t);
+                addr6_logged = true;
             }
         } else {
             klog_printf("wifi: link lost; reconnecting");

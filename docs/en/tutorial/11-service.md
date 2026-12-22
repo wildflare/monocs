@@ -99,7 +99,7 @@ nano /etc/services.txt
 /usr/sbin/telnetd.c
 /usr/sbin/sshd
 /usr/sbin/wifid.c
-/usr/sbin/sntp.c 192.168.7.1 pool.ntp.org -i 3600 -z +0900
+/usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900
 /root/apps/weather
 ```
 

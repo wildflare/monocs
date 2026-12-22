@@ -6,5 +6,5 @@
 # 内蔵 Wi-Fi に自動でつなぐ（/etc/wpa_supplicant.conf にネットワークがあれば。なければ何もしない）
 /usr/sbin/wifid.c
 # 日時を合わせる。sntp.c [SERVER...] [-i 秒] [-z +0900]。まず Pi 5（chrony。tools/pi5/setup-chrony.sh）、
-# 答えがなければ Wi-Fi の先の NTP サーバー
-/usr/sbin/sntp.c 192.168.7.1 pool.ntp.org -i 3600 -z +0900
+# 答えがなければ Wi-Fi の先の NTP サーバー（2.pool.ntp.org は IPv6 のサーバーもある。pool.ntp.org は IPv4 だけ）
+/usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900

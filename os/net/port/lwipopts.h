@@ -15,7 +15,7 @@
 #define MEMP_NUM_TCP_PCB        16
 #define MEMP_NUM_TCP_PCB_LISTEN 8
 #define MEMP_NUM_TCP_SEG        512     // 1 つの接続で TCP_SND_QUEUELEN（352）まで
-#define MEMP_NUM_UDP_PCB        22      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、DNS_TABLE_SIZE まで）+ mDNS（1）
+#define MEMP_NUM_UDP_PCB        23      // os/net/udp_api.c の MAX_SOCKS（8）+ DHCP（1）+ DNS（問い合わせごと、DNS_TABLE_SIZE まで）+ mDNS（1）+ DHCPv6（1）
 #define PBUF_POOL_SIZE          128
 
 // プロトコル
@@ -26,13 +26,15 @@
 // ある。その間のパケット（ping の応答など）を捨てずに、応答が来てから送る
 #define ARP_QUEUEING            1
 #define LWIP_IPV4               1
-// IPv6（2026-12-22）: アドレスはルーターの知らせ（RA）から自動で（SLAAC）。DHCPv6 はない。DNS のサーバーは今までどおり
-// DHCP（IPv4）でもらったものに AAAA を聞く。待ち受けは IPv4 と IPv6 の両方（os/net/tcp_api.c）
+// IPv6（2026-12-22）: アドレスはルーターの知らせ（RA）から自動で（SLAAC）。DNS のサーバーは DHCP（IPv4）、
+// ルーターの知らせ（RDNSS）、DHCPv6（情報だけ。RFC 8415 の stateless）から（os/net/net.c の dns_merge）。待ち受けは IPv4 と IPv6 の両方（os/net/tcp_api.c）
 #define LWIP_IPV6               1
 #define LWIP_IPV6_NUM_ADDRESSES 4       // リンクローカル 1 つと、知らされた頭（プレフィックス）3 つ
 #define MEMP_NUM_MLD6_GROUP     16      // 口ごとに、近隣探索（solicited-node）と mDNS
 #define IPV6_FRAG_COPYHEADER    1       // 64 ビットでは、組み立ての控えが断片の頭に収まらない
 #define LWIP_ICMP6_HL           64      // echo の応答（Linux と同じ）
+#define LWIP_ND6_RDNSS_MAX_DNS_SERVERS 2
+#define LWIP_IPV6_DHCP6         1       // stateless（アドレスは SLAAC で作り、DNS のサーバーだけを聞く）
 #define LWIP_ND6_NUM_NEIGHBORS  16
 #define LWIP_ND6_NUM_DESTINATIONS 16
 // 届いた IPv6 のパケットの入口（os/net/net.c の net_ip6_filter）: LAN の外から新しくつなぎに来たものを捨てる
@@ -49,6 +51,7 @@ int net_ip6_filter(struct pbuf *p, struct netif *inp);
 #define LWIP_NETIF_HOSTNAME     1
 #define LWIP_AUTOIP             0
 #define LWIP_DNS                1       // 名前を引く（サーバーは Wi-Fi の DHCP から。os/net/dns_api.c）
+#define DNS_MAX_SERVERS         4       // IPv4 と IPv6 で 2 つずつ（os/net/net.c）
 #define DNS_TABLE_SIZE          8       // A と AAAA を同時に引くので、既定の 4 の倍
 #define LWIP_IGMP               1       // mDNS の 224.0.0.251 に入る（2026-12-18）
 #define LWIP_MDNS_RESPONDER     1       // monocs.local（os/net/net.c の net_mdns_start。lwIP の apps/mdns）

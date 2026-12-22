@@ -67,9 +67,10 @@ static void on_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_add
 
 static int open_on(const ip_addr_t *local, int port);
 
+// どの口からも、IPv4 と IPv6 の両方で（IPv6 は 2026-12-22）
 int udp_api_open(int port)
 {
-    return udp_api_open_addr(nullptr, port);
+    return open_on(IP_ANY_TYPE, port);
 }
 
 // ip のアドレスで受ける（NULL ならどこでも。bind）。ハンドルか -1
@@ -162,8 +163,11 @@ int udp_api_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout
 {
     net_addr a;
     int n = udp_api_recvfrom_na(h, buf, len, &a, port, timeout_ms);
-    if (n >= 0 && ip)       // monocs_udp_open は IPv4 だけ
-        snprintf(ip, 16, "%u.%u.%u.%u", a.b[0], a.b[1], a.b[2], a.b[3]);
+    if (n >= 0 && ip) {     // 16 バイトに入るのは IPv4 だけ（IPv6 は空の文字列）
+        ip[0] = '\0';
+        if (a.family == 4)
+            snprintf(ip, 16, "%u.%u.%u.%u", a.b[0], a.b[1], a.b[2], a.b[3]);
+    }
     return n;
 }
 

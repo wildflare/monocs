@@ -43,12 +43,15 @@ curl -6 https://example.com/
   もののうち、新しくつなぎに来た TCP と、こちらから送っていない相手の UDP を入口で捨てます（ping には答える）。捨てた数は
   `usb` に出ます。
 - Wi-Fi のアドレスの後ろ半分は起動ごとの乱数です（MAC アドレスを通信の相手に見せないため）。再起動すると変わります。
-- DNS のサーバーは DHCP（IPv4）で知らされたものを使います。IPv4 のないネットワークでは名前を引けません。DHCPv6 はありません。
+- DNS のサーバーは、DHCP（IPv4）・ルーターの知らせ（RDNSS）・DHCPv6 のどれからでも受け取ります。`wifi status` に、聞く順
+  （IPv4 が先）で出ます。IPv4 のないネットワークでも、名前を引く・`curl`・時刻合わせが動きます。
+- `wifi ipv4 off` で Wi-Fi の IPv4 をやめて、IPv6 だけの状態を試せます（`wifi ipv4 on` か再起動で戻る。IPv4 でつないでいる
+  ssh は切れます）。アドレスを配る DHCPv6（stateful）はありません。
 
 ## 8.2 名前（DNS）と時刻（NTP）
 
 - DNS のサーバーは Wi-Fi の DHCP でもらいます。`host example.com` で引けます（出力は Linux の host と同じ形）。
-- 時刻はサービス `sntp` が合わせます。Pi 5（192.168.7.1 の chrony）と `pool.ntp.org` に同時に聞き、最初の答えを使います
+- 時刻はサービス `sntp` が合わせます。Pi 5（192.168.7.1 の chrony）と `2.pool.ntp.org` に同時に聞き、最初の答えを使います
   （起動から約 17 秒以内）。合うまでは、前に覚えた時刻（`/etc/fake-hwclock.data`）を仮に使います（`date` が「推定」と出す）。
 - タイムゾーンは `-z +0900`（`/etc/services.txt` の sntp の行）。`date -z +0900` でも変えられます。
 - HTTPS は、時刻が合うまでつなぎません（証明書の期限を確かめられないため）。

@@ -102,14 +102,23 @@ int dns_api_resolve_na(const char *name, bool want4, bool want6, net_addr out[2]
     return n;
 }
 
+static int lookup(const char *name, ip_addr_t *addr, int timeout_ms, u8_t type);
+
 int dns_api_lookup(const char *name, ip_addr_t *addr, int timeout_ms)
+{
+    // IPv4 で外に出られないときだけ IPv6 を先に
+    bool v6_first = !net_has_ipv4_route() && net_has_global6();
+    return lookup(name, addr, timeout_ms, v6_first ? LWIP_DNS_ADDRTYPE_IPV6_IPV4 : LWIP_DNS_ADDRTYPE_IPV4_IPV6);
+}
+
+static int lookup(const char *name, ip_addr_t *addr, int timeout_ms, u8_t type)
 {
     if (!name || !*name)
         return -1;
     if (ipaddr_aton(name, addr))
         return 0;
     Query q;
-    query_start(&q, name, LWIP_DNS_ADDRTYPE_IPV4);
+    query_start(&q, name, type);
     uint64_t start = timer_now_us();
     for (;;) {
         query_poll(&q);
@@ -126,7 +135,8 @@ int dns_api_lookup(const char *name, ip_addr_t *addr, int timeout_ms)
 int dns_api_resolve(const char *name, char *ip, int size, int timeout_ms)
 {
     ip_addr_t addr;
-    if (size < 16 || dns_api_lookup(name, &addr, timeout_ms) != 0 || (IP_IS_V6(&addr) && size < 46))
+    if (size < 16 || lookup(name, &addr, timeout_ms, LWIP_DNS_ADDRTYPE_IPV4) != 0 ||
+        (IP_IS_V6(&addr) && size < 46))
         return -1;
     uint64_t daif = net_lock();     // ipaddr_ntoa_r は状態を持たないが、ほかと同じくロックの中で
     ipaddr_ntoa_r(&addr, ip, size);

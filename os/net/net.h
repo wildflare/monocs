@@ -30,6 +30,7 @@ void net_status(void);
 // 内蔵 Wi-Fi の口（os/drivers/wifi.c がつながったら）。アドレスは DHCP
 void net_wifi_attach(const uint8_t mac[6]);
 void net_wifi_link(bool up);
+void net_wifi_ipv4(bool on);
 // Wi-Fi のチップに受け取らせるマルチキャストの MAC アドレス（mDNS と、IPv6 の近隣探索・ルーターの知らせ）。数を返す
 int net_wifi_multicast(uint8_t list[][6], int max);
 bool net_wifi_address(char *ip, char *mask, char *gw, int size);   // DHCP でもらえたら true
@@ -49,6 +50,14 @@ void net_addr_from_ip(net_addr *a, const struct ip_addr *ip);
 bool net_reachable(const struct ip_addr *ip);
 // IPv6 の UDP を送った相手を覚える（返事だけを通すため。os/net/net.c の net_ip6_filter）。net_lock の中で
 void net_note_udp6(const struct ip_addr *ip, uint16_t port);
+// 使っている DNS のサーバー（先に聞く順）。数を返す
+int net_dns_servers(net_addr *out, int max);
+// Wi-Fi のインターネットに出られる IPv6 のアドレス（なければ偽）
+bool net_wifi_address6(net_addr *out);
+// 文字列に（buf は 46 バイト以上）
+void net_addr_text(const net_addr *a, char *buf, int size);
+// IPv4 で外に出られるか（既定の経路がある）
+bool net_has_ipv4_route(void);
 // インターネットに出られる IPv6 のアドレスを持っているか（getaddrinfo の順番と AI_ADDRCONFIG）
 bool net_has_global6(void);
 // 今処理しているパケットが届いた口（lwIP のコールバックの中で。NET_IF_*）

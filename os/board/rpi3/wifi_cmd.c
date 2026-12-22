@@ -8,6 +8,7 @@
 //   調べるためのもの:
 //   wifi log                        ファームウェアのログ
 //   wifi events                     受信の数、割り込みの様子、最後の接続のイベント
+//   wifi ipv4 off|on                Wi-Fi の IPv4 をやめる・使う（IPv6 だけのネットワークを試す。再起動で戻る）
 //   wifi iovar NAME [VALUE]         ファームウェアの設定（32 ビットの値）を読む・書く
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,10 +112,19 @@ static int wait_for_address(uint64_t t0)
         return 1;
     }
     char ip[20], mask[20], gw[20];
-    uint64_t end = timer_now_us() + 15000000;
-    while (!net_wifi_address(ip, mask, gw, sizeof ip) && timer_now_us() < end)
+    // IPv4 のないネットワークでは、IPv6 のアドレスだけになる（DHCP を 8 秒待っても来なければ）
+    uint64_t end = timer_now_us() + 15000000, only6 = timer_now_us() + 8000000;
+    net_addr a6;
+    while (!net_wifi_address(ip, mask, gw, sizeof ip) && timer_now_us() < end &&
+           !(timer_now_us() > only6 && net_wifi_address6(&a6)))
         cpu_idle();
     if (!net_wifi_address(ip, mask, gw, sizeof ip)) {
+        if (net_wifi_address6(&a6)) {
+            char t[46];
+            net_addr_text(&a6, t, sizeof t);
+            printf("wifi: address %s (IPv6 only)\n", t);
+            return 0;
+        }
         printf("wifi: no address from DHCP\n");
         return 1;
     }
@@ -206,6 +216,17 @@ static int cmd_status(int, char **)
            bound ? "" : "no address yet (DHCP)");
     if (bound)
         printf("wifi: address %s, netmask %s, gateway %s\n", ip, mask, gw);
+    net_addr a6, dns[4];
+    char t[46];
+    if (net_wifi_address6(&a6)) {
+        net_addr_text(&a6, t, sizeof t);
+        printf("wifi: IPv6 address %s\n", t);
+    }
+    int nd = net_dns_servers(dns, 4);
+    for (int i = 0; i < nd; i++) {
+        net_addr_text(&dns[i], t, sizeof t);
+        printf("%s%s%s", i ? ", " : "wifi: DNS ", t, i == nd - 1 ? "\n" : "");
+    }
     printf("wifi: rx %llu data frames, tx %llu (dropped %llu)\n", (unsigned long long)w->rx_data,
            (unsigned long long)w->tx_data, (unsigned long long)w->tx_dropped);
     return 0;
@@ -262,6 +283,14 @@ static int cmd_pm(int argc, char **argv)
     return 0;
 }
 
+static int cmd_ipv4(int argc, char **argv)
+{
+    if (argc < 1 || (strcmp(argv[0], "on") && strcmp(argv[0], "off")))
+        return -1;
+    net_wifi_ipv4(!strcmp(argv[0], "on"));
+    return 0;
+}
+
 static int cmd_iovar(int argc, char **argv)
 {
     if (argc < 1)
@@ -292,6 +321,7 @@ static const struct {
     {"start", cmd_start, true},   {"scan", cmd_scan, true},     {"connect", cmd_connect, true},
     {"disconnect", cmd_disconnect, true}, {"status", cmd_status, false}, {"log", cmd_log, false},
     {"events", cmd_events, false}, {"pm", cmd_pm, false},     {"iovar", cmd_iovar, false},
+    {"ipv4", cmd_ipv4, false},
 };
 
 int cmd_wifi(int argc, char **argv)
@@ -311,6 +341,6 @@ int cmd_wifi(int argc, char **argv)
             return r;
         break;
     }
-    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|pm [0|1|2]|iovar NAME [VALUE]]\n");
+    printf("usage: wifi [start|scan|connect [SSID [PASS]]|disconnect|status|log|events|pm [0|1|2]|ipv4 on|off|iovar NAME [VALUE]]\n");
     return 1;
 }

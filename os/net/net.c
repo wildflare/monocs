@@ -11,6 +11,9 @@
 #include "lwip/dhcp.h"
 #include "lwip/etharp.h"
 #include "lwip/ethip6.h"
+#include "lwip/dhcp6.h"
+#include "../libc/inet6.h"
+#include "lwip/dns.h"
 #include "lwip/icmp6.h"
 #include "lwip/ip6.h"
 #include "lwip/nd6.h"
@@ -247,6 +250,12 @@ void net_note_udp6(const ip_addr_t *ip, uint16_t port)
 
 static bool known_udp6(const uint8_t *addr, uint16_t port)
 {
+    if (port == 53)     // DNS のサーバーの返事（lwIP の dns.c が直接送るので、上の表には入らない）
+        for (u8_t i = 0; i < DNS_MAX_SERVERS; i++) {
+            const ip_addr_t *s = dns_getserver(i);
+            if (IP_IS_V6(s) && !memcmp(ip_2_ip6(s)->addr, addr, 16))
+                return true;
+        }
     for (int i = 0; i < UDP6_PEERS; i++)
         if (udp6_peers[i].us && udp6_peers[i].port == port && !memcmp(udp6_peers[i].addr, addr, 16))
             return timer_now_us() - udp6_peers[i].us < UDP6_PEER_US;
@@ -354,6 +363,95 @@ bool net_reachable(const ip_addr_t *ip)
     if (ip6_addr_isloopback(ip_2_ip6(src)) && !ip6_addr_isloopback(d))
         return false;
     return !ip6_addr_islinklocal(ip_2_ip6(src)) || ip6_addr_islinklocal(d) || ip6_addr_ismulticast(d);
+}
+
+// DNS のサーバーを並べる。lwIP は、DHCP（IPv4）・RDNSS・DHCPv6 のどれもが枠の 0 番から書くので、上書きし合う。
+// 届いたパケットの処理が終わるたびに枠を見て、変わったもの（だれかが新しく書いたもの）を IPv4 と IPv6 に分けて覚え、
+// IPv4 を先に、IPv6 を後に（答えがなければ lwIP が次に聞く）並べ直す。IPv4 のないネットワークでは IPv6 だけになる
+#define DNS_PER_FAMILY (DNS_MAX_SERVERS / 2)
+static ip_addr_t dns_last[DNS_MAX_SERVERS];                 // 最後に並べたもの
+static ip_addr_t dns_known[2][DNS_PER_FAMILY];              // [0] IPv4、[1] IPv6
+
+static void dns_apply(void)
+{
+    int n = 0;
+    for (int f = 0; f < 2; f++)
+        for (int i = 0; i < DNS_PER_FAMILY; i++)
+            if (!ip_addr_isany(&dns_known[f][i]))
+                dns_last[n++] = dns_known[f][i];
+    for (; n < DNS_MAX_SERVERS; n++)
+        ip_addr_set_any(false, &dns_last[n]);
+    for (int i = 0; i < DNS_MAX_SERVERS; i++)
+        dns_setserver((u8_t)i, &dns_last[i]);
+}
+
+static void dns_merge(void)
+{
+    bool changed = false;
+    for (int i = 0; i < DNS_MAX_SERVERS; i++) {
+        const ip_addr_t *s = dns_getserver((u8_t)i);
+        if (ip_addr_eq(s, &dns_last[i]))
+            continue;
+        changed = true;
+        if (ip_addr_isany(s)) {     // 取り消された（RDNSS の寿命 0）
+            for (int k = 0; k < DNS_PER_FAMILY; k++)
+                if (ip_addr_eq(&dns_known[1][k], &dns_last[i]))
+                    ip_addr_set_any(false, &dns_known[1][k]);
+        } else if (i < DNS_PER_FAMILY) {
+            dns_known[IP_IS_V6(s) ? 1 : 0][i] = *s;
+        }
+    }
+    if (changed)
+        dns_apply();
+}
+
+static void dns_forget(void)
+{
+    memset(dns_known, 0, sizeof dns_known);
+    dns_apply();
+}
+
+int net_dns_servers(net_addr *out, int max)
+{
+    uint64_t daif = net_lock();
+    int n = 0;
+    for (u8_t i = 0; i < DNS_MAX_SERVERS && n < max; i++)
+        if (!ip_addr_isany(dns_getserver(i)))
+            net_addr_from_ip(&out[n++], dns_getserver(i));
+    net_unlock(daif);
+    return n;
+}
+
+bool net_wifi_address6(net_addr *out)
+{
+    uint64_t daif = net_lock();
+    bool r = false;
+    for (int i = 1; wifi_attached && !r && i < LWIP_IPV6_NUM_ADDRESSES; i++)
+        if (ip6_addr_isvalid(netif_ip6_addr_state(&wifi_netif, i)) && ip6_addr_isglobal(netif_ip6_addr(&wifi_netif, i))) {
+            net_addr_from_ip(out, netif_ip_addr6(&wifi_netif, i));
+            r = true;
+        }
+    net_unlock(daif);
+    return r;
+}
+
+// Linux と同じ形（小文字。os/libc/inet6.c）。口の番号（%wlan0）は付けない
+void net_addr_text(const net_addr *a, char *buf, int size)
+{
+    char t[46];
+    if (a->family == 4)
+        snprintf(t, sizeof t, "%u.%u.%u.%u", a->b[0], a->b[1], a->b[2], a->b[3]);
+    else
+        inet6_format(a->b, t);
+    snprintf(buf, size, "%s", t);
+}
+
+bool net_has_ipv4_route(void)
+{
+    uint64_t daif = net_lock();
+    bool r = netif_default && netif_is_link_up(netif_default) && !ip4_addr_isany_val(*netif_ip4_gw(netif_default));
+    net_unlock(daif);
+    return r;
 }
 
 bool net_has_global6(void)
@@ -485,6 +583,7 @@ static void wifi_rx(const uint8_t *frame, uint32_t len)
         wifi_rx_bytes += len;
         if (wifi_netif.input(p, &wifi_netif) != ERR_OK)
             pbuf_free(p);
+        dns_merge();
     }
     net_unlock(daif);
 }
@@ -567,6 +666,7 @@ void net_wifi_attach(const uint8_t mac[6])
             memcpy(wifi_iid + 2, mac, 6);
         wifi_iid[0] &= 0xFC;    // u・g のビットは 0（世界で 1 つの番号ではない）
         set_linklocal(&wifi_netif, wifi_iid);
+        dhcp6_enable_stateless(&wifi_netif);    // ルーターの知らせに O の印があれば聞く
         if (mdns_on)
             mdns_add(&wifi_netif);
     }
@@ -588,6 +688,25 @@ int net_wifi_multicast(uint8_t list[][6], int max)
     return n;
 }
 
+static bool ipv4_off;
+
+// wifi ipv4 off|on: Wi-Fi の IPv4 をやめる・使う（IPv6 だけのネットワークと同じ状態を試す）。再起動すると戻る
+void net_wifi_ipv4(bool on)
+{
+    uint64_t daif = net_lock();
+    if (wifi_attached && on == ipv4_off) {
+        ipv4_off = !on;
+        if (!on) {
+            dhcp_release_and_stop(&wifi_netif);
+            memset(dns_known[0], 0, sizeof dns_known[0]);
+            dns_apply();
+        } else if (netif_is_link_up(&wifi_netif)) {
+            dhcp_start(&wifi_netif);
+        }
+    }
+    net_unlock(daif);
+}
+
 // アクセスポイントにつながった・切れた。つながったら DHCP でアドレスをもらい、インターネットへの道（既定の
 // 経路）を Wi-Fi にする。USB の 192.168.7.0/24 はそのまま USB を通る
 void net_wifi_link(bool up)
@@ -600,9 +719,11 @@ void net_wifi_link(bool up)
         netif_set_up(&wifi_netif);
         netif_set_link_up(&wifi_netif);
         netif_set_default(&wifi_netif);
-        dhcp_start(&wifi_netif);
+        if (!ipv4_off)
+            dhcp_start(&wifi_netif);
     } else {
         dhcp_release_and_stop(&wifi_netif);
+        dns_forget();   // 前のネットワークのサーバー
         for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++)   // 次につなぐ先では、別の頭を知らされる
             netif_ip6_addr_set_state(&wifi_netif, (s8_t)i, IP6_ADDR_INVALID);
         netif_set_link_down(&wifi_netif);

@@ -32,7 +32,7 @@ int monocs_term_cols(void);
 int monocs_tcp_listen(int port);                                    // 待ち受けを始める（どの口に届いたものも。IPv4 と IPv6）
 int monocs_tcp_listen_addr(const char *ip, int port);               // ip（"192.168.7.2" など）に、その口から届いたものだけ
 int monocs_tcp_accept(int listener, int timeout_ms);                // 接続を受け付ける
-int monocs_tcp_connect(const char *ip, int port, int timeout_ms);   // つなぐ（ip は "192.168.7.1" の形か、名前 "example.com"）
+int monocs_tcp_connect(const char *ip, int port, int timeout_ms);   // つなぐ（ip は "192.168.7.1"・"2001:db8::1" の形か、名前 "example.com"）
 int monocs_tcp_send(int h, const void *buf, int len, int timeout_ms); // 送れたバイト数（-1 = つながっていない）
 int monocs_tcp_recv(int h, void *buf, int len, int timeout_ms);     // バイト数、0 = 相手が閉じた、-1 = 時間切れ、-2 = エラー
 void monocs_tcp_close(int h);
@@ -51,7 +51,7 @@ int monocs_tcp_peer(int h, char *ip, int *port);   // 相手のアドレス（ip
 int monocs_resolve(const char *name, char *ip, int size, int timeout_ms);
 int monocs_udp_open(int port);                                       // ソケット（0 なら空いている番号）。-1 = 失敗
 int monocs_udp_sendto(int h, const char *ip, int port, const void *buf, int len);   // 送ったバイト数か -1（1472 まで）。ip が名前のときは待たずに引く（引けるまで -1）
-int monocs_udp_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout_ms); // バイト数、-1 = 時間切れ（ip は 16 バイト以上）
+int monocs_udp_recvfrom(int h, void *buf, int len, char *ip, int *port, int timeout_ms); // バイト数、-1 = 時間切れ（ip は 16 バイト以上。相手が IPv6 なら ""）
 void monocs_udp_close(int h);
 
 // ファイルの日時を変える（POSIX の utime。picolibc の utime.h には宣言がない。times が NULL なら今）

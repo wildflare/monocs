@@ -24,7 +24,7 @@ on **core 3**. They therefore do not get in the way of applications (cores 0–2
 /usr/sbin/telnetd.c
 /usr/sbin/sshd
 /usr/sbin/wifid.c
-/usr/sbin/sntp.c 192.168.7.1 pool.ntp.org -i 3600 -z +0900
+/usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900
 ```
 
 At boot they are compiled from the top down (only loaded if cached) and started. To disable a service, put `#` at the start of its line.

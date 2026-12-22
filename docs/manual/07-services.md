@@ -24,7 +24,7 @@
 /usr/sbin/telnetd.c
 /usr/sbin/sshd
 /usr/sbin/wifid.c
-/usr/sbin/sntp.c 192.168.7.1 pool.ntp.org -i 3600 -z +0900
+/usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900
 ```
 
 起動するときに上から順にコンパイル（キャッシュがあれば読むだけ）して始めます。止めたいサービスは行の頭に `#` を付けます。
