@@ -230,44 +230,44 @@ static void dir_data(int size, const char *args) {
   }
 }
 
+// .comm 名前, 大きさ[, 境界]
+static void dir_comm(int n, char **ops) {
+  const char *rest;
+  char *sname = n ? read_symbol(&rest, ops[0]) : NULL;
+  if (n < 2 || !sname)
+    asm_error("bad .comm");
+  AsmSymbol *s = asm_get_symbol(sname);
+  int64_t size = parse_imm(ops[1]);
+  int64_t align = n >= 3 ? parse_imm(ops[2]) : 1;
+  if (s->bind_set && s->bind == ASM_STB_LOCAL) {
+    // .local と .comm の組み合わせは .bss に置く（GNU as と同じ）
+    AsmSection *save = asm_cur_sect;
+    switch_section(asm_get_section(".bss"));
+    do_align(align, false);
+    asm_define_label(sname);
+    s->type = s->type ? s->type : ASM_STT_OBJECT;
+    s->size = size;
+    emit_zero(size);
+    asm_cur_sect = save;
+    return;
+  }
+  s->is_common = true;
+  s->defined = true;
+  s->size = size;
+  s->common_align = align;
+  s->type = ASM_STT_OBJECT;
+  if (!s->bind_set)
+    s->bind = ASM_STB_GLOBAL;
+}
+
 // ディレクティブの名前の判定（2 文字目が違えば strcmp を呼ばない。名前はいつも「.」で始まる。2026-11-16）
 #define DIR_IS(lit) (name[1] == (lit)[1] && !strcmp(name, lit))
 
-bool asm_directive(const char *name, const char *args) {
+// シンボルの種類・大きさ・値
+static bool dir_symbol(const char *name, const char *args) {
   char *ops[MAX_OPS];
   char *buf = tmp_strdup(args);
 
-  if (DIR_IS(".slimcc_frag")) {
-    assemble_frag(atoi(args));
-    return true;
-  }
-  if (DIR_IS(".slimcc_line")) {   // 今までのコード生成の行の印（ファイルの番号 行）
-    char *end;
-    long file = strtol(args, &end, 10);
-    note_line((uint16_t)file, (uint32_t)strtol(end, NULL, 10));
-    return true;
-  }
-
-  if (DIR_IS(".text") || DIR_IS(".data") || DIR_IS(".bss")) {
-    switch_section(asm_get_section(name));
-    return true;
-  }
-  if (DIR_IS(".section") || DIR_IS(".pushsection")) {
-    dir_section(args);
-    return true;
-  }
-  if (DIR_IS(".previous") || DIR_IS(".popsection")) {
-    if (asm_prev_sect)
-      switch_section(asm_prev_sect);
-    return true;
-  }
-  if (DIR_IS(".globl") || DIR_IS(".global")) { for_each_symbol(args, set_global); return true; }
-  if (DIR_IS(".weak"))      { for_each_symbol(args, set_weak); return true; }
-  if (DIR_IS(".local"))     { for_each_symbol(args, set_local); return true; }
-  if (DIR_IS(".hidden"))    { for_each_symbol(args, set_hidden); return true; }
-  if (DIR_IS(".variant_pcs")) { for_each_symbol(args, set_variant_pcs); return true; }
-  if (DIR_IS(".internal"))  { for_each_symbol(args, set_internal); return true; }
-  if (DIR_IS(".protected")) { for_each_symbol(args, set_protected); return true; }
   if (DIR_IS(".type")) {
     int n = split_operands(buf, ops);
     const char *rest;
@@ -320,35 +320,17 @@ bool asm_directive(const char *name, const char *args) {
     return true;
   }
   if (DIR_IS(".comm")) {
-    int n = split_operands(buf, ops);
-    const char *rest;
-    char *sname = n ? read_symbol(&rest, ops[0]) : NULL;
-    if (n < 2 || !sname)
-      asm_error("bad .comm");
-    AsmSymbol *s = asm_get_symbol(sname);
-    int64_t size = parse_imm(ops[1]);
-    int64_t align = n >= 3 ? parse_imm(ops[2]) : 1;
-    if (s->bind_set && s->bind == ASM_STB_LOCAL) {
-      // .local と .comm の組み合わせは .bss に置く（GNU as と同じ）
-      AsmSection *save = asm_cur_sect;
-      switch_section(asm_get_section(".bss"));
-      do_align(align, false);
-      asm_define_label(sname);
-      s->type = s->type ? s->type : ASM_STT_OBJECT;
-      s->size = size;
-      emit_zero(size);
-      asm_cur_sect = save;
-      return true;
-    }
-    s->is_common = true;
-    s->defined = true;
-    s->size = size;
-    s->common_align = align;
-    s->type = ASM_STT_OBJECT;
-    if (!s->bind_set)
-      s->bind = ASM_STB_GLOBAL;
+    dir_comm(split_operands(buf, ops), ops);
     return true;
   }
+  return false;
+}
+
+// 中身を置くもの
+static bool dir_contents(const char *name, const char *args) {
+  char *ops[MAX_OPS];
+  char *buf = tmp_strdup(args);
+
   if (DIR_IS(".zero") || DIR_IS(".space") || DIR_IS(".skip")) {
     int n = split_operands(buf, ops);
     int64_t size = parse_imm(ops[0]);
@@ -409,6 +391,45 @@ bool asm_directive(const char *name, const char *args) {
     do_align(align, true);
     return true;
   }
+  return false;
+}
+
+bool asm_directive(const char *name, const char *args) {
+  if (DIR_IS(".slimcc_frag")) {
+    assemble_frag(atoi(args));
+    return true;
+  }
+  if (DIR_IS(".slimcc_line")) {   // 今までのコード生成の行の印（ファイルの番号 行）
+    char *end;
+    long file = strtol(args, &end, 10);
+    note_line((uint16_t)file, (uint32_t)strtol(end, NULL, 10));
+    return true;
+  }
+
+  if (DIR_IS(".text") || DIR_IS(".data") || DIR_IS(".bss")) {
+    switch_section(asm_get_section(name));
+    return true;
+  }
+  if (DIR_IS(".section") || DIR_IS(".pushsection")) {
+    dir_section(args);
+    return true;
+  }
+  if (DIR_IS(".previous") || DIR_IS(".popsection")) {
+    if (asm_prev_sect)
+      switch_section(asm_prev_sect);
+    return true;
+  }
+  if (DIR_IS(".globl") || DIR_IS(".global")) { for_each_symbol(args, set_global); return true; }
+  if (DIR_IS(".weak"))      { for_each_symbol(args, set_weak); return true; }
+  if (DIR_IS(".local"))     { for_each_symbol(args, set_local); return true; }
+  if (DIR_IS(".hidden"))    { for_each_symbol(args, set_hidden); return true; }
+  if (DIR_IS(".variant_pcs")) { for_each_symbol(args, set_variant_pcs); return true; }
+  if (DIR_IS(".internal"))  { for_each_symbol(args, set_internal); return true; }
+  if (DIR_IS(".protected")) { for_each_symbol(args, set_protected); return true; }
+  if (dir_symbol(name, args))
+    return true;
+  if (dir_contents(name, args))
+    return true;
   if (DIR_IS(".tlsdesccall")) {
     const char *rest;
     char *sname = read_symbol(&rest, args);

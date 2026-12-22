@@ -142,171 +142,140 @@ static bool is_elf_symbol(AsmSymbol *s, HashMap *by_name, bool marked) {
   return s->referenced || s->bind_set;
 }
 
-void asm_write_elf(AsmObj *o, FILE *out) {
-  Buf file = {0}, shstr = {0}, str = {0}, symtab = {0};
-  buf_le(&shstr, 0, 1);
-  buf_le(&str, 0, 1);
+// 書いている間の状態
+typedef struct {
+  AsmObj *o;
+  Buf file, shstr, str, symtab;
+  Shdr *sh;
+  int shnum, first_rela, symtab_idx, strtab_idx, shstrtab_idx;
+  HashMap symidx;     // シンボルの名前 → シンボル表の番号
+  int nsyms, first_global;
+} ElfOut;
 
-  int nsect = o->nsect;
-  // セクション番号: 内容のあるセクションは 1 から
-  int first_rela = 1 + nsect;
-  int nrela = 0;
-  for (int i = 0; i < nsect; i++)
-    if (o->sects[i]->nrel)
-      nrela++;
-  int symtab_idx = first_rela + nrela;
-  int strtab_idx = symtab_idx + 1;
-  int shstrtab_idx = symtab_idx + 2;
-  int shnum = shstrtab_idx + 1;
-  Shdr *sh = calloc(shnum, sizeof(Shdr));
+static void put_symbol(ElfOut *w, uint32_t name, uint8_t info, uint8_t other, uint16_t shndx, uint64_t value,
+                       uint64_t size) {
+  buf_le(&w->symtab, name, 4);
+  buf_le(&w->symtab, info, 1);
+  buf_le(&w->symtab, other, 1);
+  buf_le(&w->symtab, shndx, 2);
+  buf_le(&w->symtab, value, 8);
+  buf_le(&w->symtab, size, 8);
+  w->nsyms++;
+}
 
+// シンボル表の、ローカル（local が真）かグローバルの部分
+static void put_symbols(ElfOut *w, HashMap *by_name, bool local) {
+  AsmObj *o = w->o;
+  for (int i = 0; i < o->nsym; i++) {
+    AsmSymbol *s = o->syms[i];
+    if (!is_elf_symbol(s, by_name, o->named_marked))
+      continue;
+    if ((s->defined && !s->is_common && s->bind == ASM_STB_LOCAL) != local)
+      continue;
+    uint16_t shndx = s->is_common ? ELF_SHN_COMMON : !s->defined ? 0
+                   : s->sect ? 1 + s->sect->index : ELF_SHN_ABS;
+    uint8_t bind = local ? ASM_STB_LOCAL : (s->bind == ASM_STB_WEAK ? ASM_STB_WEAK : ASM_STB_GLOBAL);
+    hashmap_put(&w->symidx, s->name, (void *)(intptr_t)w->nsyms);
+    put_symbol(w, strtab_add(&w->str, s->name), (bind << 4) | s->type, s->vis | (s->variant_pcs ? 0x80 : 0), shndx,
+               s->is_common ? s->common_align : s->value, s->size);
+  }
+}
+
+static void make_symtab(ElfOut *w) {
+  AsmObj *o = w->o;
   // リロケーションが名前で参照するシンボル
   // （アセンブルした直後なら、記号の rel_named で決める。名前の表を作らず、記号ごとに引かない。2026-11-27）
   HashMap by_name = {0};
-  for (int i = 0; i < nsect && !o->named_marked; i++)
+  for (int i = 0; i < o->nsect && !o->named_marked; i++)
     for (int j = 0; j < o->sects[i]->nrel; j++)
       if (!o->sects[i]->rels[j].is_section)
         hashmap_put(&by_name, o->sects[i]->rels[j].sym, (void *)1);
 
-  // シンボル表
-  HashMap symidx = {0};
-  int nsyms = 0;
-  buf_zero(&symtab, 24);
-  nsyms++;
-  for (int i = 0; i < nsect; i++) {
-    // st_name、st_info、st_other、st_shndx、st_value、st_size
-    buf_le(&symtab, 0, 4);
-    buf_le(&symtab, ELF_STT_SECTION, 1);
-    buf_le(&symtab, 0, 1);
-    buf_le(&symtab, 1 + i, 2);
-    buf_le(&symtab, 0, 8);
-    buf_le(&symtab, 0, 8);
-    nsyms++;
-  }
-  int first_global = 0;
-  for (int pass = 0; pass < 2; pass++) {
-    if (pass == 1)
-      first_global = nsyms;
-    for (int i = 0; i < o->nsym; i++) {
-      AsmSymbol *s = o->syms[i];
-      if (!is_elf_symbol(s, &by_name, o->named_marked))
-        continue;
-      bool local = s->defined && !s->is_common && s->bind == ASM_STB_LOCAL;
-      if (local != (pass == 0))
-        continue;
-      uint16_t shndx = s->is_common ? ELF_SHN_COMMON : !s->defined ? 0
-                     : s->sect ? 1 + s->sect->index : ELF_SHN_ABS;
-      uint8_t bind = local ? ASM_STB_LOCAL : (s->bind == ASM_STB_WEAK ? ASM_STB_WEAK : ASM_STB_GLOBAL);
-      buf_le(&symtab, strtab_add(&str, s->name), 4);
-      buf_le(&symtab, (bind << 4) | s->type, 1);
-      buf_le(&symtab, s->vis | (s->variant_pcs ? 0x80 : 0), 1);
-      buf_le(&symtab, shndx, 2);
-      buf_le(&symtab, s->is_common ? s->common_align : s->value, 8);
-      buf_le(&symtab, s->size, 8);
-      hashmap_put(&symidx, s->name, (void *)(intptr_t)nsyms);
-      nsyms++;
-    }
-  }
+  put_symbol(w, 0, 0, 0, 0, 0, 0);
+  for (int i = 0; i < o->nsect; i++)
+    put_symbol(w, 0, ELF_STT_SECTION, 0, 1 + i, 0, 0);
+  put_symbols(w, &by_name, true);
+  w->first_global = w->nsyms;
+  put_symbols(w, &by_name, false);
+  free(by_name.buckets);
+}
 
-  // ELF ヘッダーは最後に書き直す
-  buf_zero(&file, 64);
-
-  for (int i = 0; i < nsect; i++) {
-    AsmSection *sec = o->sects[i];
-    Shdr *h = &sh[1 + i];
-    h->name = strtab_add(&shstr, sec->name);
-    h->type = sec->type;
-    h->flags = sec->flags;
-    h->align = sec->align;
-    h->size = sec->size;
-    if (sec->type != ASM_SHT_NOBITS) {
-      buf_align(&file, MAX(sec->align, 1));
-      h->offset = file.len;
-      buf_put(&file, sec->data, sec->size);
-    } else {
-      h->offset = file.len;
-    }
+static void put_section(ElfOut *w, Shdr *h, const AsmSection *sec) {
+  h->name = strtab_add(&w->shstr, sec->name);
+  h->type = sec->type;
+  h->flags = sec->flags;
+  h->align = sec->align;
+  h->size = sec->size;
+  if (sec->type == ASM_SHT_NOBITS) {
+    h->offset = w->file.len;
+    return;
   }
+  buf_align(&w->file, MAX(sec->align, 1));
+  h->offset = w->file.len;
+  buf_put(&w->file, sec->data, sec->size);
+}
 
-  int ri = first_rela;
-  for (int i = 0; i < nsect; i++) {
-    AsmSection *sec = o->sects[i];
-    if (!sec->nrel)
-      continue;
-    Shdr *h = &sh[ri++];
-    char *rela_name = format(".rela%s", sec->name);
-    h->name = strtab_add(&shstr, rela_name);
-    free(rela_name);
-    h->type = ELF_SHT_RELA;
-    h->flags = ELF_SHF_INFO_LINK;
-    h->link = symtab_idx;
-    h->info = 1 + i;
-    h->align = 8;
-    h->entsize = 24;
-    buf_align(&file, 8);
-    h->offset = file.len;
-    for (int j = 0; j < sec->nrel; j++) {
-      AsmReloc *r = &sec->rels[j];
-      uint64_t sidx;
-      if (r->is_section) {
-        sidx = 1 + asm_find_section(r->sym)->index;
-      } else {
-        void *v = hashmap_get(&symidx, r->sym);
-        if (!v)
-          error("assembler: symbol '%s' is not in the symbol table", r->sym);
-        sidx = (intptr_t)v;
-      }
-      buf_le(&file, r->offset, 8);
-      buf_le(&file, (sidx << 32) | (uint32_t)r->type, 8);
-      buf_le(&file, r->addend, 8);
-    }
-    h->size = file.len - h->offset;
-  }
-
-  Shdr *h = &sh[symtab_idx];
-  h->name = strtab_add(&shstr, ".symtab");
-  h->type = ELF_SHT_SYMTAB;
-  h->link = strtab_idx;
-  h->info = first_global;
+// i 番目のセクションの .rela
+static void put_rela(ElfOut *w, Shdr *h, int i) {
+  AsmSection *sec = w->o->sects[i];
+  char *name = format(".rela%s", sec->name);
+  h->name = strtab_add(&w->shstr, name);
+  free(name);
+  h->type = ELF_SHT_RELA;
+  h->flags = ELF_SHF_INFO_LINK;
+  h->link = w->symtab_idx;
+  h->info = 1 + i;
   h->align = 8;
   h->entsize = 24;
-  buf_align(&file, 8);
-  h->offset = file.len;
-  h->size = symtab.len;
-  buf_put(&file, symtab.buf, symtab.len);
-
-  h = &sh[strtab_idx];
-  h->name = strtab_add(&shstr, ".strtab");
-  h->type = ELF_SHT_STRTAB;
-  h->align = 1;
-  h->offset = file.len;
-  h->size = str.len;
-  buf_put(&file, str.buf, str.len);
-
-  h = &sh[shstrtab_idx];
-  h->name = strtab_add(&shstr, ".shstrtab");
-  h->type = ELF_SHT_STRTAB;
-  h->align = 1;
-  h->offset = file.len;
-  h->size = shstr.len;
-  buf_put(&file, shstr.buf, shstr.len);
-
-  buf_align(&file, 8);
-  uint64_t shoff = file.len;
-  for (int i = 0; i < shnum; i++) {
-    buf_le(&file, sh[i].name, 4);
-    buf_le(&file, sh[i].type, 4);
-    buf_le(&file, sh[i].flags, 8);
-    buf_le(&file, 0, 8); // sh_addr
-    buf_le(&file, sh[i].offset, 8);
-    buf_le(&file, sh[i].size, 8);
-    buf_le(&file, sh[i].link, 4);
-    buf_le(&file, sh[i].info, 4);
-    buf_le(&file, sh[i].align, 8);
-    buf_le(&file, sh[i].entsize, 8);
+  buf_align(&w->file, 8);
+  h->offset = w->file.len;
+  for (int j = 0; j < sec->nrel; j++) {
+    AsmReloc *r = &sec->rels[j];
+    uint64_t sidx;
+    if (r->is_section) {
+      sidx = 1 + asm_find_section(r->sym)->index;
+    } else {
+      sidx = (intptr_t)hashmap_get(&w->symidx, r->sym);
+      if (!sidx)
+        error("assembler: symbol '%s' is not in the symbol table", r->sym);
+    }
+    buf_le(&w->file, r->offset, 8);
+    buf_le(&w->file, (sidx << 32) | (uint32_t)r->type, 8);
+    buf_le(&w->file, r->addend, 8);
   }
+  h->size = w->file.len - h->offset;
+}
 
-  // ELF ヘッダー
+// シンボル表・文字列の表
+static void put_table(ElfOut *w, int idx, const char *name, uint32_t type, const Buf *data) {
+  Shdr *h = &w->sh[idx];
+  h->name = strtab_add(&w->shstr, name);   // .shstrtab なら、自分の名前も入った後の大きさを書く
+  h->type = type;
+  h->align = type == ELF_SHT_SYMTAB ? 8 : 1;
+  buf_align(&w->file, h->align);
+  h->offset = w->file.len;
+  h->size = data->len;
+  buf_put(&w->file, data->buf, data->len);
+}
+
+static void put_section_headers(ElfOut *w) {
+  for (int i = 0; i < w->shnum; i++) {
+    const Shdr *h = &w->sh[i];
+    buf_le(&w->file, h->name, 4);
+    buf_le(&w->file, h->type, 4);
+    buf_le(&w->file, h->flags, 8);
+    buf_le(&w->file, 0, 8); // sh_addr
+    buf_le(&w->file, h->offset, 8);
+    buf_le(&w->file, h->size, 8);
+    buf_le(&w->file, h->link, 4);
+    buf_le(&w->file, h->info, 4);
+    buf_le(&w->file, h->align, 8);
+    buf_le(&w->file, h->entsize, 8);
+  }
+}
+
+// ファイルの頭に取っておいた 64 バイトに書く
+static void fill_elf_header(ElfOut *w, uint64_t shoff) {
   Buf eh = {0};
   static const uint8_t ident[16] = {0x7F, 'E', 'L', 'F', 2, 1, 1, 0};
   buf_put(&eh, ident, 16);
@@ -321,17 +290,56 @@ void asm_write_elf(AsmObj *o, FILE *out) {
   buf_le(&eh, 0, 2);              // e_phentsize
   buf_le(&eh, 0, 2);              // e_phnum
   buf_le(&eh, 64, 2);             // e_shentsize
-  buf_le(&eh, shnum, 2);          // e_shnum
-  buf_le(&eh, shstrtab_idx, 2);   // e_shstrndx
-  memcpy(file.buf, eh.buf, 64);
-
-  fwrite(file.buf, 1, file.len, out);
-  free(file.buf);
+  buf_le(&eh, w->shnum, 2);       // e_shnum
+  buf_le(&eh, w->shstrtab_idx, 2); // e_shstrndx
+  memcpy(w->file.buf, eh.buf, 64);
   free(eh.buf);
-  free(shstr.buf);
-  free(str.buf);
-  free(symtab.buf);
-  free(sh);
-  free(symidx.buckets);
-  free(by_name.buckets);
+}
+
+void asm_write_elf(AsmObj *o, FILE *out) {
+  ElfOut w = {.o = o};
+  buf_le(&w.shstr, 0, 1);
+  buf_le(&w.str, 0, 1);
+
+  // セクション番号: 内容のあるセクションは 1 から、その後ろに .rela、最後に表 3 つ
+  int nrela = 0;
+  for (int i = 0; i < o->nsect; i++)
+    if (o->sects[i]->nrel)
+      nrela++;
+  w.first_rela = 1 + o->nsect;
+  w.symtab_idx = w.first_rela + nrela;
+  w.strtab_idx = w.symtab_idx + 1;
+  w.shstrtab_idx = w.symtab_idx + 2;
+  w.shnum = w.shstrtab_idx + 1;
+  w.sh = calloc(w.shnum, sizeof(Shdr));
+
+  make_symtab(&w);
+
+  buf_zero(&w.file, 64);   // ELF ヘッダーは最後に書く
+  for (int i = 0; i < o->nsect; i++)
+    put_section(&w, &w.sh[1 + i], o->sects[i]);
+  int ri = w.first_rela;
+  for (int i = 0; i < o->nsect; i++)
+    if (o->sects[i]->nrel)
+      put_rela(&w, &w.sh[ri++], i);
+
+  put_table(&w, w.symtab_idx, ".symtab", ELF_SHT_SYMTAB, &w.symtab);
+  w.sh[w.symtab_idx].link = w.strtab_idx;
+  w.sh[w.symtab_idx].info = w.first_global;
+  w.sh[w.symtab_idx].entsize = 24;
+  put_table(&w, w.strtab_idx, ".strtab", ELF_SHT_STRTAB, &w.str);
+  put_table(&w, w.shstrtab_idx, ".shstrtab", ELF_SHT_STRTAB, &w.shstr);
+
+  buf_align(&w.file, 8);
+  uint64_t shoff = w.file.len;
+  put_section_headers(&w);
+  fill_elf_header(&w, shoff);
+
+  fwrite(w.file.buf, 1, w.file.len, out);
+  free(w.file.buf);
+  free(w.shstr.buf);
+  free(w.str.buf);
+  free(w.symtab.buf);
+  free(w.sh);
+  free(w.symidx.buckets);
 }

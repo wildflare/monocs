@@ -166,6 +166,266 @@ static int64_t eval_cmp(Node *node) {
   internal_error();
 }
 
+// data にあるビットフィールドの値
+static int64_t read_bitfield(char *data, Member *mem, bool is_unsigned) {
+  uint64_t val = 0;
+  if (mem->is_aligned_bitfield) {
+    val = read_buf(data, next_pow_of_two(mem->bit_offset + mem->bit_width) / 8);
+    val <<= (64 - mem->bit_width - mem->bit_offset);
+  } else {
+    int pofs = bitfield_footprint(mem) - 1;
+    for (int start = pofs; pofs >= !!mem->bit_offset; pofs--) {
+      if (pofs != start)
+        val <<= 8;
+      val |= (uint8_t)data[pofs];
+    }
+    if (mem->bit_offset) {
+      val <<= 8 - mem->bit_offset;
+      val |= (uint8_t)*data >> mem->bit_offset;
+    }
+    val <<= (64 - mem->bit_width);
+  }
+  if (is_unsigned)
+    return (uint64_t)val >> (64 - mem->bit_width);
+  return (int64_t)val >> (64 - mem->bit_width);
+}
+
+// EV_AGGREGATE: 構造体・配列の中の場所（ctx->var と、そこからの位置）
+static int64_t eval_aggregate(Node *node, EvalContext *ctx) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+
+  if (((ty->qual & Q_ATOMIC) && !(ctx->vspec & EV_ATOMIC)) ||
+      ((ty->qual & Q_VOLATILE) && !(ctx->vspec & EV_VOLATILE)))
+    return eval_error(node);
+
+  if (node->kind == ND_DEREF) {
+    ctx->deref_cnt++;
+    return eval2(lhs, ctx);
+  }
+
+  if (node->kind == ND_ADDR && ctx->deref_cnt > 0) {
+    ctx->deref_cnt--;
+    return eval2(lhs, ctx);
+  }
+
+  for (Type *t = ty; t && t->kind == TY_ARRAY; t = t->base)
+    ctx->deref_cnt--;
+
+  if (ctx->deref_cnt < 0) {
+    if (!(ctx->vspec & EV_ARRAY))
+      return eval_error(node);
+    ctx->vspec -= EV_ARRAY;
+    ctx->deref_cnt = 0;
+  }
+
+  bool is_agg = ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+
+  if (node->kind == ND_MEMBER && (!ctx->deref_cnt || is_agg))
+    return eval2(lhs, ctx) + node->m.member->offset;
+
+  if (node->kind == ND_VAR && (!ctx->deref_cnt && is_agg)) {
+    ctx->var = node->m.var;
+    return 0;
+  }
+
+  if ((ctx->vspec & EV_CONSTEXPR) && is_constexpr_complit(node, &ctx->var))
+    return 0;
+  return eval_error(node);
+}
+
+// EV_LABEL: 番地（大域変数かラベル + 位置）
+static int64_t eval_label(Node *node, EvalContext *ctx) {
+  if (node->kind == ND_LABEL_VAL) {
+    if (!ctx->label && !(fnctx && fnctx->defr_ctx)) {
+      ctx->label = node;
+      return 0;
+    }
+    return eval_error(node);
+  }
+  if (!ctx->var) {
+    int ofs;
+    Obj *var = NULL;
+    if (node->kind == ND_ADDR)
+      var = eval_var(node->m.lhs, &ofs, true);
+    else if (node->ty->kind == TY_ARRAY || node->ty->kind == TY_FUNC)
+      var = eval_var(node, &ofs, true);
+
+    if (var && var->kind == OBJ_GLOBAL) {
+      ctx->var = var;
+      return ofs;
+    }
+  }
+  return eval(node);
+}
+
+// EV_CONST: 番地を含まない定数（offsetof の形と、constexpr の変数の中身も）
+static int64_t eval_const(Node *node) {
+  Type *ty = node->ty;
+  int64_t ofs;
+  if (node->kind == ND_ADDR) {
+    if (eval_non_var_ofs(node->m.lhs, &ofs))
+      return ofs;
+  } else if (node->ty->kind == TY_ARRAY) {
+    if (eval_non_var_ofs(node, &ofs))
+      return ofs;
+  }
+  if (is_integer(ty) || ty->kind == TY_PTR || ty->kind == TY_NULLPTR) {
+    char *data = eval_constexpr_data(node);
+    if (data) {
+      if (!is_bitfield(node))
+        return eval_sign_extend(ty, read_buf(data, ty->size));
+      return read_bitfield(data, node->m.member, ty->is_unsigned);
+    }
+  }
+  return eval_error(node);
+}
+
+// 割り算
+static int64_t eval_div(Node *node) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  int64_t rval = eval(rhs);
+  if (!rval)
+    return eval_error2(rhs, "division by zero during constant evaluation");
+  if (ty->is_unsigned)
+    return (uint64_t)lval / rval;
+  if ((lval == INT64_MIN || lval == INT32_MIN) && rval == -1)
+    return lval;
+  return lval / rval;
+}
+
+// 余り
+static int64_t eval_rem(Node *node) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  int64_t rval = eval(rhs);
+  if (!rval)
+    return eval_error2(rhs, "remainder by zero during constant evaluation");
+  if (ty->is_unsigned)
+    return (uint64_t)lval % rval;
+  if (lval == INT64_MIN && rval == -1)
+    return 0;
+  return lval % rval;
+}
+
+// 論理シフト
+static int64_t eval_shr(Node *node) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  int64_t rval = eval(rhs);
+  if (rval < 0 || rval >= ty->size * 8)
+    return 0;
+  if (ty->size == 4)
+    return (uint32_t)lval >> rval;
+  return (uint64_t)lval >> rval;
+}
+
+// 算術シフト
+static int64_t eval_sar(Node *node) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  int64_t rval = eval(rhs);
+  if (rval < 0 || rval >= ty->size * 8)
+    return 0;
+  if (ty->size == 4)
+    return (int32_t)lval >> rval;
+  return lval >> rval;
+}
+
+// a && b（厳しく調べるときは、使わない b も調べる）
+static int64_t eval_logand(Node *node) {
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  if (!lval) {
+    if (eval_strict)
+      eval(rhs);
+    return 0;
+  }
+  return eval(rhs);
+}
+
+// a || b
+static int64_t eval_logor(Node *node) {
+  Node *lhs = node->m.lhs;
+  Node *rhs = node->m.rhs;
+  int64_t lval = eval(lhs);
+  if (lval) {
+    if (eval_strict)
+      eval(rhs);
+    return 1;
+  }
+  return eval(rhs);
+}
+
+// 整数・ポインタ・_Bool への変換
+static int64_t eval_cast(Node *node, EvalContext *ctx) {
+  Type *ty = node->ty;
+  Node *lhs = node->m.lhs;
+  if (lhs->ty->kind == TY_BITINT) {
+    BitBuf *data = eval_bitint(lhs);
+    if (eval_recover && *eval_recover)
+      return free(data), 0;
+
+    if (ty->kind == TY_BOOL) {
+      bool res = eval_bitint_to_bool(lhs->ty->bit_cnt, data);
+      free(data);
+      return res;
+    }
+    int64_t ival = data->as64;
+    free(data);
+    if (lhs->ty->bit_cnt < ty->size * 8) {
+      int shft = 64 - lhs->ty->bit_cnt;
+      if (lhs->ty->is_unsigned)
+        ival = ((uint64_t)ival << shft) >> shft;
+      else
+        ival = (int64_t)((uint64_t)ival << shft) >> shft;
+    }
+    return eval_sign_extend(ty, ival);
+  }
+
+  if (is_flonum(lhs->ty)) {
+    if (ty->kind == TY_BOOL)
+      return !!eval_double(lhs);
+    if (ty->size == 8 && ty->is_unsigned)
+      return (uint64_t)eval_double(lhs);
+    return eval_sign_extend(ty, eval_double(lhs));
+  }
+
+  if (ty->kind == TY_BOOL && !eval_strict) {
+    Node *n = lhs;
+    while (n->kind == ND_CAST &&
+           n->ty->size == 8 &&
+           (n->ty->kind == TY_PTR || is_integer(n->ty)))
+      n = n->m.lhs;
+
+    Obj *var = NULL;
+    if (n->kind == ND_ADDR && n->m.lhs->kind == ND_VAR)
+      var = n->m.lhs->m.var;
+    else if (n->kind == ND_VAR && is_decay_ty(n->ty))
+      var = n->m.var;
+
+    if (var && !var->is_weak)
+      return 1;
+  }
+
+  int64_t val = eval2(lhs, ctx);
+  if (ty->kind == TY_BOOL)
+    return !!val;
+  if (is_integer(ty))
+    return eval_sign_extend(ty, val);
+  return val;
+}
+
 int64_t eval2(Node *node, EvalContext *ctx) {
   if (eval_recover && *eval_recover)
     return 0;
@@ -178,28 +438,10 @@ int64_t eval2(Node *node, EvalContext *ctx) {
   case ND_ADD: return eval_sign_extend(ty, (uint64_t)eval2(lhs, ctx) + eval2(rhs, ctx));
   case ND_SUB: return eval_sign_extend(ty, (uint64_t)eval2(lhs, ctx) - eval(rhs));
   case ND_MUL: return eval_sign_extend(ty, (uint64_t)eval(lhs) * eval(rhs));
-  case ND_DIV: {
-    int64_t lval = eval(lhs);
-    int64_t rval = eval(rhs);
-    if (!rval)
-      return eval_error2(rhs, "division by zero during constant evaluation");
-    if (ty->is_unsigned)
-      return (uint64_t)lval / rval;
-    if ((lval == INT64_MIN || lval == INT32_MIN) && rval == -1)
-      return lval;
-    return lval / rval;
-  }
-  case ND_REM: {
-    int64_t lval = eval(lhs);
-    int64_t rval = eval(rhs);
-    if (!rval)
-      return eval_error2(rhs, "remainder by zero during constant evaluation");
-    if (ty->is_unsigned)
-      return (uint64_t)lval % rval;
-    if (lval == INT64_MIN && rval == -1)
-      return 0;
-    return lval % rval;
-  }
+  case ND_DIV:
+    return eval_div(node);
+  case ND_REM:
+    return eval_rem(node);
   case ND_POS:    return eval(lhs);
   case ND_NEG:    return eval_sign_extend(ty, -(uint64_t)eval(lhs));
   case ND_BITAND: return eval(lhs) & eval(rhs);
@@ -212,24 +454,10 @@ int64_t eval2(Node *node, EvalContext *ctx) {
       return 0;
     return eval_sign_extend(ty, (uint64_t)lval << rval);
   }
-  case ND_SHR: {
-    int64_t lval = eval(lhs);
-    int64_t rval = eval(rhs);
-    if (rval < 0 || rval >= ty->size * 8)
-      return 0;
-    if (ty->size == 4)
-      return (uint32_t)lval >> rval;
-    return (uint64_t)lval >> rval;
-  }
-  case ND_SAR: {
-    int64_t lval = eval(lhs);
-    int64_t rval = eval(rhs);
-    if (rval < 0 || rval >= ty->size * 8)
-      return 0;
-    if (ty->size == 4)
-      return (int32_t)lval >> rval;
-    return lval >> rval;
-  }
+  case ND_SHR:
+    return eval_shr(node);
+  case ND_SAR:
+    return eval_sar(node);
   case ND_EQ:
   case ND_NE:
   case ND_LT:
@@ -255,183 +483,19 @@ int64_t eval2(Node *node, EvalContext *ctx) {
       r = (r << 8) | ((u >> (8 * i)) & 0xff);
     return (int64_t)r;
   }
-  case ND_LOGAND: {
-    int64_t lval = eval(lhs);
-    if (!lval) {
-      if (eval_strict)
-        eval(rhs);
-      return 0;
-    }
-    return eval(rhs);
-  }
-  case ND_LOGOR: {
-    int64_t lval = eval(lhs);
-    if (lval) {
-      if (eval_strict)
-        eval(rhs);
-      return 1;
-    }
-    return eval(rhs);
-  }
-  case ND_CAST: {
-    if (lhs->ty->kind == TY_BITINT) {
-      BitBuf *data = eval_bitint(lhs);
-      if (eval_recover && *eval_recover)
-        return free(data), 0;
-
-      if (ty->kind == TY_BOOL) {
-        bool res = eval_bitint_to_bool(lhs->ty->bit_cnt, data);
-        free(data);
-        return res;
-      }
-      int64_t ival = data->as64;
-      free(data);
-      if (lhs->ty->bit_cnt < ty->size * 8) {
-        int shft = 64 - lhs->ty->bit_cnt;
-        if (lhs->ty->is_unsigned)
-          ival = ((uint64_t)ival << shft) >> shft;
-        else
-          ival = (int64_t)((uint64_t)ival << shft) >> shft;
-      }
-      return eval_sign_extend(ty, ival);
-    }
-
-    if (is_flonum(lhs->ty)) {
-      if (ty->kind == TY_BOOL)
-        return !!eval_double(lhs);
-      if (ty->size == 8 && ty->is_unsigned)
-        return (uint64_t)eval_double(lhs);
-      return eval_sign_extend(ty, eval_double(lhs));
-    }
-
-    if (ty->kind == TY_BOOL && !eval_strict) {
-      Node *n = lhs;
-      while (n->kind == ND_CAST &&
-             n->ty->size == 8 &&
-             (n->ty->kind == TY_PTR || is_integer(n->ty)))
-        n = n->m.lhs;
-
-      Obj *var = NULL;
-      if (n->kind == ND_ADDR && n->m.lhs->kind == ND_VAR)
-        var = n->m.lhs->m.var;
-      else if (n->kind == ND_VAR && is_decay_ty(n->ty))
-        var = n->m.var;
-
-      if (var && !var->is_weak)
-        return 1;
-    }
-
-    int64_t val = eval2(lhs, ctx);
-    if (ty->kind == TY_BOOL)
-      return !!val;
-    if (is_integer(ty))
-      return eval_sign_extend(ty, val);
-    return val;
-  }
+  case ND_LOGAND:
+    return eval_logand(node);
+  case ND_LOGOR:
+    return eval_logor(node);
+  case ND_CAST:
+    return eval_cast(node, ctx);
   case ND_NUM: return node->num.val;
   }
 
-  if (ctx->kind == EV_AGGREGATE) {
-    if (((ty->qual & Q_ATOMIC) && !(ctx->vspec & EV_ATOMIC)) ||
-        ((ty->qual & Q_VOLATILE) && !(ctx->vspec & EV_VOLATILE)))
-      return eval_error(node);
-
-    if (node->kind == ND_DEREF) {
-      ctx->deref_cnt++;
-      return eval2(lhs, ctx);
-    }
-
-    if (node->kind == ND_ADDR && ctx->deref_cnt > 0) {
-      ctx->deref_cnt--;
-      return eval2(lhs, ctx);
-    }
-
-    for (Type *t = ty; t && t->kind == TY_ARRAY; t = t->base)
-      ctx->deref_cnt--;
-
-    if (ctx->deref_cnt < 0) {
-      if (!(ctx->vspec & EV_ARRAY))
-        return eval_error(node);
-      ctx->vspec -= EV_ARRAY;
-      ctx->deref_cnt = 0;
-    }
-
-    bool is_agg = ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION;
-
-    if (node->kind == ND_MEMBER && (!ctx->deref_cnt || is_agg))
-      return eval2(lhs, ctx) + node->m.member->offset;
-
-    if (node->kind == ND_VAR && (!ctx->deref_cnt && is_agg)) {
-      ctx->var = node->m.var;
-      return 0;
-    }
-
-    if ((ctx->vspec & EV_CONSTEXPR) && is_constexpr_complit(node, &ctx->var))
-      return 0;
-  }
-
-  if (ctx->kind == EV_LABEL) {
-    if (node->kind == ND_LABEL_VAL) {
-      if (!ctx->label && !(fnctx && fnctx->defr_ctx)) {
-        ctx->label = node;
-        return 0;
-      }
-      return eval_error(node);
-    }
-    if (!ctx->var) {
-      int ofs;
-      Obj *var = NULL;
-      if (node->kind == ND_ADDR)
-        var = eval_var(lhs, &ofs, true);
-      else if (node->ty->kind == TY_ARRAY || node->ty->kind == TY_FUNC)
-        var = eval_var(node, &ofs, true);
-
-      if (var && var->kind == OBJ_GLOBAL) {
-        ctx->var = var;
-        return ofs;
-      }
-    }
-    return eval(node);
-  }
-
-  if (ctx->kind == EV_CONST) {
-    int64_t ofs;
-    if (node->kind == ND_ADDR) {
-      if (eval_non_var_ofs(lhs, &ofs))
-        return ofs;
-    } else if (node->ty->kind == TY_ARRAY) {
-      if (eval_non_var_ofs(node, &ofs))
-        return ofs;
-    }
-    if (is_integer(ty) || ty->kind == TY_PTR || ty->kind == TY_NULLPTR) {
-      char *data = eval_constexpr_data(node);
-      if (data) {
-        if (!is_bitfield(node))
-          return eval_sign_extend(ty, read_buf(data, ty->size));
-
-        Member *mem = node->m.member;
-        uint64_t val = 0;
-        if (mem->is_aligned_bitfield) {
-          val = read_buf(data, next_pow_of_two(mem->bit_offset + mem->bit_width) / 8);
-          val <<= (64 - mem->bit_width - mem->bit_offset);
-        } else {
-          int pofs = bitfield_footprint(mem) - 1;
-          for (int start = pofs; pofs >= !!mem->bit_offset; pofs--) {
-            if (pofs != start)
-              val <<= 8;
-            val |= (uint8_t)data[pofs];
-          }
-          if (mem->bit_offset) {
-            val <<= 8 - mem->bit_offset;
-            val |= (uint8_t)*data >> mem->bit_offset;
-          }
-          val <<= (64 - mem->bit_width);
-        }
-        if (ty->is_unsigned)
-          return (uint64_t)val >> (64 - mem->bit_width);
-        return (int64_t)val >> (64 - mem->bit_width);
-      }
-    }
+  switch (ctx->kind) {
+  case EV_AGGREGATE: return eval_aggregate(node, ctx);
+  case EV_LABEL:     return eval_label(node, ctx);
+  case EV_CONST:     return eval_const(node);
   }
   return eval_error(node);
 }

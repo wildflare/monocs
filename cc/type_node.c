@@ -2,6 +2,77 @@
 
 #include "type_int.h"
 
+// 足し算・引き算（ポインタの増減も）
+static void type_addsub(Node *node) {
+  add_type(node->m.lhs);
+  add_type(node->m.rhs);
+  if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
+    return;
+  Node *ptr = node->m.lhs->ty->base ? node->m.lhs
+                                    : (node->m.rhs->ty->base ? node->m.rhs : NULL);
+  if (ptr)
+    node->ty = unqual(ptr->ty);
+  else
+    node->ty = usual_arith_conv(&node->m.lhs, &node->m.rhs);
+}
+
+// 比較
+static void type_compare(Node *node) {
+  add_type(node->m.lhs);
+  add_type(node->m.rhs);
+  if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
+    return;
+  node->ty = ty_eval_int;
+  ptr_convert(&node->m.lhs);
+  ptr_convert(&node->m.rhs);
+  if ((is_ptr(node->m.lhs->ty) && is_ptr(node->m.rhs->ty)) ||
+      (is_ptr(node->m.lhs->ty) && int_to_ptr(&node->m.rhs)) ||
+      (is_ptr(node->m.rhs->ty) && int_to_ptr(&node->m.lhs)))
+    return;
+  usual_arith_conv(&node->m.lhs, &node->m.rhs);
+}
+
+// シフト
+static void type_shift(Node *node) {
+  add_int_type(node->m.lhs);
+  add_int_type(node->m.rhs);
+  if (node->m.rhs->ty->kind == TY_BITINT)
+    node->m.rhs = new_cast(node->m.rhs, ty_ullong);
+  int_promotion(&node->m.lhs);
+  node->ty = unenum(unqual(node->m.lhs->ty));
+}
+
+// 条件演算子
+static void type_cond(Node *node) {
+  add_type(node->ctrl.cond);
+  Node **lhs = &node->ctrl.then;
+  Node **rhs = &node->ctrl.els;
+  ptr_convert(lhs);
+  ptr_convert(rhs);
+
+  if ((*lhs)->ty->kind == TY_VOID || (*rhs)->ty->kind == TY_VOID)
+    node->ty = ty_void;
+  else if (is_ptr((*lhs)->ty) || is_ptr((*rhs)->ty))
+    node->ty = unqual(cond_ptr_conv(lhs, rhs, &node->ctrl.cond));
+  else if (!is_numeric((*lhs)->ty) &&
+           (*lhs)->ty->size >= 0 &&
+           is_compatible((*lhs)->ty, (*rhs)->ty))
+    node->ty = unqual((*lhs)->ty);
+  else
+    node->ty = usual_arith_conv(lhs, rhs);
+}
+
+static void type_cas(Node *node) {
+  add_type(node->cas.addr);
+  add_type(node->cas.old_val);
+  add_type(node->cas.new_val);
+  node->cas.new_val = assign_cast(node->cas.addr->ty->base, node->cas.new_val);
+
+  if (node->cas.addr->ty->base->size != node->cas.old_val->ty->base->size)
+    error_tok(node->tok, "argument size match");
+  node->ty = ty_bool;
+}
+
 void _add_type(Node *node) {
   // Done in wrapper macro
   // if (node->ty)
@@ -13,19 +84,9 @@ void _add_type(Node *node) {
     return;
   }
   case ND_ADD:
-  case ND_SUB: {
-    add_type(node->m.lhs);
-    add_type(node->m.rhs);
-    if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
-      return;
-    Node *ptr = node->m.lhs->ty->base ? node->m.lhs
-                                      : (node->m.rhs->ty->base ? node->m.rhs : NULL);
-    if (ptr)
-      node->ty = unqual(ptr->ty);
-    else
-      node->ty = usual_arith_conv(&node->m.lhs, &node->m.rhs);
+  case ND_SUB:
+    type_addsub(node);
     return;
-  }
   case ND_MUL:
   case ND_DIV:
     add_type(node->m.lhs);
@@ -65,18 +126,7 @@ void _add_type(Node *node) {
   case ND_LE:
   case ND_GT:
   case ND_GE:
-    add_type(node->m.lhs);
-    add_type(node->m.rhs);
-    if ((cx_involved(node->m.lhs->ty) || cx_involved(node->m.rhs->ty)) && cx_lower(node))
-      return;
-    node->ty = ty_eval_int;
-    ptr_convert(&node->m.lhs);
-    ptr_convert(&node->m.rhs);
-    if ((is_ptr(node->m.lhs->ty) && is_ptr(node->m.rhs->ty)) ||
-        (is_ptr(node->m.lhs->ty) && int_to_ptr(&node->m.rhs)) ||
-        (is_ptr(node->m.rhs->ty) && int_to_ptr(&node->m.lhs)))
-      return;
-    usual_arith_conv(&node->m.lhs, &node->m.rhs);
+    type_compare(node);
     return;
   case ND_NOT:
     add_type(node->m.lhs);
@@ -102,36 +152,15 @@ void _add_type(Node *node) {
   case ND_SHL:
   case ND_SHR:
   case ND_SAR:
-    add_int_type(node->m.lhs);
-    add_int_type(node->m.rhs);
-    if (node->m.rhs->ty->kind == TY_BITINT)
-      node->m.rhs = new_cast(node->m.rhs, ty_ullong);
-    int_promotion(&node->m.lhs);
-    node->ty = unenum(unqual(node->m.lhs->ty));
+    type_shift(node);
     return;
   case ND_VAR: {
     node->ty = node->m.var->ty;
     return;
   }
-  case ND_COND: {
-    add_type(node->ctrl.cond);
-    Node **lhs = &node->ctrl.then;
-    Node **rhs = &node->ctrl.els;
-    ptr_convert(lhs);
-    ptr_convert(rhs);
-
-    if ((*lhs)->ty->kind == TY_VOID || (*rhs)->ty->kind == TY_VOID)
-      node->ty = ty_void;
-    else if (is_ptr((*lhs)->ty) || is_ptr((*rhs)->ty))
-      node->ty = unqual(cond_ptr_conv(lhs, rhs, &node->ctrl.cond));
-    else if (!is_numeric((*lhs)->ty) &&
-             (*lhs)->ty->size >= 0 &&
-             is_compatible((*lhs)->ty, (*rhs)->ty))
-      node->ty = unqual((*lhs)->ty);
-    else
-      node->ty = usual_arith_conv(lhs, rhs);
+  case ND_COND:
+    type_cond(node);
     return;
-  }
   case ND_CHAIN:
     add_type(node->m.lhs);
     add_type(node->m.rhs);
@@ -194,14 +223,7 @@ void _add_type(Node *node) {
     return;
   }
   case ND_CAS:
-    add_type(node->cas.addr);
-    add_type(node->cas.old_val);
-    add_type(node->cas.new_val);
-    node->cas.new_val = assign_cast(node->cas.addr->ty->base, node->cas.new_val);
-
-    if (node->cas.addr->ty->base->size != node->cas.old_val->ty->base->size)
-      error_tok(node->tok, "argument size match");
-    node->ty = ty_bool;
+    type_cas(node);
     return;
   case ND_EXCH:
     add_type(node->m.lhs);

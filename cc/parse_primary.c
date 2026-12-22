@@ -144,276 +144,324 @@ Node *compound_literal(Token **rest, Token *tok) {
   return expr;
 }
 
+static Node *builtin_alloca(Token **rest, Token *tok) {
+  Node *node = assign(&tok, skip_tk(tok->next, TK_LPAREN));
+  node = new_unary(ND_ALLOCA, node, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+
+  scope->has_alloca = true;
+  fnctx->dont_dealloc_vla = true;
+  return node;
+}
+
+static Node *builtin_frame_address(Token **rest, Token *tok) {
+  Node *node = new_node(ND_FRAME_ADDR, tok);
+  node->ty = pointer_to(ty_void);
+  node->num.val = const_expr(&tok, skip_tk(tok->next, TK_LPAREN));
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_return_address(Token **rest, Token *tok) {
+  Node *node = new_node(ND_RTN_ADDR, tok);
+  node->ty = pointer_to(ty_void);
+  node->num.val = const_expr(&tok, skip_tk(tok->next, TK_LPAREN));
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_extract_return_addr(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *node = assign(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_atomic_chk(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *node = nonvoid_ptr(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  if (!(node->ty->base->qual & Q_ATOMIC))
+    node->ty = pointer_to(add_qual(Q_ATOMIC, node->ty->base, node->tok));
+  return node;
+}
+
+static Node *builtin_atomic_arith(Token **rest, Token *tok) {
+  return atomic_builtin_op(rest, tok, false);
+}
+
+static Node *builtin_atomic_fetch(Token **rest, Token *tok) {
+  return atomic_builtin_op(rest, tok, true);
+}
+
+static Node *builtin_atomic_thread_fence(Token **rest, Token *tok) {
+  Node *node = new_node(ND_THREAD_FENCE, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+// バイトの並びの入れ替え（<endian.h> の be32toh など。2026-12-11）。定数なら定数に畳む（GCC と同じく static の
+// 初期化子・case に書ける）。ほかは ND_BSWAP（rev・rev16）
+static Node *builtin_bswap(Token **rest, Token *tok) {
+  Token *start = tok;
+  int bytes = equal(tok, "__builtin_bswap16") ? 2 : equal(tok, "__builtin_bswap32") ? 4 : 8;
+  Type *ty = bytes == 2 ? ty_ushort : bytes == 4 ? ty_uint : ty_ulong;
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *x = new_cast(assign(&tok, tok), ty);
+  add_type(x);
+  *rest = skip_tk(tok, TK_RPAREN);
+  int64_t v;
+  if (is_const_expr(x, &v)) {
+    uint64_t u = v, r = 0;
+    for (int i = 0; i < bytes; i++)
+      r = (r << 8) | ((u >> (8 * i)) & 0xff);
+    Node *n = new_num((int64_t)r, start);
+    n->ty = ty;
+    return n;
+  }
+  Node *node = new_unary(ND_BSWAP, x, start);
+  node->ty = ty;
+  return node;
+}
+
+static Node *builtin_constant_p(Token **rest, Token *tok) {
+  Node *node = new_node(ND_NUM, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *exp = conditional(&tok, tok);
+  add_type(exp);
+
+  if (((is_integer(exp->ty) || is_ptr(exp->ty)) && is_const_expr(exp, NULL)) ||
+      (is_flonum(exp->ty) && is_const_fp(exp, NULL)) ||
+      (exp->ty->kind == TY_BITINT && is_const_bitint(exp, NULL)) ||
+      (exp->kind == ND_VAR && exp->m.var->is_string_lit))
+    node->num.val = 1;
+
+  node->ty = ty_int;
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_expect(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *node = new_cast(assign(&tok, tok), ty_long);
+  tok = skip_tk(tok, TK_COMMA);
+  assign(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_expect_with_probability(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *node = new_cast(assign(&tok, tok), ty_long);
+  tok = skip_tk(tok, TK_COMMA);
+  assign(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  assign(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_offsetof(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Type *ty = typename(&tok, tok);
+  Node *node = new_unary(ND_DEREF, new_cast(new_num(0, tok), pointer_to(ty)), tok);
+  tok = skip_tk(tok, TK_COMMA);
+  Token dot = {.kind = TK_DOT, .loc = ".", .len = 1, .next = tok, .origin = tok};
+  node = postfix(node, &tok, &dot);
+  add_type(node);
+  *rest = skip_tk(tok, TK_RPAREN);
+
+  int64_t ofs;
+  if (eval_non_var_ofs(node, &ofs))
+    return new_size_t(ofs, tok);
+  return new_cast(new_unary(ND_ADDR, node, tok), ty_size_t);
+}
+
+static Node *builtin_add_overflow(Token **rest, Token *tok) {
+  return checked_arith(rest, tok, ND_ADD);
+}
+
+static Node *builtin_sub_overflow(Token **rest, Token *tok) {
+  return checked_arith(rest, tok, ND_SUB);
+}
+
+static Node *builtin_mul_overflow(Token **rest, Token *tok) {
+  return checked_arith(rest, tok, ND_MUL);
+}
+
+static Node *builtin_types_compatible_p(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Type *t1 = typename(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  Type *t2 = typename(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return new_num(is_compatible(t1, t2), tok);
+}
+
+static Node *builtin_unreachable(Token **rest, Token *tok) {
+  Node *node = new_node(ND_UNREACHABLE, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_c23_va_start(Token **rest, Token *tok) {
+  Node *node = new_node(ND_VA_START, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->m.lhs = conditional(&tok, tok);
+  if (tok->kind == TK_COMMA)
+    assign(&tok, tok->next);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_va_start(Token **rest, Token *tok) {
+  Node *node = new_node(ND_VA_START, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->m.lhs = conditional(&tok, tok);
+  assign(&tok, skip_tk(tok, TK_COMMA));
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_va_copy(Token **rest, Token *tok) {
+  Node *node = new_node(ND_VA_COPY, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->m.lhs = conditional(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  node->m.rhs = conditional(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_va_end(Token **rest, Token *tok) {
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *node = conditional(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_va_arg(Token **rest, Token *tok) {
+  Node *node = new_node(ND_VA_ARG, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+
+  Node *ap_arg = conditional(&tok, tok);
+  add_type(ap_arg);
+  node->m.lhs = ap_arg;
+  tok = skip_tk(tok, TK_COMMA);
+
+  VarAttr attr = {0};
+  Type *ty = typename2(&tok, tok, &attr);
+  *rest = skip_tk(tok, TK_RPAREN);
+
+  if (va_arg_need_copy(ty))
+    node->m.var = new_lvar(ty);
+
+  node->ty = pointer_to(ty);
+  node = new_unary(ND_DEREF, node, tok);
+
+  Node *calc = calc_vla2(ty, tok, &attr);
+  if (calc)
+    return new_binary(ND_COMMA, calc, node, tok);
+  return node;
+}
+
+static Node *builtin_compare_and_swap(Token **rest, Token *tok) {
+  Node *node = new_node(ND_CAS, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->cas.addr = nonvoid_ptr(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  node->cas.old_val = nonvoid_ptr(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  node->cas.new_val = assign(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_atomic_exchange(Token **rest, Token *tok) {
+  Node *node = new_node(ND_EXCH, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->m.lhs = nonvoid_ptr(&tok, tok);
+  tok = skip_tk(tok, TK_COMMA);
+  node->m.rhs = assign(&tok, tok);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+static Node *builtin_math_constant(Token **rest, Token *tok) {
+  Node *node = new_node(ND_NUM, tok);
+  const char *loc = tok->loc + 24;
+  int len = tok->len - 24;
+
+  if (equal_substr(loc, len, "nanf")) {
+    node->num.constant = MATH_CONSTANT_NANF;
+    node->ty = ty_float;
+  } else if (equal_substr(loc, len, "inff")) {
+    node->num.constant = MATH_CONSTANT_INFF;
+    node->ty = ty_float;
+  } else if (equal_substr(loc, len, "nansf")) {
+    node->num.constant = MATH_CONSTANT_NANSF;
+    node->ty = ty_float;
+  } else if (equal_substr(loc, len, "nans")) {
+    node->num.constant = MATH_CONSTANT_NANS;
+    node->ty = ty_double;
+  } else if (equal_substr(loc, len, "nansl")) {
+    node->num.constant = MATH_CONSTANT_NANSL;
+    node->ty = ty_ldouble;
+  } else {
+    error_tok(tok, "unknown math constant");
+  }
+  tok = skip_tk(tok->next, TK_LPAREN);
+  *rest = skip_tk(tok, TK_RPAREN);
+  return node;
+}
+
+// 組み込み関数の名前と、読む関数（prefix なら、名前の頭が合えばよい）
+typedef struct {
+  const char *name;
+  Node *(*parse)(Token **rest, Token *tok);
+  bool prefix;
+} Builtin;
+
+static const Builtin builtins[] = {
+  {"__builtin_complex", cx_builtin_complex, false},
+  {"__builtin_alloca", builtin_alloca, false},
+  {"__builtin_frame_address", builtin_frame_address, false},
+  {"__builtin_return_address", builtin_return_address, false},
+  {"__builtin_extract_return_addr", builtin_extract_return_addr, false},
+  {"__builtin_atomic_chk", builtin_atomic_chk, false},
+  {"__builtin_atomic_arith_", builtin_atomic_arith, true},
+  {"__builtin_atomic_fetch_", builtin_atomic_fetch, true},
+  {"__builtin_atomic_thread_fence", builtin_atomic_thread_fence, false},
+  {"__builtin_bswap16", builtin_bswap, false},
+  {"__builtin_bswap32", builtin_bswap, false},
+  {"__builtin_bswap64", builtin_bswap, false},
+  {"__builtin_constant_p", builtin_constant_p, false},
+  {"__builtin_expect", builtin_expect, false},
+  {"__builtin_expect_with_probability", builtin_expect_with_probability, false},
+  {"__builtin_offsetof", builtin_offsetof, false},
+  {"__builtin_add_overflow", builtin_add_overflow, false},
+  {"__builtin_sub_overflow", builtin_sub_overflow, false},
+  {"__builtin_mul_overflow", builtin_mul_overflow, false},
+  {"__builtin_types_compatible_p", builtin_types_compatible_p, false},
+  {"__builtin_unreachable", builtin_unreachable, false},
+  {"__builtin_c23_va_start", builtin_c23_va_start, false},
+  {"__builtin_va_start", builtin_va_start, false},
+  {"__builtin_va_copy", builtin_va_copy, false},
+  {"__builtin_va_end", builtin_va_end, false},
+  {"__builtin_va_arg", builtin_va_arg, false},
+  {"__builtin_compare_and_swap", builtin_compare_and_swap, false},
+  {"__builtin_atomic_exchange", builtin_atomic_exchange, false},
+  {"__builtin_math_constant_", builtin_math_constant, true},
+};
+
+// tok が組み込み関数の名前なら、呼び出しを読む。違えば NULL
 static Node *builtin_functions(Token **rest, Token *tok) {
-  if (equal(tok, "__builtin_complex"))
-    return cx_builtin_complex(rest, tok);
-
-  if (equal(tok, "__builtin_alloca")) {
-    Node *node = assign(&tok, skip_tk(tok->next, TK_LPAREN));
-    node = new_unary(ND_ALLOCA, node, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-
-    scope->has_alloca = true;
-    fnctx->dont_dealloc_vla = true;
-    return node;
-  }
-
-  if (equal(tok, "__builtin_frame_address")) {
-    Node *node = new_node(ND_FRAME_ADDR, tok);
-    node->ty = pointer_to(ty_void);
-    node->num.val = const_expr(&tok, skip_tk(tok->next, TK_LPAREN));
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_return_address")) {
-    Node *node = new_node(ND_RTN_ADDR, tok);
-    node->ty = pointer_to(ty_void);
-    node->num.val = const_expr(&tok, skip_tk(tok->next, TK_LPAREN));
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_extract_return_addr")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *node = assign(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_atomic_chk")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *node = nonvoid_ptr(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    if (!(node->ty->base->qual & Q_ATOMIC))
-      node->ty = pointer_to(add_qual(Q_ATOMIC, node->ty->base, node->tok));
-    return node;
-  }
-
-  if (!strncmp(tok->loc, "__builtin_atomic_arith_", 23))
-    return atomic_builtin_op(rest, tok, false);
-
-  if (!strncmp(tok->loc, "__builtin_atomic_fetch_", 23))
-    return atomic_builtin_op(rest, tok, true);
-
-  if (equal(tok, "__builtin_atomic_thread_fence")) {
-    Node *node = new_node(ND_THREAD_FENCE, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  // バイトの並びの入れ替え（<endian.h> の be32toh など。2026-12-11）。定数なら定数に畳む（GCC と同じく static の
-  // 初期化子・case に書ける）。ほかは ND_BSWAP（rev・rev16）
-  if (equal(tok, "__builtin_bswap16") || equal(tok, "__builtin_bswap32") || equal(tok, "__builtin_bswap64")) {
-    Token *start = tok;
-    int bytes = equal(tok, "__builtin_bswap16") ? 2 : equal(tok, "__builtin_bswap32") ? 4 : 8;
-    Type *ty = bytes == 2 ? ty_ushort : bytes == 4 ? ty_uint : ty_ulong;
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *x = new_cast(assign(&tok, tok), ty);
-    add_type(x);
-    *rest = skip_tk(tok, TK_RPAREN);
-    int64_t v;
-    if (is_const_expr(x, &v)) {
-      uint64_t u = v, r = 0;
-      for (int i = 0; i < bytes; i++)
-        r = (r << 8) | ((u >> (8 * i)) & 0xff);
-      Node *n = new_num((int64_t)r, start);
-      n->ty = ty;
-      return n;
-    }
-    Node *node = new_unary(ND_BSWAP, x, start);
-    node->ty = ty;
-    return node;
-  }
-
-  if (equal(tok, "__builtin_constant_p")) {
-    Node *node = new_node(ND_NUM, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *exp = conditional(&tok, tok);
-    add_type(exp);
-
-    if (((is_integer(exp->ty) || is_ptr(exp->ty)) && is_const_expr(exp, NULL)) ||
-        (is_flonum(exp->ty) && is_const_fp(exp, NULL)) ||
-        (exp->ty->kind == TY_BITINT && is_const_bitint(exp, NULL)) ||
-        (exp->kind == ND_VAR && exp->m.var->is_string_lit))
-      node->num.val = 1;
-
-    node->ty = ty_int;
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_expect")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *node = new_cast(assign(&tok, tok), ty_long);
-    tok = skip_tk(tok, TK_COMMA);
-    assign(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_expect_with_probability")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *node = new_cast(assign(&tok, tok), ty_long);
-    tok = skip_tk(tok, TK_COMMA);
-    assign(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    assign(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_offsetof")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Type *ty = typename(&tok, tok);
-    Node *node = new_unary(ND_DEREF, new_cast(new_num(0, tok), pointer_to(ty)), tok);
-    tok = skip_tk(tok, TK_COMMA);
-    Token dot = {.kind = TK_DOT, .loc = ".", .len = 1, .next = tok, .origin = tok};
-    node = postfix(node, &tok, &dot);
-    add_type(node);
-    *rest = skip_tk(tok, TK_RPAREN);
-
-    int64_t ofs;
-    if (eval_non_var_ofs(node, &ofs))
-      return new_size_t(ofs, tok);
-    return new_cast(new_unary(ND_ADDR, node, tok), ty_size_t);
-  }
-
-  if (equal(tok, "__builtin_add_overflow"))
-    return checked_arith(rest, tok, ND_ADD);
-
-  if (equal(tok, "__builtin_sub_overflow"))
-    return checked_arith(rest, tok, ND_SUB);
-
-  if (equal(tok, "__builtin_mul_overflow"))
-    return checked_arith(rest, tok, ND_MUL);
-
-  if (equal(tok, "__builtin_types_compatible_p")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Type *t1 = typename(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    Type *t2 = typename(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return new_num(is_compatible(t1, t2), tok);
-  }
-
-  if (equal(tok, "__builtin_unreachable")) {
-    Node *node = new_node(ND_UNREACHABLE, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_c23_va_start")) {
-    Node *node = new_node(ND_VA_START, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->m.lhs = conditional(&tok, tok);
-    if (tok->kind == TK_COMMA)
-      assign(&tok, tok->next);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_va_start")) {
-    Node *node = new_node(ND_VA_START, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->m.lhs = conditional(&tok, tok);
-    assign(&tok, skip_tk(tok, TK_COMMA));
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_va_copy")) {
-    Node *node = new_node(ND_VA_COPY, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->m.lhs = conditional(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    node->m.rhs = conditional(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_va_end")) {
-    tok = skip_tk(tok->next, TK_LPAREN);
-    Node *node = conditional(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_va_arg")) {
-    Node *node = new_node(ND_VA_ARG, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-
-    Node *ap_arg = conditional(&tok, tok);
-    add_type(ap_arg);
-    node->m.lhs = ap_arg;
-    tok = skip_tk(tok, TK_COMMA);
-
-    VarAttr attr = {0};
-    Type *ty = typename2(&tok, tok, &attr);
-    *rest = skip_tk(tok, TK_RPAREN);
-
-    if (va_arg_need_copy(ty))
-      node->m.var = new_lvar(ty);
-
-    node->ty = pointer_to(ty);
-    node = new_unary(ND_DEREF, node, tok);
-
-    Node *calc = calc_vla2(ty, tok, &attr);
-    if (calc)
-      return new_binary(ND_COMMA, calc, node, tok);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_compare_and_swap")) {
-    Node *node = new_node(ND_CAS, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->cas.addr = nonvoid_ptr(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    node->cas.old_val = nonvoid_ptr(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    node->cas.new_val = assign(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (equal(tok, "__builtin_atomic_exchange")) {
-    Node *node = new_node(ND_EXCH, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->m.lhs = nonvoid_ptr(&tok, tok);
-    tok = skip_tk(tok, TK_COMMA);
-    node->m.rhs = assign(&tok, tok);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
-  }
-
-  if (!strncmp(tok->loc, "__builtin_math_constant_", 24)) {
-    Node *node = new_node(ND_NUM, tok);
-    const char *loc = tok->loc + 24;
-    int len = tok->len - 24;
-
-    if (equal_substr(loc, len, "nanf")) {
-      node->num.constant = MATH_CONSTANT_NANF;
-      node->ty = ty_float;
-    } else if (equal_substr(loc, len, "inff")) {
-      node->num.constant = MATH_CONSTANT_INFF;
-      node->ty = ty_float;
-    } else if (equal_substr(loc, len, "nansf")) {
-      node->num.constant = MATH_CONSTANT_NANSF;
-      node->ty = ty_float;
-    } else if (equal_substr(loc, len, "nans")) {
-      node->num.constant = MATH_CONSTANT_NANS;
-      node->ty = ty_double;
-    } else if (equal_substr(loc, len, "nansl")) {
-      node->num.constant = MATH_CONSTANT_NANSL;
-      node->ty = ty_ldouble;
-    } else {
-      error_tok(tok, "unknown math constant");
-    }
-    tok = skip_tk(tok->next, TK_LPAREN);
-    *rest = skip_tk(tok, TK_RPAREN);
-    return node;
+  for (size_t i = 0; i < sizeof builtins / sizeof *builtins; i++) {
+    const Builtin *b = &builtins[i];
+    if (b->prefix ? !strncmp(tok->loc, b->name, strlen(b->name)) : equal(tok, b->name))
+      return b->parse(rest, tok);
   }
   return NULL;
 }

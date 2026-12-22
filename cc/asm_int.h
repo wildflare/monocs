@@ -381,15 +381,15 @@ static inline int64_t expr_const(Expr e) {
   return e.val;
 }
 
-static inline bool is_gpr(Reg *r) {
+static inline bool is_gpr(const Reg *r) {
   return r->kind == RK_X || r->kind == RK_W;
 }
 
-static inline bool is_gpr_or_sp(Reg *r) {
+static inline bool is_gpr_or_sp(const Reg *r) {
   return is_gpr(r) || r->kind == RK_SP || r->kind == RK_WSP;
 }
 
-static inline bool is64(Reg *r) {
+static inline bool is64(const Reg *r) {
   return r->kind == RK_X || r->kind == RK_SP;
 }
 
@@ -418,7 +418,7 @@ static inline int ctz32(uint32_t v) {
   return n;
 }
 
-static inline uint32_t sf_bit(Reg *r) {
+static inline uint32_t sf_bit(const Reg *r) {
   return is64(r) ? 1u << 31 : 0;
 }
 
@@ -446,7 +446,7 @@ static inline void emit_bitfield(int opc, Reg *rd, Reg *rn, int immr, int imms) 
          ((uint32_t)imms << 10) | (rn->num << 5) | rd->num);
 }
 
-static inline int reg_width(Reg *r) {
+static inline int reg_width(const Reg *r) {
   return is64(r) ? 64 : 32;
 }
 
