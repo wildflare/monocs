@@ -4,6 +4,7 @@
 # Pi 5 の gcc -O2（ベクトル化なし、Monocs のヘッダー）のアセンブリを、内蔵アセンブラで読める形に直し、C の __asm__ に
 # 包んで送る。実機で両方を cc -o し、2 回ずつ動かして、CPU サイクル（百万）の少ないほうを出す。GCC だけが使う関数・命令
 # （sincos、movi など）があるものは gcc が 0 になる。
+# KEEP=" " で実機の /tmp/gccbench を残す
 set -eu
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 N="python3 tools/uart/nos.py"
