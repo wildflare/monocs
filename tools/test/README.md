@@ -62,6 +62,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/event/run.sh` | libevent（`/usr/lib/event`）: `event/evtest.c` が Linux と同じ、evhttp のサーバーに Pi 5 から curl | 実機と Pi 5 |
 | `NOS_HOST=… sh tools/test/power/run.sh soft\|pull N` | 書いている途中に電源を切る（`soft` はウォッチドッグ、`pull` は人がケーブルを抜く）。起動したら fsck.fat と中身で調べる | 実機 |
 | `sh tools/slimcc/appbench.sh [-p N] [-b NAME,...] [KERNEL...]` | slimcc の出すコードの速さ（アプリの実行中のサイクル）。`-p N` でコードの置き場所を N 通りにずらして min/max | 実機 |
+| `sh tools/libc/test_regex.sh [wild] [回数 [種]]` | regcomp・regexec（os/libc の regcomp.c など）を、乱数のパターンと文字列で glibc と比べる（検査付き）。`wild` は何でもありの書き方で、違いの数を見るだけ（glibc の不具合が混ざる） | Linux |
 | `sh tools/test/coreutils/run.sh [NAME…]` | /usr/bin のコマンド（bin/*.c）を Pi 5 の gcc でコンパイルし、GNU の本物（・iputils・procps・netcat-openbsd）と標準出力と終了の値を比べる（`cases/NAME.txt` の 1 行が 1 つ。`NAME.expect` があればそれと比べる: xxd） | Linux |
 | `sh tools/test/coreutils/monocs.sh` | 同じ試験を QEMU の Monocs のシェルで動かして GNU と比べる（bash にしかない書き方・FAT と違う結果の行は飛ばす） | QEMU（先に `make sdimage`） |
 | `sh tools/test/netapi.sh` | `netapi.c`: ソケット・getaddrinfo・inet_*・select・poll・alarm のうち、相手のいらないもの | 実機（QEMU は USB の機器がなくネットワークが動かない） |

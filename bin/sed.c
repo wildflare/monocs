@@ -2,13 +2,13 @@
 // 2026-11-27）。番地: N、$、/RE/（\cREc も、I で大文字・小文字を問わない）、FIRST~STEP、A,B、A,+N、A,~N、0,/RE/、!。
 // 命令: { } = a i c d D F g G h H l n N p P q Q r R w W s t T b : x y z #。
 // s の印: g p N I w FILE。置き換えの \1〜\9 & \n \L \U \l \u \E。
-// 正規表現は基本形（BRE。GNU の \+ \? \| \w \W \s \S も）を拡張形（ERE）に書き直してから regcomp に渡す
-// （monocs_regex.h）
+// 正規表現は、GNU だけのゆるい書き方を直してから regcomp に渡す（monocs_regex.h）
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>
+#include <locale.h>
 #include <monocs_regex.h>
 #include <regex.h>
 #include <stdarg.h>
@@ -68,9 +68,9 @@ static regex_t *compile_re(const char *p, size_t n, bool icase)
 {
     if (n == 0)
         return nullptr;     // 前に使ったもの（動かすときに決める。GNU と同じ）
-    char *e = monocs_to_ere(p, n, ere);
+    char *e = monocs_gnu_regex(p, n, ere);
     regex_t *re = malloc(sizeof(regex_t));
-    int r = regcomp(re, e, REG_EXTENDED | (icase ? REG_ICASE : 0));
+    int r = regcomp(re, e, (ere ? REG_EXTENDED : 0) | (icase ? REG_ICASE : 0));
     if (r) {
         char msg[128];
         regerror(r, re, msg, sizeof msg);
@@ -1108,6 +1108,7 @@ static void run_stream(void)
 
 int main(int argc, char **argv)
 {
+    setlocale(LC_ALL, "");
     static const struct option longs[] = {{"quiet", no_argument, nullptr, 'n'},
                                           {"silent", no_argument, nullptr, 'n'},
                                           {"expression", required_argument, nullptr, 'e'},

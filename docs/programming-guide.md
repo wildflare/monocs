@@ -271,7 +271,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
   - 文字列: `strsep` `stpcpy` `stpncpy` `strlcpy` `strlcat` `memmem` `memrchr` `strchrnul` `strverscmp` `strsignal` `strerror_r`（GNU 版と POSIX 版） `explicit_bzero` `bzero` `bcopy` `index` `rindex` `ffs`
   - 書式・ストリーム: `asprintf` `vasprintf` `dprintf` `vdprintf` `open_memstream` `fmemopen`
   - その他: `qsort_r`（GNU 版と BSD 版）、`reallocarray`、`mkstemp`、`random` `srandom` `rand_r` `drand48` `srand48` `lrand48`、`ctime(_r)` `asctime(_r)` `timegm` `strptime`
-  - パターン: `fnmatch`、`glob` `globfree`（Linux と同じ形の `glob.h`。結果は glibc と同じ）、`regcomp` `regexec` `regerror` `regfree`（POSIX の BRE・ERE）
+  - パターン: `fnmatch`、`glob` `globfree`（Linux と同じ形の `glob.h`。結果は glibc と同じ）、`regcomp` `regexec` `regerror` `regfree`（POSIX の BRE・ERE。文字は UTF-8 で、`.` や `[^a]` は日本語の 1 文字に合う。`\|` `\w` `\<` `\b` と拡張形の `\1` は GNU と同じ。結果は glibc と比べて確かめた。`[あ-ん]` のような範囲も使える（glibc は C.UTF-8 では断る））
   - ワイド文字: `wcslen` などの文字列の関数、`wcsto*`、`wmem*`、`swprintf` `swscanf`、`fgetwc` `fputws` などの入出力（ファイルの中は UTF-8。glibc と違い、同じストリームに printf と fputws を混ぜてもよい）、`isw*` `towupper` `towlower`（glibc の C.UTF-8 と同じ表。日本語・ラテン文字なども）、`wcswidth`
   - printf の `%ls`・`%lc`（2026-11-14 から）: Linux と同じく、ロケールが UTF-8 のときだけ日本語などを UTF-8 で出す（「C」のロケールでは ASCII だけ）。アプリは Linux と同じく「C」で始まり、`setlocale(LC_ALL, "")` で環境変数 `LC_ALL`・`LC_CTYPE`・`LANG` の順に選ぶ。Monocs の既定は `LANG=C.UTF-8`。`mbrtowc`・`wcrtomb`・`fputws` などはロケールを見ず、いつも UTF-8
   - 文字コードの変換 `iconv_open` `iconv` `iconv_close`（2026-12-18）: UTF-8・UTF-16・UTF-32・UCS-2・UCS-4・WCHAR_T、ASCII、ISO-8859-1〜16、CP1250〜1254・1256・1257、KOI8-R・U、IBM437・850・866、SJIS（Shift_JIS）・CP932（Windows-31J）・EUC-JP・ISO-2022-JP。名前と別名（`utf8`・`SHIFT_JIS`・`latin1` など）、誤りのときの位置と errno、BOM、`//IGNORE` は glibc と同じ（すべての文字で比べた: `sh tools/libc/test_iconv.sh`）。違うところ: `//TRANSLIT` は書けない文字を `?` にするだけ（glibc は「€」を「EUR」になど）。中国語・韓国語の符号、CP1255・CP1258、UTF-7 はない
@@ -532,7 +532,7 @@ int main(void)
 
 Linux と同じ書き方で、空いたコアを使える。**空いたコアがあれば、スレッド 1 つにコアを 1 つまるごと渡す**（交代しないので、割り込まれずに走り続ける）。
 - 空いたコア（サービスがあるとコア 1・2 の 2 つ）より多く作ると、足りない分はスレッドの少ないコアに足され、そのコアの上で交代で動く（2026-12-04 から。os/kernel/sched.c）。交代は、待つところ（mutex・条件変数・join・sleep・poll・epoll・ソケットの待ち・`sched_yield`）と、10ms ごとのタイマー。全員が待っていればコアは眠る。main のコア（コア 0）とサービスのコア（コア 3）では交代しない。作れる数は 64 本まで（とヒープの量）。
-- 足したスレッドは、ヒープにスタックを取る（`pthread_attr_setstacksize` の大きさ、既定 8MB。取れなければ半分ずつ小さくして 64KB まで）。コアを丸ごと持つスレッドは、今までどおりコアのスタック（8MB）。
+- 足したスレッドは、ヒープにスタックを取る（`pthread_attr_setstacksize` の大きさ、既定は 8MB か空きの 1/16 の小さいほう。取れなければ半分ずつ小さくして 64KB まで）。コアを丸ごと持つスレッドは、今までどおりコアのスタック（8MB）。
 - 交代で動くスレッドは、ほかのスレッドが動く間（最大 10ms）止まる。周期の正確さ（tutorial の 5 章）が要るスレッドは、空いたコアの数までに。`sysconf(_SC_NPROCESSORS_ONLN)`・`get_nprocs()`（`<sys/sysinfo.h>`）はコア 0 を含むコアの数（3）なので、「コアの数 − 1 本のスレッド + main」で分けるとちょうど埋まる（例: `samples/primes_pthread.c`。実機で 3 スレッド 494ms、`primes_mc.c` と同じ）。
 - 回って待つ（アトミックな変数を読み続ける）スレッドは、待つ相手が同じコアにいると、タイマーで交代するまで（10ms）進まない。待つなら mutex・条件変数を使うか、ループの中で `sched_yield()` を呼ぶ。
 - ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。

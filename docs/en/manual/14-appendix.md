@@ -10,7 +10,7 @@
 | Application stack | 8 MB (per core) |
 | Applications running at once | 1 (`system()` can nest up to 8 levels) |
 | Cores available to applications | 3 (when services are running) |
-| pthread threads | 64 (2 of them get whole cores; the rest take turns on cores 1 and 2. Stacks of the extra threads are 8 MB by default, from the heap) |
+| pthread threads | 64 (2 of them get whole cores; the rest take turns on cores 1 and 2. Stacks of the extra threads come from the heap, by default 8 MB or 1/16 of the free memory, whichever is smaller) |
 | Open files (including sockets and pipes) | 253 (fd 3–255) |
 | Open folders | 32 |
 | Linux-style sockets | 32 |

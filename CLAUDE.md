@@ -1278,4 +1278,12 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - fd を実機で操作し続ける試験 tools/test/soak/fdsoak.py（`NOS_HOST=… python3 tools/test/soak/fdsoak.py [分 [種]]`。同じ種なら同じ操作）。30 分・86 回で再起動は 0（12-19 の固まりは再現していない）。**ssh の端末にキーを自動で送る試験は、アプリが終わってもシェルに戻らない形（`while :; do …; done`）にする**: 最初の版は、fd が終わった後のキーがシェルに渡り、ユーザーの履歴に意味のない行が残った。
   - 見つけて直したもの: (1) 端末の read が、SA_RESTART のないシグナルの関数の後も読み続けていた（Linux は EINTR）。ncurses のアプリ（less など）は、画面の大きさの変更・つなぎ直しに次のキーまで気づかず、画面が固まって見えた。os/libc/termios.c の wait_input・read_canonical（打ちかけの行は line_partial で残す）。試験 tools/test/ttyintr/run.sh。(2) 固まりの手がかり spin_note（os/kernel/watchdog.c）が、時計を読んだ後の割り込みで差が負になり、「2 秒回った」と誤って書いていた。
   - 実機（2026-12-22、試しの起動で入れ替え）: less・fd・top が大きさの変更ですぐ描き直され、less を開いたままのつなぎ直しでも出る。直す前と同じ種の fdsoak.py 20 分・69 回で、再起動 0・画面が答えない 0（直す前は 30 分・86 回で 9）。primes 44ms・primes_mc 494ms。compat_dev.sh で oversub が 50 本中 49 本の回があった（スタックが 1 本 8MB の実メモリで、空きを使い切る。前からの弱点。docs/todo.md）。
+- 正規表現の作り直しと、残っていた直し（2026-12-22。ユーザーの依頼「残ってることで push 以外を全部」）:
+  - `regcomp`・`regexec`・`regerror`・`regfree` を os/libc に自分で書いた（regcomp.c・regparse.c・regexec.c・regex_int.h。picolibc より先にリンク。regex.h は picolibc のまま）。UTF-8 の文字単位、いちばん左のいちばん長い一致、GNU の書き方（`\|` `\w` `\<` `\b` など）、拡張形の後方参照。後方参照がなければ、いられる命令を同時に追う（時間は文字の数 × 命令の数まで）、あれば道を 1 つずつ試す（2,000 万手で REG_ESPACE）。上の「grep・fd の固まりの調べ」の picolibc の限りは、もうない。
+  - 確かめ: `sh tools/libc/test_regex.sh [wild] [回数 [種]]`（乱数のパターンで glibc と比べる）。ふつうの書き方では、合う・合わないと範囲が glibc とすべて同じ。かっこの中（\1）だけの違いが約 0.05% 残る（空の繰り返しの入れ子など）。glibc にも不具合がある（((い*\nb)?|[a-]|A*x{,2})+ で終わらない、途中の `$` が文字の前で合う、C.UTF-8 で [あ-ん] を断る）ので、そこは合わせていない。
+  - 教訓: `.*\([0-9]*\)` の `\1` は空（左の .* がいちばん長く取る）。「かっこの始まりが左のもの」を選ぶと誤る。
+  - grep・sed の書き方の変換 monocs_regex.h（monocs_gnu_regex）は、regcomp より GNU がゆるいところ（`a{`・頭の `*`・`a**`・`\n`）だけに。
+  - 速さ（実機、parse.c の 6,841 行を 1 行ずつ、前 → 後）: `[0-9]+` 41 → 8ms、`wchar|strlen` 92 → 19ms、大文字小文字を見ない static 53 → 18ms、`.*;$` 96 → 82ms、`static` 3.3 → 4.0ms、`[[:alpha:]_]+\(` 33 → 56ms。
+  - TLS の試験は badssl.com をやめ、Pi 5 で動かす tools/test/curl/tlssrv.py（証明書を自分で作る）に。これで、libtls の形の層の `tls_config_set_ca_file` が効かず、いつも既定の認証局の一覧で確かめていた不具合を見つけて直した。
+  - pthread: 大きさを頼まれていないスタックは、8MB か空きの 1/16 の小さいほう（何十本も作ると使い切って、最後の 1 本が作れないことがあった）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

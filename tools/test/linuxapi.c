@@ -210,6 +210,23 @@ int main(int argc, char **argv)
         printf("regex bre %d %d\n", regexec(&re, "xaab", 0, NULL, 0), regexec(&re, "xab", 0, NULL, 0) != 0);
         regfree(&re);
     }
+    if (regcomp(&re, "(.)本\\1|^x[^あ]?\\>|q(ab?)+$", REG_EXTENDED) == 0) {   // 日本語の 1 文字、後方参照、GNU の \>
+        static const char *const s[] = {"日本日", "日本語", "xい", "xあ", "x", "qabaab"};
+        for (size_t i = 0; i < sizeof s / sizeof s[0]; i++) {
+            int r = regexec(&re, s[i], 3, m, 0);
+            printf("regex %s: %d", s[i], r);
+            for (int k = 0; k < 3 && r == 0; k++)
+                printf(" %d-%d", (int)m[k].rm_so, (int)m[k].rm_eo);
+            puts("");
+        }
+        regfree(&re);
+    }
+    static const char *const bad[] = {"[a", "a{2,1}", "(a", "*", "\\1", "[[:foo:]]", "a\\", "[b-a]", "a{x"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        char msg[80];
+        regerror(regcomp(&re, bad[i], REG_EXTENDED), &re, msg, sizeof msg);
+        printf("regerror %s: %s\n", bad[i], msg);
+    }
     char eb2[64];
     int rc = regcomp(&re, "(", REG_EXTENDED);
     regerror(rc, &re, eb2, sizeof eb2);

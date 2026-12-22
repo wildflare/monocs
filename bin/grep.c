@@ -7,7 +7,7 @@
 //   -e PATTERN パターンを足す（どれかに合えばよい。何度でも）
 //
 // パターンの書き方は GNU grep と同じ（regcomp に渡す。monocs_regex.h）: 基本形では \| \( \) \{ \} \+ \?、
-// -E では | ( ) { } + ? が記号。\w \s \< \> \b、[[:alpha:]] も使える。\1 などの後方参照は、Monocs では使えない。
+// -E では | ( ) { } + ? が記号。\w \s \< \> \b、[[:alpha:]]、\1 などの後方参照も使える。
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <locale.h>
@@ -50,16 +50,7 @@ static void add_pattern(const char *p, size_t n)
         if (e)
             e[k] = '\0';
     } else {
-#ifdef __MONOCS__
-        // regcomp に後方参照がなく、\1 が文字の 1 になってしまうので、黙って違う答えを出さずに断る
-        for (size_t i = 0; i + 1 < n; i++) {
-            if (p[i] == '\\' && p[++i] >= '1' && p[i] <= '9') {
-                fprintf(stderr, "grep: %.*s: back-references are not supported\n", (int)n, p);
-                exit(2);
-            }
-        }
-#endif
-        e = monocs_to_ere(p, n, opt_E);
+        e = monocs_gnu_regex(p, n, opt_E);
     }
     regex_t *grown = realloc(res, sizeof *res * (size_t)(nres + 1));
     if (!e || !grown) {
@@ -67,7 +58,7 @@ static void add_pattern(const char *p, size_t n)
         exit(2);
     }
     res = grown;
-    int r = regcomp(&res[nres], e, REG_EXTENDED | (opt_i ? REG_ICASE : 0));
+    int r = regcomp(&res[nres], e, (opt_E || opt_F ? REG_EXTENDED : 0) | (opt_i ? REG_ICASE : 0));
     if (r) {
         char msg[128];
         regerror(r, &res[nres], msg, sizeof msg);

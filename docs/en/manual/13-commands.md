@@ -76,7 +76,7 @@ All of them are kept as C source and compiled the first time you use them.
 | `fsck.fat -a [-v]` | Repair problems that only waste space (clusters that belong to no file, chains longer than the file, a stale second FAT, the free count in FSInfo). If there is any other problem, nothing is repaired (exit status 4; repair it on a PC). File operations wait while it repairs (a few seconds) |
 | `less [+g\|+G] [FILE]` | Page through text (/ and ? search, q quits) |
 | `head [-n N]`, `tail [-n N]`, `wc [-lwc]` | Beginning, end, counts |
-| `grep [-ivnclrFE] [-e] PATTERN [FILE…]` | Search. Patterns are written as in GNU grep (`a\\|b` in the basic form; `a\|b`, `( )` and `{ }` with `-E`; `\w`, `[[:alpha:]]` and so on) |
+| `grep [-ivnclrFE] [-e] PATTERN [FILE…]` | Search. Patterns are written as in GNU grep (`a\\|b` in the basic form; `a\|b`, `( )` and `{ }` with `-E`; `\w`, `[[:alpha:]]`, `\1` and so on; Japanese is matched character by character) |
 | `sha256sum [-c] [FILE…]` | SHA-256 (same output as GNU; `-c` checks) |
 | `make [-C DIR] [target] [VAR=VALUE]` | Choose how to build from a Makefile and compile (`make clean` forgets it). Since 2026-12-15 it is /usr/bin/make, not a shell built-in (`make --plan DIR` only rewrites .monocs-plan) |
 | `tar x\|t [v] [f FILE] [-C DIR] [--strip-components=N]` | Extract and list tar files (gzip, xz and zstd too; detected from the contents, so z, J and --zstd are not needed. There is no c for creating) |
