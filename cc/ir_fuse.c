@@ -179,11 +179,16 @@ void ir_mark_fused(void) {
           internal_error();
         ir_fused[in->c->id] = true;
       }
-  // csel（IR_SELECT）のすぐ前の比較も同じ（2026-11-26）
+  // csel（IR_SELECT）のすぐ前の比較も同じ（2026-11-26）。続いた csel がどれも同じ比較を使い、ほかで使わないときも
+  // （csel はフラグを変えない。2026-12-22。前は csel ごとに比べ直していた）
   for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next) {
-      IrInst *c = in->op == IR_SELECT ? in->a : NULL;
-      if (c && c->op == IR_CMP && c->next == in && c->uses == 1)
+    for (IrInst *c = ir_order[i]->first; c; c = c->next) {
+      if (c->op != IR_CMP || ir_fused[c->id])
+        continue;
+      int n = 0;
+      for (IrInst *s = c->next; s && s->op == IR_SELECT && s->a == c && s->b != c && s->c != c; s = s->next)
+        n++;
+      if (n > 0 && n == c->uses)
         ir_fused[c->id] = true;
     }
 }

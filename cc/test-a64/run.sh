@@ -186,6 +186,22 @@ for s in 1 2; do
     fi
 done
 
+echo "8k. 分岐の合流（ほかからも来る空の腕の if 変換、合流の読み出しを前へ。test-a64/merge_gen.py）が GCC と同じ結果"
+for s in 1 2 3 4 5 6 7 8; do
+    python3 test-a64/merge_gen.py $s > "$TMP/mg$s.c"
+    ( gcc -O1 -w -o "$TMP/mg_g$s" "$TMP/mg$s.c" && "$TMP/mg_g$s" > "$TMP/mg_g$s.out" ) &
+    ( $CC -o "$TMP/mg_s$s" "$TMP/mg$s.c" && "$TMP/mg_s$s" > "$TMP/mg_s$s.out" ) &
+    [ $((s % 2)) -eq 0 ] && wait
+done
+for s in 1 2 3 4 5 6 7 8; do
+    if [ -s "$TMP/mg_g$s.out" ] && cmp -s "$TMP/mg_g$s.out" "$TMP/mg_s$s.out"; then
+        ok "種 $s: $(wc -l < "$TMP/mg_s$s.out") 行"
+    else
+        ng "種 $s"
+        diff "$TMP/mg_g$s.out" "$TMP/mg_s$s.out" | head -4 | sed 's/^/       /'
+    fi
+done
+
 echo "8c. GCC と同じ結果になること（test-a64/gccmatch/*.c: va_arg、あふれの確かめなど）"
 for f in test-a64/gccmatch/*.c; do
     n=$(basename "$f" .c)

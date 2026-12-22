@@ -7,9 +7,9 @@
 // 7〜8 サイクル止まり、コンパイラのような分岐の多いコードでは読み違いが多い（GCC は csel をよく使う）。
 // 形: ブロック B の終わりが IR_CBR(cond, T, F) で、
 //   ひし形: T・F ともに前任が B だけ、中身が分岐だけか安い計算（IR_IFCVT_OPS 個まで）、どちらも同じ J へ飛ぶ。
-//           J の前任は T と F だけ
-//   三角形: T（か F）の前任が B だけで、中身が分岐だけか安い計算、もう一方が J そのもの。J の前任は B と T（F）だけ
-// で、J の phi がすべて整数で IR_IFCVT_PHIS 個まで。T・F の計算を B の分岐の前に移し（止まらない・副作用のない
+//   三角形: T（か F）の前任が B だけで、中身が分岐だけか安い計算、もう一方が J そのもの
+//   どちらも、中身が分岐だけの腕は、ほかからも来てよい（if (A && B) x = y; の偽の腕など。2026-12-22）
+// で、J の phi のうち 2 つの道で値が違うものがすべて整数で IR_IFCVT_PHIS 個まで。T・F の計算を B の分岐の前に移し（止まらない・副作用のない
 // 整数の計算だけなので、先に計算してもよい）、phi を IR_SELECT にして、B を J へまっすぐ飛ぶようにする。
 // 計算を先にするので、片方の道しか通らないときより命令は増える。数を小さく抑える
 //
@@ -32,8 +32,11 @@ static bool ir_ifcvt_ok(IrInst *in) {
 
 // 腕 arm（B の後の小さなブロック）の中身が、安い計算 IR_IFCVT_OPS 個までと、J への分岐だけか
 static bool ir_ifcvt_arm(IrBlock *arm, IrBlock *b, IrBlock *j) {
-  if (arm == b || arm == j || arm->npreds != 1 || arm->preds[0] != b || !arm->last || arm->last->op != IR_BR ||
-      arm->nsucc != 1 || arm->succ[0] != j)
+  if (arm == b || arm == j || !arm->last || arm->last->op != IR_BR || arm->nsucc != 1 || arm->succ[0] != j)
+    return false;
+  if (arm->first == arm->last)
+    return true;
+  if (arm->npreds != 1)
     return false;
   int n = 0;
   for (IrInst *in = arm->first; in != arm->last; in = in->next)
@@ -71,28 +74,30 @@ bool ir_if_convert(void) {
     } else {
       continue;
     }
-    if (j == b || j->npreds != 2)
+    if (j == b)
       continue;
     // J の前任のうち、真のとき・偽のときに来る辺の番号
-    IrBlock *tp = ta ? ta : b, *fp = fa ? fa : b;
     int ti = -1, fi = -1;
-    for (int i = 0; i < 2; i++) {
-      if (j->preds[i] == tp)
+    for (int i = 0; i < j->npreds; i++) {
+      if (j->preds[i] == (ta ? ta : b))
         ti = i;
-      if (j->preds[i] == fp)
+      if (j->preds[i] == (fa ? fa : b))
         fi = i;
     }
     if (ti < 0 || fi < 0 || ti == fi)
       continue;
+    // B から J への辺にする番号: B がもう前任ならそれ、なければ B だけから来る腕の辺（どちらの腕もほかから来るならやめる）
+    bool tx = ta && ta->npreds == 1, fx = fa && fa->npreds == 1;
+    int bi2 = !ta || tx ? ti : !fa || fx ? fi : -1;
+    if (!fa)
+      bi2 = fi;
+    if (bi2 < 0)
+      continue;
     int nphi = 0;
     bool ok = true;
-    for (IrInst *in = j->first; in && ok; in = in->next) {
-      if (in->op != IR_PHI)
-        continue;
-      if (in->repl)
-        continue;
-      ok = !in->fp && in->nargs == 2 && ++nphi <= IR_IFCVT_PHIS;
-    }
+    for (IrInst *in = j->first; in && ok; in = in->next)
+      if (in->op == IR_PHI && !in->repl && ir_resolve(in->args[ti]) != ir_resolve(in->args[fi]))
+        ok = !in->fp && ++nphi <= IR_IFCVT_PHIS;
     if (!ok)
       continue;
     // 変える: 腕の計算を B の分岐の前へ（分岐のすぐ前の比較があればその前へ。比較と csel をまとめるため）、
@@ -107,33 +112,43 @@ bool ir_if_convert(void) {
     for (IrInst *in = j->first; in; in = in->next) {
       if (in->op != IR_PHI || in->repl)
         continue;
+      IrInst *vt = ir_resolve(in->args[ti]), *vf = ir_resolve(in->args[fi]);
+      if (vt == vf) {
+        in->args[bi2] = vt;
+        continue;
+      }
       IrInst *sel = ir_new(IR_SELECT);
       sel->a = br->a;
-      sel->b = in->args[ti];
-      sel->c = in->args[fi];
+      sel->b = vt;
+      sel->c = vf;
       sel->size = in->size;
       sel->sign = in->sign;
       ir_insert_before(br, sel);
-      in->repl = sel;
-      ir_repl_pending = true;
+      in->args[bi2] = sel;
     }
     br->op = IR_BR;
     br->a = NULL;
     b->succ[0] = j;
     b->nsucc = 1;
-    j->preds[0] = b;
-    j->npreds = 1;
-    for (IrInst *in = j->first; in; in = in->next)
-      if (in->op == IR_PHI && !in->repl)
-        in->nargs = 1;              // 来ないはず（phi はすべて select にした）
-    if (ta) {
-      ta->reachable = false;
-      ta->npreds = 0;
+    j->preds[bi2] = b;
+    for (int i = 0; i < 2; i++) {
+      IrBlock *arm = i ? fa : ta;
+      if (!arm)
+        continue;
+      if (arm->npreds > 1) {
+        ir_remove_edge(b, arm);     // ほかから来る腕（空）は残す
+        continue;
+      }
+      ir_remove_edge(arm, j);       // B の辺にしたものなら、もう前任にいない
+      arm->reachable = false;
+      arm->npreds = 0;
     }
-    if (fa) {
-      fa->reachable = false;
-      fa->npreds = 0;
-    }
+    if (j->npreds == 1)
+      for (IrInst *in = j->first; in; in = in->next)
+        if (in->op == IR_PHI && !in->repl) {
+          in->repl = ir_resolve(in->args[0]);
+          ir_repl_pending = true;
+        }
     changed = true;
   }
   if (changed)

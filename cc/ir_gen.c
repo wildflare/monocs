@@ -26,6 +26,7 @@ static void ir_optimize(void) {
   if (ir_mem2reg()) {
     // 値にした読み出しの先をもう 1 回（ブロックの形は変わらないので、支配木はそのまま使える）
     ir_simplify_all();
+    ir_mark_sqrt();     // 構造体のメンバーが同じ値とわかった後で（v.x * v.x + … の平方根。2026-12-22）
     ir_div_const();
     ir_dce();
   }
@@ -44,6 +45,8 @@ static void ir_optimize(void) {
     ir_dominators();
     ir_dce();
   }
+  if (ir_load_pre())        // 選んだ番地を読み直さない（2026-12-22）
+    ir_dce();
 }
 
 // 関数を新しいコード生成で出力する。扱えなければ何も出力せずに false

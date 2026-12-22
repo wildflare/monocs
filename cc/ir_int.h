@@ -482,6 +482,7 @@ bool ir_mem2reg(void);
 
 // ir_ifcvt.c
 bool ir_if_convert(void);
+bool ir_load_pre(void);
 bool ir_ccmp_chain(void);
 
 // ir_licm.c
