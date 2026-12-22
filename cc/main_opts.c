@@ -106,18 +106,6 @@ FileType parse_opt_x(const char *s) {
   error("<command line>: unknown argument for -x: %s", s);
 }
 
-static bool set_bool(const char *p, bool val, const char *str, bool *opt) {
-  if (!strcmp(p, str)) {
-    *opt = val;
-    return true;
-  }
-  return false;
-}
-
-static bool set_true(const char *p, const char *str, bool *opt) {
-  return set_bool(p, true, str, opt);
-}
-
 static void set_std_iso(const char *arg) {
   char *end;
   int val = strtoul(arg, &end, 10);
@@ -194,543 +182,430 @@ static void build_ld_paths(const char *opt_B, StringArray *paths) {
   platform_search_dirs(&ld_paths);
 }
 
-int parse_args(int argc, char **argv, StringArray *input_args) {
-  const char *opt_B = NULL;
-  bool opt_nostdinc = false;
-  bool has_gnu_keywords_option = false;
-  int non_input_cnt = 0;
+// オプションを読んでいる間の状態
+typedef struct {
+  char **argv;
+  int i;                     // 今の引数（値を別の引数で取るオプションは進める）
+  StringArray *input_args;   // 入力のファイルと、並びの順が大切なもの（-l・-x など）
+  int non_input_cnt;         // input_args のうち、入力でないものの数
+  const char *opt_B;
+  bool nostdinc;
+  bool has_gnu_keywords_option;
+  StringArray libpaths, isystem, idirafter;
+} ArgState;
 
-  StringArray libpaths = {0};
-  StringArray isystem = {0};
-  StringArray idirafter = {0};
+typedef struct {
+  const char *name;
+  bool *opt;
+  bool val;
+} BoolOpt;
 
+// 表の中の name と同じなら、値を書いて true
+static bool match_bool(const char *arg, const BoolOpt *tab, int n) {
+  for (int i = 0; i < n; i++)
+    if (!strcmp(arg, tab[i].name)) {
+      *tab[i].opt = tab[i].val;
+      return true;
+    }
+  return false;
+}
+
+static bool match_name(const char *arg, const char *const *tab, int n) {
+  for (int i = 0; i < n; i++)
+    if (!strcmp(arg, tab[i]))
+      return true;
+  return false;
+}
+
+#define COUNT(tab) ((int)(sizeof(tab) / sizeof((tab)[0])))
+
+// 表示して終わるもの
+static void parse_info_opt(const char *arg) {
+  if (!strcmp(arg, "--help")) {
+    puts("slimcc [ -o <path> ] <file>");
+    exit(0);
+  }
+  if (!strcmp(arg, "--version")) {
+    version();
+    exit(0);
+  }
+  if (!strcmp(arg, "-dumpmachine")) {
+    if (!dumpmachine_str)
+      error("'-dumpmachine' not configured");
+    puts(dumpmachine_str);
+    exit(0);
+  }
+  if (!strcmp(arg, "-print-search-dirs") || !strcmp(arg, "--print-search-dirs")) {
+    StringArray dirs = {0};
+    platform_search_dirs(&dirs);
+    printf("libraries: =");
+    for (int i = 0; i < dirs.len; i++)
+      printf("%s%s", dirs.data[i], (i + 1 != dirs.len) ? ":" : "\n");
+    exit(0);
+  }
+  if (!strcmp(arg, "-hashmap-test")) {
+    hashmap_test();
+    exit(0);
+  }
+}
+
+// 値のない、決まった名前のもの
+static bool parse_simple_opt(ArgState *st, const char *arg) {
+  static const BoolOpt tab[] = {
+    {"-v", &opt_verbose, true},
+    {"--verbose", &opt_verbose, true},
+    {"-S", &opt_S, true},
+    {"-c", &opt_c, true},
+    {"-E", &opt_E, true},
+    {"-P", &opt_P, true},
+    {"-dM", &opt_dM, true},
+    {"-s", &opt_s, true},
+    {"-fintegrated-as", &opt_integrated_as, true},
+    {"-fno-integrated-as", &opt_integrated_as, false},
+    {"-dump-internal-as", &opt_dump_internal_as, true},
+    {"-nostartfiles", &opt_nostartfiles, true},
+    {"-nodefaultlibs", &opt_nodefaultlibs, true},
+    {"-nolibc", &opt_nolibc, true},
+    {"-Werror", &opt_werror, true},
+    {"-Wno-error", &opt_werror, false},
+  };
+  if (match_bool(arg, tab, COUNT(tab)))
+    return true;
+
+  if (!strcmp(arg, "-###")) {
+    opt_verbose_noop = opt_verbose = true;
+    return true;
+  }
+  if (!strcmp(arg, "-fsyntax-only")) {
+    opt_S = opt_fsyntax_only = true;
+    return true;
+  }
+  if (!strcmp(arg, "-nostdinc")) {
+    st->nostdinc = true;
+    return true;
+  }
+  if (!strcmp(arg, "-nostdlib")) {
+    opt_nostartfiles = opt_nodefaultlibs = true;
+    return true;
+  }
+  return false;
+}
+
+// 前処理のもの（-I・-D など）
+static bool parse_pp_opt(ArgState *st) {
+  char **argv = st->argv;
   const char *arg;
-  for (int i = 1; i < argc; i++) {
-    if (*argv[i] == '\0')
+  if (take_arg_s(argv, &st->i, &arg, "-I"))
+    add_include_path(&include_paths, arg);
+  else if (take_arg_s(argv, &st->i, &arg, "-isystem"))
+    strarray_push(&st->isystem, arg);
+  else if (take_arg_s(argv, &st->i, &arg, "-idirafter"))
+    strarray_push(&st->idirafter, arg);
+  else if (take_arg_s(argv, &st->i, &arg, "-iquote"))
+    add_include_path(&iquote_paths, arg);
+  else if (take_arg_s(argv, &st->i, &arg, "-D"))
+    macrochange_push(&macrodefs, arg, true);
+  else if (take_arg_s(argv, &st->i, &arg, "-U"))
+    macrochange_push(&macrodefs, arg, false);
+  else if (take_arg_s(argv, &st->i, &arg, "-imacros"))
+    strarray_push(&opt_imacros, arg);
+  else if (take_arg_s(argv, &st->i, &arg, "-include"))
+    strarray_push(&opt_include, arg);
+  else
+    return false;
+  return true;
+}
+
+// 入力と出力、アセンブラとリンカに渡すもの
+static bool parse_file_opt(ArgState *st) {
+  char **argv = st->argv;
+  const char *arg;
+  if (take_arg_s(argv, &st->i, &arg, "-o")) {
+    opt_o = arg;
+  } else if (take_arg_s(argv, &st->i, &arg, "-B")) {
+    st->opt_B = arg;
+  } else if (take_arg_s(argv, &st->i, &arg, "-x")) {
+    strarray_push(st->input_args, "-x");
+    strarray_push(st->input_args, arg);
+    st->non_input_cnt += 2;
+  } else if (take_arg_s(argv, &st->i, &arg, "-L")) {
+    strarray_push(&st->libpaths, arg);
+  } else if (startswith(argv[st->i], &arg, "-Wa,")) {
+    comma_arg(arg, &as_args);
+  } else if (startswith(argv[st->i], &arg, "-Wl,")) {
+    strarray_push(st->input_args, argv[st->i]);
+  } else if (take_arg_s(argv, &st->i, &arg, "-l")) {
+    strarray_push(st->input_args, format("-Wl,-l%s", arg));
+  } else if (take_arg(argv, &st->i, &arg, "-Xlinker")) {
+    strarray_push(st->input_args, format("-Wl,%s", arg));
+  } else if (take_arg_s(argv, &st->i, &arg, "-z")) {
+    strarray_push(st->input_args, format("-Wl,-z,%s", arg));
+  } else {
+    return false;
+  }
+  return true;
+}
+
+static void add_dep_target(const char *name) {
+  opt_MT = opt_MT ? format("%s %s", opt_MT, name) : name;
+}
+
+// 依存の出力（-M の仲間）
+static bool parse_dep_opt(ArgState *st) {
+  char **argv = st->argv;
+  char *cur = argv[st->i];
+  const char *arg;
+  if (!strcmp(cur, "-M")) {
+    opt_M = true;
+  } else if (!strcmp(cur, "-MM")) {
+    opt_M = opt_MM = true;
+  } else if (!strcmp(cur, "-MD")) {
+    opt_MD = true;
+  } else if (!strcmp(cur, "-MMD")) {
+    opt_MD = opt_MM = true;
+  } else if (startswith(cur, &arg, "-Wp,-MD,")) {
+    opt_MD = true;
+    opt_MF = arg;
+  } else if (startswith(cur, &arg, "-Wp,-MMD,")) {
+    opt_MD = opt_MM = true;
+    opt_MF = arg;
+  } else if (!strcmp(cur, "-MG")) {
+    opt_MG = true;
+  } else if (!strcmp(cur, "-MP")) {
+    opt_MP = true;
+  } else if (take_arg_s(argv, &st->i, &arg, "-MF")) {
+    opt_MF = arg;
+  } else if (take_arg_s(argv, &st->i, &arg, "-MT") || startswith(cur, &arg, "-Wp,-MT,")) {
+    add_dep_target(arg);
+  } else if (take_arg_s(argv, &st->i, &arg, "-MQ") || startswith(cur, &arg, "-Wp,-MQ,")) {
+    add_dep_target(quote_makefile(arg));
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// 規格・デバッグ・最適化の段
+static bool parse_std_opt(ArgState *st) {
+  char *cur = st->argv[st->i];
+  const char *arg;
+  if (startswith(cur, &arg, "-g")) {
+    opt_g = strcmp(arg, "0");
+    return true;
+  }
+  if (startswith(cur, &arg, "-O")) {
+    if (*arg == 's' || *arg == 'z')
+      opt_fn_align = 1;
+    else if ((*arg == '2' || *arg == '3') && opt_fn_align == 1)
+      opt_fn_align = 16;
+    return true;
+  }
+  if (!strcmp(cur, "-ansi")) {
+    set_std(true, "89");
+    return true;
+  }
+  if (!strcmp(cur, "--tmpflagstdgnu2y")) {
+    set_std(false, "29");
+    return true;
+  }
+  if (startswith(cur, &arg, "-std=") || startswith(cur, &arg, "--std=") ||
+      take_arg(st->argv, &st->i, &arg, "--std")) {
+    if (startswith(arg, &arg, "c"))
+      set_std(true, arg);
+    else if (startswith(arg, &arg, "gnu"))
+      set_std(false, arg);
+    else if (startswith(arg, &arg, "iso9899:"))
+      set_std_iso(arg);
+    else
+      error("unknown c standard");
+    return true;
+  }
+  if (startswith(cur, &arg, "-ffp-contract=")) {
+    if (!strcmp(arg, "off"))
+      opt_fp_contract = 0;
+    else if (!strcmp(arg, "on") || !strcmp(arg, "fast"))
+      opt_fp_contract = 1;
+    else
+      error("unknown -ffp-contract: %s", arg);
+    return true;
+  }
+  return false;
+}
+
+// -falign-functions の「-f」の後ろ（arg は名前の後ろ）
+static void parse_align_functions(const char *arg, bool on) {
+  if (*arg == '\0') {
+    opt_fn_align = on ? 16 : 1;
+    return;
+  }
+  if (on && *arg == '=') {
+    char *end;
+    if (!(opt_fn_align = strtoul(arg + 1, &end, 10)))
+      opt_fn_align = 16;
+    if (*end == '\0' && is_pow_of_two(opt_fn_align))
+      return;
+  }
+  error("unsupported form of '-falign-functions'");
+}
+
+// 「no-」を付けられないもの（arg は「-f」の後ろ）
+static bool parse_f_only_opt(const char *arg) {
+  if (!strcmp(arg, "signed-char") || !strcmp(arg, "unsigned-char")) {
+    ty_pchar->is_unsigned = *arg == 'u';
+    return true;
+  }
+  static const BoolOpt tab[] = {
+    {"defer-ts", &opt_fdefer_ts, true},
+    {"disable-visibility", &opt_disable_visibility, true},
+    {"fake-always-inline", &opt_fake_always_inline, true},
+  };
+  if (match_bool(arg, tab, COUNT(tab)))
+    return true;
+  if (startswith(arg, &arg, "stack-reuse=")) {
+    opt_reuse_stack = !strcmp(arg, "all");
+    return true;
+  }
+  if (startswith(arg, &opt_visibility, "visibility=") || startswith(arg, &opt_use_as, "use-as="))
+    return true;
+  if (startswith(arg, &arg, "use-ld=")) {
+    opt_use_ld = !strcmp(arg, "lld") ? "ld.lld" : arg;
+    return true;
+  }
+  return false;
+}
+
+// -f… と -fno-…
+static bool parse_f_opt(ArgState *st) {
+  const char *arg;
+  if (!startswith(st->argv[st->i], &arg, "-f"))
+    return false;
+  bool on = !startswith(arg, &arg, "no-");
+
+  const BoolOpt tab[] = {
+    {"common", &opt_fcommon, on},
+    {"plt", &opt_use_plt, on},
+    {"function-sections", &opt_func_sections, on},
+    {"data-sections", &opt_data_sections, on},
+    {"openmp", &opt_openmp, on},
+    {"emulated-tls", &opt_femulated_tls, on},
+    {"short-enums", &opt_short_enums, on},
+    {"gnu89-inline", &opt_gnu89_inline, on},
+    {"ms-anon-struct", &opt_ms_anon_struct, on},
+    {"ms-anonymous-structs", &opt_ms_anon_struct, on},
+    {"strict-aliasing", &opt_strict_aliasing, on},   // 型による別名の判定（ir_may_alias）
+    {"slimcc-direct", &opt_slimcc_direct, on},       // -c で、中間表現の関数を文字列を経ずに内蔵アセンブラへ
+    {"slimcc-ir", &opt_ir, on},                      // 中間表現（SSA）を使うコード生成
+    {"schedule-insns2", &opt_sched, on},             // 命令の並べ替え（GCC と同じ名前）
+    {"unroll-loops", &opt_unroll, on},               // ループの展開（ir_unroll_for）
+  };
+  if (match_bool(arg, tab, COUNT(tab)))
+    return true;
+
+  // 受けるだけのもの
+  static const char *const ignored[] = {"strict-overflow", "omit-frame-pointer", "schedule-insns"};
+  if (match_name(arg, ignored, COUNT(ignored)))
+    return true;
+
+  if (!strcmp(arg, "asm") || !strcmp(arg, "gnu-keywords")) {
+    opt_gnu_keywords = on;
+    st->has_gnu_keywords_option = true;
+    return true;
+  }
+  if (startswith(arg, &arg, "align-functions")) {
+    parse_align_functions(arg, on);
+    return true;
+  }
+  if (!strcmp(arg, "pic") || !strcmp(arg, "PIC")) {
+    opt_fpic = on ? (*arg == 'P' ? 2 : 1) : 0;
+    opt_fpie = 0;
+    return true;
+  }
+  if (!strcmp(arg, "pie") || !strcmp(arg, "PIE")) {
+    opt_fpic = 0;
+    opt_fpie = on ? (*arg == 'P' ? 2 : 1) : 0;
+    return true;
+  }
+  return on && parse_f_only_opt(arg);
+}
+
+// つなぎ方のもの（「-」が 1 つでも 2 つでもよい）
+static bool parse_link_opt(const char *cur) {
+  static const BoolOpt tab[] = {
+    {"r", &opt_r, true},
+    {"rdynamic", &opt_rdynamic, true},
+    {"static", &opt_static, true},
+    {"static-pie", &opt_static_pie, true},
+    {"static-libgcc", &opt_static_libgcc, true},
+    {"shared", &opt_shared, true},
+    {"pie", &opt_pie, true},
+    {"nopie", &opt_nopie, true},
+    {"pthread", &opt_pthread, true},
+    {"pipe", &opt_pipe, true},
+  };
+  const char *arg = cur[1] == '-' ? cur + 2 : cur + 1;
+  if (!strcmp(arg, "no-pie")) {
+    opt_pie = false;
+    opt_nopie = true;
+    return true;
+  }
+  return match_bool(arg, tab, COUNT(tab));
+}
+
+// 受けるだけで、何もしないもの
+static bool is_ignored_opt(const char *cur) {
+  static const char *const tab[] = {
+    "-fdollars-in-identifiers", "-ffreestanding", "-fno-builtin", "-fno-fast-math", "-fno-lto",
+    "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-delete-null-pointer-checks",
+    "-fno-exceptions", "-fno-stack-protector", "-fwrapv", "-m64", "-malign-double", "-mfpmath=sse",
+    "-mno-red-zone", "-pedantic", "--pedantic", "-pedantic-errors", "--pedantic-errors", "-w",
+  };
+  const char *arg;
+  if (startswith(cur, &arg, "-W"))
+    return !strchr(arg, ',');
+  return startswith(cur, &arg, "-march=") || match_name(cur, tab, COUNT(tab));
+}
+
+// -B のフォルダに as・ld があれば、それを使う
+static void use_tools_in(const char *dir) {
+  char *as_b = format("%s/%s", dir, default_as);
+  char *ld_b = format("%s/%s", dir, default_ld);
+  if (file_exists(as_b))
+    default_as = as_b;
+  if (file_exists(ld_b))
+    default_ld = ld_b;
+}
+
+int parse_args(int argc, char **argv, StringArray *input_args) {
+  ArgState st = {.argv = argv, .input_args = input_args};
+
+  for (st.i = 1; st.i < argc; st.i++) {
+    char *cur = argv[st.i];
+    if (*cur == '\0')
       continue;
-
-    if (*argv[i] != '-' || argv[i][1] == '\0') {
-      strarray_push(input_args, argv[i]);
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-###")) {
-      opt_verbose_noop = opt_verbose = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--verbose")) {
-      opt_verbose = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "--help")) {
-      puts("slimcc [ -o <path> ] <file>");
-      exit(0);
-    }
-
-    if (!strcmp(argv[i], "--version")) {
-      version();
-      exit(0);
-    }
-
-    if (!strcmp(argv[i], "-dumpmachine")) {
-      if (!dumpmachine_str)
-        error("'-dumpmachine' not configured");
-      puts(dumpmachine_str);
-      exit(0);
-    }
-
-    if (!strcmp(argv[i], "-print-search-dirs") ||
-        !strcmp(argv[i], "--print-search-dirs")) {
-      StringArray dirs = {0};
-      platform_search_dirs(&dirs);
-      printf("libraries: =");
-      for (int i = 0; i < dirs.len; i++)
-        printf("%s%s", dirs.data[i], (i + 1 != dirs.len) ? ":" : "\n");
-      exit(0);
-    }
-
-    if (!strcmp(argv[i], "-hashmap-test")) {
-      hashmap_test();
-      exit(0);
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-o")) {
-      opt_o = arg;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-S")) {
-      opt_S = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-fintegrated-as")) {
-      opt_integrated_as = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-fno-integrated-as")) {
-      opt_integrated_as = false;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-dump-internal-as")) {
-      opt_dump_internal_as = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-fsyntax-only")) {
-      opt_S = opt_fsyntax_only = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-c")) {
-      opt_c = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-E")) {
-      opt_E = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-P")) {
-      opt_P = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-dM")) {
-      opt_dM = true;
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &opt_B, "-B"))
-      continue;
-
-    if (take_arg_s(argv, &i, &arg, "-I")) {
-      add_include_path(&include_paths, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-isystem")) {
-      strarray_push(&isystem, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-idirafter")) {
-      strarray_push(&idirafter, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-iquote")) {
-      add_include_path(&iquote_paths, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-D")) {
-      macrochange_push(&macrodefs, arg, true);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-U")) {
-      macrochange_push(&macrodefs, arg, false);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-imacros")) {
-      strarray_push(&opt_imacros, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-include")) {
-      strarray_push(&opt_include, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-x")) {
-      strarray_push(input_args, "-x");
-      strarray_push(input_args, arg);
-      non_input_cnt += 2;
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-L")) {
-      strarray_push(&libpaths, arg);
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-Wa,")) {
-      comma_arg(arg, &as_args);
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-Wl,")) {
-      strarray_push(input_args, argv[i]);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-l")) {
-      strarray_push(input_args, format("-Wl,-l%s", arg));
-      continue;
-    }
-
-    if (take_arg(argv, &i, &arg, "-Xlinker")) {
-      strarray_push(input_args, format("-Wl,%s", arg));
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-z")) {
-      strarray_push(input_args, format("-Wl,-z,%s", arg));
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-s")) {
-      opt_s = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-M")) {
-      opt_M = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-MM")) {
-      opt_M = opt_MM = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-MD")) {
-      opt_MD = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-MMD")) {
-      opt_MD = opt_MM = true;
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-Wp,-MD,")) {
-      opt_MD = true;
-      opt_MF = arg;
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-Wp,-MMD,")) {
-      opt_MD = opt_MM = true;
-      opt_MF = arg;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-MG")) {
-      opt_MG = true;
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-MP")) {
-      opt_MP = true;
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-MF")) {
-      opt_MF = arg;
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-MT") || startswith(argv[i], &arg, "-Wp,-MT,")) {
-      if (opt_MT == NULL)
-        opt_MT = arg;
-      else
-        opt_MT = format("%s %s", opt_MT, arg);
-      continue;
-    }
-
-    if (take_arg_s(argv, &i, &arg, "-MQ") || startswith(argv[i], &arg, "-Wp,-MQ,")) {
-      if (opt_MT == NULL)
-        opt_MT = quote_makefile(arg);
-      else
-        opt_MT = format("%s %s", opt_MT, quote_makefile(arg));
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-g")) {
-      opt_g = strcmp(arg, "0");
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-O")) {
-      switch (*arg) {
-      case 's':
-      case 'z': {
-        opt_fn_align = 1;
-        break;
-      }
-      case '2':
-      case '3':
-        if (opt_fn_align == 1)
-          opt_fn_align = 16;
-        break;
-      }
-      continue;
-    }
-
-    if (!strcmp(argv[i], "-ansi")) {
-      set_std(true, "89");
-      continue;
-    }
-
-    if (startswith(argv[i], &arg, "-std=") ||
-        startswith(argv[i], &arg, "--std=") ||
-        take_arg(argv, &i, &arg, "--std")) {
-      if (startswith(arg, &arg, "c"))
-        set_std(true, arg);
-      else if (startswith(arg, &arg, "gnu"))
-        set_std(false, arg);
-      else if (startswith(arg, &arg, "iso9899:"))
-        set_std_iso(arg);
-      else
-        error("unknown c standard");
-      continue;
-    }
-
-    if (!strcmp(argv[i], "--tmpflagstdgnu2y")) {
-      set_std(false, "29");
+    if (*cur != '-' || cur[1] == '\0') {
+      strarray_push(input_args, cur);
       continue;
     }
-
-    if (startswith(argv[i], &arg, "-ffp-contract=")) {
-      if (!strcmp(arg, "off"))
-        opt_fp_contract = 0;
-      else if (!strcmp(arg, "on") || !strcmp(arg, "fast"))
-        opt_fp_contract = 1;
-      else
-        error("unknown -ffp-contract: %s", arg);
+    parse_info_opt(cur);
+    if (parse_simple_opt(&st, cur) || parse_file_opt(&st) || parse_pp_opt(&st) || parse_dep_opt(&st) ||
+        parse_std_opt(&st) || parse_f_opt(&st) || parse_link_opt(cur) || is_ignored_opt(cur))
       continue;
-    }
-
-    if (startswith(argv[i], &arg, "-f")) {
-      bool b = !startswith(arg, &arg, "no-");
-
-      if (set_bool(arg, b, "common", &opt_fcommon) ||
-          set_bool(arg, b, "plt", &opt_use_plt) ||
-          set_bool(arg, b, "function-sections", &opt_func_sections) ||
-          set_bool(arg, b, "openmp", &opt_openmp) ||
-          set_bool(arg, b, "data-sections", &opt_data_sections) ||
-          set_bool(arg, b, "emulated-tls", &opt_femulated_tls) ||
-          set_bool(arg, b, "short-enums", &opt_short_enums) ||
-          set_bool(arg, b, "gnu89-inline", &opt_gnu89_inline))
-        continue;
-
-      if (set_bool(arg, b, "ms-anon-struct", &opt_ms_anon_struct) ||
-          set_bool(arg, b, "ms-anonymous-structs", &opt_ms_anon_struct))
-        continue;
-
-      if (!strcmp(arg, "asm") || !strcmp(arg, "gnu-keywords")) {
-        opt_gnu_keywords = b;
-        has_gnu_keywords_option = true;
-        continue;
-      }
-
-      if (!strncmp(arg, "align-functions", 15)) {
-        arg += 15;
-        if (*arg == '\0') {
-          opt_fn_align = b ? 16 : 1;
-          continue;
-        }
-        if (b && *arg == '=') {
-          char *end;
-          if (!(opt_fn_align = strtoul(arg + 1, &end, 10)))
-            opt_fn_align = 16;
-          if (*end == '\0' && is_pow_of_two(opt_fn_align))
-            continue;
-        }
-        error("unsupported form of '-falign-functions'");
-      }
-
-      if (!strcmp(arg, "pic")) {
-        opt_fpic = 1 * b, opt_fpie = 0;
-        continue;
-      }
-      if (!strcmp(arg, "PIC")) {
-        opt_fpic = 2 * b, opt_fpie = 0;
-        continue;
-      }
-      if (!strcmp(arg, "pie")) {
-        opt_fpic = 0, opt_fpie = 1 * b;
-        continue;
-      }
-      if (!strcmp(arg, "PIE")) {
-        opt_fpic = 0, opt_fpie = 2 * b;
-        continue;
-      }
-
-      // These options are ignored for now.
-      // -fstrict-aliasing（既定）・-fno-strict-aliasing: 型による別名の判定（ir.inc の ir_may_alias）
-      if (!strcmp(arg, "strict-aliasing")) {
-        opt_strict_aliasing = b;
-        continue;
-      }
-      if (!strcmp(arg, "strict-overflow") ||
-          !strcmp(arg, "omit-frame-pointer"))
-        continue;
-
-      // -fslimcc-direct（既定）・-fno-slimcc-direct: -c で、中間表現の関数を文字列を経ずに内蔵アセンブラへ
-      if (!strcmp(arg, "slimcc-direct")) {
-        opt_slimcc_direct = b;
-        continue;
-      }
-      // -fslimcc-ir（既定）・-fno-slimcc-ir: 中間表現（SSA）を使うコード生成
-      if (!strcmp(arg, "slimcc-ir")) {
-        opt_ir = b;
-        continue;
-      }
-      // -fschedule-insns2（既定）・-fno-schedule-insns2: 命令の並べ替え（GCC と同じ名前。-fschedule-insns は受けるだけ）
-      if (!strcmp(arg, "schedule-insns2")) {
-        opt_sched = b;
-        continue;
-      }
-      if (!strcmp(arg, "schedule-insns"))
-        continue;
-      // -funroll-loops（既定）・-fno-unroll-loops: ループの展開（ir.inc の ir_unroll_for）
-      if (!strcmp(arg, "unroll-loops")) {
-        opt_unroll = b;
-        continue;
-      }
-
-      // -f only options
-      if (b) {
-        if (set_true(arg, "defer-ts", &opt_fdefer_ts))
-          continue;
-
-        if (set_bool(arg, false, "signed-char", &ty_pchar->is_unsigned) ||
-            set_bool(arg, true, "unsigned-char", &ty_pchar->is_unsigned))
-          continue;
-
-        if (startswith(arg, &arg, "stack-reuse=")) {
-          opt_reuse_stack = !strcmp(arg, "all");
-          continue;
-        }
-
-        if (set_true(arg, "disable-visibility", &opt_disable_visibility))
-          continue;
-        if (set_true(arg, "fake-always-inline", &opt_fake_always_inline))
-          continue;
-
-        if (startswith(arg, &opt_visibility, "visibility=") ||
-            startswith(arg, &opt_use_as, "use-as="))
-          continue;
-
-        if (startswith(arg, &arg, "use-ld=")) {
-          if (!strcmp(arg, "lld")) {
-            opt_use_ld = "ld.lld";
-            continue;
-          }
-          opt_use_ld = arg;
-          continue;
-        }
-      }
-    }
-
-    if (argv[i][0] == '-') {
-      arg = (argv[i][1] == '-') ? &argv[i][2] : &argv[i][1];
-
-      if (set_true(arg, "r", &opt_r) ||
-          set_true(arg, "rdynamic", &opt_rdynamic) ||
-          set_true(arg, "static", &opt_static) ||
-          set_true(arg, "static-pie", &opt_static_pie) ||
-          set_true(arg, "static-libgcc", &opt_static_libgcc) ||
-          set_true(arg, "shared", &opt_shared) ||
-          set_true(arg, "pie", &opt_pie) ||
-          set_true(arg, "nopie", &opt_nopie) ||
-          set_true(arg, "pthread", &opt_pthread) ||
-          set_true(arg, "pipe", &opt_pipe))
-        continue;
-
-      if (!strcmp(arg, "no-pie")) {
-        opt_pie = false;
-        opt_nopie = true;
-        continue;
-      }
-    }
-
-    if (!strcmp(argv[i], "-nostdinc")) {
-      opt_nostdinc = true;
-      continue;
-    }
-
-    if (set_true(argv[i], "-nostartfiles", &opt_nostartfiles) ||
-        set_true(argv[i], "-nodefaultlibs", &opt_nodefaultlibs) ||
-        set_true(argv[i], "-nolibc", &opt_nolibc))
-      continue;
-
-    if (!strcmp(argv[i], "-nostdlib")) {
-      opt_nostartfiles = opt_nodefaultlibs = true;
-      continue;
-    }
-
-    if (set_bool(argv[i], true, "-Werror", &opt_werror) ||
-        set_bool(argv[i], false, "-Wno-error", &opt_werror))
-      continue;
-
-    if (startswith(argv[i], &arg, "-W")) {
-      if (strchr(arg, ','))
-        error("unknown argument: %s", argv[i]);
-      continue;
-    }
-
-    // These options are ignored for now.
-    if (startswith(argv[i], &arg, "-march=") ||
-        !strcmp(argv[i], "-fdollars-in-identifiers") ||
-        !strcmp(argv[i], "-ffreestanding") ||
-        !strcmp(argv[i], "-ffp-contract=off") ||
-        !strcmp(argv[i], "-fno-builtin") ||
-        !strcmp(argv[i], "-fno-fast-math") ||
-        !strcmp(argv[i], "-fno-lto") ||
-        !strcmp(argv[i], "-fno-unwind-tables") ||
-        !strcmp(argv[i], "-fno-asynchronous-unwind-tables") ||
-        !strcmp(argv[i], "-fno-delete-null-pointer-checks") ||
-        !strcmp(argv[i], "-fno-exceptions") ||
-        !strcmp(argv[i], "-fno-stack-protector") ||
-        !strcmp(argv[i], "-fwrapv") ||
-        !strcmp(argv[i], "-m64") ||
-        !strcmp(argv[i], "-malign-double") ||
-        !strcmp(argv[i], "-mfpmath=sse") ||
-        !strcmp(argv[i], "-mno-red-zone") ||
-        !strcmp(argv[i], "-pedantic") ||
-        !strcmp(argv[i], "--pedantic") ||
-        !strcmp(argv[i], "-pedantic-errors") ||
-        !strcmp(argv[i], "--pedantic-errors") ||
-        !strcmp(argv[i], "-w"))
-      continue;
-
-    error("unknown argument: %s", argv[i]);
+    error("unknown argument: %s", cur);
   }
 
   if (!opt_E && opt_dM)
     error("option -dM without -E not supported");
-
   if (opt_MG && !opt_M)
     error("option -MG must be used with -M or -MM");
-
   if (opt_disable_visibility && opt_visibility)
     error("-fvisibility disabled with -fdisable-visibility");
-
-  if (!has_gnu_keywords_option)
+  if (!st.has_gnu_keywords_option)
     opt_gnu_keywords = !is_iso_std;
 
-  if (opt_B) {
-    char *as_b = format("%s/%s", opt_B, default_as);
-    char *ld_b = format("%s/%s", opt_B, default_ld);
-    if (file_exists(as_b))
-      default_as = as_b;
-    if (file_exists(ld_b))
-      default_ld = ld_b;
-  }
+  if (st.opt_B)
+    use_tools_in(st.opt_B);
+  build_incl_paths(st.opt_B, st.nostdinc, &st.isystem, &st.idirafter);
+  build_ld_paths(st.opt_B, &st.libpaths);
 
-  build_incl_paths(opt_B, opt_nostdinc, &isystem, &idirafter);
-
-  build_ld_paths(opt_B, &libpaths);
-
-  return input_args->len - non_input_cnt;
+  return input_args->len - st.non_input_cnt;
 }
