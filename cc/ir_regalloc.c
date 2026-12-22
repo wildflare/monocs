@@ -47,217 +47,266 @@ static bool ir_spill_cheaper(IrInst *a, IrInst *b, int64_t *wt) {
   return a->end > b->end;
 }
 
-// 線形走査（Wimmer and Franz。区間を分けず、逃がすときは区間全体）
-void ir_linear_scan(void) {
-  IrInst **list = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
-  int n = 0;
+// 線形走査の状態
+typedef struct {
+  IrInst **list;      // 始まりの順
+  int n;
+  IrInst **active;    // 今生きている区間
+  IrInst **inactive;  // 今は穴の区間
+  int nactive, ninactive;
+  int last_end[64];   // レジスタごとの、最後に割り当てた値の終わり
+  bool has_loop;
+  int64_t *wt;        // 逃がす値を選ぶ重み
+  // x1〜x7 を使うとき（low）: 引数（PARAM）は自分の入ってくるレジスタにだけ置ける。ほかの値は、引数を全部
+  // 取り出した後（param_end）に始まるものだけ（まだ読んでいない引数のレジスタを壊さない）
+  bool low, no67;
+  uint8_t *preg;      // 呼び出しの引数などで決まるレジスタ（ir_fixed_hints）
+  int param_end;
+  bool *hinted;       // ほかの値のヒント（コピーで同じレジスタにまとめたい相手）になっている
+} IrScan;
+
+// 今の区間に使えるレジスタの組
+typedef struct {
+  const int *order;
+  int norder;
+  int free_until[64];  // 読むのは order のレジスタだけなので、その分だけ決める
+} IrRegs;
+
+// 逃がす値を選ぶ重み（2026-11-21）: 定義と使う所の数（ループの中は 8 倍）。重みが生きる長さのわりに小さい値
+// から逃がす（前は「いちばん遠くまで生きる値」で、QuickJS の JS_CallInternal では関数全体で使う pc などの、
+// いちばんよく使う値が先に逃がされていた）
+static int64_t *ir_spill_weights(void) {
+  int64_t *wt = ir_alloc(sizeof(int64_t) * (ir_nvals + 1));
+  bool *hotb = ir_hot_blocks();
+  for (int i = 0; i < ir_norder; i++) {
+    int64_t f = hotb && hotb[i] ? 8 : 1;
+    for (IrInst *in = ir_order[i]->first; in; in = in->next) {
+      IrInst *ops[3] = {in->a, in->b, in->c};
+      if (in->id <= ir_nvals)
+        wt[in->id] += f;
+      for (int k = 0; k < 3; k++)
+        if (ops[k] && ops[k]->id <= ir_nvals)
+          wt[ops[k]->id] += f;
+      for (int k = 0; k < in->nargs; k++)
+        if (in->args[k] && in->args[k]->id <= ir_nvals)
+          wt[in->args[k]->id] += f;
+    }
+  }
+  return wt;
+}
+
+// 下位 32 ビットだけを使う拡張（mov になる）は、元と同じレジスタなら何も出さないので、元をヒントにする
+// （2026-11-16。int の引数・値を別のレジスタに写す mov が多かった）
+static void ir_scan_hints(IrScan *s) {
+  for (int i = 0; i < s->n; i++) {
+    IrInst *v = s->list[i];
+    if (v->op == IR_EXT && v->low32 && v->size == 4 && !v->hint && !v->a->fp)
+      v->hint = v->a;
+  }
+  s->hinted = ir_alloc(ir_nvals + 1);
+  for (int i = 0; i < s->n; i++) {
+    IrInst *h = ir_resolve(s->list[i]->hint);
+    if (h && h->id <= ir_nvals)
+      s->hinted[h->id] = true;
+  }
+}
+
+static void ir_scan_init(IrScan *s) {
+  s->list = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
+  s->n = 0;
   for (int i = 0; i < ir_nvals; i++) {
     IrInst *v = ir_vals[i];
     if (v && v->nrng && (ir_needs_reg(v) || v->op == IR_PHI)) {
       v->rcur = 0;
-      list[n++] = v;
+      s->list[s->n++] = v;
     }
   }
-  qsort(list, n, sizeof(IrInst *), ir_cmp_start);
+  qsort(s->list, s->n, sizeof(IrInst *), ir_cmp_start);
 
-  IrInst **active = ir_alloc(sizeof(IrInst *) * (n + 1));
-  IrInst **inactive = ir_alloc(sizeof(IrInst *) * (n + 1));
-  int nactive = 0, ninactive = 0;
-  int last_end[64];   // レジスタごとの、最後に割り当てた値の終わり
+  s->active = ir_alloc(sizeof(IrInst *) * (s->n + 1));
+  s->inactive = ir_alloc(sizeof(IrInst *) * (s->n + 1));
+  s->nactive = s->ninactive = 0;
   for (int r = 0; r < 64; r++)
-    last_end[r] = -1;
-  bool has_loop = opt_sched && ir_hot_blocks();
-  // 逃がす値を選ぶ重み（2026-11-21）: 定義と使う所の数（ループの中は 8 倍）。重みが生きる長さのわりに小さい値
-  // から逃がす（前は「いちばん遠くまで生きる値」で、QuickJS の JS_CallInternal では関数全体で使う pc などの、
-  // いちばんよく使う値が先に逃がされていた）
-  int64_t *wt = ir_alloc(sizeof(int64_t) * (ir_nvals + 1));
-  {
-    bool *hotb = ir_hot_blocks();
-    for (int i = 0; i < ir_norder; i++) {
-      int64_t f = hotb && hotb[i] ? 8 : 1;
-      for (IrInst *in = ir_order[i]->first; in; in = in->next) {
-        IrInst *ops[3] = {in->a, in->b, in->c};
-        if (in->id <= ir_nvals)
-          wt[in->id] += f;
-        for (int k = 0; k < 3; k++)
-          if (ops[k] && ops[k]->id <= ir_nvals)
-            wt[ops[k]->id] += f;
-        for (int k = 0; k < in->nargs; k++)
-          if (in->args[k] && in->args[k]->id <= ir_nvals)
-            wt[in->args[k]->id] += f;
-      }
+    s->last_end[r] = -1;
+  s->has_loop = opt_sched && ir_hot_blocks();
+  s->wt = ir_spill_weights();
+  s->low = ir_low_ok(&s->no67);
+  s->preg = s->low ? ir_fixed_hints() : NULL;
+  s->param_end = -1;
+  if (s->low)
+    for (int i = 0; i < s->n; i++)
+      if (s->list[i]->op == IR_PARAM && s->list[i]->start > s->param_end)
+        s->param_end = s->list[i]->start;
+  ir_scan_hints(s);
+}
+
+// 位置 p まで進める: 終わった区間を外し、穴に入った・穴から出た区間を移す
+static void ir_scan_advance(IrScan *s, int p) {
+  for (int j = 0; j < s->nactive;) {
+    IrInst *it = s->active[j];
+    if (it->end <= p) {
+      s->active[j] = s->active[--s->nactive];
+    } else if (!ir_covers(it, p)) {
+      s->inactive[s->ninactive++] = it;
+      s->active[j] = s->active[--s->nactive];
+    } else {
+      j++;
     }
   }
-  // x1〜x7 を使うとき: 引数（PARAM）は自分の入ってくるレジスタにだけ置ける。ほかの値は、引数を全部
-  // 取り出した後に始まるものだけ（まだ読んでいない引数のレジスタを壊さない）
-  bool no67;
-  bool low = ir_low_ok(&no67);
-  uint8_t *preg = low ? ir_fixed_hints() : NULL;
-  int param_end = -1;
-  if (low)
-    for (int i = 0; i < n; i++)
-      if (list[i]->op == IR_PARAM && list[i]->start > param_end)
-        param_end = list[i]->start;
-  // 下位 32 ビットだけを使う拡張（mov になる）は、元と同じレジスタなら何も出さないので、元をヒントにする
-  // （2026-11-16。int の引数・値を別のレジスタに写す mov が多かった）
-  for (int i = 0; i < n; i++)
-    if (list[i]->op == IR_EXT && list[i]->low32 && list[i]->size == 4 && !list[i]->hint && !list[i]->a->fp)
-      list[i]->hint = list[i]->a;
-  bool *hinted = ir_alloc(ir_nvals + 1);  // ほかの値のヒント（コピーで同じレジスタにまとめたい相手）になっている
-  for (int i = 0; i < n; i++) {
-    IrInst *h = ir_resolve(list[i]->hint);
-    if (h && h->id <= ir_nvals)
-      hinted[h->id] = true;
+  for (int j = 0; j < s->ninactive;) {
+    IrInst *it = s->inactive[j];
+    if (it->end <= p) {
+      s->inactive[j] = s->inactive[--s->ninactive];
+    } else if (ir_covers(it, p)) {
+      s->active[s->nactive++] = it;
+      s->inactive[j] = s->inactive[--s->ninactive];
+    } else {
+      j++;
+    }
   }
-  for (int i = 0; i < n; i++) {
-    IrInst *cur = list[i];
-    int p = cur->start;
-    for (int j = 0; j < nactive;) {
-      IrInst *it = active[j];
-      if (it->end <= p) {
-        active[j] = active[--nactive];
-      } else if (!ir_covers(it, p)) {
-        inactive[ninactive++] = it;
-        active[j] = active[--nactive];
-      } else {
-        j++;
-      }
-    }
-    for (int j = 0; j < ninactive;) {
-      IrInst *it = inactive[j];
-      if (it->end <= p) {
-        inactive[j] = inactive[--ninactive];
-      } else if (ir_covers(it, p)) {
-        active[nactive++] = it;
-        inactive[j] = inactive[--ninactive];
-      } else {
-        j++;
-      }
-    }
+}
 
-    // 読むのは order のレジスタだけなので、その分だけ決める（2026-11-16。前は 64 個を 0 にしていた）
-    int free_until[64];
-    const int *order = cur->fp ? ir_falloc_order : low ? ir_alloc_order_low : ir_alloc_order;
-    int norder = cur->fp ? IR_NFREGS : low ? IR_NREGS_LOW : IR_NREGS;
-    for (int k = 0; k < norder; k++) {
-      int r = order[k];
-      free_until[r] = !cur->cross_call || ir_callee_tab[r] ? INT32_MAX : 0;
-    }
-    if (low && !cur->fp && no67)
-      free_until[6] = free_until[7] = 0;
-    if (low && !cur->fp) {
-      if (cur->op == IR_PARAM) {
-        for (int k = 0; k <= 7; k++)
-          if (k != cur->imm)
-            free_until[ir_low_reg(k)] = 0;
-      } else if (cur->start <= param_end) {
-        for (int k = 0; k <= 7; k++)
-          free_until[ir_low_reg(k)] = 0;
-      }
-    }
-    if (ir_has_alloca && !cur->fp)
-      free_until[28] = 0;   // フレームの土台（ir_fmem。alloca で sp が動くので）
-    for (int j = 0; j < nactive; j++)
-      free_until[active[j]->reg] = 0;
-    for (int j = 0; j < ninactive; j++) {
-      int q = ir_next_intersection(inactive[j], cur);
-      if (q >= 0 && q < free_until[inactive[j]->reg])
-        free_until[inactive[j]->reg] = q;
-    }
+// cur が使えるレジスタと、それぞれがいつまで空いているか
+static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
+  bool low = s->low && !cur->fp;
+  g->order = cur->fp ? ir_falloc_order : low ? ir_alloc_order_low : ir_alloc_order;
+  g->norder = cur->fp ? IR_NFREGS : low ? IR_NREGS_LOW : IR_NREGS;
+  int *free_until = g->free_until;
+  for (int k = 0; k < g->norder; k++) {
+    int r = g->order[k];
+    free_until[r] = !cur->cross_call || ir_callee_tab[r] ? INT32_MAX : 0;
+  }
+  if (low && s->no67)
+    free_until[6] = free_until[7] = 0;
+  if (low && (cur->op == IR_PARAM || cur->start <= s->param_end))
+    for (int k = 0; k <= 7; k++)
+      if (cur->op != IR_PARAM || k != cur->imm)
+        free_until[ir_low_reg(k)] = 0;
+  if (ir_has_alloca && !cur->fp)
+    free_until[28] = 0;   // フレームの土台（ir_fmem。alloca で sp が動くので）
+  for (int j = 0; j < s->nactive; j++)
+    free_until[s->active[j]->reg] = 0;
+  for (int j = 0; j < s->ninactive; j++) {
+    int q = ir_next_intersection(s->inactive[j], cur);
+    if (q >= 0 && q < free_until[s->inactive[j]->reg])
+      free_until[s->inactive[j]->reg] = q;
+  }
+}
 
-    int reg = 0;
-    // 引数は、空いていれば入ってくるレジスタのまま使う（写す mov が要らない）
-    if (low && cur->op == IR_PARAM && !cur->fp && cur->imm >= 0 && cur->imm <= 7 &&
-        free_until[ir_low_reg((int)cur->imm)] >= cur->end)
-      reg = ir_low_reg((int)cur->imm);
+// 同じレジスタなら mov が要らなくなるもの。なければ 0
+static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
+  if (s->low && !cur->fp) {
+    // 引数は、空いていれば入ってくるレジスタのまま使う
+    if (cur->op == IR_PARAM && cur->imm >= 0 && cur->imm <= 7 &&
+        g->free_until[ir_low_reg((int)cur->imm)] >= cur->end)
+      return ir_low_reg((int)cur->imm);
     // 呼び出しの引数・戻り値・return する値は、そのレジスタ（ir_fixed_hints。2026-11-27）
-    if (!reg && low && !cur->fp && preg[cur->id] && free_until[preg[cur->id]] >= cur->end)
-      reg = preg[cur->id];
-    IrInst *h = reg ? NULL : ir_resolve(cur->hint);
-    if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) && (!ir_is_low_reg(h->reg) || low) &&
-        free_until[h->reg] >= cur->end)
-      reg = h->reg;
-    // 空いているもののうち、最後に使い終わったのがいちばん前のもの（空いたばかりのレジスタをすぐ使うと、
-    // 関係のない命令どうしが同じレジスタの書き換えの順で縛られ、命令の並べ替え（sched.inc）が効かない）。
-    // 退避が要るレジスタ（x19〜x28・d8〜d15）をまだ使っていなければ、ループのある関数で、ほかに空いたばかり
-    // のものしかないときだけ新しく使う（入口と出口の退避が 1 組増える）
-    // コピーでまとめる値・広げる命令（元と同じレジスタなら何も出さない）は今までどおり
-    if (!reg && opt_sched && !cur->hint && !hinted[cur->id] && cur->op != IR_EXT && cur->op != IR_COPY &&
-        cur->op != IR_PHI) {
-      int best = 0, fresh = 0;
-      for (int k = 0; k < norder; k++) {
-        int r = order[k];
-        if (free_until[r] < cur->end)
-          continue;
-        if (ir_callee_tab[r] && !ir_reg_used[r]) {
-          if (!fresh)
-            fresh = r;
-          continue;
-        }
-        if (!best || last_end[r] < last_end[best])
-          best = r;
-      }
-      if (best && (last_end[best] < 0 || cur->start - last_end[best] >= IR_REUSE_GAP || !fresh || !has_loop))
-        reg = best;
-      else if (fresh && has_loop)
-        reg = fresh;
-    }
-    for (int k = 0; k < norder && !reg; k++)
-      if (free_until[order[k]] >= cur->end)
-        reg = order[k];
+    int r = s->preg[cur->id];
+    if (r && g->free_until[r] >= cur->end)
+      return r;
+  }
+  IrInst *h = ir_resolve(cur->hint);
+  if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) && (!ir_is_low_reg(h->reg) || s->low) &&
+      g->free_until[h->reg] >= cur->end)
+    return h->reg;
+  return 0;
+}
 
-    if (!reg) {
-      // 空いているレジスタがない: 一番遅くまで使われる値（それが cur なら cur）を逃がす
-      int victim = -1;
-      for (int j = 0; j < nactive; j++) {
-        int r = active[j]->reg;
-        if (active[j]->fp != cur->fp || (cur->cross_call && !ir_is_callee_reg(r)))
-          continue;
-        bool blocked = false;
-        for (int k = 0; k < ninactive && !blocked; k++)
-          if (inactive[k]->reg == r && ir_next_intersection(inactive[k], cur) >= 0)
-            blocked = true;
-        if (blocked)
-          continue;
-        if (victim < 0 || ir_spill_cheaper(active[j], active[victim], wt))
-          victim = j;
-      }
-      // 整数の定数は逃がさず、使う所で作り直す（ir_srcA が mov する。2026-11-21。前は QuickJS の JS_CallInternal で
-      // 関数全体にまとめた定数がスタックに逃がされ、使うたびに読んでいた）。逃がす相手も定数を先に選ぶ
-      if (cur->op == IR_CONST && !cur->fp)
-        continue;
-      int cvict = -1;
-      for (int j = 0; j < nactive; j++)
-        if (active[j]->op == IR_CONST && !active[j]->fp && active[j]->fp == cur->fp &&
-            !(cur->cross_call && !ir_is_callee_reg(active[j]->reg))) {
-          bool blocked = false;
-          for (int k = 0; k < ninactive && !blocked; k++)
-            if (inactive[k]->reg == active[j]->reg && ir_next_intersection(inactive[k], cur) >= 0)
-              blocked = true;
-          if (!blocked && (cvict < 0 || active[j]->end > active[cvict]->end))
-            cvict = j;
-        }
-      if (cvict >= 0) {
-        IrInst *v = active[cvict];
-        reg = v->reg;
-        v->reg = 0;             // 逃がす場所もなし（作り直す）
-        active[cvict] = active[--nactive];
-      } else if (victim >= 0 && ir_spill_cheaper(active[victim], cur, wt)) {
-        IrInst *v = active[victim];
-        reg = v->reg;
-        v->reg = 0;
-        v->spill = ir_new_spill();
-        active[victim] = active[--nactive];
-      } else {
-        cur->spill = ir_new_spill();
-        continue;
-      }
+// 空いているもののうち、最後に使い終わったのがいちばん前のもの（空いたばかりのレジスタをすぐ使うと、
+// 関係のない命令どうしが同じレジスタの書き換えの順で縛られ、命令の並べ替え（sched_ops.c）が効かない）。
+// 退避が要るレジスタ（x19〜x28・d8〜d15）をまだ使っていなければ、ループのある関数で、ほかに空いたばかり
+// のものしかないときだけ新しく使う（入口と出口の退避が 1 組増える）
+static int ir_pick_oldest(IrScan *s, IrInst *cur, const IrRegs *g) {
+  int best = 0, fresh = 0;
+  for (int k = 0; k < g->norder; k++) {
+    int r = g->order[k];
+    if (g->free_until[r] < cur->end)
+      continue;
+    if (ir_callee_tab[r] && !ir_reg_used[r]) {
+      if (!fresh)
+        fresh = r;
+      continue;
     }
+    if (!best || s->last_end[r] < s->last_end[best])
+      best = r;
+  }
+  if (best && (s->last_end[best] < 0 || cur->start - s->last_end[best] >= IR_REUSE_GAP || !fresh || !s->has_loop))
+    return best;
+  return fresh && s->has_loop ? fresh : 0;
+}
+
+// 空いているレジスタを選ぶ。なければ 0
+static int ir_pick_reg(IrScan *s, IrInst *cur, const IrRegs *g) {
+  int reg = ir_pick_wanted(s, cur, g);
+  // コピーでまとめる値・広げる命令（元と同じレジスタなら何も出さない）は、いつも並びの順に
+  if (!reg && opt_sched && !cur->hint && !s->hinted[cur->id] && cur->op != IR_EXT && cur->op != IR_COPY &&
+      cur->op != IR_PHI)
+    reg = ir_pick_oldest(s, cur, g);
+  for (int k = 0; k < g->norder && !reg; k++)
+    if (g->free_until[g->order[k]] >= cur->end)
+      reg = g->order[k];
+  return reg;
+}
+
+// 今生きている値 v のレジスタを cur に渡せるか（穴の区間とぶつからないか）
+static bool ir_can_evict(IrScan *s, IrInst *v, IrInst *cur) {
+  if (v->fp != cur->fp || (cur->cross_call && !ir_is_callee_reg(v->reg)))
+    return false;
+  for (int k = 0; k < s->ninactive; k++)
+    if (s->inactive[k]->reg == v->reg && ir_next_intersection(s->inactive[k], cur) >= 0)
+      return false;
+  return true;
+}
+
+// 空いているレジスタがないとき: ほかの値を逃がしてそのレジスタを返すか、cur を逃がして 0 を返す。
+// 整数の定数は逃がさず、使う所で作り直す（ir_srcA が mov する。2026-11-21。前は QuickJS の JS_CallInternal で
+// 関数全体にまとめた定数がスタックに逃がされ、使うたびに読んでいた）。逃がす相手も定数を先に選ぶ
+static int ir_scan_spill(IrScan *s, IrInst *cur) {
+  if (cur->op == IR_CONST && !cur->fp)
+    return 0;
+  int victim = -1, cvict = -1;   // 逃がすのがいちばん安い値、いちばん遠くまで生きる定数
+  for (int j = 0; j < s->nactive; j++) {
+    IrInst *v = s->active[j];
+    if (!ir_can_evict(s, v, cur))
+      continue;
+    if (victim < 0 || ir_spill_cheaper(v, s->active[victim], s->wt))
+      victim = j;
+    if (v->op == IR_CONST && !v->fp && (cvict < 0 || v->end > s->active[cvict]->end))
+      cvict = j;
+  }
+  if (cvict < 0 && (victim < 0 || !ir_spill_cheaper(s->active[victim], cur, s->wt))) {
+    cur->spill = ir_new_spill();
+    return 0;
+  }
+  int j = cvict >= 0 ? cvict : victim;
+  IrInst *v = s->active[j];
+  int reg = v->reg;
+  v->reg = 0;
+  if (cvict < 0)
+    v->spill = ir_new_spill();   // 定数なら、逃がす場所もなし（作り直す）
+  s->active[j] = s->active[--s->nactive];
+  return reg;
+}
+
+// 線形走査（Wimmer and Franz。区間を分けず、逃がすときは区間全体）
+void ir_linear_scan(void) {
+  IrScan s;
+  ir_scan_init(&s);
+  for (int i = 0; i < s.n; i++) {
+    IrInst *cur = s.list[i];
+    ir_scan_advance(&s, cur->start);
+    IrRegs g;
+    ir_scan_free(&s, cur, &g);
+    int reg = ir_pick_reg(&s, cur, &g);
+    if (!reg)
+      reg = ir_scan_spill(&s, cur);
+    if (!reg)
+      continue;
     cur->reg = reg;
     ir_reg_used[reg] = true;
-    if (cur->end > last_end[reg])
-      last_end[reg] = cur->end;
-    active[nactive++] = cur;
+    if (cur->end > s.last_end[reg])
+      s.last_end[reg] = cur->end;
+    s.active[s.nactive++] = cur;
   }
 }
 

@@ -16,27 +16,160 @@ static bool chk_storage_class(StorageClass msk, StorageClass allow) {
   return 1 < Pop64(msk & (SC_EXTERN | SC_REGISTER | SC_STATIC | SC_TYPEDEF));
 }
 
-Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx) {
-  enum {
-    VOID = 1 << 0,
-    BOOL = 1 << 2,
-    CHAR = 1 << 4,
-    SHORT = 1 << 6,
-    INT = 1 << 8,
-    LONG = 1 << 10,
-    FLOAT = 1 << 12,
-    DOUBLE = 1 << 14,
-    SIGNED = 1 << 16,
-    UNSIGNED = 1 << 18,
-    OTHER = 1 << 20,
-    BITINT = 1 << 21,
-  };
+// 型の語の数え方（同じ語が 2 回出ても見分けられるように 2 ビットずつ）
+enum {
+  TS_VOID = 1 << 0,
+  TS_BOOL = 1 << 2,
+  TS_CHAR = 1 << 4,
+  TS_SHORT = 1 << 6,
+  TS_INT = 1 << 8,
+  TS_LONG = 1 << 10,
+  TS_FLOAT = 1 << 12,
+  TS_DOUBLE = 1 << 14,
+  TS_SIGNED = 1 << 16,
+  TS_UNSIGNED = 1 << 18,
+  TS_OTHER = 1 << 20,
+  TS_BITINT = 1 << 21,
+};
 
+// 記憶域の語（static など）・inline・alignas。違えば false
+static bool storage_specifier(Token **rest, Token *tok, TokenKind kind, VarAttr *attr) {
+  switch (kind) {
+  case TK_auto:         attr->strg |= SC_AUTO; return true;
+  case TK_extern:       attr->strg |= SC_EXTERN; return true;
+  case TK_register:     attr->strg |= SC_REGISTER; return true;
+  case TK_static:       attr->strg |= SC_STATIC; return true;
+  case TK_typedef:      attr->strg |= SC_TYPEDEF; return true;
+  case TK_thread_local: attr->strg |= SC_THREAD; return true;
+  case TK_inline:       attr->strg |= SC_INLINE; return true;
+  case TK_constexpr:    attr->strg |= SC_CONSTEXPR; return true;
+  case TK_Noreturn:     attr->is_noreturn = true; return true;
+  case TK_alignas: {
+    tok = skip_tk(tok, TK_LPAREN);
+    int align;
+    if (is_typename(tok)) {
+      VarAttr attr2 = {0};
+      Type *ty2 = typename2(&tok, tok, &attr2);
+      align = attr2.align ? attr2.align : ty2->align;
+    } else {
+      align = align_expr(&tok, tok);
+    }
+    attr->align = MAX(attr->align, align);
+    *rest = skip_tk(tok, TK_RPAREN);
+    return true;
+  }
+  }
+  return false;
+}
+
+// const など。違えば false。_Atomic(型) なら *ty も決める
+static bool type_qualifier(Token **rest, Token *tok, TokenKind kind, QualMask *qual, Type **ty) {
+  switch (kind) {
+  case TK_const:    *qual |= Q_CONST; return true;
+  case TK_restrict: *qual |= Q_RESTRICT; return true;
+  case TK_volatile: *qual |= Q_VOLATILE; return true;
+  case TK_Atomic:
+    *qual |= Q_ATOMIC;
+    if (consume_tk(&tok, tok, TK_LPAREN)) {
+      if (*ty)
+        error_tok(tok, "invalid type");
+      *ty = typename(&tok, tok);
+      *rest = skip_tk(tok, TK_RPAREN);
+    }
+    return true;
+  }
+  return false;
+}
+
+// 1 語で型が決まるもの（struct・enum・typeof など）。違えば NULL
+static Type *compound_specifier(Token **rest, Token *tok, TokenKind kind, VarAttr *attr) {
+  switch (kind) {
+  case TK_struct:        return struct_union_decl(rest, tok, TY_STRUCT);
+  case TK_union:         return struct_union_decl(rest, tok, TY_UNION);
+  case TK_enum:          return enum_specifier(rest, tok);
+  case TK_typeof:        return typeof_specifier(rest, tok, attr);
+  case TK_typeof_unqual: return tyof_unqual(typeof_specifier(rest, tok, attr));
+  case TK_auto_type:     return new_type(TY_AUTO, -1, 0);
+  }
+  return NULL;
+}
+
+// 並べて書く語（int・long など）の数え方
+static int32_t basic_specifier(TokenKind kind, Token *tok) {
+  switch (kind) {
+  case TK_void:     return TS_VOID;
+  case TK_bool:     return TS_BOOL;
+  case TK_char:     return TS_CHAR;
+  case TK_short:    return TS_SHORT;
+  case TK_int:      return TS_INT;
+  case TK_long:     return TS_LONG;
+  case TK_float:    return TS_FLOAT;
+  case TK_double:   return TS_DOUBLE;
+  case TK_signed:   return TS_SIGNED;
+  case TK_unsigned: return TS_UNSIGNED;
+  case TK_BitInt:
+  case TK_int128:   return TS_BITINT;
+  }
+  error_tok(tok, "invalid type");
+}
+
+// ここまでの語の並びの型
+static Type *basic_type(int32_t counter, Type *ty, Token *tok) {
+  switch (counter) {
+  case TS_VOID:                                return ty_void;
+  case TS_BOOL:                                return ty_bool;
+  case TS_CHAR:                                return ty_pchar;
+  case TS_SIGNED + TS_CHAR:                    return ty_char;
+  case TS_UNSIGNED + TS_CHAR:                  return ty_uchar;
+  case TS_SHORT:
+  case TS_SHORT + TS_INT:
+  case TS_SIGNED + TS_SHORT:
+  case TS_SIGNED + TS_SHORT + TS_INT:          return ty_short;
+  case TS_UNSIGNED + TS_SHORT:
+  case TS_UNSIGNED + TS_SHORT + TS_INT:        return ty_ushort;
+  case TS_INT:
+  case TS_SIGNED:
+  case TS_SIGNED + TS_INT:                     return ty_int;
+  case TS_UNSIGNED:
+  case TS_UNSIGNED + TS_INT:                   return ty_uint;
+  case TS_LONG:
+  case TS_LONG + TS_INT:
+  case TS_SIGNED + TS_LONG:
+  case TS_SIGNED + TS_LONG + TS_INT:           return ty_long;
+  case TS_LONG + TS_LONG:
+  case TS_LONG + TS_LONG + TS_INT:
+  case TS_SIGNED + TS_LONG + TS_LONG:
+  case TS_SIGNED + TS_LONG + TS_LONG + TS_INT: return ty_llong;
+  case TS_UNSIGNED + TS_LONG:
+  case TS_UNSIGNED + TS_LONG + TS_INT:         return ty_ulong;
+  case TS_UNSIGNED + TS_LONG + TS_LONG:
+  case TS_UNSIGNED + TS_LONG + TS_LONG + TS_INT: return ty_ullong;
+  case TS_FLOAT:                               return ty_float;
+  case TS_DOUBLE:                              return ty_double;
+  case TS_LONG + TS_DOUBLE:                    return ty_ldouble;
+  case TS_BITINT:
+  case TS_BITINT + TS_SIGNED:                  return ty;
+  case TS_BITINT + TS_UNSIGNED:                ty->is_unsigned = true; return ty;
+  }
+  error_tok(tok, "invalid type");
+}
+
+// 型の語がなかったとき
+static Type *implicit_type(VarAttr *attr, Token *tok) {
+  if (opt_std < STD_C99)
+    return ty_int;
+  if (opt_std >= STD_C23 && (attr->strg & SC_AUTO))
+    return new_type(TY_AUTO, -1, 0);
+  if (tok->kind == TK_IDENT)
+    error_tok(tok, "unknown type name");
+  error_tok(tok, "implicit int only supported under -std=c89");
+}
+
+Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx) {
   Type *ty = NULL;
   int32_t counter = 0;
   QualMask qual = 0;
-  bool is_complex = false;
-  Token *complex_tok = NULL;
+  Token *complex_tok = NULL;   // _Complex の後ろ
 
   if (tok->attr_next)
     tyspec_attr(tok, attr, TK_BATTR);
@@ -45,146 +178,48 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx) {
     if (tok->attr_next)
       tyspec_attr(tok, attr, TK_ATTR);
 
-    TokenKind tk_kind = tok->kind;
-    if (!is_type_kw(tk_kind)) {
+    TokenKind kind = tok->kind;
+    if (!is_type_kw(kind)) {
       if (!ty && (ty = find_typedef(tok))) {
         tok = tok->next;
-        counter |= OTHER;
+        counter |= TS_OTHER;
         continue;
       }
       break;
     }
     tok = tok->next;
 
-    switch (tk_kind) {
-    case TK_auto:         attr->strg |= SC_AUTO; continue;
-    case TK_extern:       attr->strg |= SC_EXTERN; continue;
-    case TK_register:     attr->strg |= SC_REGISTER; continue;
-    case TK_static:       attr->strg |= SC_STATIC; continue;
-    case TK_typedef:      attr->strg |= SC_TYPEDEF; continue;
-    case TK_thread_local: attr->strg |= SC_THREAD; continue;
-    case TK_inline:       attr->strg |= SC_INLINE; continue;
-    case TK_constexpr:    attr->strg |= SC_CONSTEXPR; continue;
-    case TK_Noreturn:     attr->is_noreturn = true; continue;
-    case TK_alignas: {
-      tok = skip_tk(tok, TK_LPAREN);
-      int align;
-      if (is_typename(tok)) {
-        VarAttr attr2 = {0};
-        Type *ty2 = typename2(&tok, tok, &attr2);
-        align = attr2.align ? attr2.align : ty2->align;
-      } else {
-        align = align_expr(&tok, tok);
-      }
-      attr->align = MAX(attr->align, align);
-      tok = skip_tk(tok, TK_RPAREN);
+    if (storage_specifier(&tok, tok, kind, attr))
       continue;
-    }
-    }
 
-    switch (tk_kind) {
-    case TK_const:    qual |= Q_CONST; continue;
-    case TK_restrict: qual |= Q_RESTRICT; continue;
-    case TK_volatile: qual |= Q_VOLATILE; continue;
-    case TK_Atomic:
-      qual |= Q_ATOMIC;
-      if (consume_tk(&tok, tok, TK_LPAREN)) {
-        if (ty)
-          error_tok(tok, "invalid type");
-        ty = typename(&tok, tok);
-        tok = skip_tk(tok, TK_RPAREN);
-        counter |= OTHER;
-      }
+    bool had_ty = ty;
+    if (type_qualifier(&tok, tok, kind, &qual, &ty) ||
+        (!ty && (ty = compound_specifier(&tok, tok, kind, attr)))) {
+      if (ty && !had_ty)
+        counter |= TS_OTHER;
       continue;
     }
 
-    if (!ty) {
-      switch (tk_kind) {
-      case TK_struct:        ty = struct_union_decl(&tok, tok, TY_STRUCT); break;
-      case TK_union:         ty = struct_union_decl(&tok, tok, TY_UNION); break;
-      case TK_enum:          ty = enum_specifier(&tok, tok); break;
-      case TK_typeof:        ty = typeof_specifier(&tok, tok, attr); break;
-      case TK_typeof_unqual: ty = tyof_unqual(typeof_specifier(&tok, tok, attr)); break;
-      case TK_auto_type:     ty = new_type(TY_AUTO, -1, 0); break;
-      }
-      if (ty) {
-        counter |= OTHER;
-        continue;
-      }
-    }
-
-    switch (tk_kind) {
-    case TK_void:     counter += VOID; break;
-    case TK_bool:     counter += BOOL; break;
-    case TK_char:     counter += CHAR; break;
-    case TK_short:    counter += SHORT; break;
-    case TK_int:      counter += INT; break;
-    case TK_long:     counter += LONG; break;
-    case TK_float:    counter += FLOAT; break;
-    case TK_double:   counter += DOUBLE; break;
-    case TK_signed:   counter += SIGNED; break;
-    case TK_unsigned: counter += UNSIGNED; break;
-    case TK_Complex:
-      if (is_complex)
+    if (kind == TK_Complex) {
+      if (complex_tok)
         error_tok(tok, "duplicate _Complex");
-      is_complex = true;
       complex_tok = tok;
       continue;
-    case TK_BitInt:
-      counter += BITINT;
+    }
+    counter += basic_specifier(kind, tok);
+    if (kind == TK_BitInt) {
       ty = new_bitint(const_expr(&tok, skip_tk(tok, TK_LPAREN)), tok);
       tok = skip_tk(tok, TK_RPAREN);
-      break;
-    case TK_int128:
+    } else if (kind == TK_int128) {
       // 当面は _BitInt(128) として扱う（大きさ 16、境界 16 は __int128 と同じ）。
       // aarch64 の glibc・カーネルヘッダーが __uint128_t を条件なしに使うため必要。
       // 整数の格上げなど、拡張整数型としての細かい規則は _BitInt に従う
-      counter += BITINT;
       ty = new_bitint(128, tok);
-      break;
-    default: error_tok(tok, "invalid type");
     }
-
-    switch (counter) {
-    case VOID:                         ty = ty_void; break;
-    case BOOL:                         ty = ty_bool; break;
-    case CHAR:                         ty = ty_pchar; break;
-    case SIGNED + CHAR:                ty = ty_char; break;
-    case UNSIGNED + CHAR:              ty = ty_uchar; break;
-    case SHORT:
-    case SHORT + INT:
-    case SIGNED + SHORT:
-    case SIGNED + SHORT + INT:         ty = ty_short; break;
-    case UNSIGNED + SHORT:
-    case UNSIGNED + SHORT + INT:       ty = ty_ushort; break;
-    case INT:
-    case SIGNED:
-    case SIGNED + INT:                 ty = ty_int; break;
-    case UNSIGNED:
-    case UNSIGNED + INT:               ty = ty_uint; break;
-    case LONG:
-    case LONG + INT:
-    case SIGNED + LONG:
-    case SIGNED + LONG + INT:          ty = ty_long; break;
-    case LONG + LONG:
-    case LONG + LONG + INT:
-    case SIGNED + LONG + LONG:
-    case SIGNED + LONG + LONG + INT:   ty = ty_llong; break;
-    case UNSIGNED + LONG:
-    case UNSIGNED + LONG + INT:        ty = ty_ulong; break;
-    case UNSIGNED + LONG + LONG:
-    case UNSIGNED + LONG + LONG + INT: ty = ty_ullong; break;
-    case FLOAT:                        ty = ty_float; break;
-    case DOUBLE:                       ty = ty_double; break;
-    case LONG + DOUBLE:                ty = ty_ldouble; break;
-    case BITINT:
-    case BITINT + SIGNED:              break;
-    case BITINT + UNSIGNED:            ty->is_unsigned = true; break;
-    default:                           error_tok(tok, "invalid type");
-    }
+    ty = basic_type(counter, ty, tok);
   }
   *rest = tok;
-  if (is_complex && !ty)
+  if (complex_tok && !ty)
     ty = ty_double;   // _Complex だけは double _Complex（GCC と同じ）
 
   if (chk_storage_class(attr->strg, ctx)) {
@@ -193,23 +228,13 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr, StorageClass ctx) {
     error_tok(tok, "invalid storage class");
   }
 
-  if (!ty) {
-    if (opt_std < STD_C99) {
-      ty = ty_int;
-    } else if (opt_std >= STD_C23 && (attr->strg & SC_AUTO)) {
-      ty = new_type(TY_AUTO, -1, 0);
-    } else {
-      if (tok->kind == TK_IDENT)
-        error_tok(tok, "unknown type name");
-      error_tok(tok, "implicit int only supported under -std=c89");
-    }
-  }
-
+  if (!ty)
+    ty = implicit_type(attr, tok);
   if (ty->kind == TY_AUTO)
     if (tok->kind != TK_IDENT || tok->next->kind != TK_EQ)
       error_tok(tok, "unsupported form for type inference");
 
-  if (is_complex)
+  if (complex_tok)
     ty = complex_type(ty, complex_tok);
 
   return add_qual(qual, ty, tok);

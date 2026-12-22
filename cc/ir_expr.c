@@ -4,6 +4,166 @@
 
 static IrInst *ir_range_check(Node *node);
 
+static IrInst *ir_expr_cas(Node *node) {
+  IrInst *in = ir_new(IR_CAS);
+  in->a = ir_expr(node->cas.addr);
+  in->b = ir_expr(node->cas.old_val);
+  in->c = ir_expr(node->cas.new_val);
+  in->size = node->cas.addr->ty->base->size;
+  return ir_emit(in);
+}
+
+static IrInst *ir_expr_exch(Node *node) {
+  IrInst *in = ir_new(IR_XCHG);
+  in->a = ir_expr(node->m.lhs);
+  in->b = ir_expr(node->m.rhs);
+  in->size = node->ty->size;
+  in->sign = !node->ty->is_unsigned && node->ty->kind != TY_PTR;
+  return ir_emit(in);
+}
+
+// 初期化の並び
+static IrInst *ir_expr_init_seq(Node *node) {
+  // 変数全体を 0 にしてから、各要素を代入する（今までのコード生成と同じ）
+  IrInst *addr = ir_new(IR_LADDR);
+  addr->imm = ir_slot(node->m.var);
+  ir_emit(addr);
+  if (ir_struct_ty(node->m.var->ty) && ir_word_struct(node->m.var->ty)) {
+    for (int64_t k = 0; k < node->m.var->ty->size; k += 8)
+      ir_store_word(addr, k, ir_const(0));
+  } else {
+    IrInst *z = ir_new(IR_MEMZERO);
+    z->a = addr;
+    z->imm = node->m.var->ty->size;
+    ir_emit(z);
+  }
+  for (Node *n = node->m.lhs; n; n = n->next)
+    ir_expr(n);
+  return ir_const(0);
+}
+
+// 代入
+static IrInst *ir_expr_assign(Node *node) {
+  // 構造体・共用体・配列（局所変数の配列の初期化 char buf[N] = "..." など）は大きさの分を写す
+  if (ir_struct_ty(node->m.lhs->ty) || node->m.lhs->ty->kind == TY_ARRAY) {
+    IrInst *dst = ir_addr(node->m.lhs);
+    IrInst *src = ir_expr(node->m.rhs);
+    if (ir_struct_ty(node->m.lhs->ty) && ir_word_struct(node->m.lhs->ty))
+      ir_copy_words(dst, src, node->m.lhs->ty->size);
+    else
+      ir_memcpy(dst, src, node->m.lhs->ty->size);
+    return dst;
+  }
+  if (!ir_value_ty(node->m.lhs->ty))
+    ir_unsupported();
+  if (ir_is_ssa_node(node->m.lhs)) {
+    IrInst *v = ir_expr(node->m.rhs);
+    ir_write_var(node->m.lhs->m.var, ir_cur, v);
+    return v;
+  }
+  if (ir_is_bitfield(node->m.lhs)) {
+    IrInst *addr = ir_bitfield_unit_addr(node->m.lhs);
+    return ir_bitfield_store(node->m.lhs, addr, ir_expr(node->m.rhs));
+  }
+  IrInst *addr = ir_addr(node->m.lhs);
+  IrInst *v = ir_expr(node->m.rhs);
+  ir_tag_member(ir_store(addr, v, node->m.lhs->ty), node->m.lhs);
+  return v;
+}
+
+// 複合代入
+static IrInst *ir_expr_arith_assign(Node *node) {
+  if (!ir_value_ty(node->m.lhs->ty))
+    ir_unsupported();
+  IrInst *addr;
+  IrInst *cur = ir_read_lvalue(node->m.lhs, &addr);
+  IrInst *v = ir_update(node->arith_kind, node->m.lhs->ty, node->m.rhs, cur);
+  if (ir_is_bitfield(node->m.lhs))
+    return ir_bitfield_store(node->m.lhs, addr, v);
+  ir_write_lvalue(node->m.lhs, addr, v);
+  return v;
+}
+
+// 後置の ++・--
+static IrInst *ir_expr_post_incdec(Node *node) {
+  if (!ir_value_ty(node->m.lhs->ty))
+    ir_unsupported();
+  IrInst *addr;
+  IrInst *cur = ir_read_lvalue(node->m.lhs, &addr);
+  IrInst *v = ir_update(ND_ADD, node->m.lhs->ty, node->m.rhs, cur);
+  ir_write_lvalue(node->m.lhs, addr, v);
+  return cur;
+}
+
+static IrInst *ir_expr_neg(Node *node) {
+  if (ir_fp_ty(node->ty)) {
+    IrInst *in = ir_un(IR_FNEG, ir_expr(node->m.lhs));
+    ir_set_class(in, node->ty);
+    return in;
+  }
+  if (!ir_scalar_ty(node->ty))
+    ir_unsupported();
+  IrInst *neg = ir_un(IR_NEG, ir_expr(node->m.lhs));
+  if (node->ty->size == 4) {
+    if (ir_is_signed(node->ty))
+      neg->nsw = true;
+    else
+      neg->wform = true;
+  }
+  return ir_normalize(neg, node->ty);
+}
+
+static IrInst *ir_expr_not(Node *node) {
+  if (ir_fp_ty(node->m.lhs->ty))
+    return ir_fcmp(ir_expr(node->m.lhs), ir_fzero(node->m.lhs->ty->size), CC_EQ);
+  if (!ir_scalar_ty(node->m.lhs->ty))
+    ir_unsupported();
+  IrInst *in = ir_bin(IR_CMP, ir_expr(node->m.lhs), ir_const(0));
+  in->cond = CC_EQ;
+  return in;
+}
+
+// 条件演算子
+static IrInst *ir_expr_cond(Node *node) {
+  if (node->ty->kind != TY_VOID && !ir_value_ty(node->ty) && !ir_struct_ty(node->ty))
+    ir_unsupported();
+  int64_t val;
+  if (is_const_expr(node->ctrl.cond, &val))
+    return ir_expr(val ? node->ctrl.then : node->ctrl.els);
+  IrBlock *t = ir_new_block(), *f = ir_new_block(), *end = ir_new_block();
+  Obj *tmp = ir_alloc(sizeof(Obj));
+  tmp->ty = node->ty;
+  ir_cond(node->ctrl.cond, t, f);
+  ir_seal(t);
+  ir_seal(f);
+  ir_cur = t;
+  IrInst *tv = ir_expr(node->ctrl.then);
+  ir_write_var(tmp, ir_cur, tv);
+  ir_jump(end);
+  ir_cur = f;
+  IrInst *fv = ir_expr(node->ctrl.els);
+  ir_write_var(tmp, ir_cur, fv);
+  ir_jump(end);
+  ir_seal(end);
+  ir_cur = end;
+  if (node->ty->kind == TY_VOID)
+    return ir_const(0);
+  return ir_read_var(tmp, end);
+}
+
+// 文の式 ({ … })
+static IrInst *ir_expr_stmt_expr(Node *node) {
+  for (Node *n = node->blk.body; n != node->blk.result; n = n->next)
+    ir_stmt(n);
+  if (node->blk.result) {
+    Node *r = node->blk.result->m.lhs;
+    if (r->ty->kind != TY_VOID && !ir_value_ty(r->ty) && !ir_struct_ty(r->ty))
+      ir_unsupported();
+    return ir_expr(r);
+  }
+  return ir_const(0);
+}
+
 IrInst *ir_expr(Node *node) {
   ir_set_loc(node);
   switch (node->kind) {
@@ -14,40 +174,12 @@ IrInst *ir_expr(Node *node) {
   case ND_UNREACHABLE:
     ir_emit(ir_new(IR_UNREACH));
     return ir_const(0);
-  case ND_CAS: {
-    IrInst *in = ir_new(IR_CAS);
-    in->a = ir_expr(node->cas.addr);
-    in->b = ir_expr(node->cas.old_val);
-    in->c = ir_expr(node->cas.new_val);
-    in->size = node->cas.addr->ty->base->size;
-    return ir_emit(in);
-  }
-  case ND_EXCH: {
-    IrInst *in = ir_new(IR_XCHG);
-    in->a = ir_expr(node->m.lhs);
-    in->b = ir_expr(node->m.rhs);
-    in->size = node->ty->size;
-    in->sign = !node->ty->is_unsigned && node->ty->kind != TY_PTR;
-    return ir_emit(in);
-  }
-  case ND_INIT_SEQ: {
-    // 変数全体を 0 にしてから、各要素を代入する（今までのコード生成と同じ）
-    IrInst *addr = ir_new(IR_LADDR);
-    addr->imm = ir_slot(node->m.var);
-    ir_emit(addr);
-    if (ir_struct_ty(node->m.var->ty) && ir_word_struct(node->m.var->ty)) {
-      for (int64_t k = 0; k < node->m.var->ty->size; k += 8)
-        ir_store_word(addr, k, ir_const(0));
-    } else {
-      IrInst *z = ir_new(IR_MEMZERO);
-      z->a = addr;
-      z->imm = node->m.var->ty->size;
-      ir_emit(z);
-    }
-    for (Node *n = node->m.lhs; n; n = n->next)
-      ir_expr(n);
-    return ir_const(0);
-  }
+  case ND_CAS:
+    return ir_expr_cas(node);
+  case ND_EXCH:
+    return ir_expr_exch(node);
+  case ND_INIT_SEQ:
+    return ir_expr_init_seq(node);
   case ND_NUM:
     if (ir_fp_ty(node->ty)) {
       FPVal fval = {0};
@@ -71,53 +203,12 @@ IrInst *ir_expr(Node *node) {
     return ir_load(ir_addr(node), node->ty);
   case ND_ADDR:
     return ir_addr(node->m.lhs);
-  case ND_ASSIGN: {
-    // 構造体・共用体・配列（局所変数の配列の初期化 char buf[N] = "..." など）は大きさの分を写す
-    if (ir_struct_ty(node->m.lhs->ty) || node->m.lhs->ty->kind == TY_ARRAY) {
-      IrInst *dst = ir_addr(node->m.lhs);
-      IrInst *src = ir_expr(node->m.rhs);
-      if (ir_struct_ty(node->m.lhs->ty) && ir_word_struct(node->m.lhs->ty))
-        ir_copy_words(dst, src, node->m.lhs->ty->size);
-      else
-        ir_memcpy(dst, src, node->m.lhs->ty->size);
-      return dst;
-    }
-    if (!ir_value_ty(node->m.lhs->ty))
-      ir_unsupported();
-    if (ir_is_ssa_node(node->m.lhs)) {
-      IrInst *v = ir_expr(node->m.rhs);
-      ir_write_var(node->m.lhs->m.var, ir_cur, v);
-      return v;
-    }
-    if (ir_is_bitfield(node->m.lhs)) {
-      IrInst *addr = ir_bitfield_unit_addr(node->m.lhs);
-      return ir_bitfield_store(node->m.lhs, addr, ir_expr(node->m.rhs));
-    }
-    IrInst *addr = ir_addr(node->m.lhs);
-    IrInst *v = ir_expr(node->m.rhs);
-    ir_tag_member(ir_store(addr, v, node->m.lhs->ty), node->m.lhs);
-    return v;
-  }
-  case ND_ARITH_ASSIGN: {
-    if (!ir_value_ty(node->m.lhs->ty))
-      ir_unsupported();
-    IrInst *addr;
-    IrInst *cur = ir_read_lvalue(node->m.lhs, &addr);
-    IrInst *v = ir_update(node->arith_kind, node->m.lhs->ty, node->m.rhs, cur);
-    if (ir_is_bitfield(node->m.lhs))
-      return ir_bitfield_store(node->m.lhs, addr, v);
-    ir_write_lvalue(node->m.lhs, addr, v);
-    return v;
-  }
-  case ND_POST_INCDEC: {
-    if (!ir_value_ty(node->m.lhs->ty))
-      ir_unsupported();
-    IrInst *addr;
-    IrInst *cur = ir_read_lvalue(node->m.lhs, &addr);
-    IrInst *v = ir_update(ND_ADD, node->m.lhs->ty, node->m.rhs, cur);
-    ir_write_lvalue(node->m.lhs, addr, v);
-    return cur;
-  }
+  case ND_ASSIGN:
+    return ir_expr_assign(node);
+  case ND_ARITH_ASSIGN:
+    return ir_expr_arith_assign(node);
+  case ND_POST_INCDEC:
+    return ir_expr_post_incdec(node);
   case ND_COMMA:
   case ND_CHAIN:
     ir_expr(node->m.lhs);
@@ -125,21 +216,7 @@ IrInst *ir_expr(Node *node) {
   case ND_CAST:
     return ir_cast(ir_expr(node->m.lhs), node->m.lhs->ty, node->ty);
   case ND_NEG:
-    if (ir_fp_ty(node->ty)) {
-      IrInst *in = ir_un(IR_FNEG, ir_expr(node->m.lhs));
-      ir_set_class(in, node->ty);
-      return in;
-    }
-    if (!ir_scalar_ty(node->ty))
-      ir_unsupported();
-    IrInst *neg = ir_un(IR_NEG, ir_expr(node->m.lhs));
-    if (node->ty->size == 4) {
-      if (ir_is_signed(node->ty))
-        neg->nsw = true;
-      else
-        neg->wform = true;
-    }
-    return ir_normalize(neg, node->ty);
+    return ir_expr_neg(node);
   case ND_BITNOT:
     if (!ir_scalar_ty(node->ty))
       ir_unsupported();
@@ -152,46 +229,15 @@ IrInst *ir_expr(Node *node) {
     r->size = node->ty->size;
     return r;   // 上位は 0（rev16・rev w は上位を 0 にする）
   }
-  case ND_NOT: {
-    if (ir_fp_ty(node->m.lhs->ty))
-      return ir_fcmp(ir_expr(node->m.lhs), ir_fzero(node->m.lhs->ty->size), CC_EQ);
-    if (!ir_scalar_ty(node->m.lhs->ty))
-      ir_unsupported();
-    IrInst *in = ir_bin(IR_CMP, ir_expr(node->m.lhs), ir_const(0));
-    in->cond = CC_EQ;
-    return in;
-  }
+  case ND_NOT:
+    return ir_expr_not(node);
   case ND_LOGAND:
   case ND_LOGOR: {
     IrInst *rc = ir_range_check(node);
     return rc ? rc : ir_cond_value(node);
   }
-  case ND_COND: {
-    if (node->ty->kind != TY_VOID && !ir_value_ty(node->ty) && !ir_struct_ty(node->ty))
-      ir_unsupported();
-    int64_t val;
-    if (is_const_expr(node->ctrl.cond, &val))
-      return ir_expr(val ? node->ctrl.then : node->ctrl.els);
-    IrBlock *t = ir_new_block(), *f = ir_new_block(), *end = ir_new_block();
-    Obj *tmp = ir_alloc(sizeof(Obj));
-    tmp->ty = node->ty;
-    ir_cond(node->ctrl.cond, t, f);
-    ir_seal(t);
-    ir_seal(f);
-    ir_cur = t;
-    IrInst *tv = ir_expr(node->ctrl.then);
-    ir_write_var(tmp, ir_cur, tv);
-    ir_jump(end);
-    ir_cur = f;
-    IrInst *fv = ir_expr(node->ctrl.els);
-    ir_write_var(tmp, ir_cur, fv);
-    ir_jump(end);
-    ir_seal(end);
-    ir_cur = end;
-    if (node->ty->kind == TY_VOID)
-      return ir_const(0);
-    return ir_read_var(tmp, end);
-  }
+  case ND_COND:
+    return ir_expr_cond(node);
   case ND_FUNCALL:
     return ir_funcall(node);
   case ND_VA_ARG:
@@ -214,17 +260,8 @@ IrInst *ir_expr(Node *node) {
   case ND_VA_COPY:
     ir_memcpy(ir_expr(node->m.lhs), ir_expr(node->m.rhs), 32);
     return ir_const(0);
-  case ND_STMT_EXPR: {
-    for (Node *n = node->blk.body; n != node->blk.result; n = n->next)
-      ir_stmt(n);
-    if (node->blk.result) {
-      Node *r = node->blk.result->m.lhs;
-      if (r->ty->kind != TY_VOID && !ir_value_ty(r->ty) && !ir_struct_ty(r->ty))
-        ir_unsupported();
-      return ir_expr(r);
-    }
-    return ir_const(0);
-  }
+  case ND_STMT_EXPR:
+    return ir_expr_stmt_expr(node);
   default:
     if (ir_is_binary(node->kind)) {
       Type *opty = node->m.lhs->ty;

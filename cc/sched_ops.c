@@ -374,6 +374,216 @@ static bool sch_is_ext(const char *p, int pn) {
   return false;
 }
 
+// 分岐・呼び出し・ret。区切りのまま、読むレジスタだけ調べる（直前の命令の結果を待つ分を、並べ替えで先に済ませるため）
+static void sch_parse_term(SchIns *in, const SchOp *op, const char *s, int mn, int n) {
+  in->lat = 0;
+  if (op->flags & SF_USEF)
+    sch_add(&in->uses, SCH_FLAGS);
+  if (!strncmp(s, "cb", 2) || !strncmp(s, "tb", 2)) {
+    const char *p = s + mn;
+    int pn = 0;
+    while (p[pn] && p[pn] != ',' && p + pn < s + n)
+      pn++;
+    sch_trim(&p, &pn);
+    char rc;
+    sch_add(&in->uses, sch_reg(p, pn, &rc));
+  } else if (!(op->flags & SF_USEF)) {
+    in->uses.w[0] = ~0ULL;  // 呼び出し・ret・間接分岐: すべてを読む
+    in->uses.w[1] = 1;
+  }
+}
+
+// オペランド 1 つ（ops[i]）を読む。模型にのらなければ false
+static bool sch_parse_operand(SchOpnd *ops, int i, const char *q, int qn) {
+  SchOpnd *o = &ops[i];
+  memset(o, 0, sizeof(*o));
+  char rc = 0;
+  int r;
+  if (q[0] == '[')
+    return sch_mem(q, qn, o);
+  if (q[0] == '#') {
+    o->kind = SO_IMM;
+    if (!sch_imm(q, qn, &o->off))
+      o->kind = SO_OTHER;
+  } else if ((r = sch_reg(q, qn, &rc)) != -1) {
+    o->kind = SO_REG;
+    o->reg = (int8_t)r;
+    o->rc = rc;
+  } else if (sch_is_ext(q, qn)) {
+    o->kind = SO_EXT;
+    if (i >= 1 && ops[i - 1].kind == SO_REG)
+      ops[i - 1].shifted = true;
+  } else if (memchr(q, '.', qn) && (q[0] == 'v')) {
+    return false;  // ベクトルの命令
+  } else {
+    o->kind = SO_OTHER;  // ラベル・条件・:lo12:sym など
+  }
+  return true;
+}
+
+// オペランドを分ける（[ ] の中の , では分けない）。返すのは数。模型にのらなければ -1
+static int sch_parse_operands(SchOpnd ops[8], const char *p, int pn) {
+  int nops = 0;
+  while (pn > 0) {
+    int depth = 0, m = 0;
+    while (m < pn && (depth || p[m] != ',')) {
+      if (p[m] == '[')
+        depth++;
+      else if (p[m] == ']')
+        depth--;
+      m++;
+    }
+    const char *q = p;
+    int qn = m;
+    sch_trim(&q, &qn);
+    if (nops == 8 || qn == 0 || !sch_parse_operand(ops, nops, q, qn))
+      return -1;
+    nops++;
+    p += m;
+    pn -= m;
+    if (pn > 0)
+      p++, pn--;
+  }
+  return nops;
+}
+
+static int sch_reg_size(char rc) {
+  switch (rc) {
+  case 'b': return 1;
+  case 'h': return 2;
+  case 'w':
+  case 's': return 4;
+  case 'x':
+  case 'd': return 8;
+  default:  return 16;
+  }
+}
+
+// ロード・ストア。模型にのらなければ false
+static bool sch_parse_mem(SchIns *in, const SchOp *op, SchOpnd *ops, int nops) {
+  int nreg = (op->flags & SF_PAIR) ? 2 : 1;
+  if (nops < nreg + 1)
+    return false;
+  for (int i = 0; i < nreg; i++)
+    if (ops[i].kind != SO_REG)
+      return false;
+  SchOpnd *m = &ops[nreg];
+  if (m->kind != SO_MEM)
+    return false;
+  bool post = nops == nreg + 2;
+  if (post ? ops[nreg + 1].kind != SO_IMM : nops != nreg + 1)
+    return false;
+
+  bool load = op->cls == SC_LOAD;
+  char rc = ops[0].rc;
+  in->size = (op->size ? op->size : sch_reg_size(rc)) * nreg;
+  for (int i = 0; i < nreg; i++) {
+    if (load) {
+      sch_add(&in->defs, ops[i].reg);
+    } else {
+      sch_add(&in->uses, ops[i].reg);
+      sch_add(&in->late, ops[i].reg);
+    }
+  }
+  sch_add(&in->uses, m->reg);
+  sch_add(&in->early, m->reg);
+  if (m->index >= 0) {
+    sch_add(&in->uses, m->index);
+    sch_add(&in->early, m->index);
+  }
+  if (m->wb || post)
+    sch_add(&in->defs, m->reg);
+  in->mem = load ? 1 : 2;
+  in->known = m->known && !m->wb && !post;
+  in->base = m->reg;
+  in->off = m->off;
+  in->pipe = SP_LS;
+  in->occ = (nreg == 2 || rc == 'q') ? 2 : 1;
+  if (load && ops[0].reg >= 32 && nreg == 1)
+    in->lat = 3;
+  return true;
+}
+
+// 使う口と時間（op->lat と違うもの）を決める。模型にのらなければ false
+static bool sch_set_timing(SchIns *in, const SchOp *op, const SchOpnd *ops, int nops, const char *s) {
+  if (op->cls == SC_CMP || op->cls == SC_ALU || op->cls == SC_ALUSH)
+    return true;
+  bool known = nops >= 1 && ops[0].kind == SO_REG;
+  bool x = known && ops[0].rc == 'x';
+  switch (op->cls) {
+  case SC_MUL:
+    in->pipe = SP_MUL;
+    in->lat = x && strncmp(s, "smull", 5) && strncmp(s, "umull", 5) ? 3 : 2;
+    in->occ = x ? 2 : 1;
+    return known;
+  case SC_MULH:
+    in->pipe = SP_MUL;
+    in->occ = 2;
+    return known;
+  case SC_DIV:
+    in->pipe = SP_DIV;
+    in->occ = in->lat = x ? 19 : 11;
+    return known;
+  case SC_FDIV:
+    in->pipe = SP_FDIV;
+    in->occ = in->lat = known && ops[0].rc == 'd' ? 22 : 13;
+    return known;
+  case SC_FMA:
+    in->pipe = SP_FMA;
+    return known;
+  case SC_FP:
+  case SC_FMOV:
+  case SC_SCVTF:
+  case SC_FCVTZ:
+    in->pipe = SP_FP;
+    return known;
+  case SC_MOVK:
+  case SC_BFI:
+    return known;
+  }
+  return true;
+}
+
+// i 番目のオペランドを、ふつうより 1 サイクル早く読むか
+static bool sch_reads_early(const SchOp *op, const SchOpnd *ops, int nops, int i) {
+  switch (op->cls) {
+  case SC_MUL:   return i != 3;  // madd・msub の足す側はふつう
+  case SC_MULH:
+  case SC_DIV:
+  case SC_BFI:   return true;
+  case SC_ALUSH: return nops < 3 || ops[nops - 1].kind != SO_REG;  // lsl x, y, z（レジスタの量）はふつう
+  default:       return ops[i].shifted;
+  }
+}
+
+// ロード・ストアでない命令の、書くレジスタと読むレジスタ。模型にのらなければ false
+static bool sch_parse_regs(SchIns *in, const SchOp *op, const SchOpnd *ops, int nops) {
+  if (op->cls == SC_MOVK || op->cls == SC_BFI)
+    sch_add(&in->uses, ops[0].reg);   // 書くレジスタの、残りの部分も読む
+  int first_src = op->cls == SC_CMP ? 0 : 1;
+  for (int i = 0; i < nops; i++) {
+    const SchOpnd *o = &ops[i];
+    if (o->kind == SO_MEM)
+      return false;
+    if (o->kind != SO_REG || o->reg == SCH_ZERO)
+      continue;
+    if (o->reg >= 32 && o->rc != 'b' && o->rc != 'h' && o->rc != 's' && o->rc != 'd' && o->rc != 'q')
+      return false;
+    if (i < first_src) {
+      sch_add(&in->defs, o->reg);
+      continue;
+    }
+    sch_add(&in->uses, o->reg);
+    if (sch_reads_early(op, ops, nops, i))
+      sch_add(&in->early, o->reg);
+    if (op->cls == SC_FMA && i == 3)
+      sch_add(&in->acc, o->reg);
+    if (op->cls == SC_FMOV && ops[0].reg < 32)
+      sch_add(&in->late, o->reg);   // 浮動小数点から整数へ
+  }
+  return true;
+}
+
 // 1 行を読む。並べ替えの模型にのらないものは fixed
 void sch_parse(SchIns *in, const char *line, int len) {
   memset(in, 0, sizeof(*in));
@@ -392,84 +602,18 @@ void sch_parse(SchIns *in, const char *line, int len) {
   while (mn < n && s[mn] != ' ' && s[mn] != '\t')
     mn++;
   static const SchOp bcond = {"b.cond", SC_TERM, 0, SF_USEF, 0};
-  const SchOp *op;
-  if (mn >= 2 && s[0] == 'b' && s[1] == '.')
-    op = &bcond;
-  else
-    op = sch_lookup(s, mn);
+  const SchOp *op = mn >= 2 && s[0] == 'b' && s[1] == '.' ? &bcond : sch_lookup(s, mn);
   if (!op)
     return;  // 表にない命令
   if (op->cls == SC_TERM) {
-    // 区切りのまま。読むレジスタだけは調べる（直前の命令の結果を待つ分を、並べ替えで先に済ませるため）
-    in->lat = 0;
-    if (op->flags & SF_USEF)
-      sch_add(&in->uses, SCH_FLAGS);
-    if (!strncmp(s, "cb", 2) || !strncmp(s, "tb", 2)) {
-      const char *p = s + mn;
-      int pn = 0;
-      while (p[pn] && p[pn] != ',' && p + pn < s + n)
-        pn++;
-      sch_trim(&p, &pn);
-      char rc;
-      sch_add(&in->uses, sch_reg(p, pn, &rc));
-    } else if (op->flags & SF_USEF) {
-      ;
-    } else {
-      in->uses.w[0] = ~0ULL;  // 呼び出し・ret・間接分岐: すべてを読む
-      in->uses.w[1] = 1;
-    }
+    sch_parse_term(in, op, s, mn, n);
     return;
   }
 
-  // オペランドを分ける（[ ] の中の , では分けない）
   SchOpnd ops[8];
-  int nops = 0;
-  const char *p = s + mn;
-  int pn = n - mn;
-  while (pn > 0) {
-    int depth = 0, m = 0;
-    while (m < pn && (depth || p[m] != ',')) {
-      if (p[m] == '[')
-        depth++;
-      else if (p[m] == ']')
-        depth--;
-      m++;
-    }
-    const char *q = p;
-    int qn = m;
-    sch_trim(&q, &qn);
-    if (nops == 8 || qn == 0)
-      return;
-    SchOpnd *o = &ops[nops++];
-    memset(o, 0, sizeof(*o));
-    char rc = 0;
-    int r;
-    if (q[0] == '[') {
-      if (!sch_mem(q, qn, o))
-        return;
-    } else if (q[0] == '#') {
-      o->kind = SO_IMM;
-      if (!sch_imm(q, qn, &o->off))
-        o->kind = SO_OTHER;
-    } else if ((r = sch_reg(q, qn, &rc)) != -1) {
-      o->kind = SO_REG;
-      o->reg = (int8_t)r;
-      o->rc = rc;
-    } else if (sch_is_ext(q, qn)) {
-      o->kind = SO_EXT;
-      if (nops >= 2 && ops[nops - 2].kind == SO_REG)
-        ops[nops - 2].shifted = true;
-    } else if (memchr(q, '.', qn) && (q[0] == 'v')) {
-      return;  // ベクトルの命令
-    } else {
-      o->kind = SO_OTHER;  // ラベル・条件・:lo12:sym など
-    }
-    p += m;
-    pn -= m;
-    if (pn > 0)
-      p++, pn--;
-  }
-
+  int nops = sch_parse_operands(ops, s + mn, n - mn);
+  if (nops < 0)
+    return;
   in->lat = op->lat;
   in->pipe = SP_ALU;
   in->occ = 1;
@@ -478,136 +622,13 @@ void sch_parse(SchIns *in, const char *line, int len) {
   if (op->flags & SF_USEF)
     sch_add(&in->uses, SCH_FLAGS);
 
-  int first_src = 1;
-  switch (op->cls) {
-  case SC_LOAD:
-  case SC_STORE: {
-    int nreg = (op->flags & SF_PAIR) ? 2 : 1;
-    if (nops < nreg + 1)
-      return;
-    for (int i = 0; i < nreg; i++)
-      if (ops[i].kind != SO_REG)
-        return;
-    SchOpnd *m = &ops[nreg];
-    if (m->kind != SO_MEM)
-      return;
-    bool post = false;
-    if (nops == nreg + 2) {
-      if (ops[nreg + 1].kind != SO_IMM)
-        return;
-      post = true;
-    } else if (nops != nreg + 1) {
-      return;
-    }
-    char rc = ops[0].rc;
-    int rsize = rc == 'x' ? 8 : rc == 'w' ? 4 : rc == 'b' ? 1 : rc == 'h' ? 2 : rc == 's' ? 4 :
-                rc == 'd' ? 8 : 16;
-    in->size = (op->size ? op->size : rsize) * nreg;
-    bool fpreg = ops[0].reg >= 32;
-    for (int i = 0; i < nreg; i++) {
-      if (op->cls == SC_LOAD)
-        sch_add(&in->defs, ops[i].reg);
-      else {
-        sch_add(&in->uses, ops[i].reg);
-        sch_add(&in->late, ops[i].reg);
-      }
-    }
-    sch_add(&in->uses, m->reg);
-    sch_add(&in->early, m->reg);
-    if (m->index >= 0) {
-      sch_add(&in->uses, m->index);
-      sch_add(&in->early, m->index);
-    }
-    if (m->wb || post)
-      sch_add(&in->defs, m->reg);
-    in->mem = op->cls == SC_LOAD ? 1 : 2;
-    in->known = m->known && !m->wb && !post;
-    in->base = m->reg;
-    in->off = m->off;
-    in->pipe = SP_LS;
-    in->occ = (nreg == 2 || rc == 'q') ? 2 : 1;
-    if (op->cls == SC_LOAD && fpreg && nreg == 1)
-      in->lat = 3;
-    break;
-  }
-  case SC_CMP:
-    first_src = 0;
-    goto alu;
-  case SC_MOVK:
-  case SC_BFI:
-    if (nops < 1 || ops[0].kind != SO_REG)
-      return;
-    sch_add(&in->uses, ops[0].reg);
-    goto alu;
-  case SC_MUL:
-  case SC_MULH:
-  case SC_DIV: {
-    if (nops < 1 || ops[0].kind != SO_REG)
-      return;
-    bool x = ops[0].rc == 'x';
-    if (op->cls == SC_MUL) {
-      in->pipe = SP_MUL;
-      in->lat = x && strncmp(s, "smull", 5) && strncmp(s, "umull", 5) ? 3 : 2;
-      in->occ = x ? 2 : 1;
-    } else if (op->cls == SC_MULH) {
-      in->pipe = SP_MUL;
-      in->occ = 2;
-    } else {
-      in->pipe = SP_DIV;
-      in->lat = x ? 19 : 11;
-      in->occ = in->lat;
-    }
-    goto alu;
-  }
-  case SC_FP:
-  case SC_FMOV:
-  case SC_FMA:
-  case SC_FDIV:
-  case SC_SCVTF:
-  case SC_FCVTZ:
-    if (nops < 1 || ops[0].kind != SO_REG)
-      return;
-    in->pipe = op->cls == SC_FMA ? SP_FMA : op->cls == SC_FDIV ? SP_FDIV : SP_FP;
-    if (op->cls == SC_FDIV) {
-      in->lat = ops[0].rc == 'd' ? 22 : 13;
-      in->occ = in->lat;
-    }
-    if (op->cls == SC_FMOV && ops[0].reg < 32)
-      ;  // 浮動小数点から整数へ（読む側の -1 は下で）
-    goto alu;
-  default:
-  alu:
-    for (int i = 0; i < nops; i++) {
-      SchOpnd *o = &ops[i];
-      if (o->kind == SO_MEM)
-        return;  // ロード・ストアでない命令に番地はない
-      if (o->kind != SO_REG || o->reg == SCH_ZERO)
-        continue;
-      if (o->reg >= 32 && o->rc != 'b' && o->rc != 'h' && o->rc != 's' && o->rc != 'd' && o->rc != 'q')
-        return;
-      if (i < first_src) {
-        sch_add(&in->defs, o->reg);
-        continue;
-      }
-      sch_add(&in->uses, o->reg);
-      bool early = false;
-      if (op->cls == SC_MUL || op->cls == SC_MULH || op->cls == SC_DIV)
-        early = !(op->cls == SC_MUL && i == 3);  // madd・msub の足す側はふつう
-      else if (op->cls == SC_BFI)
-        early = true;
-      else if (op->cls == SC_ALUSH)
-        early = nops < 3 || ops[nops - 1].kind != SO_REG;  // lsl x, y, z（レジスタの量）はふつう
-      else if (o->shifted)
-        early = true;
-      if (early)
-        sch_add(&in->early, o->reg);
-      if (op->cls == SC_FMA && i == 3)
-        sch_add(&in->acc, o->reg);
-      if (op->cls == SC_FMOV && ops[0].reg < 32)
-        sch_add(&in->late, o->reg);
-    }
-    break;
-  }
+  bool ok;
+  if (op->cls == SC_LOAD || op->cls == SC_STORE)
+    ok = sch_parse_mem(in, op, ops, nops);
+  else
+    ok = sch_set_timing(in, op, ops, nops, s) && sch_parse_regs(in, op, ops, nops);
+  if (!ok)
+    return;
 
   // sp・x29・x30 を書く命令は区切り
   if (sch_has(&in->defs, SCH_SP) || sch_has(&in->defs, 29) || sch_has(&in->defs, 30))

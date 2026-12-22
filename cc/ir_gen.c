@@ -84,12 +84,8 @@ bool ir_gen_fn(Obj *fn) {
   return ir_gen_fn_body(fn);
 }
 
-// ir_gen_fn の本体（setjmp を呼ぶ関数は中間表現にならず今までのコード生成になるので、setjmp の外に分けた）
-static bool ir_gen_fn_body(Obj *fn) {
-  ir_line_cur = ir_file_cur = 0;    // 前の関数の位置を持ち越さない
-  Type *rty = fn->ty->return_ty;
-  if (rty->kind != TY_VOID && !ir_value_ty(rty) && !ir_struct_ty(rty))
-    ir_unsupported();
+// スタックで渡された引数の場所を決める（扱えない引数があれば、あきらめる）
+static void ir_place_params(Obj *fn) {
   int gp = 0, fp = 0;
   calling_convention(fn->ty->param_list, &gp, &fp);
   ir_stk_params = false;
@@ -105,7 +101,10 @@ static bool ir_gen_fn_body(Obj *fn) {
         ir_slot_at(p, 16 + p->stack_offset);
     }
   }
+}
 
+// 本体を 1 回たどって、SSA にできない変数などを調べる
+static void ir_scan_fn(Obj *fn) {
   IrSet pinned = {0};
   ir_has_asm = false;
   ir_has_alloca = false;
@@ -129,11 +128,79 @@ static bool ir_gen_fn_body(Obj *fn) {
     if (ir_struct_ty(p->ty))
       ir_set_add(&pinned, p);
   ir_collect_vars(fn->ty->scopes, &pinned);
+}
 
-  IrBlock *entry = ir_new_block();
-  entry->sealed = true;
-  ir_cur = entry;
-  // まず引数のレジスタ（x0〜x7、v0〜v7、x8）をすべて受け取る（後のコピーなどで壊さないように）
+// レジスタで渡された引数 1 つを受け取る（後のコピーなどで壊さないように、先に全部）。語に分けた構造体の 2 語目は *v2
+static void ir_receive_param(Obj *p, IrInst **v, IrInst **v2) {
+  if (p->pass_by_stack || p->arg_reg < 0)
+    return;     // スタックのもの（下の 2 つ目の繰り返しで）
+  if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
+    // 語に分けて受け取り、2 つ目の繰り返しで局所変数の場所に書く（SROA。2026-11-21）
+    for (int k = 0; k * 8 < p->ty->size; k++) {
+      IrInst *in = ir_new(IR_PARAM);
+      in->imm = p->arg_reg + k;
+      ir_set_class(in, ty_ulong);
+      ir_emit(in);
+      *(k == 0 ? v : v2) = in;
+    }
+    return;
+  }
+  if (ir_struct_ty(p->ty) && !p->pass_by_ref) {
+    // レジスタで渡された構造体は、その場でメモリに書く（使うのは x16・x17 だけ）
+    ArgInfo ai = gen_classify(p->ty);
+    if (ai.cls != AC_GP && ai.cls != AC_HFA)
+      ir_unsupported();
+    IrInst *in = ir_new(IR_PARAM_STRUCT);
+    in->imm = p->arg_reg;
+    in->ty = p->ty;
+    in->rtn_slot = ir_slot(p);
+    ir_emit(in);
+    return;
+  }
+  IrInst *in = ir_new(IR_PARAM);
+  in->imm = p->arg_reg;
+  if (!p->pass_by_ref)
+    ir_set_class(in, p->ty);
+  ir_emit(in);
+  *v = in;
+}
+
+// 受け取った引数を、変数の値か場所に入れる
+static void ir_store_param(Obj *p, IrInst *v, IrInst *v2) {
+  if (p->pass_by_ref && p->arg_reg < 0)
+    v = ir_load(ir_laddr(16 + p->stack_offset), ty_ulong);   // スタックにある、コピーのアドレス
+  if (p->pass_by_stack) {
+    // スタックの場所がそのまま変数の場所（ir_slot_at）。SSA の変数なら読んで値にする
+    if (!ir_struct_ty(p->ty) && ir_is_ssa_var(p))
+      ir_write_var(p, ir_cur, ir_normalize(ir_load(ir_laddr(ir_slot(p)), p->ty), p->ty));
+    return;
+  }
+  if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
+    IrInst *addr = ir_laddr(ir_slot(p));
+    ir_store_word(addr, 0, v);
+    if (v2)
+      ir_store_word(addr, 8, v2);
+    return;
+  }
+  if (ir_struct_ty(p->ty)) {
+    if (p->pass_by_ref)
+      ir_memcpy(ir_laddr(ir_slot(p)), v, p->ty->size); // 呼び出し元のコピーから写す
+    return;
+  }
+  v = ir_normalize(v, p->ty);
+  if (ir_is_ssa_var(p)) {
+    ir_write_var(p, ir_cur, v);
+  } else {
+    IrInst *addr = ir_new(IR_LADDR);
+    addr->imm = ir_slot(p);
+    ir_emit(addr);
+    ir_store(addr, v, p->ty);
+  }
+}
+
+static void ir_params(Obj *fn) {
+  // x8（大きな構造体の戻り値の領域）
+  Type *rty = fn->ty->return_ty;
   ir_rtn_ptr = NULL;
   if (ir_struct_ty(rty) && is_mem_rtn(rty)) {
     ir_rtn_ptr = ir_new(IR_PARAM);
@@ -146,74 +213,83 @@ static bool ir_gen_fn_body(Obj *fn) {
   IrInst **pv = ir_alloc(sizeof(IrInst *) * (nparams + 1));
   IrInst **pv2 = ir_alloc(sizeof(IrInst *) * (nparams + 1));   // 語に分けた構造体の 2 語目
   int i = 0;
-  for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++) {
-    if (p->pass_by_stack || p->arg_reg < 0)
-      continue;     // スタックのもの（下の 2 つ目の繰り返しで）
-    if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
-      // 語に分けて受け取り、2 つ目の繰り返しで局所変数の場所に書く（SROA。2026-11-21）
-      for (int k = 0; k * 8 < p->ty->size; k++) {
-        IrInst *in = ir_new(IR_PARAM);
-        in->imm = p->arg_reg + k;
-        ir_set_class(in, ty_ulong);
-        ir_emit(in);
-        if (k == 0)
-          pv[i] = in;
-        else
-          pv2[i] = in;
-      }
-      continue;
-    }
-    if (ir_struct_ty(p->ty) && !p->pass_by_ref) {
-      // レジスタで渡された構造体は、その場でメモリに書く（使うのは x16・x17 だけ）
-      ArgInfo ai = gen_classify(p->ty);
-      if (ai.cls != AC_GP && ai.cls != AC_HFA)
-        ir_unsupported();
-      IrInst *in = ir_new(IR_PARAM_STRUCT);
-      in->imm = p->arg_reg;
-      in->ty = p->ty;
-      in->rtn_slot = ir_slot(p);
-      ir_emit(in);
-      continue;
-    }
-    IrInst *in = ir_new(IR_PARAM);
-    in->imm = p->arg_reg;
-    if (!p->pass_by_ref)
-      ir_set_class(in, p->ty);
-    ir_emit(in);
-    pv[i] = in;
-  }
+  for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++)
+    ir_receive_param(p, &pv[i], &pv2[i]);
   i = 0;
-  for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++) {
-    if (p->pass_by_ref && p->arg_reg < 0)
-      pv[i] = ir_load(ir_laddr(16 + p->stack_offset), ty_ulong);   // スタックにある、コピーのアドレス
-    if (p->pass_by_stack) {
-      // スタックの場所がそのまま変数の場所（ir_slot_at）。SSA の変数なら読んで値にする
-      if (!ir_struct_ty(p->ty) && ir_is_ssa_var(p))
-        ir_write_var(p, ir_cur, ir_normalize(ir_load(ir_laddr(ir_slot(p)), p->ty), p->ty));
-      continue;
-    }
-    if (ir_word_reg_struct(p->ty) && !p->pass_by_ref) {
-      IrInst *addr = ir_laddr(ir_slot(p));
-      ir_store_word(addr, 0, pv[i]);
-      if (pv2[i])
-        ir_store_word(addr, 8, pv2[i]);
-      continue;
-    }
-    if (ir_struct_ty(p->ty)) {
-      if (p->pass_by_ref)
-        ir_memcpy(ir_laddr(ir_slot(p)), pv[i], p->ty->size); // 呼び出し元のコピーから写す
-      continue;
-    }
-    IrInst *v = ir_normalize(pv[i], p->ty);
-    if (ir_is_ssa_var(p)) {
-      ir_write_var(p, ir_cur, v);
-    } else {
-      IrInst *addr = ir_new(IR_LADDR);
-      addr->imm = ir_slot(p);
-      ir_emit(addr);
-      ir_store(addr, v, p->ty);
-    }
+  for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++)
+    ir_store_param(p, pv[i], pv2[i]);
+}
+
+// ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
+static void ir_make_order(void) {
+  // ブロックの並び（深さ優先の帰りがけ順の逆）
+  ir_order = ir_alloc(sizeof(IrBlock *) * ir_nblocks);
+  ir_norder = 0;
+  bool *seen = ir_alloc(ir_nblocks);
+  ir_dfs_order(ir_blocks[0], seen);
+  for (int i = 0; i < ir_norder / 2; i++) {
+    IrBlock *t = ir_order[i];
+    ir_order[i] = ir_order[ir_norder - 1 - i];
+    ir_order[ir_norder - 1 - i] = t;
   }
+
+  ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      ir_vals[in->id] = in;
+}
+
+// 命令の中に書ける定数を、使う数から除く（どこからも使われなければ、レジスタを割り当てない）
+static void ir_drop_imm_uses(void) {
+  // 即値としてだけ使う定数は、値を作らない
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->b && ir_imm_operand(in, in->b))
+        in->b->uses--;
+  // 呼び出しの引数の整数の定数は、x0〜x7（スタックなら x16）に直接作る（ir_arg_const。2026-11-27。前は
+  // ほかのレジスタに作ってから mov していた）。引数にだけ使う定数には、レジスタを割り当てない
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op == IR_CALL)
+        for (int k = 0; k < in->nargs; k++)
+          if (ir_arg_const(in, k))
+            in->args[k]->uses--;
+}
+
+// ほかの関数の中に展開してよいか、大きさを覚える
+static void ir_set_inline_info(Obj *fn) {
+  // インライン展開してよいか、大きさ（最適化した後の命令の数。ループの反転・展開で 2 か所目以降に出した
+  // ものは数えない（ir_is_dup））
+  int size = 0;
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op != IR_PHI && in->op != IR_PARAM && in->op != IR_COPY && !ir_is_dup(in->id))
+        size++;
+  fn->ir_size = size;
+  // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は
+  // 写して展開する（2026-11-21。QuickJS の JSValue を受け渡しする JS_DupValue など）
+  bool inl = !ir_has_asm && !ir_has_alloca && !ir_has_labelval && !ir_rtn_ptr;
+  for (Obj *p = fn->ty->param_list; p; p = p->param_next)
+    if (!ir_value_ty(p->ty) && !ir_struct_ty(p->ty))
+      inl = false;
+  fn->ir_inlinable = inl;
+  if (inl && size <= IR_INLINE_SIZE_ALWAYS)
+    ast_arena_keep = true; // この関数の AST を残す（後の関数で展開する）
+}
+
+// ir_gen_fn の本体（setjmp を呼ぶ関数は中間表現にならず今までのコード生成になるので、setjmp の外に分けた）
+static bool ir_gen_fn_body(Obj *fn) {
+  ir_line_cur = ir_file_cur = 0;    // 前の関数の位置を持ち越さない
+  Type *rty = fn->ty->return_ty;
+  if (rty->kind != TY_VOID && !ir_value_ty(rty) && !ir_struct_ty(rty))
+    ir_unsupported();
+  ir_place_params(fn);
+  ir_scan_fn(fn);
+
+  IrBlock *entry = ir_new_block();
+  entry->sealed = true;
+  ir_cur = entry;
+  ir_params(fn);
   ir_stmt(fn->body);
   if (ir_has_labelval)
     ir_finish_dispatch();
@@ -232,60 +308,16 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_fold_shifted();
   ir_out_of_ssa();
   ir_count_uses();
-
-  // ブロックの並び（深さ優先の帰りがけ順の逆）
-  ir_order = ir_alloc(sizeof(IrBlock *) * ir_nblocks);
-  ir_norder = 0;
-  bool *seen = ir_alloc(ir_nblocks);
-  ir_dfs_order(ir_blocks[0], seen);
-  for (int i = 0; i < ir_norder / 2; i++) {
-    IrBlock *t = ir_order[i];
-    ir_order[i] = ir_order[ir_norder - 1 - i];
-    ir_order[ir_norder - 1 - i] = t;
-  }
-
-  ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
-  for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next)
-      ir_vals[in->id] = in;
+  ir_make_order();
   ir_fused = ir_alloc(ir_nvals + 1);
   ir_mark_fused();
-  // 即値としてだけ使う定数は、値を作らない
-  for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next)
-      if (in->b && ir_imm_operand(in, in->b))
-        in->b->uses--;
-  // 呼び出しの引数の整数の定数は、x0〜x7（スタックなら x16）に直接作る（ir_arg_const。2026-11-27。前は
-  // ほかのレジスタに作ってから mov していた）。引数にだけ使う定数には、レジスタを割り当てない
-  for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next)
-      if (in->op == IR_CALL)
-        for (int k = 0; k < in->nargs; k++)
-          if (ir_arg_const(in, k))
-            in->args[k]->uses--;
+  ir_drop_imm_uses();
 
   ir_liveness();
   ir_intervals();
   ir_linear_scan();
   ir_hoist_edge_copies();
-
-  // インライン展開してよいか、大きさ（最適化した後の命令の数。ループの反転・展開で 2 か所目以降に出した
-  // ものは数えない（ir_is_dup））
-  int size = 0;
-  for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next)
-      if (in->op != IR_PHI && in->op != IR_PARAM && in->op != IR_COPY && !ir_is_dup(in->id))
-        size++;
-  fn->ir_size = size;
-  // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は
-  // 写して展開する（2026-11-21。QuickJS の JSValue を受け渡しする JS_DupValue など）
-  bool inl = !ir_has_asm && !ir_has_alloca && !ir_has_labelval && !ir_rtn_ptr;
-  for (Obj *p = fn->ty->param_list; p; p = p->param_next)
-    if (!ir_value_ty(p->ty) && !ir_struct_ty(p->ty))
-      inl = false;
-  fn->ir_inlinable = inl;
-  if (inl && size <= IR_INLINE_SIZE_ALWAYS)
-    ast_arena_keep = true; // この関数の AST を残す（後の関数で展開する）
+  ir_set_inline_info(fn);
 
   ir_label_base = count();
   codegen_fn = fn; // get_symbol が参照した記号を記録する（static の関数や文字列リテラルを出力するため）

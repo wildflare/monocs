@@ -18,7 +18,8 @@
 //   parse_evalfp.c     浮動小数点と _BitInt の定数式
 //   parse_expr.c       代入・条件・二項演算
 //   parse_unary.c      単項・後置の演算と関数呼び出し
-//   parse_primary.c    一次式、_Generic、複合リテラル、組み込み関数
+//   parse_primary.c    一次式、_Generic、複合リテラル
+//   parse_builtin.c    組み込み関数（__builtin_…）
 //   parse_func.c       関数の定義と宣言、typedef
 //   parse_complex.c    _Complex
 //   omp*.c             OpenMP（omp_int.h）、qpu_*.c は target のループを GPU に（qpu_int.h）
@@ -320,6 +321,9 @@ Node *struct_ref(Node *node, Token *tok);
 // parse_primary.c
 Node *compound_literal(Token **rest, Token *tok);
 Node *primary(Token **rest, Token *tok);
+
+// parse_builtin.c
+Node *builtin_functions(Token **rest, Token *tok);
 
 // parse_func.c
 Node *parse_typedef(Token **rest, Token *tok, Type *basety, VarAttr *attr);
