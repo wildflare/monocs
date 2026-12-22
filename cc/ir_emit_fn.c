@@ -5,6 +5,8 @@
 TLS static int ir_save_ofs; // 退避したレジスタの場所（x29 からの負のオフセットの先頭）
 TLS static size_t ir_side_len;
 
+#define IR_SMALL_FRAME 496    // stp・ldp の前置・後置の即値は -512〜504
+
 #define E0(mn) ir_insn(mn, 0, AO_NONE, AO_NONE, AO_NONE, AO_NONE)
 
 static void ir_emit_fn2(Obj *fn);
@@ -73,7 +75,7 @@ void ir_emit_fn(Obj *fn) {
 // -512〜504 のとき。2026-11-27。前は 1 つずつ str・ldr で、入口と出口の命令の 5% あまりがこれだった）
 static void ir_save_regs(const int *save, int nsave, bool restore) {
   for (int i = 0; i < nsave; i++) {
-    int ofs = ir_save_ofs + 8 * i;
+    int ofs = ir_fofs(ir_save_ofs + 8 * i);
     char c = save[i] >= 32 ? 'd' : 'x';
     if (i + 1 < nsave && (save[i + 1] >= 32) == (save[i] >= 32) && ofs >= -512 && ofs + 8 <= 504) {
       E3(restore ? "ldp" : "stp", aR(c, save[i] % 32), aR(c, save[i + 1] % 32), aMem(aX(29), ofs));
@@ -185,7 +187,7 @@ static void ir_setup_fbase(int frame) {
   ir_fbase_on = false;
   ir_fbase_frame = frame;
   ir_sp_adj = 0;
-  if (frame <= 256 || ir_has_asm)
+  if (frame <= 256 || ir_has_asm || ir_small_frame)
     return;
   if (!ir_has_alloca) {
     ir_fbase = aSP();
@@ -201,6 +203,7 @@ static void ir_emit_fn2(Obj *fn) {
   ir_rec_line = ir_rec_file = 0;
   // 入口: 退避するレジスタの場所を決めてからフレームを作る
   ir_fbase_on = false;
+  ir_small_frame = 0;
   if (ir_has_alloca && !ir_has_asm)
     ir_reg_used[28] = true;   // フレームの土台にする（割り当てていない。ir_fmem）
   int nsave = 0;
@@ -218,11 +221,13 @@ static void ir_emit_fn2(Obj *fn) {
   // 葉の関数（呼び出しになりうる命令がなく、スタックの上の変数・逃がした値・退避するレジスタもない）は
   // フレームを作らない（GCC と同じ。2026-11-15）。x29 は呼び出し元のまま、x30 はそのまま戻り先
   bool leaf = !frame && !ir_has_asm && !ir_stk_params && ir_is_leaf();
+  if (frame && frame + 16 <= IR_SMALL_FRAME && !ir_has_asm && !ir_has_alloca)
+    ir_small_frame = frame + 16;
   if (!leaf) {
-    E3("stp", aX(29), aX(30), aMemPre(aSP(), -16));
+    E3("stp", aX(29), aX(30), aMemPre(aSP(), ir_small_frame ? -ir_small_frame : -16));
     E2("mov", aX(29), aSP());
   }
-  if (frame)
+  if (frame && !ir_small_frame)
     ir_add_imm(aSP(), aSP(), -frame);
   if (ir_has_asm)
     E3("stp", aX(19), aX(20), aMem(aX(29), -16));
@@ -235,8 +240,11 @@ static void ir_emit_fn2(Obj *fn) {
   ir_save_regs(save, nsave, true);
   if (ir_has_asm)
     E3("ldp", aX(19), aX(20), aMem(aX(29), -16));
-  if (!leaf) {
-    E2("mov", aSP(), aX(29));
+  if (ir_small_frame) {
+    E3("ldp", aX(29), aX(30), aMemPost(aSP(), ir_small_frame));
+  } else if (!leaf) {
+    if (frame || ir_has_alloca)
+      E2("mov", aSP(), aX(29));
     E3("ldp", aX(29), aX(30), aMemPost(aSP(), 16));
   }
   E0("ret");

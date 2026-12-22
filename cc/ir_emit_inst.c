@@ -67,9 +67,9 @@ static void ir_emit_param(IrInst *in) {
     return;
   if (in->fp) {
     AOp r = aF((int)in->imm, in->fsz);
-    if (in->reg)
+    if (in->reg && !ao_same(ir_fdstA(in), r))
       E2("fmov", ir_fdstA(in), r);
-    else
+    else if (!in->reg)
       E2("str", r, ir_fmem(in->spill, in->fsz, aX(16)));
     return;
   }
@@ -558,7 +558,7 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_emit_select(in);
     return;
   case IR_LADDR:
-    ir_add_imm(ir_dstA(in), aX(29), in->imm);
+    ir_add_imm(ir_dstA(in), aX(29), ir_fofs(in->imm));
     ir_finish_dstA(in);
     return;
   case IR_GADDR:

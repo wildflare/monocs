@@ -205,7 +205,11 @@ static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
     if (r && g->free_until[r] >= cur->end)
       return r;
   }
+  // まとめたい相手がまだ決まっていなければ、相手がまとめたい相手のレジスタ（x = x * f() のように、ループの頭と
+  // 途中に 2 つ合流があるときなど。2026-12-23）。整数は、並べ替えの邪魔になって遅くなるものがあるので、しない
   IrInst *h = ir_resolve(cur->hint);
+  if (cur->fp && h && !h->reg && !h->spill && h->hint)
+    h = ir_resolve(h->hint);
   if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) && (!ir_is_low_reg(h->reg) || s->low) &&
       g->free_until[h->reg] >= cur->end)
     return h->reg;

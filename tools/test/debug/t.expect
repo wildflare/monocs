@@ -10,7 +10,7 @@ Breakpoint 1, sq at t.c:6
 #1  0xADDR in main at t.c:20
 (mdb) info locals
 n = 3
-r = 0
+r = ?
 (mdb) p n
 $1 = 3
 (mdb) finish

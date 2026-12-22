@@ -202,6 +202,34 @@ for s in 1 2 3 4 5 6 7 8; do
     fi
 done
 
+echo "8l. 浮動小数点の引数・戻り値と小さなフレーム（test-a64/fpcall_gen.py）が GCC と同じ結果（GCC の .o と混ぜても）"
+fpcall() {    # 種
+    d="$TMP/fc$1"; mkdir -p "$d"
+    for p in 0 1 main; do python3 test-a64/fpcall_gen.py "$1" $p > "$d/$p.c"; done
+    for p in 0 1 main; do gcc -O1 -w -ffp-contract=off -c -o "$d/g$p.o" "$d/$p.c" || return; done
+    for p in 0 1; do $CC -w -ffp-contract=off -c -o "$d/s$p.o" "$d/$p.c" || return; done
+    gcc -o "$d/g" "$d/g0.o" "$d/g1.o" "$d/gmain.o" -lm && "$d/g" > "$d/g.out" || return
+    for m in "s0 s1" "s0 g1" "g0 s1"; do
+        set -- $m
+        gcc -o "$d/x" "$d/$1.o" "$d/$2.o" "$d/gmain.o" -lm && "$d/x" > "$d/x.out" && cmp -s "$d/g.out" "$d/x.out" || return
+    done
+    echo ok > "$d/ok"
+}
+for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    fpcall $s &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if [ -f "$TMP/fc$s/ok" ]; then ok "種 $s: $(wc -l < "$TMP/fc$s/g.out") 行 × 3 通り"; else ng "種 $s"; fi
+done
+
+echo "8m. always_inline（書く場所 6 通り）"
+if $CC -std=gnu23 -S -o "$TMP/ai.s" test-a64/always_inline.c && ! grep -q 'bl "p' "$TMP/ai.s"; then
+    ok "always_inline"
+else
+    ng "always_inline: 呼び出しが残っている"
+fi
+
 echo "8c. GCC と同じ結果になること（test-a64/gccmatch/*.c: va_arg、あふれの確かめなど）"
 for f in test-a64/gccmatch/*.c; do
     n=$(basename "$f" .c)

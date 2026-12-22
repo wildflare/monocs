@@ -92,13 +92,24 @@ TLS bool ir_fbase_on;
 TLS int64_t ir_fbase_frame; // 土台は x29 - これ
 TLS int64_t ir_sp_adj;      // 土台が sp のとき、今 sp を下げている量
 
+// 小さなフレーム（2026-12-23。ir_emit_fn2）: 入口の stp x29, x30, [sp, #-N]! で全部を 1 度に取り、x29 をフレームの底に置く
+// （GCC と同じ形。sp を動かす命令が 1 つずつ減る）。中間表現の番号は「x29 を頭に置いたとき」のまま（負: 局所変数など、
+// 16 以上: スタックで渡された引数）なので、出すときに読み替える。0 なら今までの形
+TLS int ir_small_frame;
+
+int64_t ir_fofs(int64_t ofs) {
+  if (!ir_small_frame)
+    return ofs;
+  return ofs < 0 ? ofs + ir_small_frame : ofs + ir_small_frame - 16;
+}
+
 AOp ir_fmem(int64_t ofs, int sz, AOp scratch) {
   if (ir_fbase_on) {
     int64_t x = ofs + ir_fbase_frame + (ir_fbase.r == 32 ? ir_sp_adj : 0);
     if (x >= 0 && x % sz == 0 && x / sz <= 4095)
       return aMem(ir_fbase, x);
   }
-  return ir_memop(ofs, aX(29), sz, scratch);
+  return ir_memop(ir_fofs(ofs), aX(29), sz, scratch);
 }
 
 void ir_e_symaddr(AOp reg, Obj *var) {

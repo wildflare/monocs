@@ -273,6 +273,15 @@ static void ir_set_inline_info(Obj *fn) {
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->op != IR_PHI && in->op != IR_PARAM && in->op != IR_COPY && !ir_is_dup(in->id))
         size++;
+  fn->ir_simple = true;
+  for (int i = 0; i < ir_norder && fn->ir_simple; i++) {
+    for (int k = 0; k < ir_order[i]->nsucc; k++)
+      if (ir_order[i]->succ[k]->rpo <= ir_order[i]->rpo)
+        fn->ir_simple = false;      // 戻りの辺
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op == IR_CALL)
+        fn->ir_simple = false;
+  }
   fn->ir_size = size = MAX(size - ir_div_extra, 0);   // 定数の割り算は 1 つと数える（前と同じ関数を展開する）
   // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は
   // 写して展開する（2026-11-21。QuickJS の JSValue を受け渡しする JS_DupValue など）
@@ -324,6 +333,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_liveness();
   ir_intervals();
   ir_linear_scan();
+  ir_keep_fp_args();
   ir_hoist_edge_copies();
   ir_set_inline_info(fn);
 

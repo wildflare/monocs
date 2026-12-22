@@ -72,11 +72,12 @@ void ir_emit_call(IrInst *in) {
       continue;
     }
     AOp v = ir_fsrcA(a, 30);
-    E2("fmov", aF(in->argregs[i], a->fsz), v);
+    if (!ao_same(v, aF(in->argregs[i], a->fsz)))
+      E2("fmov", aF(in->argregs[i], a->fsz), v);
   }
   ir_par_move(np, pdst, psrc, pimm);
   if (in->ty && is_mem_rtn(in->ty))
-    ir_add_imm(aX(8), aX(29), in->rtn_slot); // 大きな構造体の戻り値の領域
+    ir_add_imm(aX(8), aX(29), ir_fofs(in->rtn_slot)); // 大きな構造体の戻り値の領域
   if (in->sym) {
     ir_call_sym(in->sym);
   } else {
@@ -90,7 +91,7 @@ void ir_emit_call(IrInst *in) {
   if (in->ty && !is_mem_rtn(in->ty)) {
     // レジスタで返された構造体を、戻り値の領域に書く
     ArgInfo ai = gen_classify(in->ty);
-    ir_add_imm(aX(16), aX(29), in->rtn_slot);
+    ir_add_imm(aX(16), aX(29), ir_fofs(in->rtn_slot));
     if (ai.cls == AC_HFA) {
       for (int k = 0; k < ai.nreg; k++)
         E2("str", aF(k, ai.elem_sz), aMem(aX(16), k * ai.elem_sz));
@@ -103,7 +104,8 @@ void ir_emit_call(IrInst *in) {
   if (!in->size || (!in->reg && !in->spill) || ir_fused[in->id])
     return;
   if (in->fp) {
-    E2("fmov", ir_fdstA(in), aF(0, in->fsz));
+    if (!ao_same(ir_fdstA(in), aF(0, in->fsz)))
+      E2("fmov", ir_fdstA(in), aF(0, in->fsz));
     ir_finish_fdstA(in);
     return;
   }
@@ -261,7 +263,7 @@ void ir_emit_asmout(IrInst *in) {
 // レジスタで渡された構造体の引数を、場所に書く
 void ir_emit_param_struct(IrInst *in) {
   ArgInfo ai = gen_classify(in->ty);
-  ir_add_imm(aX(16), aX(29), in->rtn_slot);
+  ir_add_imm(aX(16), aX(29), ir_fofs(in->rtn_slot));
   if (ai.cls == AC_HFA) {
     for (int i = 0; i < ai.nreg; i++)
       E2("str", aF((int)in->imm + i, ai.elem_sz), aMem(aX(16), i * ai.elem_sz));
@@ -300,7 +302,8 @@ void ir_emit_ret(IrInst *in) {
     }
   } else if (in->a && in->a->fp) {
     AOp v = ir_fsrcA(in->a, 30);
-    E2("fmov", aF(0, in->a->fsz), v);
+    if (!ao_same(v, aF(0, in->a->fsz)))
+      E2("fmov", aF(0, in->a->fsz), v);
   } else if (in->a) {
     AOp v = ir_srcA(in->a, aX(16));
     if (!ao_same(v, aX(0)))

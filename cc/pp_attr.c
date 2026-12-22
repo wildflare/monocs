@@ -128,6 +128,13 @@ const char *supported_c_attr(Token **rest, Token *tok) {
   return NULL;
 }
 
+// 受け取るが、__has_attribute では知らないと答える属性。always_inline は展開できないことがある（中間表現の
+// ir_can_inline）ので、必ず展開されるとみなすヘッダー（本体のない extern inline など）には使わせない（2026-12-23。
+// それまでは読み捨てていて、always_inline の関数もふつうの大きさの上限で決めていた）
+static bool is_hint_attr(Token *tok) {
+  return equal_ext(tok, "always_inline");
+}
+
 static void filter_attr(Token *tok, Token **lst, bool is_bracket) {
   bool first = true;
   for (;; first = false) {
@@ -141,10 +148,12 @@ static void filter_attr(Token *tok, Token **lst, bool is_bracket) {
       error_tok(tok, "expected ','");
 
     bool is_supported;
-    if (is_bracket)
-      is_supported = supported_c_attr(&tok, tok);
-    else
-      is_supported = is_supported_attr(tok);
+    if (is_bracket) {
+      bool gnu = tok->kind == TK_IDENT && equal_ext(tok, "gnu") && tok->next->kind == TK_COLON2;
+      is_supported = supported_c_attr(&tok, tok) || (gnu && is_hint_attr(tok));
+    } else {
+      is_supported = is_supported_attr(tok) || is_hint_attr(tok);
+    }
 
     Token *start = tok;
     if (consume_tk(&tok, tok->next, TK_LPAREN))

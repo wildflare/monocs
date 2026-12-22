@@ -3,6 +3,7 @@
 #include "ir_int.h"
 
 #define IR_INLINE_SIZE 12         // 展開する関数の大きさ（最適化した後の命令の数。30 では .text が 2 割増えて速さは変わらなかった）
+#define IR_INLINE_SIZE_LOOP 40    // ループの中から呼ぶ、呼び出しもループも持たない関数（.text は 0.24% 増）
 
 // sqrt・sqrtf・fabs・fabsf（この翻訳単位で定義していないもの）は命令にする
 static IrInst *ir_math_builtin(Node *node) {
@@ -28,6 +29,24 @@ static IrInst *ir_math_builtin(Node *node) {
   return in;
 }
 
+// ループの中（展開した関数の中ではなく、この関数に書いてあるループ）か
+static bool ir_in_loop(void) {
+  if (ir_ninlines)
+    return false;
+  for (int i = 0; i < ir_nloops; i++)
+    if (ir_loops[i].node->kind != ND_SWITCH)
+      return true;
+  return false;
+}
+
+// 展開する大きさの上限。ループの中から呼ぶ、呼び出しもループも持たない関数は大きめに（2026-12-23。1 文字を値に直すなど。
+// ループを持つ関数は、呼び出しの手間が小さく、展開するとレジスタが足りなくなって遅くなることがある）
+static int ir_inline_limit(Obj *fn) {
+  if (fn->is_always_inline)
+    return IR_INLINE_SIZE_ALWAYS;
+  return fn->ir_simple && ir_in_loop() ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE;
+}
+
 static bool ir_can_inline(Node *node) {
   Node *fexpr = node->call.expr;
   if (!is_direct_fncall(fexpr) || ir_ninlines == IR_INLINE_DEPTH)
@@ -35,7 +54,7 @@ static bool ir_can_inline(Node *node) {
   Obj *fn = fexpr->m.var;
   if (!fn->ir_inlinable || fn == ir_fn || fn->is_weak)
     return false;
-  if (fn->ir_size > (fn->is_always_inline ? IR_INLINE_SIZE_ALWAYS : IR_INLINE_SIZE))
+  if (fn->ir_size > ir_inline_limit(fn))
     return false;
   for (int i = 0; i < ir_ninlines; i++)
     if (ir_inlines[i].fn == fn)

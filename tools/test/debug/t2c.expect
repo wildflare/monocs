@@ -18,7 +18,7 @@ p = 0x8
 (mdb) c
 
 *** program stopped by exception
-  at main+0x130 (t2.c:28)
+  at main+0xOFF (t2.c:28)
      28 |         *p = 1;
   local variables:
     main: argc = 2 (int), argv = 0xADDR (char **), r = 24 (int), p = 0x8 (int *)

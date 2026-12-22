@@ -509,6 +509,8 @@ int ir_next_intersection(IrInst *v, IrInst *cur);
 
 // ir_regalloc.c
 void ir_linear_scan(void);
+// ir_fpfix.c
+void ir_keep_fp_args(void);
 bool *ir_hot_blocks(void);
 
 // ir_gen.c
@@ -555,6 +557,8 @@ extern TLS bool ir_sched_on;  // ir_emit_fn が出力を取り込んでいる
 void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d);
 void ir_mov_imm(AOp reg, int64_t v);
 void ir_add_imm(AOp dst, AOp src, int64_t val);
+extern TLS int ir_small_frame;     // 小さなフレームの大きさ（x29・x30 の 16 バイトも含む。0 なら x29 が頭の形）
+int64_t ir_fofs(int64_t ofs);      // フレームの場所の番号 → 今の x29 からの位置
 AOp ir_fmem(int64_t ofs, int sz, AOp scratch);
 void ir_e_symaddr(AOp reg, Obj *var);
 void ir_call_sym(Obj *fn);

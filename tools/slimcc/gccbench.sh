@@ -4,6 +4,7 @@
 # Pi 5 の gcc -O2（ベクトル化なし、Monocs のヘッダー）のアセンブリを、内蔵アセンブラで読める形に直し、C の __asm__ に
 # 包んで送る。実機で両方を cc -o し、2 回ずつ動かして、CPU サイクル（百万）の少ないほうを出す。GCC だけが使う関数・命令
 # （sincos、movi など）があるものは gcc が 0 になる。
+# ASMSLIM=1 で、slimcc の側は Pi 5 の cc/slimcc の出力を送る（カーネルを入れ替える前に、直したコンパイラの出すコードを測る）
 # KEEP=" " で実機の /tmp/gccbench を残す
 set -eu
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
@@ -21,6 +22,7 @@ for f in "$@"; do
     { echo '__asm__('; cat "$W/body"; echo ');'; } > "$W/${n}_g.c"
     rm "$W/body"
 done
+[ -z "${ASMSLIM:-}" ] || for n in $L; do cc/slimcc -w -std=gnu23 -S -o "$W/b" "$W/$n.c"; { echo "__asm__("; sed -E "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/^/\"/; s/\$/\\\\n\"/" "$W/b"; echo ");"; } > "$W/$n.c"; rm "$W/b"; done
 $N pushdir "$W" /tmp/gccbench > /dev/null
 $N cmd " cd /tmp/gccbench; for x in$L; do cc -o \$x.g \${x}_g.c; cc -o \$x.s0 \$x.c; echo \"== \$x\"; for i in 1 2; do perf -e cycles ./\$x.g 2>&1; done; echo =; for i in 1 2; do perf -e cycles ./\$x.s0 2>&1; done; done${KEEP:-; rm -r /tmp/gccbench}" |
 awk '/rror/ { print } /^== / { if (x) p(); x = $2; g = s = w = 0 } /^=$/ { w = 1 }

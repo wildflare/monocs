@@ -32,7 +32,9 @@ fail=0
 for n in t t2a t2c t2q t3; do
     mcopy -o -i "$P" "::/root/test/$n.out" "$T/$n.out" 2>/dev/null || { echo "NG   $n: no output"; fail=1; continue; }
     # 番地は 0xADDR に。例外の表示（レジスタ）は比べない
-    tr -d '\r' < "$T/$n.out" | sed -E 's/0x[0-9a-f]{5,16}/0xADDR/g' | sed '/^\*\*\* exception/,/^ x30/d' > "$T/$n.got"
+    # 関数の中の位置（コンパイラで変わる）と、t の sq に入ったときの r（まだ代入していない）も比べない
+    tr -d '\r' < "$T/$n.out" | sed -E 's/0x[0-9a-f]{5,16}/0xADDR/g; s/^(  at [a-z]+\+0x)[0-9a-f]+/\1OFF/' |
+        sed '/^\*\*\* exception/,/^ x30/d; '"$([ $n = t ] && echo '0,/^r = /s/^r = .*/r = ?/')" > "$T/$n.got"
     if [ -n "${UPDATE:-}" ]; then
         cp "$T/$n.got" "$D/$n.expect"
         echo "updated $n.expect"
