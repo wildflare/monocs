@@ -132,43 +132,125 @@ static void omp_expand_line(Token *omp) {
   omp->next = head.next ? head.next : rest;
 }
 
+// #include・#include_next（next が真）
+static Token *include_directive(Token *tok, bool next) {
+  Token *file_tok = tok->next;
+  const char *dir = NULL;
+  char *filename = read_include_filename(split_line(&tok, file_tok), &dir);
+
+  InclIdx idx = next ? file_tok->file->incl_idx + 1 : INCL_REL;
+  const char *path = search_include_paths2(filename, dir, &idx, false);
+  if (ignore_missing_dep(path, filename, file_tok))
+    return tok;
+  return include_file(tok, path, file_tok, idx);
+}
+
+static Token *embed_directive(Token *tok) {
+  Token *file_tok = tok->next;
+  Token *cont;
+  const char *dir = NULL;
+  char *filename = read_filename(&tok, split_line(&cont, file_tok), &dir);
+  const char *path = search_include_paths(filename, dir);
+  if (ignore_missing_dep(path, filename, file_tok))
+    return cont;
+  return embed_file(cont, tok, path, file_tok);
+}
+
+// #if・#ifdef・#ifndef の後: 条件が偽なら、対応する #else などまで飛ばす
+static Token *begin_cond(Token *cond_tok, Token *body, bool active) {
+  push_cond_incl(cond_tok, active);
+  return active ? body : skip_cond_incl(body);
+}
+
+// #elif・#elifdef・#elifndef・#else の始め: 対応する #if の記録
+static CondIncl *next_branch(Token *start, const char *name) {
+  CondIncl *cond;
+  if (!get_cond_incl(&cond) || cond->is_else)
+    error_tok(start, "stray #%s", name);
+  cond->tok->is_incl_guard = false;
+  return cond;
+}
+
+// #elifdef・#elifndef（want は名前が定義されているべきか）
+static Token *elifdef_directive(Token *start, Token *tok, const char *name, bool want) {
+  CondIncl *cond = next_branch(start, name);
+  if (!cond->been_active && has_macro(tok->next) == want) {
+    cond->been_active = true;
+    return skip_line(tok->next->next);
+  }
+  return skip_cond_incl(tok);
+}
+
+static Token *endif_directive(Token *start, Token *tok) {
+  CondIncl *cond;
+  if (!get_cond_incl(&cond))
+    error_tok(start, "stray #endif");
+
+  if (tok->is_incl_guard && cond->tok->is_incl_guard && tok->file == cond->tok->file) {
+    Token *name_tok = cond->tok->next;
+    char *guard_name = arena_copy_string(&pp_arena, name_tok->loc, name_tok->len);
+    hashmap_put(&include_guards, tok->file->name, guard_name);
+  }
+
+  cond_incl.cnt--;
+  return skip_line(tok->next);
+}
+
+// 条件の指示（#if から #endif まで）。違えば NULL
+static Token *cond_directive(Token *start, Token *tok) {
+  if (equal(tok, "if")) {
+    bool active = eval_pp_const_expr(split_line(&tok, tok->next));
+    return begin_cond(start, tok, active);
+  }
+  if (equal(tok, "ifdef") || equal(tok, "ifndef")) {
+    bool active = has_macro(tok->next) == equal(tok, "ifdef");
+    return begin_cond(tok, skip_line(tok->next->next), active);
+  }
+  if (equal(tok, "elif")) {
+    CondIncl *cond = next_branch(start, "elif");
+    if (!cond->been_active && eval_pp_const_expr(split_line(&tok, tok->next))) {
+      cond->been_active = true;
+      return tok;
+    }
+    return skip_cond_incl(tok);
+  }
+  if (equal(tok, "elifdef"))
+    return elifdef_directive(start, tok, "elifdef", true);
+  if (equal(tok, "elifndef"))
+    return elifdef_directive(start, tok, "elifndef", false);
+  if (equal(tok, "else")) {
+    CondIncl *cond = next_branch(start, "else");
+    cond->is_else = true;
+    tok = skip_line(tok->next);
+    return cond->been_active ? skip_cond_incl(tok) : tok;
+  }
+  if (equal(tok, "endif"))
+    return endif_directive(start, tok);
+  return NULL;
+}
+
+static Token *pragma_directive(Token **cur, Token *start, Token *tok) {
+  if (equal(tok->next, "once")) {
+    char realpathbuf[PATH_MAX];
+    get_realpath(tok->file->name, realpathbuf);
+
+    hashmap_put(&pragma_once, arena_strdup(&cc1_arena, realpathbuf), (void *)1);
+    return skip_line(tok->next->next);
+  }
+  if (equal(tok->next, "omp") && opt_openmp)
+    omp_expand_line(tok->next);
+  return pass_line(cur, start);
+}
+
 Token *directives(Token **cur, Token *start, bool is_root) {
   Token *tok = start->next;
 
-  if (equal(tok, "embed")) {
-    Token *file_tok = tok->next;
-    Token *cont;
-    const char *dir = NULL;
-    char *filename = read_filename(&tok, split_line(&cont, file_tok), &dir);
-    const char *path = search_include_paths(filename, dir);
-    if (ignore_missing_dep(path, filename, file_tok))
-      return cont;
-    return embed_file(cont, tok, path, file_tok);
-  }
-
-  if (equal(tok, "include")) {
-    Token *file_tok = tok->next;
-    const char *dir = NULL;
-    char *filename = read_include_filename(split_line(&tok, file_tok), &dir);
-
-    InclIdx idx = INCL_REL;
-    const char *path = search_include_paths2(filename, dir, &idx, false);
-    if (ignore_missing_dep(path, filename, file_tok))
-      return tok;
-    return include_file(tok, path, file_tok, idx);
-  }
-
-  if (equal(tok, "include_next")) {
-    Token *file_tok = tok->next;
-    const char *dir = NULL;
-    char *filename = read_include_filename(split_line(&tok, file_tok), &dir);
-
-    InclIdx idx = file_tok->file->incl_idx + 1;
-    const char *path = search_include_paths2(filename, dir, &idx, false);
-    if (ignore_missing_dep(path, filename, file_tok))
-      return tok;
-    return include_file(tok, path, file_tok, idx);
-  }
+  if (equal(tok, "embed"))
+    return embed_directive(tok);
+  if (equal(tok, "include"))
+    return include_directive(tok, false);
+  if (equal(tok, "include_next"))
+    return include_directive(tok, true);
 
   if (equal(tok, "define")) {
     read_macro_definition(&tok, tok->next);
@@ -188,99 +270,9 @@ Token *directives(Token **cur, Token *start, bool is_root) {
     return skip_line(tok->next);
   }
 
-  if (equal(tok, "if")) {
-    bool active = eval_pp_const_expr(split_line(&tok, tok->next));
-    push_cond_incl(start, active);
-    if (!active)
-      return skip_cond_incl(tok);
-    return tok;
-  }
-
-  if (equal(tok, "ifdef")) {
-    bool active = has_macro(tok->next);
-    push_cond_incl(tok, active);
-    tok = skip_line(tok->next->next);
-    if (!active)
-      return skip_cond_incl(tok);
-    return tok;
-  }
-
-  if (equal(tok, "ifndef")) {
-    bool active = !has_macro(tok->next);
-    push_cond_incl(tok, active);
-    tok = skip_line(tok->next->next);
-    if (!active)
-      return skip_cond_incl(tok);
-    return tok;
-  }
-
-  if (equal(tok, "elif")) {
-    CondIncl *cond;
-    if (!get_cond_incl(&cond) || cond->is_else)
-      error_tok(start, "stray #elif");
-    cond->tok->is_incl_guard = false;
-
-    if (!cond->been_active && eval_pp_const_expr(split_line(&tok, tok->next))) {
-      cond->been_active = true;
-      return tok;
-    }
-    return skip_cond_incl(tok);
-  }
-
-  if (equal(tok, "elifdef")) {
-    CondIncl *cond;
-    if (!get_cond_incl(&cond) || cond->is_else)
-      error_tok(start, "stray #elifdef");
-    cond->tok->is_incl_guard = false;
-
-    if (!cond->been_active && has_macro(tok->next)) {
-      cond->been_active = true;
-      return skip_line(tok->next->next);
-    }
-    return skip_cond_incl(tok);
-  }
-
-  if (equal(tok, "elifndef")) {
-    CondIncl *cond;
-    if (!get_cond_incl(&cond) || cond->is_else)
-      error_tok(start, "stray #elifndef");
-    cond->tok->is_incl_guard = false;
-
-    if (!cond->been_active && !has_macro(tok->next)) {
-      cond->been_active = true;
-      return skip_line(tok->next->next);
-    }
-    return skip_cond_incl(tok);
-  }
-
-  if (equal(tok, "else")) {
-    CondIncl *cond;
-    if (!get_cond_incl(&cond) || cond->is_else)
-      error_tok(start, "stray #else");
-    cond->tok->is_incl_guard = false;
-    cond->is_else = true;
-
-    tok = skip_line(tok->next);
-
-    if (cond->been_active)
-      return skip_cond_incl(tok);
-    return tok;
-  }
-
-  if (equal(tok, "endif")) {
-    CondIncl *cond;
-    if (!get_cond_incl(&cond))
-      error_tok(start, "stray #endif");
-
-    if (tok->is_incl_guard && cond->tok->is_incl_guard && tok->file == cond->tok->file) {
-      Token *name_tok = cond->tok->next;
-      char *guard_name = arena_copy_string(&pp_arena, name_tok->loc, name_tok->len);
-      hashmap_put(&include_guards, tok->file->name, guard_name);
-    }
-
-    cond_incl.cnt--;
-    return skip_line(tok->next);
-  }
+  Token *cond_rest = cond_directive(start, tok);
+  if (cond_rest)
+    return cond_rest;
 
   if (equal(tok, "line")) {
     read_line_marker(&tok, tok->next);
@@ -303,23 +295,10 @@ Token *directives(Token **cur, Token *start, bool is_root) {
     return tok;
   }
 
-  if (is_root) {
-    if (equal(tok, "pragma")) {
-      if (equal(tok->next, "once")) {
-        char realpathbuf[PATH_MAX];
-        get_realpath(tok->file->name, realpathbuf);
-
-        hashmap_put(&pragma_once, arena_strdup(&cc1_arena, realpathbuf), (void *)1);
-        return skip_line(tok->next->next);
-      }
-      if (equal(tok->next, "omp") && opt_openmp)
-        omp_expand_line(tok->next);
-      return pass_line(cur, start);
-    }
-
-    if (opt_cc1_asm_pp)
-      return pass_line(cur, start);
-  }
+  if (is_root && equal(tok, "pragma"))
+    return pragma_directive(cur, start, tok);
+  if (is_root && opt_cc1_asm_pp)
+    return pass_line(cur, start);
 
   // `#`-only line is legal. It's called a null directive.
   if (tok->at_bol)

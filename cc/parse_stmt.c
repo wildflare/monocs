@@ -219,178 +219,189 @@ static JumpContext *resolve_labeled_jump(Token **rest, Token *tok) {
   error_tok(tok, "cannot resolve jump");
 }
 
-Node *stmt(Token **rest, Token *tok, Token *label_list) {
-  if (tok->kind == TK_return) {
-    if (fnctx->defr_ctx)
-      error_tok(tok, "return in defer block");
+static Node *return_stmt(Token **rest, Token *tok) {
+  if (fnctx->defr_ctx)
+    error_tok(tok, "return in defer block");
 
-    Node *node = new_node(ND_RETURN, tok);
-    node->dfr_from = fnctx->defr;
-    if (consume_tk(rest, tok->next, TK_SEMI))
-      return node;
-
-    Node *n = expression(&tok, tok->next);
-    add_type(n);
-
-    if (fnctx->fn->ty->return_ty->kind != TY_VOID)
-      n = assign_cast(fnctx->fn->ty->return_ty, n);
-
-    node->m.lhs = n;
-    *rest = skip_tk(tok, TK_SEMI);
+  Node *node = new_node(ND_RETURN, tok);
+  node->dfr_from = fnctx->defr;
+  if (consume_tk(rest, tok->next, TK_SEMI))
     return node;
+
+  Node *n = expression(&tok, tok->next);
+  add_type(n);
+
+  if (fnctx->fn->ty->return_ty->kind != TY_VOID)
+    n = assign_cast(fnctx->fn->ty->return_ty, n);
+
+  node->m.lhs = n;
+  *rest = skip_tk(tok, TK_SEMI);
+  return node;
+}
+
+static Node *if_stmt(Token **rest, Token *tok) {
+  DeferStmt *dfr = enter_stmt_scope();
+
+  Node *node = new_node(ND_IF, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_RPAREN, 0));
+  node->ctrl.then = secondary_block(&tok, tok);
+  if (tok->kind == TK_else)
+    node->ctrl.els = secondary_block(&tok, tok->next);
+
+  *rest = tok;
+  return leave_stmt_scope(dfr, node);
+}
+
+static Node *switch_stmt(Token **rest, Token *tok, Token *label_list) {
+  DeferStmt *dfr = enter_stmt_scope();
+
+  Node *node = new_node(ND_SWITCH, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->ctrl.cond = cond_declaration(&tok, tok, TK_RPAREN, 0);
+
+  if (!int_or_trunc_bitint(&node->ctrl.cond, true))
+    error_tok(tok, "controlling expression not integer");
+
+  JumpContext ctx = {.next = jump_ctx, .node = node};
+  jump_ctx = &ctx;
+
+  ctx.labels = label_list;
+  ctx.dfr_lvl = fnctx->defr;
+  ctx.dfr_ctx = fnctx->defr_ctx;
+
+  node->ctrl.then = secondary_block(rest, tok);
+
+  jump_ctx = ctx.next;
+  return leave_stmt_scope(dfr, node);
+}
+
+static Node *for_stmt(Token **rest, Token *tok, Token *label_list) {
+  DeferStmt *dfr = enter_stmt_scope();
+
+  Node *node = new_node(ND_FOR, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+
+  if (is_typename(tok)) {
+    Node *expr = declaration(&tok, tok);
+    if (expr)
+      node->ctrl.for_init = new_unary(ND_EXPR_STMT, expr, tok);
+  } else {
+    node->ctrl.for_init = expr_stmt(&tok, tok);
   }
 
-  if (tok->kind == TK_if) {
-    DeferStmt *dfr = enter_stmt_scope();
-
-    Node *node = new_node(ND_IF, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_RPAREN, 0));
-    node->ctrl.then = secondary_block(&tok, tok);
-    if (tok->kind == TK_else)
-      node->ctrl.els = secondary_block(&tok, tok->next);
-
-    *rest = tok;
-    return leave_stmt_scope(dfr, node);
-  }
-
-  if (tok->kind == TK_switch) {
-    DeferStmt *dfr = enter_stmt_scope();
-
-    Node *node = new_node(ND_SWITCH, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-    node->ctrl.cond = cond_declaration(&tok, tok, TK_RPAREN, 0);
-
-    if (!int_or_trunc_bitint(&node->ctrl.cond, true))
-      error_tok(tok, "controlling expression not integer");
-
-    JumpContext ctx = {.next = jump_ctx, .node = node};
-    jump_ctx = &ctx;
-
-    ctx.labels = label_list;
-    ctx.dfr_lvl = fnctx->defr;
-    ctx.dfr_ctx = fnctx->defr_ctx;
-
-    node->ctrl.then = secondary_block(rest, tok);
-
-    jump_ctx = ctx.next;
-    return leave_stmt_scope(dfr, node);
-  }
-
-  if (tok->kind == TK_for) {
-    DeferStmt *dfr = enter_stmt_scope();
-
-    Node *node = new_node(ND_FOR, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
-
-    if (is_typename(tok)) {
-      Node *expr = declaration(&tok, tok);
-      if (expr)
-        node->ctrl.for_init = new_unary(ND_EXPR_STMT, expr, tok);
-    } else {
-      node->ctrl.for_init = expr_stmt(&tok, tok);
-    }
-
-    if (!consume_tk(&tok, tok, TK_SEMI)) {
-      node->dfr_dest = fnctx->defr;
-      node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_SEMI, 1));
-      node->dfr_from = fnctx->defr;
-    }
-
-    if (tok->kind != TK_RPAREN)
-      node->ctrl.for_inc = expression(&tok, tok);
-    tok = skip_tk(tok, TK_RPAREN);
-
-    loop_body(rest, tok, node, label_list);
-
-    return leave_stmt_scope(dfr, node);
-  }
-
-  if (tok->kind == TK_while) {
-    DeferStmt *dfr = enter_stmt_scope();
-
-    Node *node = new_node(ND_FOR, tok);
-    tok = skip_tk(tok->next, TK_LPAREN);
+  if (!consume_tk(&tok, tok, TK_SEMI)) {
     node->dfr_dest = fnctx->defr;
-    node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_RPAREN, 1));
+    node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_SEMI, 1));
     node->dfr_from = fnctx->defr;
-
-    loop_body(rest, tok, node, label_list);
-
-    return leave_stmt_scope(dfr, node);
   }
 
-  if (tok->kind == TK_do) {
-    DeferStmt *dfr = enter_stmt_scope();
+  if (tok->kind != TK_RPAREN)
+    node->ctrl.for_inc = expression(&tok, tok);
+  tok = skip_tk(tok, TK_RPAREN);
 
-    Node *node = new_node(ND_DO, tok);
+  loop_body(rest, tok, node, label_list);
 
-    loop_body(&tok, tok->next, node, label_list);
+  return leave_stmt_scope(dfr, node);
+}
 
-    tok = skip_tk(tok, TK_while);
-    tok = skip_tk(tok, TK_LPAREN);
-    node->ctrl.cond = cond_cast(expression(&tok, tok));
-    tok = skip_tk(tok, TK_RPAREN);
-    *rest = skip_tk(tok, TK_SEMI);
-    return leave_stmt_scope(dfr, node);
-  }
+static Node *while_stmt(Token **rest, Token *tok, Token *label_list) {
+  DeferStmt *dfr = enter_stmt_scope();
 
-  if (tok->kind == TK_asm) {
-    Node *node = asm_stmt(&tok, tok);
+  Node *node = new_node(ND_FOR, tok);
+  tok = skip_tk(tok->next, TK_LPAREN);
+  node->dfr_dest = fnctx->defr;
+  node->ctrl.cond = cond_cast(cond_declaration(&tok, tok, TK_RPAREN, 1));
+  node->dfr_from = fnctx->defr;
 
-    enter_tmp_scope();
-    prepare_inline_asm(node);
-    leave_scope();
+  loop_body(rest, tok, node, label_list);
 
+  return leave_stmt_scope(dfr, node);
+}
+
+static Node *do_stmt(Token **rest, Token *tok, Token *label_list) {
+  DeferStmt *dfr = enter_stmt_scope();
+
+  Node *node = new_node(ND_DO, tok);
+
+  loop_body(&tok, tok->next, node, label_list);
+
+  tok = skip_tk(tok, TK_while);
+  tok = skip_tk(tok, TK_LPAREN);
+  node->ctrl.cond = cond_cast(expression(&tok, tok));
+  tok = skip_tk(tok, TK_RPAREN);
+  *rest = skip_tk(tok, TK_SEMI);
+  return leave_stmt_scope(dfr, node);
+}
+
+static Node *asm_statement(Token **rest, Token *tok) {
+  Node *node = asm_stmt(&tok, tok);
+
+  enter_tmp_scope();
+  prepare_inline_asm(node);
+  leave_scope();
+
+  *rest = skip_tk(tok, TK_SEMI);
+  return node;
+}
+
+static Node *goto_stmt(Token **rest, Token *tok) {
+  if (tok->next->kind == TK_MUL) {
+    // [GNU] `goto *ptr` jumps to the address specified by `ptr`.
+    Node *node = new_node(ND_GOTO_EXPR, tok);
+    Node *expr = expression(&tok, tok->next->next);
+    add_type(expr);
+    if (expr->ty->kind != TY_PTR)
+      error_tok(node->tok, "expected pointer");
+    node->m.lhs = expr;
     *rest = skip_tk(tok, TK_SEMI);
     return node;
   }
+  Node *node = new_node(ND_GOTO, ident_tok(&tok, tok->next));
+  push_goto(node);
 
-  if (tok->kind == TK_goto) {
-    if (tok->next->kind == TK_MUL) {
-      // [GNU] `goto *ptr` jumps to the address specified by `ptr`.
-      Node *node = new_node(ND_GOTO_EXPR, tok);
-      Node *expr = expression(&tok, tok->next->next);
-      add_type(expr);
-      if (expr->ty->kind != TY_PTR)
-        error_tok(node->tok, "expected pointer");
-      node->m.lhs = expr;
-      *rest = skip_tk(tok, TK_SEMI);
-      return node;
-    }
-    Node *node = new_node(ND_GOTO, ident_tok(&tok, tok->next));
-    push_goto(node);
+  *rest = skip_tk(tok, TK_SEMI);
+  return node;
+}
 
-    *rest = skip_tk(tok, TK_SEMI);
-    return node;
+static Node *jump_stmt(Token **rest, Token *tok) {
+  JumpContext *ctx = resolve_labeled_jump(rest, tok);
+  if (ctx->dfr_ctx != fnctx->defr_ctx)
+    error_tok(tok, "illegal jump");
+
+  Node *node = new_node(tok->kind == TK_continue ? ND_CONT : ND_BREAK, tok);
+  node->jmp.parent_loop = ctx->node;
+  node->dfr_dest = ctx->dfr_lvl;
+  node->dfr_from = fnctx->defr;
+  return node;
+}
+
+static Node *defer_stmt(Token **rest, Token *tok) {
+  Token *prev = fnctx->defr_ctx;
+  fnctx->defr_ctx = tok;
+  Node *node = secondary_block(rest, tok->next);
+  add_type(node);
+  fnctx->defr_ctx = prev;
+  new_defr(DF_DEFER_STMT)->stmt = node;
+  return new_node(ND_NULL_STMT, tok);
+}
+
+Node *stmt(Token **rest, Token *tok, Token *label_list) {
+  switch (tok->kind) {
+  case TK_return:   return return_stmt(rest, tok);
+  case TK_if:       return if_stmt(rest, tok);
+  case TK_switch:   return switch_stmt(rest, tok, label_list);
+  case TK_for:      return for_stmt(rest, tok, label_list);
+  case TK_while:    return while_stmt(rest, tok, label_list);
+  case TK_do:       return do_stmt(rest, tok, label_list);
+  case TK_asm:      return asm_statement(rest, tok);
+  case TK_goto:     return goto_stmt(rest, tok);
+  case TK_break:    return jump_stmt(rest, tok);
+  case TK_continue: return jump_stmt(rest, tok);
+  case TK_defer:    return defer_stmt(rest, tok);
+  case TK_LCURLY:   return compound_stmt(rest, tok->next, ND_BLOCK);
+  default:          return expr_stmt(rest, tok);
   }
-
-  if (tok->kind == TK_break || tok->kind == TK_continue) {
-    JumpContext *ctx = resolve_labeled_jump(rest, tok);
-    if (ctx->dfr_ctx != fnctx->defr_ctx)
-      error_tok(tok, "illegal jump");
-
-    Node *node = new_node(tok->kind == TK_continue ? ND_CONT : ND_BREAK, tok);
-    node->jmp.parent_loop = ctx->node;
-    node->dfr_dest = ctx->dfr_lvl;
-    node->dfr_from = fnctx->defr;
-    return node;
-  }
-
-  if (tok->kind == TK_defer) {
-    Token *prev = fnctx->defr_ctx;
-    fnctx->defr_ctx = tok;
-    Node *node = secondary_block(rest, tok->next);
-    add_type(node);
-    fnctx->defr_ctx = prev;
-    new_defr(DF_DEFER_STMT)->stmt = node;
-    return new_node(ND_NULL_STMT, tok);
-  }
-
-  if (tok->kind == TK_LCURLY)
-    return compound_stmt(rest, tok->next, ND_BLOCK);
-
-  return expr_stmt(rest, tok);
 }
 
 Node *compound_stmt2(Token **rest, Token *tok, NodeKind kind) {

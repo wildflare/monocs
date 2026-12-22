@@ -257,6 +257,157 @@ static bool ir_fold(IrOp op, int64_t a, int64_t b, int cond, int64_t *r) {
 
 static const int ir_swap_cond[] = {CC_EQ, CC_NE, CC_GT, CC_GE, CC_LT, CC_LE, CC_HI, CC_HS, CC_LO, CC_LS};
 
+static IrInst *ir_simplify_i2f(IrInst *in) {
+  IrInst *a = in->a;
+  // 整数の定数の変換は、正確に表せるとき（double は 2^53、float は 2^24 まで）だけ畳む（丸めがないので、丸めモードに
+  // よらない。2026-12-11。前は 2.0 * x の 2 を毎回 scvtf で作っていた）
+  if (a->op == IR_CONST) {
+    uint64_t lim = in->fsz == 8 ? 1ULL << 53 : 1ULL << 24;
+    bool neg = in->sign && a->imm < 0;
+    uint64_t mag = neg ? -(uint64_t)a->imm : (uint64_t)a->imm;
+    if (mag <= lim) {
+      IrInst *k = ir_new(IR_FCONST);
+      k->fp = true;
+      k->fsz = in->fsz;
+      if (in->fsz == 8) {
+        double d = neg ? -(double)mag : (double)mag;
+        memcpy(&k->imm, &d, 8);
+      } else {
+        float f = neg ? -(float)mag : (float)mag;
+        uint32_t u;
+        memcpy(&u, &f, 4);
+        k->imm = u;
+      }
+      ir_insert_before(in, k);
+      return k;
+    }
+  }
+  return NULL;
+}
+
+// 右が定数の二項演算
+static IrInst *ir_simplify_const(IrInst *in) {
+  IrInst *a = in->a, *b = in->b;
+  int64_t c = b->imm;
+  // (x ± c1) ± c2 → x + (±c1 ± c2)（後置の増減 x++ は (x += 1) - 1 の形で来る。2026-11-27）。同じ形
+  // （w の命令か・符号つきのあふれなしか）のときだけ
+  if ((in->op == IR_ADD || in->op == IR_SUB) && (a->op == IR_ADD || a->op == IR_SUB) && a->b &&
+      a->b->op == IR_CONST && !a->fp && a->wform == in->wform && a->nsw == in->nsw) {
+    uint64_t t = (in->op == IR_ADD ? (uint64_t)c : 0 - (uint64_t)c) +
+                 (a->op == IR_ADD ? (uint64_t)a->b->imm : 0 - (uint64_t)a->b->imm);
+    if (in->wform)
+      t = (uint32_t)t;
+    if (t == 0)
+      return a->a;
+    in->op = IR_ADD;
+    in->a = a->a;
+    in->b = ir_const_before(in, (int64_t)t);
+    return NULL;
+  }
+  switch (in->op) {
+  case IR_ADD:
+  case IR_SUB:
+  case IR_OR:
+  case IR_XOR:
+  case IR_SHL:
+  case IR_SHR:
+  case IR_SAR:
+    if (c == 0)
+      return a;
+    return NULL;
+  case IR_MUL:
+    if (c == 1)
+      return a;
+    if (c == 0)
+      return b;
+    if (ir_log2(c) > 0) {
+      in->op = IR_SHL;
+      in->b = ir_const_before(in, ir_log2(c));
+    }
+    return NULL;
+  case IR_UDIV:
+    if (c == 1)
+      return a;
+    if (ir_log2(c) > 0) {
+      in->op = IR_SHR;
+      in->b = ir_const_before(in, ir_log2(c));
+    }
+    return NULL;
+  case IR_SDIV:
+    if (c == 1)
+      return a;
+    return NULL;
+  case IR_AND:
+    if (c == -1)
+      return a;
+    if (c == 0)
+      return b;
+    return NULL;
+  default:
+    return NULL;
+  }
+}
+
+// 二項演算と比較
+static IrInst *ir_simplify_bin(IrInst *in) {
+  IrInst *a = in->a, *b = in->b;
+  if (a->op == IR_CONST && b->op != IR_CONST && (ir_commutative(in->op) || in->op == IR_CMP)) {
+    in->a = b;
+    in->b = a;
+    if (in->op == IR_CMP)
+      in->cond = ir_swap_cond[in->cond];
+    a = in->a;
+    b = in->b;
+  }
+  int64_t r;
+  if (a->op == IR_CONST && b->op == IR_CONST && ir_fold(in->op, a->imm, b->imm, in->cond, &r)) {
+    if (in->wform)
+      r = (int64_t)(uint32_t)r;
+    else if (in->nsw)
+      r = (int64_t)(int32_t)r;
+    return ir_const_before(in, r);
+  }
+  if (b->op != IR_CONST) {
+    if (a == b && (in->op == IR_SUB || in->op == IR_XOR))
+      return ir_const_before(in, 0);
+    return NULL;
+  }
+  return ir_simplify_const(in);
+}
+
+// すべて同じ値の phi はその値
+static IrInst *ir_simplify_phi(IrInst *in) {
+  IrInst *same = NULL;
+  for (int i = 0; i < in->nargs; i++) {
+    IrInst *op = in->args[i];
+    if (op == same || op == in)
+      continue;
+    if (same)
+      return NULL;
+    same = op;
+  }
+  return same;
+}
+
+// 条件分岐: 0 との比較・真偽値への変換をはずす（cbz・cbnz にできる）
+static IrInst *ir_simplify_cbr(IrInst *in) {
+  IrInst *a = in->a;
+  if (a->op == IR_BOOL) {
+    in->a = a->a;
+    return NULL;
+  }
+  if (a->op == IR_CMP && ir_is_const_val(a->b, 0) && (a->cond == CC_NE || a->cond == CC_EQ)) {
+    in->a = a->a;
+    if (a->cond == CC_EQ) {
+      IrBlock *t = in->bb->succ[0];
+      in->bb->succ[0] = in->bb->succ[1];
+      in->bb->succ[1] = t;
+    }
+    return NULL;
+  }
+  return NULL;
+}
+
 // 1 つの命令を簡単にする。同じ値になる命令（置き換え先）を返すか、命令を書き換えて NULL を返す
 static IrInst *ir_simplify(IrInst *in) {
   IrInst *a = in->a, *b = in->b;
@@ -279,30 +430,7 @@ static IrInst *ir_simplify(IrInst *in) {
     }
     return NULL;
   case IR_I2F:
-    // 整数の定数の変換は、正確に表せるとき（double は 2^53、float は 2^24 まで）だけ畳む（丸めがないので、丸めモードに
-    // よらない。2026-12-11。前は 2.0 * x の 2 を毎回 scvtf で作っていた）
-    if (a->op == IR_CONST) {
-      uint64_t lim = in->fsz == 8 ? 1ULL << 53 : 1ULL << 24;
-      bool neg = in->sign && a->imm < 0;
-      uint64_t mag = neg ? -(uint64_t)a->imm : (uint64_t)a->imm;
-      if (mag <= lim) {
-        IrInst *k = ir_new(IR_FCONST);
-        k->fp = true;
-        k->fsz = in->fsz;
-        if (in->fsz == 8) {
-          double d = neg ? -(double)mag : (double)mag;
-          memcpy(&k->imm, &d, 8);
-        } else {
-          float f = neg ? -(float)mag : (float)mag;
-          uint32_t u;
-          memcpy(&u, &f, 4);
-          k->imm = u;
-        }
-        ir_insert_before(in, k);
-        return k;
-      }
-    }
-    return NULL;
+    return ir_simplify_i2f(in);
   case IR_BOOL:
     if (a->op == IR_CONST)
       return ir_const_before(in, a->imm != 0);
@@ -329,116 +457,12 @@ static IrInst *ir_simplify(IrInst *in) {
     }
     return NULL;
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:
-  case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR: case IR_CMP: {
-    if (a->op == IR_CONST && b->op != IR_CONST && (ir_commutative(in->op) || in->op == IR_CMP)) {
-      in->a = b;
-      in->b = a;
-      if (in->op == IR_CMP)
-        in->cond = ir_swap_cond[in->cond];
-      a = in->a;
-      b = in->b;
-    }
-    int64_t r;
-    if (a->op == IR_CONST && b->op == IR_CONST && ir_fold(in->op, a->imm, b->imm, in->cond, &r)) {
-      if (in->wform)
-        r = (int64_t)(uint32_t)r;
-      else if (in->nsw)
-        r = (int64_t)(int32_t)r;
-      return ir_const_before(in, r);
-    }
-    if (b->op != IR_CONST) {
-      if (a == b && (in->op == IR_SUB || in->op == IR_XOR))
-        return ir_const_before(in, 0);
-      return NULL;
-    }
-    int64_t c = b->imm;
-    // (x ± c1) ± c2 → x + (±c1 ± c2)（後置の増減 x++ は (x += 1) - 1 の形で来る。2026-11-27）。同じ形
-    // （w の命令か・符号つきのあふれなしか）のときだけ
-    if ((in->op == IR_ADD || in->op == IR_SUB) && (a->op == IR_ADD || a->op == IR_SUB) && a->b &&
-        a->b->op == IR_CONST && !a->fp && a->wform == in->wform && a->nsw == in->nsw) {
-      uint64_t t = (in->op == IR_ADD ? (uint64_t)c : 0 - (uint64_t)c) +
-                   (a->op == IR_ADD ? (uint64_t)a->b->imm : 0 - (uint64_t)a->b->imm);
-      if (in->wform)
-        t = (uint32_t)t;
-      if (t == 0)
-        return a->a;
-      in->op = IR_ADD;
-      in->a = a->a;
-      in->b = ir_const_before(in, (int64_t)t);
-      return NULL;
-    }
-    switch (in->op) {
-    case IR_ADD:
-    case IR_SUB:
-    case IR_OR:
-    case IR_XOR:
-    case IR_SHL:
-    case IR_SHR:
-    case IR_SAR:
-      if (c == 0)
-        return a;
-      return NULL;
-    case IR_MUL:
-      if (c == 1)
-        return a;
-      if (c == 0)
-        return b;
-      if (ir_log2(c) > 0) {
-        in->op = IR_SHL;
-        in->b = ir_const_before(in, ir_log2(c));
-      }
-      return NULL;
-    case IR_UDIV:
-      if (c == 1)
-        return a;
-      if (ir_log2(c) > 0) {
-        in->op = IR_SHR;
-        in->b = ir_const_before(in, ir_log2(c));
-      }
-      return NULL;
-    case IR_SDIV:
-      if (c == 1)
-        return a;
-      return NULL;
-    case IR_AND:
-      if (c == -1)
-        return a;
-      if (c == 0)
-        return b;
-      return NULL;
-    default:
-      return NULL;
-    }
-  }
-  case IR_PHI: {
-    // すべて同じ値の phi
-    IrInst *same = NULL;
-    for (int i = 0; i < in->nargs; i++) {
-      IrInst *op = in->args[i];
-      if (op == same || op == in)
-        continue;
-      if (same)
-        return NULL;
-      same = op;
-    }
-    return same;
-  }
+  case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR: case IR_CMP:
+    return ir_simplify_bin(in);
+  case IR_PHI:
+    return ir_simplify_phi(in);
   case IR_CBR:
-    // 0 との比較・真偽値への変換をはずす（cbz・cbnz にできる）
-    if (a->op == IR_BOOL) {
-      in->a = a->a;
-      return NULL;
-    }
-    if (a->op == IR_CMP && ir_is_const_val(a->b, 0) && (a->cond == CC_NE || a->cond == CC_EQ)) {
-      in->a = a->a;
-      if (a->cond == CC_EQ) {
-        IrBlock *t = in->bb->succ[0];
-        in->bb->succ[0] = in->bb->succ[1];
-        in->bb->succ[1] = t;
-      }
-      return NULL;
-    }
-    return NULL;
+    return ir_simplify_cbr(in);
   default:
     return NULL;
   }
