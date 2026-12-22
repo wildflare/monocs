@@ -10,7 +10,7 @@
 #include "../libc/heap.h"
 #include "../kernel/lock.h"
 #include "../kernel/svc.h"
-#include "sysreg.h"
+#include "cpu.h"
 #include "cmd.h"
 #include "ld.h"
 #include "libslimcc.h"
