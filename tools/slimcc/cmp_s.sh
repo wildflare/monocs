@@ -13,7 +13,7 @@ make -s -C "$T/cc" slimcc > /dev/null 2>&1 || { echo "cmp_s: $REF の slimcc を
 cp "$T/cc/slimcc" cc/.slimcc_ref
 cd cc
 bad=0
-for f in tokenize.c parse.c codegen.c assembler.c preprocess.c type.c ../tools/test/linuxapi.c test/attribute.c \
+for f in *.c ../tools/test/linuxapi.c test/attribute.c \
          test/asm.c test/inline_asm.c test/atomic.c test/varargs.c test/struct.c test/float.c test/bitfield.c \
          test-a64/bench/nbody.c ../os/kernel/smp.c ../os/arch/aarch64/exception.c ../os/libc/memstream.c ../os/net/tcp_api.c \
          ../os/fs/vfs.c ../os/fs/vfs_file.c; do

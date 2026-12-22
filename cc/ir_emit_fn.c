@@ -1,0 +1,220 @@
+// 中間表現: 関数の出力（フレームの入口と出口、ブロックの並び）
+
+#include "ir_int.h"
+
+TLS static int ir_save_ofs; // 退避したレジスタの場所（x29 からの負のオフセットの先頭）
+TLS static size_t ir_side_len;
+
+#define E0(mn) ir_insn(mn, 0, AO_NONE, AO_NONE, AO_NONE, AO_NONE)
+
+static void ir_emit_fn2(Obj *fn);
+
+// 呼び出しになりうる命令がないか（葉の関数のフレームを省くため。ir_emit_fn）
+static bool ir_is_leaf(void) {
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      switch (in->op) {
+      case IR_CALL: case IR_MEMCPY: case IR_MEMZERO: case IR_ASM: case IR_ASMOUT:
+      case IR_PARAM_STRUCT: case IR_ALLOCA:   // alloca は sp を動かす（戻るときに x29 から戻す）
+        return false;
+      case IR_FSQRT:
+        if (!in->sqrt_nonneg)
+          return false;  // 負の数では sqrt を呼ぶ
+        break;
+      default:
+        break;
+      }
+  return !ir_rtn_ptr;
+}
+
+TLS static FILE *ir_rec_out;  // 記録の間の本当の出力先
+
+// 記録をやめて、output_file を元に戻す（途中であきらめたとき・エラーで抜けたとき）
+void ir_rec_abort(void) {
+  ir_ntbz = 0;
+  if (!ir_rec_out)
+    return;
+  ir_rec_on = false;
+  fclose(output_file);
+  free(ir_side_buf);
+  ir_side_buf = NULL;
+  output_file = ir_rec_out;
+  ir_rec_out = NULL;
+}
+
+void ir_emit_fn(Obj *fn) {
+  // 出力を記録にためる。記録にならずに output_file に書かれるもの（インラインアセンブリの本体）は、
+  // 作業用の文字列に受けてから記録に移す（ir_emit_inst）
+  FILE *out = output_file;
+  ir_rec_out = out;
+  ir_recs = ir_recs_keep;
+  ir_caprecs = ir_capkeep;
+  ir_nrecs = 0;
+  ir_rtext = ir_rtext_end = NULL;
+  ir_rpart = NULL;
+  ir_rpart_len = ir_rpart_cap = 0;
+  ir_side_buf = NULL;
+  ir_side_len = 0;
+  output_file = open_memstream(&ir_side_buf, &ir_side_len);
+  ir_rec_on = true;
+  ir_emit_fn2(fn);
+  ir_rec_on = false;
+  ir_rec_take_side();
+  fclose(output_file);
+  free(ir_side_buf);
+  ir_side_buf = NULL;
+  output_file = out;
+  ir_rec_out = NULL;
+  ir_relax_tbz();
+  ir_rec_write(out);
+}
+
+// 退避の要るレジスタの保存（restore なら復元）。同じ種類の隣どうしは stp・ldp で 2 つずつ（オフセットが
+// -512〜504 のとき。2026-11-27。前は 1 つずつ str・ldr で、入口と出口の命令の 5% あまりがこれだった）
+static void ir_save_regs(const int *save, int nsave, bool restore) {
+  for (int i = 0; i < nsave; i++) {
+    int ofs = ir_save_ofs + 8 * i;
+    char c = save[i] >= 32 ? 'd' : 'x';
+    if (i + 1 < nsave && (save[i + 1] >= 32) == (save[i] >= 32) && ofs >= -512 && ofs + 8 <= 504) {
+      E3(restore ? "ldp" : "stp", aR(c, save[i] % 32), aR(c, save[i + 1] % 32), aMem(aX(29), ofs));
+      i++;
+      continue;
+    }
+    E2(restore ? "ldr" : "str", aR(c, save[i] % 32), ir_memop(ofs, aX(29), 8, aX(16)));
+  }
+}
+
+static void ir_emit_fn2(Obj *fn) {
+  ir_rec_line = ir_rec_file = 0;
+  // 入口: 退避するレジスタの場所を決めてからフレームを作る
+  ir_fbase_on = false;
+  if (ir_has_alloca && !ir_has_asm)
+    ir_reg_used[28] = true;   // フレームの土台にする（割り当てていない。ir_fmem）
+  int nsave = 0;
+  int save[32];
+  for (int r = ir_has_asm ? 21 : 19; r <= 28; r++)
+    if (ir_reg_used[r])
+      save[nsave++] = r;
+  for (int r = 40; r <= 47; r++)
+    if (ir_reg_used[r])
+      save[nsave++] = r;
+  ir_frame = align_to(ir_frame, 8);
+  ir_save_ofs = -(ir_frame + 8 * nsave);
+  int frame = align_to(ir_frame + 8 * nsave, 16);
+
+  // 葉の関数（呼び出しになりうる命令がなく、スタックの上の変数・逃がした値・退避するレジスタもない）は
+  // フレームを作らない（GCC と同じ。2026-11-15）。x29 は呼び出し元のまま、x30 はそのまま戻り先
+  bool leaf = !frame && !ir_has_asm && !ir_stk_params && ir_is_leaf();
+  if (!leaf) {
+    E3("stp", aX(29), aX(30), aMemPre(aSP(), -16));
+    E2("mov", aX(29), aSP());
+  }
+  if (frame)
+    ir_add_imm(aSP(), aSP(), -frame);
+  char buf[STRBUF_SZ];
+  if (ir_has_asm)
+    E3("stp", aX(19), aX(20), aMem(aX(29), -16));
+  ir_save_regs(save, nsave, false);
+  // フレームの土台（ir_fmem）。x29 から届かない所（-256 より先）があるときだけ
+  ir_fbase_on = false;
+  ir_fbase_frame = frame;
+  ir_sp_adj = 0;
+  if (frame > 256 && !ir_has_asm) {
+    if (!ir_has_alloca) {
+      ir_fbase = aSP();
+      ir_fbase_on = true;
+    } else if (ir_reg_used[28]) {
+      E2("mov", aX(28), aSP());
+      ir_fbase = aX(28);
+      ir_fbase_on = true;
+    }
+  }
+
+  bool *hot = opt_sched ? ir_hot_blocks() : NULL;
+  // 分岐の行き先になるブロック（IR_BR・IR_CBR の出力と同じ決め方）。ならないブロックのラベルは、
+  // 並べ替えの区切りにしない（SCH_FREE_LABEL の行を前に置く）
+  // どのブロックからも飛んでこず、前のブロックからも落ちてこないブロック（分岐を飛び越して先へ直接飛ぶように
+  // したので、使われなくなった分けた辺など）は出さない（2026-11-16。前は届かない b が残っていた）
+  bool *ref = ir_alloc(ir_nblocks);
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i], *next = ir_fallthrough(i);
+    IrInst *t = bb->last;
+    if (!t)
+      continue;
+    if (t->op == IR_BR) {
+      if (bb->succ[0] != next && ir_thread(bb->succ[0]) != next)
+        ref[ir_thread(bb->succ[0])->id] = true;
+    } else if (t->op == IR_INDBR) {
+      for (int k = 0; k < bb->nsucc; k++)
+        ref[bb->succ[k]->id] = true;    // 番地で飛んでくる（間を飛ばさない）
+    } else if (t->op == IR_SWTAB) {
+      for (int k = 0; k < bb->nsucc; k++)
+        ref[ir_thread(bb->succ[k])->id] = true;   // 表から飛んでくる
+    } else if (t->op == IR_CBR) {
+      IrBlock *tb = ir_thread(bb->succ[0]), *fb = ir_thread(bb->succ[1]);
+      if (tb == next) {
+        ref[fb->id] = true;
+      } else {
+        ref[tb->id] = true;
+        if (fb != next)
+          ref[fb->id] = true;
+      }
+    }
+  }
+  bool falls = true;   // 前に出したブロックの終わりから落ちてくる
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i];
+    if (i > 0 && !falls && !ref[bb->id])
+      continue;
+    {
+      IrInst *t = bb->last;
+      IrBlock *next = ir_fallthrough(i);
+      if (t && (t->op == IR_RET || t->op == IR_INDBR || t->op == IR_SWTAB))
+        falls = false;
+      else if (t && t->op == IR_BR)
+        falls = bb->succ[0] == next || ir_thread(bb->succ[0]) == next;
+      else if (t && t->op == IR_CBR)
+        falls = ir_thread(bb->succ[0]) == next || ir_thread(bb->succ[1]) == next;
+      else
+        falls = true;
+    }
+    if (hot && hot[i] && !ir_sched_on) {
+      ir_rec_push(NULL, 0, IRR_HOT_BEGIN);
+      ir_sched_on = true;
+    } else if (ir_sched_on && !(hot && hot[i])) {
+      ir_rec_push(NULL, 0, IRR_HOT_END);
+      ir_sched_on = false;
+    }
+    if (ir_sched_on && !ref[bb->id])
+      Printstn(SCH_FREE_LABEL);
+    {
+      int n = ir_label(buf, bb);
+      buf[n++] = ':';
+      if (ir_rpart_len || reg_analysis) {
+        buf[n++] = '\n';
+        emit_out("%.*s", n, buf);   // 行の途中に続ける（ふつうは来ない）
+      } else {
+        ir_rec_push(buf, n, IRR_LINE);
+      }
+    }
+    if (bb->jmp_id)
+      Printfsn(".L.jmp.%" PRIi64 ":", bb->jmp_id);   // &&label の番地（goto *p の飛び先）
+    IrBlock *next_bb = ir_fallthrough(i);
+    for (IrInst *in = bb->first; in; in = in->next)
+      ir_emit_inst(in, bb, next_bb);
+  }
+  if (ir_sched_on) {
+    ir_rec_push(NULL, 0, IRR_HOT_END);
+    ir_sched_on = false;
+  }
+
+  Printfsn(".L.ir.%" PRIi64 ".rtn:", ir_label_base);
+  ir_save_regs(save, nsave, true);
+  if (ir_has_asm)
+    E3("ldp", aX(19), aX(20), aMem(aX(29), -16));
+  if (!leaf) {
+    E2("mov", aSP(), aX(29));
+    E3("ldp", aX(29), aX(30), aMemPost(aSP(), 16));
+  }
+  E0("ret");
+}

@@ -56,7 +56,7 @@ done
 ok "$pass 本が通過（x86 前提の $(echo "$expected" | grep -c .) 本を除く）"
 
 echo "5. slimcc-a64 自身のソース"
-for f in alloc.c bitint.c codegen.c hashmap.c main.c parse.c platform.c preprocess.c qpu_asm.c strings.c tokenize.c type.c unicode.c; do
+for f in *.c; do
     $CC -fsyntax-only "$f" || ng "$f"
 done
 ok "自身のソースを解析できる"

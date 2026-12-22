@@ -1,0 +1,236 @@
+// 中間表現: if 変換（csel）と、分岐の連なりを ccmp に
+
+#include "ir_int.h"
+
+//
+// if 変換（2026-11-26）: 値を選ぶだけの小さな分岐を csel（IR_SELECT）にする。Cortex-A53 は分岐を読み違えると
+// 7〜8 サイクル止まり、コンパイラのような分岐の多いコードでは読み違いが多い（GCC は csel をよく使う）。
+// 形: ブロック B の終わりが IR_CBR(cond, T, F) で、
+//   ひし形: T・F ともに前任が B だけ、中身が分岐だけか安い計算（IR_IFCVT_OPS 個まで）、どちらも同じ J へ飛ぶ。
+//           J の前任は T と F だけ
+//   三角形: T（か F）の前任が B だけで、中身が分岐だけか安い計算、もう一方が J そのもの。J の前任は B と T（F）だけ
+// で、J の phi がすべて整数で IR_IFCVT_PHIS 個まで。T・F の計算を B の分岐の前に移し（止まらない・副作用のない
+// 整数の計算だけなので、先に計算してもよい）、phi を IR_SELECT にして、B を J へまっすぐ飛ぶようにする。
+// 計算を先にするので、片方の道しか通らないときより命令は増える。数を小さく抑える
+//
+#define IR_IFCVT_OPS 2
+#define IR_IFCVT_PHIS 2
+
+// 先に計算してよい（止まらない・副作用がない・安い整数の計算）
+static bool ir_ifcvt_ok(IrInst *in) {
+  if (in->fp)
+    return false;
+  switch (in->op) {
+  case IR_CONST: case IR_ADD: case IR_SUB: case IR_AND: case IR_OR: case IR_XOR:
+  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL:
+  case IR_CMP:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// 腕 arm（B の後の小さなブロック）の中身が、安い計算 IR_IFCVT_OPS 個までと、J への分岐だけか
+static bool ir_ifcvt_arm(IrBlock *arm, IrBlock *b, IrBlock *j) {
+  if (arm == b || arm == j || arm->npreds != 1 || arm->preds[0] != b || !arm->last || arm->last->op != IR_BR ||
+      arm->nsucc != 1 || arm->succ[0] != j)
+    return false;
+  int n = 0;
+  for (IrInst *in = arm->first; in != arm->last; in = in->next)
+    if (in->op == IR_PHI || !ir_ifcvt_ok(in) || ++n > IR_IFCVT_OPS)
+      return false;
+  return true;
+}
+
+// arm の計算（分岐の前まで）を pos の前に移す
+static void ir_ifcvt_hoist(IrBlock *arm, IrInst *pos) {
+  for (IrInst *in = arm->first, *next; in && in != arm->last; in = next) {
+    next = in->next;
+    arm->first = next;
+    next->prev = NULL;
+    ir_insert_before(pos, in);
+  }
+}
+
+bool ir_if_convert(void) {
+  bool changed = false;
+  for (int bi = 0; bi < ir_nblocks; bi++) {
+    IrBlock *b = ir_blocks[bi];
+    IrInst *br = b->last;
+    if (!b->reachable || !br || br->op != IR_CBR || br->a->fp || b->nsucc != 2)
+      continue;
+    IrBlock *t = b->succ[0], *f = b->succ[1], *j;
+    IrBlock *ta, *fa;           // 腕（なければ NULL）。ta・fa から J に来る値が、真・偽のときの値
+    if (t != f && t->nsucc == 1 && f->nsucc == 1 && t->succ[0] == f->succ[0] && ir_ifcvt_arm(t, b, t->succ[0]) &&
+        ir_ifcvt_arm(f, b, t->succ[0])) {
+      j = t->succ[0], ta = t, fa = f;                       // ひし形
+    } else if (t->nsucc == 1 && t->succ[0] == f && ir_ifcvt_arm(t, b, f)) {
+      j = f, ta = t, fa = NULL;                             // 三角形（真のときだけ T を通る）
+    } else if (f->nsucc == 1 && f->succ[0] == t && ir_ifcvt_arm(f, b, t)) {
+      j = t, ta = NULL, fa = f;                             // 三角形（偽のときだけ F を通る）
+    } else {
+      continue;
+    }
+    if (j == b || j->npreds != 2)
+      continue;
+    // J の前任のうち、真のとき・偽のときに来る辺の番号
+    IrBlock *tp = ta ? ta : b, *fp = fa ? fa : b;
+    int ti = -1, fi = -1;
+    for (int i = 0; i < 2; i++) {
+      if (j->preds[i] == tp)
+        ti = i;
+      if (j->preds[i] == fp)
+        fi = i;
+    }
+    if (ti < 0 || fi < 0 || ti == fi)
+      continue;
+    int nphi = 0;
+    bool ok = true;
+    for (IrInst *in = j->first; in && ok; in = in->next) {
+      if (in->op != IR_PHI)
+        continue;
+      if (in->repl)
+        continue;
+      ok = !in->fp && in->nargs == 2 && ++nphi <= IR_IFCVT_PHIS;
+    }
+    if (!ok)
+      continue;
+    // 変える: 腕の計算を B の分岐の前へ（分岐のすぐ前の比較があればその前へ。比較と csel をまとめるため）、
+    // phi を IR_SELECT へ、B を J へまっすぐ
+    IrInst *pos = br->prev && br->prev == br->a && br->a->op == IR_CMP ? br->a : br;
+    while (pos->op == IR_CMP && pos->c && pos->c == pos->prev)
+      pos = pos->c;     // ccmp の続き（ir_ccmp_chain）の頭の前へ（間にフラグを変える命令を入れない）
+    if (ta)
+      ir_ifcvt_hoist(ta, pos);
+    if (fa)
+      ir_ifcvt_hoist(fa, pos);
+    for (IrInst *in = j->first; in; in = in->next) {
+      if (in->op != IR_PHI || in->repl)
+        continue;
+      IrInst *sel = ir_new(IR_SELECT);
+      sel->a = br->a;
+      sel->b = in->args[ti];
+      sel->c = in->args[fi];
+      sel->size = in->size;
+      sel->sign = in->sign;
+      ir_insert_before(br, sel);
+      in->repl = sel;
+      ir_repl_pending = true;
+    }
+    br->op = IR_BR;
+    br->a = NULL;
+    b->succ[0] = j;
+    b->nsucc = 1;
+    j->preds[0] = b;
+    j->npreds = 1;
+    for (IrInst *in = j->first; in; in = in->next)
+      if (in->op == IR_PHI && !in->repl)
+        in->nargs = 1;              // 来ないはず（phi はすべて select にした）
+    if (ta) {
+      ta->reachable = false;
+      ta->npreds = 0;
+    }
+    if (fa) {
+      fa->reachable = false;
+      fa->npreds = 0;
+    }
+    changed = true;
+  }
+  if (changed)
+    ir_fixup();
+  return changed;
+}
+
+//
+// 比べを続ける（ccmp。2026-11-27）: a && b・a || b のように、比べの分岐の先が、また比べて分岐するだけのブロックで、
+// 2 つの分岐が同じ先 S を持つ形
+//   B: … CMP1; CBR(CMP1) → X か S（どちらの向きでも）
+//   X: （定数）; CMP2; CBR(CMP2) → S か N（どちらの向きでも）。X の前任は B だけ
+// を、B: … CMP1; CMP2（ccmp）; CBR(CMP2) → N・S にする（「B から X へ行く条件」かつ「X から N へ行く条件」で N）。
+// X の定数は CMP1 の前へ。S の phi は、B から来る値と X から来る値が同じときだけ。3 つ以上も続けてつなぐ。
+// 分岐が 1 つ減り、その後の if 変換（1・0 を選ぶ形なら cset）にもかかるようになる
+//
+static bool ir_ccmp_block(IrBlock *x) {
+  IrInst *br = x->last;
+  if (!br || br->op != IR_CBR || x->nsucc != 2 || x->succ[0] == x->succ[1])
+    return false;
+  IrInst *c2 = br->a;
+  if (c2->op != IR_CMP || c2->fp || c2->bb != x || c2->next != br || c2->uses != 1)
+    return false;
+  for (IrInst *in = x->first; in != c2; in = in->next)
+    if (in->op != IR_CONST)
+      return false;
+  return true;
+}
+
+bool ir_ccmp_chain(void) {
+  bool changed = false;
+  for (int bi = 0; bi < ir_nblocks; bi++) {
+    IrBlock *b = ir_blocks[bi];
+    while (b->reachable) {
+      IrInst *br = b->last;
+      if (!br || br->op != IR_CBR || b->nsucc != 2 || b->succ[0] == b->succ[1])
+        break;
+      IrInst *c1 = br->a;
+      if (c1->op != IR_CMP || c1->fp || c1->next != br || c1->uses != 1)
+        break;
+      IrBlock *x = NULL, *s = NULL, *n = NULL;
+      int xi = -1;
+      for (int i = 0; i < 2 && !x; i++) {
+        IrBlock *cand = b->succ[i], *other = b->succ[1 - i];
+        if (cand == b || cand->npreds != 1 || !ir_ccmp_block(cand))
+          continue;
+        if (cand->succ[0] != other && cand->succ[1] != other)
+          continue;
+        x = cand, s = other, xi = i;
+        n = cand->succ[0] == other ? cand->succ[1] : cand->succ[0];
+      }
+      if (!x || n == b || n == x || n == s || s == x)
+        break;
+      // S の phi は、B から来る値と X から来る値が同じこと
+      int pb = -1, px = -1;
+      for (int i = 0; i < s->npreds; i++) {
+        if (s->preds[i] == b)
+          pb = i;
+        if (s->preds[i] == x)
+          px = i;
+      }
+      if (pb < 0 || px < 0)
+        break;
+      bool ok = true;
+      for (IrInst *in = s->first; in && ok; in = in->next)
+        if (in->op == IR_PHI && !in->repl && in->nargs == s->npreds)
+          ok = ir_resolve(in->args[pb]) == ir_resolve(in->args[px]);
+      if (!ok)
+        break;
+      // 変える
+      IrInst *xbr = x->last, *c2 = xbr->a;
+      c2->ccond = xi == 0 ? c1->cond : cc_inverse[c1->cond];   // B から X へ行く条件
+      if (x->succ[0] != n)
+        c2->cond = cc_inverse[c2->cond];                      // 成り立てば N
+      IrInst *head = c1;      // 続いた ccmp の頭（間にほかの命令を入れない）
+      while (head->c && head->c == head->prev)
+        head = head->c;
+      for (IrInst *in = x->first, *next; in != c2; in = next) {
+        next = in->next;
+        ir_remove(in);
+        ir_insert_before(head, in);
+      }
+      ir_remove(c2);
+      ir_insert_before(br, c2);
+      c2->c = c1;
+      br->a = c2;
+      b->succ[0] = n;
+      b->succ[1] = s;
+      for (int i = 0; i < n->npreds; i++)
+        if (n->preds[i] == x)
+          n->preds[i] = b;
+      ir_remove_edge(x, s);
+      x->reachable = false;
+      x->npreds = 0;
+      x->first = x->last = NULL;
+      changed = true;
+    }
+  }
+  return changed;
+}

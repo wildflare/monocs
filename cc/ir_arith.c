@@ -1,0 +1,162 @@
+// 中間表現: 型の変換と演算
+
+#include "ir_int.h"
+
+IrInst *ir_cast(IrInst *v, Type *from, Type *to) {
+  if (to->kind == TY_VOID)
+    return v;
+  if (ir_struct_ty(to) && ir_struct_ty(from))
+    return v; // 構造体の値（アドレス）のまま
+  if (!ir_value_ty(to) || (!ir_value_ty(from) && !ir_aggregate_ty(from)))
+    ir_unsupported();
+  if (ir_fp_ty(to)) {
+    if (ir_fp_ty(from)) {
+      if (from->size == to->size)
+        return v;
+      IrInst *in = ir_un(IR_F2F, v);
+      ir_set_class(in, to);
+      return in;
+    }
+    IrInst *in = ir_un(IR_I2F, v);
+    in->sign = ir_is_signed(from);
+    ir_set_class(in, to);
+    return in;
+  }
+  if (ir_fp_ty(from)) {
+    if (to->kind == TY_BOOL)
+      return ir_fcmp(v, ir_fzero(from->size), CC_NE);
+    IrInst *in = ir_un(IR_F2I, v);
+    in->sign = ir_is_signed(to);
+    return ir_normalize(in, to);
+  }
+  return ir_normalize(v, to);
+}
+
+// 二項演算（オペランドは通常の算術変換を済ませてある）
+IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty) {
+  if (ir_fp_ty(opty)) {
+    IrOp fop;
+    switch (kind) {
+    case ND_ADD: fop = IR_FADD; break;
+    case ND_SUB: fop = IR_FSUB; break;
+    case ND_MUL: fop = IR_FMUL; break;
+    case ND_DIV: fop = IR_FDIV; break;
+    case ND_EQ: return ir_fcmp(l, r, CC_EQ);
+    case ND_NE: return ir_fcmp(l, r, CC_NE);
+    case ND_LT: return ir_fcmp(l, r, CC_FLT);
+    case ND_LE: return ir_fcmp(l, r, CC_FLE);
+    case ND_GT: return ir_fcmp(l, r, CC_FGT);
+    case ND_GE: return ir_fcmp(l, r, CC_FGE);
+    default: ir_unsupported();
+    }
+    IrInst *in = ir_bin(fop, l, r);
+    ir_set_class(in, opty);
+    return in;
+  }
+  bool sign = ir_is_signed(opty);
+  IrOp op;
+  switch (kind) {
+  case ND_ADD: op = IR_ADD; break;
+  case ND_SUB: op = IR_SUB; break;
+  case ND_MUL: op = IR_MUL; break;
+  case ND_DIV: op = sign ? IR_SDIV : IR_UDIV; break;
+  case ND_REM: op = sign ? IR_SREM : IR_UREM; break;
+  case ND_BITAND: op = IR_AND; break;
+  case ND_BITOR: op = IR_OR; break;
+  case ND_BITXOR: op = IR_XOR; break;
+  case ND_SHL: op = IR_SHL; break;
+  case ND_SHR: op = IR_SHR; break;
+  case ND_SAR: op = IR_SAR; break;
+  case ND_EQ:
+  case ND_NE:
+  case ND_LT:
+  case ND_LE:
+  case ND_GT:
+  case ND_GE: {
+    IrInst *in = ir_bin(IR_CMP, l, r);
+    switch (kind) {
+    case ND_EQ: in->cond = CC_EQ; break;
+    case ND_NE: in->cond = CC_NE; break;
+    case ND_LT: in->cond = sign ? CC_LT : CC_LO; break;
+    case ND_LE: in->cond = sign ? CC_LE : CC_LS; break;
+    case ND_GT: in->cond = sign ? CC_GT : CC_HI; break;
+    default:    in->cond = sign ? CC_GE : CC_HS; break;
+    }
+    return in;
+  }
+  default:
+    ir_unsupported();
+  }
+  // 32 ビット以下の右シフトは、拡張した値で正しい（符号なしはゼロ拡張、符号つきは符号拡張してある）
+  IrInst *in = ir_bin(op, l, r);
+  if (opty->size == 4 && resty->size == 4) {
+    // 符号つきの int: あふれは未定義動作なので、正しいプログラムでは結果は 32 ビットに収まる（GCC と同じ前提）
+    if (sign && (op == IR_ADD || op == IR_SUB || op == IR_MUL || op == IR_SDIV || op == IR_SREM))
+      in->nsw = true;
+    // 符号なしの 32 ビット: w レジスタの命令にすれば、結果は自動でゼロ拡張される
+    if (!sign && (op == IR_ADD || op == IR_SUB || op == IR_MUL || op == IR_SHL))
+      in->wform = true;
+  }
+  return ir_normalize(in, resty);
+}
+
+bool ir_is_binary(NodeKind k) {
+  switch (k) {
+  case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_REM:
+  case ND_BITAND: case ND_BITOR: case ND_BITXOR: case ND_SHL: case ND_SHR: case ND_SAR:
+  case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// 複合代入・後置の増減の右辺: codegen.c の gen_expr_null_lhs と同じ式を作り、ND_NULL_EXPR を cur にする
+IrInst *ir_update(NodeKind kind, Type *ty, Node *rhs, IrInst *cur) {
+  Node null = {.kind = ND_NULL_EXPR, .ty = ty, .tok = rhs->tok};
+  Node expr = {.kind = kind, .m.lhs = &null, .m.rhs = rhs, .tok = rhs->tok};
+  add_type(&expr);
+  IrInst *saved = ir_null_val;
+  ir_null_val = cur;
+  IrInst *v = ir_expr(new_cast(&expr, ty));
+  ir_null_val = saved;
+  return v;
+}
+
+// 積和演算にまとめる（1 つの式の中の a*b + c など。C の FP_CONTRACT。GCC と同じく、既定では GNU の規格の
+// ときだけ。-ffp-contract=on・off で変えられる）。掛け算の途中で丸めないので、最後の桁が変わることがある
+static bool ir_fp_mul_of(Node *n, Type *ty) {
+  return n->kind == ND_MUL && n->ty->kind == ty->kind && n->m.lhs->ty->kind == ty->kind &&
+         n->m.rhs->ty->kind == ty->kind;
+}
+
+IrInst *ir_fp_contract(Node *node) {
+  Type *ty = node->ty;
+  bool on = opt_fp_contract >= 0 ? opt_fp_contract : !is_iso_std;
+  if (!on || (node->kind != ND_ADD && node->kind != ND_SUB) ||
+      (ty->kind != TY_DOUBLE && ty->kind != TY_FLOAT) || node->m.lhs->ty->kind != ty->kind ||
+      node->m.rhs->ty->kind != ty->kind)
+    return NULL;
+  Node *l = node->m.lhs, *r = node->m.rhs;
+  IrOp op;
+  IrInst *a, *b, *c;
+  if (ir_fp_mul_of(r, ty)) {    // c + a*b、c - a*b（左から順に評価する）
+    c = ir_expr(l);
+    a = ir_expr(r->m.lhs);
+    b = ir_expr(r->m.rhs);
+    op = node->kind == ND_ADD ? IR_FMADD : IR_FMSUB;
+  } else if (ir_fp_mul_of(l, ty)) {     // a*b + c、a*b - c
+    a = ir_expr(l->m.lhs);
+    b = ir_expr(l->m.rhs);
+    c = ir_expr(r);
+    op = node->kind == ND_ADD ? IR_FMADD : IR_FNMSUB;
+  } else {
+    return NULL;
+  }
+  IrInst *in = ir_new(op);
+  in->a = a;
+  in->b = b;
+  in->c = c;
+  ir_set_class(in, ty);
+  return ir_emit(in);
+}

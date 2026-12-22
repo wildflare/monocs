@@ -13,7 +13,7 @@ mkdir -p "$OUT/lib" "$OUT/cc/platform" "$OUT/cc/rt" "$OUT/build/fatfs"
 # OS（api.def なども含め、ディレクトリごと）
 cp -r os "$OUT/"
 # slimcc-a64 と slimld
-cp cc/*.c cc/*.h cc/*.inc "$OUT/cc/"
+cp cc/*.c cc/*.h "$OUT/cc/"
 # cc/qpu_asm.c が取り込む QPU のアセンブラ（/usr/lib/qpu と共有）
 mkdir -p "$OUT/lib/qpu"
 cp lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h "$OUT/lib/qpu/"

@@ -1,4 +1,10 @@
-SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c main.c options.c parse.c platform.c preprocess.c qpu_asm.c strings.c tokenize.c type.c unicode.c
+# ソース: slimcc（Linux のコマンド）は main*.c と共通の部分、libslimcc（カーネルに組み込む・slimcc-jit）は libslimcc.c・
+# memlink*.c・zone.c と共通の部分。ld*.c は別のコマンド slimld（カーネルには入る）
+LD_SRCS=$(sort $(wildcard ld*.c))
+LIB_ONLY=libslimcc.c zone.c $(sort $(wildcard memlink*.c))
+COMMON_SRCS=$(filter-out $(LD_SRCS) $(LIB_ONLY) $(wildcard main*.c), $(sort $(wildcard *.c)))
+SRCS=$(COMMON_SRCS) $(sort $(wildcard main*.c))
+HDRS=$(wildcard *.h)
 
 TEST_SRCS!=ls test/*.c
 
@@ -15,13 +21,9 @@ OBJS=$(SRCS:.c=.o)
 slimcc: $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
 
-$(OBJS): slimcc.h
-parse.o parse.lib.o parse.stage2.o parse.san.o: omp.inc omp_qpu.inc complex.inc
+$(OBJS): $(HDRS)
 # qpu_asm.c は lib/qpu/qpu_asm.c（/usr/lib/qpu と共有するアセンブラ）を取り込む
 qpu_asm.o qpu_asm.lib.o qpu_asm.stage2.o qpu_asm.san.o: ../lib/qpu/qpu_asm.c ../lib/qpu/monocs_qpu.h
-
-# codegen.c は ir.inc（中間表現を使うコード生成。AArch64 の部分は ir_a64.inc・ir_a64_emit.inc）と sched.inc（命令の並べ替え）を取り込む
-codegen.o codegen.lib.o codegen.stage2.o codegen.san.o: ir.inc ir_a64.inc ir_a64_emit.inc sched.inc
 
 TESTS=$(TEST_SRCS:.c=.exe)
 
@@ -39,10 +41,10 @@ test: $(TESTS)
 	./slimcc -hashmap-test
 
 # libslimcc（メモリ上でのコンパイル・リンク）と、Linux 上で確かめる slimcc-jit
-LIB_SRCS=alloc.c assembler.c bitint.c codegen.c hashmap.c libslimcc.c memlink.c options.c parse.c platform.c preprocess.c qpu_asm.c strings.c tokenize.c type.c unicode.c zone.c
+LIB_SRCS=$(COMMON_SRCS) $(LIB_ONLY)
 LIB_OBJS=$(LIB_SRCS:.c=.lib.o)
 
-%.lib.o: %.c slimcc.h libslimcc.h
+%.lib.o: %.c $(HDRS)
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -c -o $@ $<
 
 slimcc-jit: $(LIB_OBJS) test-a64/jit_main.c test/host/common.c
@@ -64,11 +66,11 @@ OBJS_MONOCS=$(filter-out platform.o,$(OBJS)) platform/monocs.o
 slimcc-monocs: $(OBJS_MONOCS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS_MONOCS) $(LDFLAGS)
 
-platform/monocs.o: slimcc.h
+platform/monocs.o: $(HDRS)
 
 # Monocs のカーネル用の静的リンカ（ld.c。make ld-test で GNU ld と比べる）
-slimld: ld.c ld.h ld_main.c
-	$(CC) $(CFLAGS) -o $@ ld_main.c ld.c
+slimld: $(LD_SRCS) ld.h ld_int.h
+	$(CC) $(CFLAGS) -o $@ $(LD_SRCS)
 
 # slimcc-a64: AArch64 向けフロントエンドのテスト（test-a64/run.sh）
 .PHONY: test-a64
@@ -79,7 +81,7 @@ test-a64: slimcc
 
 OBJS_S2=$(SRCS:.c=.stage2.o)
 
-$(OBJS_S2): slimcc
+$(OBJS_S2): slimcc $(HDRS)
 
 .c.stage2.o:
 	./slimcc $(STG2_FLAGS) -o $@ -c $<
@@ -103,7 +105,7 @@ test-stage2: $(TESTS_S2)
 
 OBJS_SAN=$(SRCS:.c=.san.o)
 
-$(OBJS_SAN): slimcc.h
+$(OBJS_SAN): $(HDRS)
 
 .c.san.o:
 	$(CC) $(SAN_FLAGS) -g -fno-omit-frame-pointer -o $@ -c $<

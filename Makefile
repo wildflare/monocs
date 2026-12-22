@@ -57,8 +57,8 @@ LWIP_INC       := -I$(LWIP)/include -Ios/net/port
 
 # slimcc-a64 をライブラリ（libslimcc）としてカーネルに組み込む（cc/libslimcc.h）
 SLIMCC         := cc
-SLIMCC_SRCS    := alloc assembler bitint codegen hashmap ld libslimcc memlink options parse \
-                  preprocess qpu_asm strings tokenize type unicode zone platform/monocs
+SLIMCC_SRCS    := $(patsubst $(SLIMCC)/%.c,%,$(filter-out $(SLIMCC)/main%.c $(SLIMCC)/ld_main.c $(SLIMCC)/platform.c,\
+                  $(sort $(wildcard $(SLIMCC)/*.c)))) platform/monocs
 SLIMCC_OBJS    := $(SLIMCC_SRCS:%=$(BUILD)/slimcc/%.o)
 
 SDIMG          := $(BUILD)/sdcard.img
@@ -129,7 +129,7 @@ $(BUILD)/lwip/%.o: $(LWIP)/%.c | $(PICOLIBC_LIB)
 
 # 第三者のコードなので警告は出さない（改造しないため）
 # slimcc-a64 は GNU C17 で書かれている。SLIMCC_LIBRARY でゾーン（cc/zone.c）を使う
-$(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(SLIMCC)/slimcc.h $(SLIMCC)/libslimcc.h $(SLIMCC)/ld.h $(SLIMCC)/ir.inc $(SLIMCC)/ir_a64.inc $(SLIMCC)/ir_a64_emit.inc $(SLIMCC)/sched.inc | $(PICOLIBC_LIB)
+$(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(wildcard $(SLIMCC)/*.h) | $(PICOLIBC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -std=c23 -Wextra,$(CFLAGS)) -std=gnu17 -Wno-switch -DSLIMCC_LIBRARY -c -o $@ $<
 
@@ -251,11 +251,11 @@ ld-test: $(ELF) $(KSLIM_OBJS) $(SLIMLD)
 	sh cc/test-a64/ld_test.sh $(BUILD)/ld-test gcc $(OBJS) $(FATFS_OBJS) $(LWIP_OBJS) $(SLIMCC_OBJS) $(PICOLIBC_LIB) $(LIBGCC)
 	sh cc/test-a64/ld_test.sh $(BUILD)/ld-test slimcc $(KSLIM_OBJS) $(KSLIM_LIBC)
 
-$(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc $(SLIMCC)/platform/*.c)
+$(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/platform/*.c)
 	$(MAKE) -C cc slimcc-monocs
 
 # 中のコンパイラの識別（run のコンパイルのキャッシュの鍵。os/slimcc/cache.c が読む）。コンパイラの出力に効くものから作る
-COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/*.inc)) $(SLIMCC)/platform/monocs.c \
+COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h)) $(SLIMCC)/platform/monocs.c \
                     lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h \
                     os/slimcc/cache.c os/slimcc/cache.h os/slimcc/flags.c os/slimcc/build.c os/slimcc/run_int.h
 COMPILER_ID      := $(BUILD)/gen/compiler_id.h
@@ -288,7 +288,7 @@ $(KSLIM)/lwip/%.o: $(LWIP)/%.c $(KSLIM_CC) | $(PICOLIBC_LIB)
 	@mkdir -p $(dir $@)
 	$(KSLIM_CC) -std=c23 $(KSLIM_INC) $(LWIP_INC) $(KSLIM_DEP) -c -o $@ $<
 
-$(KSLIM)/slimcc/%.o: $(SLIMCC)/%.c $(SLIMCC)/ir.inc $(SLIMCC)/ir_a64.inc $(SLIMCC)/ir_a64_emit.inc $(SLIMCC)/sched.inc $(KSLIM_CC) | $(PICOLIBC_LIB)
+$(KSLIM)/slimcc/%.o: $(SLIMCC)/%.c $(KSLIM_CC) | $(PICOLIBC_LIB)
 	@mkdir -p $(dir $@)
 	$(KSLIM_CC) -std=gnu17 -DSLIMCC_LIBRARY $(KSLIM_INC) $(KSLIM_DEP) -c -o $@ $<
 

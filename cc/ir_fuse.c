@@ -1,0 +1,132 @@
+// 中間表現: 比較と分岐・csel・tbz、ずらした入力をまとめる印
+
+#include "ir_int.h"
+
+// x & 2^k（定数）なら k、ほかは -1
+int ir_tbz_bit(IrInst *c) {
+  // 1 ビットの取り出し（ir_fold_bfx の (x << l) >> 63）も、0 かどうかだけを見るなら x のビット 63 - l（2026-12-18）
+  if ((c->op == IR_SHR || c->op == IR_SAR) && c->bshift && c->b->imm == 63)
+    return 63 - (c->bshift & 63);
+  if (c->op != IR_AND || c->fp || !c->b || c->b->op != IR_CONST || c->a->op == IR_CONST)
+    return -1;
+  uint64_t m = (uint64_t)c->b->imm;
+  if (!m || (m & (m - 1)))
+    return -1;
+  int k = 0;
+  while (!(m >> k & 1))
+    k++;
+  return k;
+}
+
+static bool ir_user_w(IrInst *in) {
+  return in->wform || ir_nsw_w(in);
+}
+
+static bool ir_foldable_shift(IrInst *user, IrInst *s) {
+  if ((s->op != IR_SHL && s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->bshift || s->uses != 1 ||
+      s->bb != user->bb ||
+      !s->b || s->b->op != IR_CONST || s->b->imm < 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp)
+    return false;
+  bool w = ir_user_w(user);
+  if (!w)
+    return ir_shift_x_form(s);
+  if (s->b->imm >= 32)
+    return false;
+  return s->op == IR_SHL || !ir_shift_x_form(s);
+}
+
+// (x << a) >> b（定数。x の形）を ubfx・sbfx・ubfiz・sbfiz の 1 命令に（2026-12-18。ビットフィールドの読み出し
+// ir_bf_extend の形）。SHR・SAR の a を x にして、bshift に a の量を置く（上の 2 ビットは 1 = lsl）
+static bool ir_fold_bfx(IrInst *in) {
+  if ((in->op != IR_SHR && in->op != IR_SAR) || in->fp || !in->b || in->b->op != IR_CONST ||
+      in->b->imm < 0 || in->b->imm >= 64 || !ir_shift_x_form(in))
+    return false;
+  IrInst *s = in->a;
+  if (s->op != IR_SHL || s->fp || s->uses != 1 || s->bb != in->bb || !s->b || s->b->op != IR_CONST ||
+      s->b->imm <= 0 || s->b->imm >= 64 || s->a->op == IR_CONST || s->a->fp || !ir_shift_x_form(s))
+    return false;
+  in->a = s->a;
+  if (!ir_shift_x_form(in)) {     // 入力の low32 の印で形が変わる（まとめない）
+    in->a = s;
+    return false;
+  }
+  in->bshift = (uint8_t)(1 << 6 | s->b->imm);
+  s->uses = 0;
+  ir_remove(s);
+  return true;
+}
+
+void ir_fold_shifted(void) {
+  ir_count_uses();
+  for (int bi = 0; bi < ir_nblocks; bi++)
+    for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
+      if (in->fp || in->bshift || !in->b)
+        continue;
+      if (ir_fold_bfx(in))
+        continue;
+      bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
+      if (!comm && in->op != IR_SUB)
+        continue;
+      if (in->b->op == IR_CONST || in->a == in->b)
+        continue;
+      if (!ir_foldable_shift(in, in->b)) {
+        if (!comm || !ir_foldable_shift(in, in->a))
+          continue;
+        IrInst *t = in->a;
+        in->a = in->b;
+        in->b = t;
+      }
+      IrInst *s = in->b;
+      bool w = ir_user_w(in);
+      in->b = s->a;
+      if (ir_user_w(in) != w) {     // 入力の low32 の印で、使う命令の形が変わる（まとめない）
+        in->b = s;
+        continue;
+      }
+      in->bshift = (uint8_t)((s->op == IR_SHL ? 1 : s->op == IR_SHR ? 2 : 3) << 6 | s->b->imm);
+      s->uses = 0;
+      ir_remove(s);
+    }
+}
+
+// 比較のすぐ後の条件分岐で、その比較の値がほかで使われなければ、まとめて b.cond にする
+void ir_mark_fused(void) {
+  for (int i = 0; i < ir_norder; i++) {
+    IrInst *br = ir_order[i]->last;
+    if (!br || br->op != IR_CBR)
+      continue;
+    IrInst *c = br->a;
+    if ((c->op == IR_CMP || c->op == IR_FCMP) && c->bb == br->bb && c->next == br && c->uses == 1)
+      ir_fused[c->id] = true;
+    // 1 ビットを見る分岐（tbz・tbnz。2026-11-27）: _Bool を返す呼び出しの結果、x & 2^k
+    if (c->op == IR_CALL && c->rbool && c->next == br && c->uses == 1)
+      ir_fused[c->id] = true;
+    if (ir_tbz_bit(c) >= 0 && c->next == br && c->uses == 1) {
+      ir_fused[c->id] = true;
+      if (c->op == IR_AND)
+        c->b->uses--;     // 定数を作らない（ずらす量の定数は、もう即値として数えてある）
+    }
+  }
+  // cset にする IR_SELECT の定数は作らない
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op == IR_SELECT && ir_select_cset(in)) {
+        in->b->uses--;
+        in->c->uses--;
+      }
+  // ccmp の前の比較（ir_ccmp_chain）は、フラグだけを作る
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op == IR_CMP && in->c) {
+        if (in->c->op != IR_CMP || in->c->next != in)
+          internal_error();
+        ir_fused[in->c->id] = true;
+      }
+  // csel（IR_SELECT）のすぐ前の比較も同じ（2026-11-26）
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next) {
+      IrInst *c = in->op == IR_SELECT ? in->a : NULL;
+      if (c && c->op == IR_CMP && c->next == in && c->uses == 1)
+        ir_fused[c->id] = true;
+    }
+}

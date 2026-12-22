@@ -1,0 +1,154 @@
+// 中間表現: SSA を抜ける
+
+#include "ir_int.h"
+
+// SSA を抜けるときに分けた辺のブロック（写しと分岐だけ）を、前任の条件分岐の前に寄せる（2026-12-11）: 前任が
+// 比べの結果（フラグ）で分岐し、写しの書く先のレジスタがもう一方の後続（ループの出口など）の入口で生きている値に
+// 使われていなければ、写しを分岐の前で動かしても、もう一方の道では誰も読まない。分岐はブロックの先へ直接飛び、
+// ブロックは届かなくなって出さない（ループの戻りが「b.cond で抜ける → mov → b で戻る」から「mov → b.cond で
+// 戻る」になる）。ループの戻りの辺（行き先が前任を支配する）だけ。レジスタの割り当ての後なので、割り当ては変わらない
+#define IR_HOIST_COPIES_MAX 4
+
+//
+// SSA を抜ける: phi を、前任の最後のコピーにする
+//
+static IrInst *ir_copy_to(IrInst *dst, IrInst *src) {
+  IrInst *in = ir_new(IR_COPY);
+  in->a = src;
+  in->b = dst; // b は書き込む先（コピーは自分の値を作らない）
+  return in;
+}
+
+void ir_out_of_ssa(void) {
+  int nblocks = ir_nblocks;
+  for (int b = 0; b < nblocks; b++) {
+    IrBlock *bb = ir_blocks[b];
+    if (!bb->reachable || !bb->first || bb->first->op != IR_PHI)
+      continue;
+    for (int k = 0; k < bb->npreds; k++) {
+      IrBlock *pred = bb->preds[k];
+      // 重要な辺（前任が分岐する）は、間にブロックを入れる
+      if (pred->last->op == IR_INDBR || pred->last->op == IR_SWTAB)
+        ir_unsupported();   // 番地で飛ぶので間に入れられない（入口のブロックは前任が 1 つなので来ないはず）
+      if (pred->nsucc > 1) {
+        IrBlock *mid = ir_new_block();
+        mid->reachable = true;
+        for (int i = 0; i < pred->nsucc; i++)
+          if (pred->succ[i] == bb)
+            pred->succ[i] = mid;
+        IrInst *br = ir_new(IR_BR);
+        ir_append(mid, br);
+        mid->succ[0] = bb;
+        mid->nsucc = 1;
+        ir_add_pred(mid, pred);
+        bb->preds[k] = mid;
+        pred = mid;
+      }
+      // 並列コピー（すべての phi に同時に代入する）を、順番のあるコピーに並べる。
+      // ほかのコピーの元になっている phi には、そのコピーが終わるまで書かない。輪になったら一時的な値に移す
+      IrInst *term = pred->last;
+      IrInst *dst[256], *src[256];
+      int n = 0;
+      for (IrInst *phi = bb->first; phi && phi->op == IR_PHI; phi = phi->next) {
+        if (phi->args[k] == phi)
+          continue;
+        if (n == 256)
+          ir_unsupported();
+        dst[n] = phi;
+        src[n] = phi->args[k];
+        n++;
+      }
+      bool done[256] = {0};
+      for (int left = n; left > 0;) {
+        bool progress = false;
+        for (int i = 0; i < n; i++) {
+          if (done[i])
+            continue;
+          bool blocked = false;
+          for (int j = 0; j < n && !blocked; j++)
+            if (!done[j] && j != i && src[j] == dst[i])
+              blocked = true;
+          if (blocked)
+            continue;
+          ir_insert_before(term, ir_copy_to(dst[i], src[i]));
+          if (!dst[i]->hint)
+            dst[i]->hint = src[i];
+          if (!src[i]->hint)
+            src[i]->hint = dst[i];
+          done[i] = true;
+          left--;
+          progress = true;
+        }
+        if (!progress) {
+          int i = 0;
+          while (done[i])
+            i++;
+          IrInst *t = ir_new(IR_COPY);
+          t->a = dst[i];
+          ir_insert_before(term, t);
+          for (int j = 0; j < n; j++)
+            if (!done[j] && src[j] == dst[i])
+              src[j] = t;
+        }
+      }
+    }
+  }
+}
+
+void ir_hoist_edge_copies(void) {
+  for (int i = 0; i < ir_norder; i++) {
+    IrBlock *bb = ir_order[i];
+    IrInst *br = bb->last;
+    if (!br || br->op != IR_CBR || bb->nsucc != 2)
+      continue;
+    IrInst *c = br->a;
+    if (!ir_fused[c->id] || (c->op != IR_CMP && c->op != IR_FCMP))
+      continue;
+    for (int k = 0; k < 2; k++) {
+      IrBlock *m = bb->succ[k], *f = bb->succ[1 - k];
+      if (m == f || m->npreds != 1 || !m->last || m->last->op != IR_BR || m->succ[0] == m)
+        continue;
+      // ループの戻りの辺だけ（ほかの辺では、たまにしか通らない側の写しを毎回動かすことになる）
+      IrBlock *h0 = m->succ[0];
+      if (!h0->idom || !bb->idom || !ir_dominates(h0, bb))
+        continue;
+      int n = 0;
+      bool ok = true;
+      for (IrInst *in = m->first; in != m->last && ok; in = in->next) {
+        if (in->op != IR_COPY) {
+          ok = ir_emits_nothing(in);
+          continue;
+        }
+        if (ir_emits_nothing(in))
+          continue;
+        IrInst *dst = in->b ? in->b : in;
+        if (!dst->reg || dst->spill || ++n > IR_HOIST_COPIES_MAX) {
+          ok = false;
+          break;
+        }
+        // もう一方の後続の入口で、同じレジスタの値が生きていないか
+        for (int w = 0; w < IR_SET_WORDS(ir_nlive) && ok; w++)
+          for (uint64_t bits = f->live_in[w]; bits && ok; bits &= bits - 1) {
+            IrInst *v = ir_vals[ir_live_ids[w * 64 + ir_ctz(bits)]];
+            if (v && v->reg == dst->reg && v->fp == dst->fp)
+              ok = false;
+          }
+      }
+      if (!ok || n == 0)
+        continue;
+      // 写しを分岐の前へ（比べと分岐の間。写しはフラグを変えない）
+      for (IrInst *in = m->first, *next; in != m->last; in = next) {
+        next = in->next;
+        ir_remove(in);
+        ir_insert_before(br, in);
+      }
+      IrBlock *h = m->succ[0];
+      bb->succ[k] = h;
+      for (int q = 0; q < h->npreds; q++)
+        if (h->preds[q] == m)
+          h->preds[q] = bb;
+      m->npreds = 0;
+      break;
+    }
+  }
+}
