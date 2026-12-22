@@ -222,6 +222,110 @@ static int qg_call(QGen *g, Node *n, int cur) {
   return qg_binop(g, name[1] == 'm' && name[2] == 'i' ? "fmin" : "fmax", x, qg_expr(g, a2->arg_expr, cur));
 }
 
+static int qg_cast(QGen *g, Node *n, int cur) {
+  add_type(n->m.lhs);
+  Type *to = n->ty, *from = n->m.lhs->ty;
+  if (to->kind == TY_BOOL || (qg_is_i32(to) && from->kind == TY_BOOL)) {
+    Node *e = n->m.lhs;
+    if (from->kind == TY_BOOL && e->kind == ND_CAST)    // (int)(_Bool)x
+      e = e->m.lhs;
+    if (qg_is_cmp(e))
+      return qg_bool(g, e, cur);
+    return qg_bool(g, n->ty->kind == TY_BOOL ? n : e, cur);
+  }
+  if (qg_is_i32(to) && qg_is_i32(from))
+    return qg_expr(g, n->m.lhs, cur);
+  if (qg_is_f32(to) && qg_is_f32(from))
+    return qg_expr(g, n->m.lhs, cur);
+  if (qg_is_f32(to) && qg_is_i32(from)) {
+    Node *src = qg_strip_int_casts(n->m.lhs);
+    if (!from->is_unsigned && src->kind == ND_VAR && qg_lane(g, src->m.var) >= 0) {
+      g->lane_small = true;    // I・X・Y は |値| < 2^24 なら itof で正確（ランタイムが確かめる）
+      return qg_unop(g, "itof", qg_expr(g, n->m.lhs, cur));
+    }
+    return qg_i2f(g, qg_expr(g, n->m.lhs, cur), from->is_unsigned);
+  }
+  if (qg_is_i32(to) && qg_is_f32(from)) {
+    if (to->is_unsigned)
+      return qg_f2u(g, qg_expr(g, n->m.lhs, cur));
+    return qg_unop(g, "ftoi", qg_expr(g, n->m.lhs, cur));
+  }
+  if (qg_is_f32(to) && from->kind == TY_DOUBLE) {
+    Node *e = n->m.lhs;
+    if (e->kind == ND_ADD || e->kind == ND_SUB || e->kind == ND_MUL) {
+      const char *op = e->kind == ND_ADD ? "fadd" : e->kind == ND_SUB ? "fsub" : "fmul";
+      int a = qg_f64_as_f32(g, e->m.lhs, cur);
+      return qg_binop(g, op, a, qg_f64_as_f32(g, e->m.rhs, cur));
+    }
+    return qg_f64_as_f32(g, e, cur);
+  }
+  if (to->kind == TY_DOUBLE || from->kind == TY_DOUBLE)
+    return qg_fail(g, "double arithmetic (the GPU computes only float; write 2.0f, or cast to float)"), -1;
+  return qg_fail(g, "the GPU computes only float, int and unsigned (32-bit)"), -1;
+}
+
+// + - *: 決まったレジスタに置く共通の計算なら、それを使う（qg_cse_*）
+static int qg_cse_arith(QGen *g, Node *n, int cur) {
+  int c = qg_cse_find(g, n);
+  if (c < 0)
+    return qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
+  if (g->cse_valid >> c & 1)
+    return g->cse_reg[c];
+  int v = qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
+  if (v < 0)
+    return -1;
+  if (!qg_retarget(g, v, g->cse_reg[c], "")) {
+    qg_op(g, "mov", g->cse_reg[c], v, -1);
+    qg_consume(g, v);
+  }
+  g->cse_valid |= 1u << c;
+  return g->cse_reg[c];
+}
+
+static int qg_arith_assign(QGen *g, Node *n, int cur) {
+  Node *lhs = n->m.lhs;
+  add_type(lhs);
+  add_type(n->m.rhs);
+  if (!((qg_is_f32(lhs->ty) && qg_is_f32(n->m.rhs->ty)) || (qg_is_i32(lhs->ty) && qg_is_i32(n->m.rhs->ty))))
+    return qg_fail(g, "a compound assignment that mixes types (not yet on the GPU)"), -1;
+  if (!(lhs->kind == ND_VAR || lhs->kind == ND_DEREF))
+    return qg_fail(g, "this assignment (not yet on the GPU)"), -1;
+  return qg_assign_to(g, lhs, qg_arith(g, n->arith_kind, lhs->ty, lhs, n->m.rhs, cur), cur);
+}
+
+static int qg_post_incdec(QGen *g, Node *n, int cur) {
+  Node *lhs = n->m.lhs;
+  add_type(lhs);
+  add_type(n->m.rhs);
+  if (!(qg_is_f32(lhs->ty) || qg_is_i32(lhs->ty)) || !(lhs->kind == ND_VAR || lhs->kind == ND_DEREF))
+    return qg_fail(g, "this ++ or -- (not on the GPU)"), -1;
+  int old = qg_expr(g, lhs, cur);
+  int keep = qg_temp(g);
+  if (old < 0 || keep < 0)
+    return -1;
+  qg_op(g, "mov", keep, old, -1);     // 前の値（置き場所は書き換わる）
+  qg_assign_to(g, lhs, qg_arith(g, ND_ADD, lhs->ty, lhs, n->m.rhs, cur), cur);
+  return keep;
+}
+
+static int qg_cond(QGen *g, Node *n, int cur) {
+  if (qg_has_effect(n->ctrl.then) || qg_has_effect(n->ctrl.els))
+    return qg_fail(g, "?: with side effects (not on the GPU)"), -1;
+  if (!(qg_is_f32(n->ty) || qg_is_i32(n->ty)))
+    return qg_fail(g, "?: of this type (not on the GPU)"), -1;
+  int a = qg_expr(g, n->ctrl.then, cur);
+  int b = qg_expr(g, n->ctrl.els, cur);
+  int d = qg_temp(g);
+  if (a < 0 || b < 0 || d < 0)
+    return -1;
+  qg_op(g, "mov", d, b, -1);
+  int p = qg_flags(g, n->ctrl.cond, cur);
+  if (p < 0)
+    return -1;
+  qg_op2(g, "mov", qg_sfx[p], false, d, a, -1);
+  return d;
+}
+
 int qg_expr(QGen *g, Node *n, int cur) {
   if (g->why)
     return -1;
@@ -244,67 +348,12 @@ int qg_expr(QGen *g, Node *n, int cur) {
     }
     return j < 0 ? -1 : qg_load(g, j);
   }
-  case ND_CAST: {
-    add_type(n->m.lhs);
-    Type *to = n->ty, *from = n->m.lhs->ty;
-    if (to->kind == TY_BOOL || (qg_is_i32(to) && from->kind == TY_BOOL)) {
-      Node *e = n->m.lhs;
-      if (from->kind == TY_BOOL && e->kind == ND_CAST)    // (int)(_Bool)x
-        e = e->m.lhs;
-      if (qg_is_cmp(e))
-        return qg_bool(g, e, cur);
-      return qg_bool(g, n->ty->kind == TY_BOOL ? n : e, cur);
-    }
-    if (qg_is_i32(to) && qg_is_i32(from))
-      return qg_expr(g, n->m.lhs, cur);
-    if (qg_is_f32(to) && qg_is_f32(from))
-      return qg_expr(g, n->m.lhs, cur);
-    if (qg_is_f32(to) && qg_is_i32(from)) {
-    {
-      Node *src = qg_strip_int_casts(n->m.lhs);
-      if (!from->is_unsigned && src->kind == ND_VAR && qg_lane(g, src->m.var) >= 0) {
-        g->lane_small = true;    // I・X・Y は |値| < 2^24 なら itof で正確（ランタイムが確かめる）
-        return qg_unop(g, "itof", qg_expr(g, n->m.lhs, cur));
-      }
-      return qg_i2f(g, qg_expr(g, n->m.lhs, cur), from->is_unsigned);
-    }
-    }
-    if (qg_is_i32(to) && qg_is_f32(from)) {
-      if (to->is_unsigned)
-        return qg_f2u(g, qg_expr(g, n->m.lhs, cur));
-      return qg_unop(g, "ftoi", qg_expr(g, n->m.lhs, cur));
-    }
-    if (qg_is_f32(to) && from->kind == TY_DOUBLE) {
-      Node *e = n->m.lhs;
-      if (e->kind == ND_ADD || e->kind == ND_SUB || e->kind == ND_MUL) {
-        const char *op = e->kind == ND_ADD ? "fadd" : e->kind == ND_SUB ? "fsub" : "fmul";
-        int a = qg_f64_as_f32(g, e->m.lhs, cur);
-        return qg_binop(g, op, a, qg_f64_as_f32(g, e->m.rhs, cur));
-      }
-      return qg_f64_as_f32(g, e, cur);
-    }
-    if (to->kind == TY_DOUBLE || from->kind == TY_DOUBLE)
-      return qg_fail(g, "double arithmetic (the GPU computes only float; write 2.0f, or cast to float)"), -1;
-    return qg_fail(g, "the GPU computes only float, int and unsigned (32-bit)"), -1;
-  }
+  case ND_CAST:
+    return qg_cast(g, n, cur);
   case ND_ADD:
   case ND_SUB:
-  case ND_MUL: {
-    int c = qg_cse_find(g, n);
-    if (c < 0)
-      return qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
-    if (g->cse_valid >> c & 1)
-      return g->cse_reg[c];
-    int v = qg_arith(g, n->kind, n->ty, n->m.lhs, n->m.rhs, cur);
-    if (v < 0)
-      return -1;
-    if (!qg_retarget(g, v, g->cse_reg[c], "")) {
-      qg_op(g, "mov", g->cse_reg[c], v, -1);
-      qg_consume(g, v);
-    }
-    g->cse_valid |= 1u << c;
-    return g->cse_reg[c];
-  }
+  case ND_MUL:
+    return qg_cse_arith(g, n, cur);
   case ND_DIV:
   case ND_REM:
   case ND_BITAND:
@@ -328,51 +377,16 @@ int qg_expr(QGen *g, Node *n, int cur) {
     return qg_unop(g, "not", qg_expr(g, n->m.lhs, cur));
   case ND_ASSIGN:
     return qg_assign_to(g, n->m.lhs, qg_expr(g, n->m.rhs, cur), cur);
-  case ND_ARITH_ASSIGN: {
-    Node *lhs = n->m.lhs;
-    add_type(lhs);
-    add_type(n->m.rhs);
-    if (!((qg_is_f32(lhs->ty) && qg_is_f32(n->m.rhs->ty)) || (qg_is_i32(lhs->ty) && qg_is_i32(n->m.rhs->ty))))
-      return qg_fail(g, "a compound assignment that mixes types (not yet on the GPU)"), -1;
-    if (!(lhs->kind == ND_VAR || lhs->kind == ND_DEREF))
-      return qg_fail(g, "this assignment (not yet on the GPU)"), -1;
-    return qg_assign_to(g, lhs, qg_arith(g, n->arith_kind, lhs->ty, lhs, n->m.rhs, cur), cur);
-  }
-  case ND_POST_INCDEC: {
-    Node *lhs = n->m.lhs;
-    add_type(lhs);
-    add_type(n->m.rhs);
-    if (!(qg_is_f32(lhs->ty) || qg_is_i32(lhs->ty)) || !(lhs->kind == ND_VAR || lhs->kind == ND_DEREF))
-      return qg_fail(g, "this ++ or -- (not on the GPU)"), -1;
-    int old = qg_expr(g, lhs, cur);
-    int keep = qg_temp(g);
-    if (old < 0 || keep < 0)
-      return -1;
-    qg_op(g, "mov", keep, old, -1);     // 前の値（置き場所は書き換わる）
-    qg_assign_to(g, lhs, qg_arith(g, ND_ADD, lhs->ty, lhs, n->m.rhs, cur), cur);
-    return keep;
-  }
+  case ND_ARITH_ASSIGN:
+    return qg_arith_assign(g, n, cur);
+  case ND_POST_INCDEC:
+    return qg_post_incdec(g, n, cur);
   case ND_COMMA:
   case ND_CHAIN:
     qg_expr(g, n->m.lhs, cur);
     return qg_expr(g, n->m.rhs, cur);
-  case ND_COND: {
-    if (qg_has_effect(n->ctrl.then) || qg_has_effect(n->ctrl.els))
-      return qg_fail(g, "?: with side effects (not on the GPU)"), -1;
-    if (!(qg_is_f32(n->ty) || qg_is_i32(n->ty)))
-      return qg_fail(g, "?: of this type (not on the GPU)"), -1;
-    int a = qg_expr(g, n->ctrl.then, cur);
-    int b = qg_expr(g, n->ctrl.els, cur);
-    int d = qg_temp(g);
-    if (a < 0 || b < 0 || d < 0)
-      return -1;
-    qg_op(g, "mov", d, b, -1);
-    int p = qg_flags(g, n->ctrl.cond, cur);
-    if (p < 0)
-      return -1;
-    qg_op2(g, "mov", qg_sfx[p], false, d, a, -1);
-    return d;
-  }
+  case ND_COND:
+    return qg_cond(g, n, cur);
   case ND_EQ:
   case ND_NE:
   case ND_LT:

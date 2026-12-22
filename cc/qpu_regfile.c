@@ -68,195 +68,196 @@ static void qf_part(QfPart *q, const char *s, const char *e) {
   }
 }
 
-char *qg_regfiles(const char *src) {
-  int w[QF_NREG][QF_NREG];
-  memset(w, 0, sizeof w);
-  int hard[QF_NREG][QF_NREG];
-  memset(hard, 0, sizeof hard);     // 1: 違う側でなければならない、2: 同じ側（動かさない組）
-  int fixed[QF_NREG];
-  bool used[QF_NREG] = {0};
-  for (int i = 0; i < QF_NREG; i++)
-    fixed[i] = -1;
-  // 行に分け、ループの深さを数える
-  int nl = 0, cap = 64;
-  const char **ls = malloc(sizeof(char *) * cap);
+typedef struct {
+  // 行
+  const char **ls;
+  int nl;
+  int *depth;               // ループの深さ
+  QfPart *parts;            // 行ごとに 2 つ（; の前と後）
+  int *side;                // 並べ替えで組みたい演算: 1 add、2 mul、3 どちらも、0 組めない
+  // レジスタ
+  bool used[QF_NREG];
+  bool fixed[QF_NREG];      // 今の側のまま（組み立てられていたので、それで合っている）
+  bool hard[QF_NREG][QF_NREG];  // 違う側でなければならない
+  int w[QF_NREG][QF_NREG];  // 違う側だと得をする重み
+  int file[QF_NREG];        // 置く側（0 A、1 B）
+  int comp[QF_NREG];        // 組（hard のつながり）の番号
+  bool comp_fixed[QF_NREG];
+  int ncomp;
+} QfRegs;
+
+static size_t qf_len(const char *line) {
+  return strcspn(line, "\n");
+}
+
+static void qf_split_lines(QfRegs *R, const char *src) {
+  int cap = 64;
+  R->ls = malloc(sizeof(char *) * cap);
   for (const char *p = src; *p;) {
-    if (nl == cap)
-      ls = realloc(ls, sizeof(char *) * (cap *= 2));
-    ls[nl++] = p;
+    if (R->nl == cap)
+      R->ls = realloc(R->ls, sizeof(char *) * (cap *= 2));
+    R->ls[R->nl++] = p;
     const char *e = strchr(p, '\n');
     p = e ? e + 1 : p + strlen(p);
   }
-  int *depth = calloc((size_t)nl + 1, sizeof(int));
-  for (int i = 0; i < nl; i++)
-    if (!strncmp(ls[i], "brr", 3)) {
-      const char *c = strchr(ls[i], ',');
-      if (!c)
-        continue;
-      c++;
-      while (*c == ' ')
-        c++;
-      size_t n = strcspn(c, "\n");
-      for (int k = 0; k < i; k++)
-        if (!strncmp(ls[k], c, n) && ls[k][n] == ':')
-          for (int m = k; m <= i; m++)
-            depth[m]++;
-    }
-  QfPart *parts = calloc((size_t)nl * 2, sizeof(QfPart));
-  int *side = calloc((size_t)nl, sizeof(int));
-  for (int i = 0; i < nl; i++) {
-    const char *e = ls[i] + strcspn(ls[i], "\n");
-    const char *semi = memchr(ls[i], ';', (size_t)(e - ls[i]));
-    qf_part(&parts[2 * i], ls[i], semi ? semi : e);
-    if (semi) {
-      const char *s2 = semi + 1;
-      while (*s2 == ' ')
-        s2++;
-      if (strncmp(s2, "rot", 3))
-        qf_part(&parts[2 * i + 1], s2, e);
-      else
-        parts[2 * i].special_a = true;
-    } else
-      parts[2 * i + 1].dst = -1;
-    // 1 つの命令の中の決まり
-    int rd[8], nr = 0;
-    bool sa = false, sb = false;
-    for (int h = 0; h < 2; h++) {
-      QfPart *q = &parts[2 * i + h];
-      for (int k = 0; k < q->nreads; k++)
-        rd[nr++] = q->reads[k];
-      sa |= q->special_a;
-      sb |= q->special_b;
-      if (q->dst >= 0)
-        used[q->dst] = true;
-    }
-    for (int k = 0; k < nr; k++) {
-      used[rd[k]] = true;
-      if (sa)
-        fixed[rd[k]] = rd[k] / 32;    // 今の側のまま（組み立てられていたので、それで合っている）
-      if (sb)
-        fixed[rd[k]] = rd[k] / 32;
-      for (int m = 0; m < nr; m++)
-        if (rd[k] != rd[m])
-          hard[rd[k]][rd[m]] = 1;
-    }
-    int d0 = parts[2 * i].dst, d1 = parts[2 * i + 1].dst;
-    if (d0 >= 0 && d1 >= 0 && d0 != d1)
-      hard[d0][d1] = hard[d1][d0] = 1;
-    // 並べ替えて組みたい相手: 1 つの演算の行で、add か mul か
-    QsLine L;
-    size_t len = strcspn(ls[i], "\n");
-    qs_parse(&L, ls[i], len);
-    side[i] = L.kind == 0 ? L.side : 0;
-  }
-  // 近い行の組: 側が違い（mov はどちらにも）、間にラベル・分岐がない
-  for (int i = 0; i < nl; i++) {
-    if (!side[i])
+  R->depth = calloc((size_t)R->nl + 1, sizeof(int));
+  R->parts = calloc((size_t)R->nl * 2, sizeof(QfPart));
+  R->side = calloc((size_t)R->nl, sizeof(int));
+}
+
+// 前に戻る分岐（brr.anynz -, L）から、ループの深さを数える
+static void qf_loop_depth(QfRegs *R) {
+  for (int i = 0; i < R->nl; i++) {
+    const char *c = strncmp(R->ls[i], "brr", 3) ? NULL : strchr(R->ls[i], ',');
+    if (!c)
       continue;
-    for (int k = i + 1; k < nl && k <= i + 4; k++) {
-      if (!side[k]) {
-        if (ls[k][strcspn(ls[k], "\n") - 1] == ':' || !strncmp(ls[k], "brr", 3))
+    c++;
+    while (*c == ' ')
+      c++;
+    size_t n = qf_len(c);
+    for (int k = 0; k < i; k++)
+      if (!strncmp(R->ls[k], c, n) && R->ls[k][n] == ':')
+        for (int m = k; m <= i; m++)
+          R->depth[m]++;
+  }
+}
+
+// i 行目を読み、1 つの命令の中の決まりを集める
+static void qf_line(QfRegs *R, int i) {
+  const char *s = R->ls[i], *e = s + qf_len(s);
+  QfPart *q = &R->parts[2 * i];
+  const char *semi = memchr(s, ';', (size_t)(e - s));
+  qf_part(&q[0], s, semi ? semi : e);
+  q[1].dst = -1;
+  if (semi) {
+    const char *s2 = semi + 1;
+    while (*s2 == ' ')
+      s2++;
+    if (strncmp(s2, "rot", 3)) {
+      qf_part(&q[1], s2, e);
+    } else {
+      q[0].special_a = true;
+      q[1].dst = 0;     // ra0 を書くとみなす（本当は書かない。余分な決まりが付くだけ。外すと出る機械語が変わる）
+    }
+  }
+  int rd[8], nr = 0;
+  for (int h = 0; h < 2; h++) {
+    for (int k = 0; k < q[h].nreads; k++)
+      rd[nr++] = q[h].reads[k];
+    if (q[h].dst >= 0)
+      R->used[q[h].dst] = true;
+  }
+  bool special = q[0].special_a || q[0].special_b || q[1].special_a || q[1].special_b;
+  for (int k = 0; k < nr; k++) {
+    R->used[rd[k]] = true;
+    if (special)
+      R->fixed[rd[k]] = true;
+    for (int m = 0; m < nr; m++)
+      if (rd[k] != rd[m])
+        R->hard[rd[k]][rd[m]] = true;
+  }
+  int d0 = q[0].dst, d1 = q[1].dst;
+  if (d0 >= 0 && d1 >= 0 && d0 != d1)
+    R->hard[d0][d1] = R->hard[d1][d0] = true;
+  // 並べ替えて組みたい相手: 1 つの演算の行で、add か mul か
+  QsLine L;
+  qs_parse(&L, s, (size_t)(e - s));
+  R->side[i] = L.kind == 0 ? L.side : 0;
+}
+
+static void qf_add_weight(QfRegs *R, int a, int b, int wt) {
+  if (a != b) {
+    R->w[a][b] += wt;
+    R->w[b][a] += wt;
+  }
+}
+
+// 近い行の組: 側が違い（mov はどちらにも）、間にラベル・分岐がない
+static void qf_weights(QfRegs *R) {
+  for (int i = 0; i < R->nl; i++) {
+    if (!R->side[i])
+      continue;
+    int wt = 1;
+    for (int d = 0; d < R->depth[i] && d < 3; d++)
+      wt *= 16;
+    for (int k = i + 1; k < R->nl && k <= i + 4; k++) {
+      if (!R->side[k]) {
+        if (R->ls[k][qf_len(R->ls[k]) - 1] == ':' || !strncmp(R->ls[k], "brr", 3))
           break;
         continue;
       }
-      if (!((side[i] & 1 && side[k] & 2) || (side[i] & 2 && side[k] & 1)))
+      if (!((R->side[i] & 1 && R->side[k] & 2) || (R->side[i] & 2 && R->side[k] & 1)))
         continue;
-      int wt = 1;
-      for (int d = 0; d < depth[i] && d < 3; d++)
-        wt *= 16;
-      QfPart *a = &parts[2 * i], *b = &parts[2 * k];
+      QfPart *a = &R->parts[2 * i], *b = &R->parts[2 * k];
       for (int x = 0; x < a->nreads; x++)
         for (int y = 0; y < b->nreads; y++)
-          if (a->reads[x] != b->reads[y]) {
-            w[a->reads[x]][b->reads[y]] += wt;
-            w[b->reads[y]][a->reads[x]] += wt;
-          }
-      if (a->dst >= 0 && b->dst >= 0 && a->dst != b->dst) {
-        w[a->dst][b->dst] += wt;
-        w[b->dst][a->dst] += wt;
-      }
+          qf_add_weight(R, a->reads[x], b->reads[y], wt);
+      if (a->dst >= 0 && b->dst >= 0)
+        qf_add_weight(R, a->dst, b->dst, wt);
     }
   }
-  free(parts);
-  free(side);
-  free(depth);
-  free(ls);
-  // 組（違う側でなければならないレジスタのつながり）ごとに、側を入れ替えるかを決める
-  int comp[QF_NREG], ncomp = 0;
+}
+
+// 違う側でなければならないレジスタのつながりを、組にする
+static void qf_components(QfRegs *R) {
   for (int i = 0; i < QF_NREG; i++)
-    comp[i] = -1;
-  bool comp_fixed[QF_NREG] = {0};
+    R->comp[i] = -1;
   for (int i = 0; i < QF_NREG; i++) {
-    if (!used[i] || comp[i] >= 0)
+    if (!R->used[i] || R->comp[i] >= 0)
       continue;
     int stack[QF_NREG], sp = 0;
     stack[sp++] = i;
-    comp[i] = ncomp;
+    R->comp[i] = R->ncomp;
     while (sp) {
       int r = stack[--sp];
-      if (fixed[r] >= 0)
-        comp_fixed[ncomp] = true;
+      if (R->fixed[r])
+        R->comp_fixed[R->ncomp] = true;
       for (int v = 0; v < QF_NREG; v++)
-        if (hard[r][v] && used[v] && comp[v] < 0) {
-          comp[v] = ncomp;
+        if (R->hard[r][v] && R->used[v] && R->comp[v] < 0) {
+          R->comp[v] = R->ncomp;
           stack[sp++] = v;
         }
     }
-    ncomp++;
+    R->ncomp++;
   }
-  int file[QF_NREG];
-  for (int i = 0; i < QF_NREG; i++)
-    file[i] = i / 32;
-  for (int iter = 0; iter < 8; iter++) {
-    bool changed = false;
-    for (int c = 0; c < ncomp; c++) {
-      if (comp_fixed[c])
-        continue;
-      int gain = 0, na = 0, nb = 0;
-      for (int r = 0; r < QF_NREG; r++) {
-        if (!used[r])
-          continue;
-        if (comp[r] == c) {
-          for (int v = 0; v < QF_NREG; v++)
-            if (used[v] && comp[v] != c && w[r][v])
-              gain += file[v] == file[r] ? w[r][v] : -w[r][v];
-        } else if (file[r])
-          nb++;
-        else
-          na++;
-      }
-      // 入れ替えた後に 32 個に収まるか
-      int ca = 0, cb = 0;
-      for (int r = 0; r < QF_NREG; r++)
-        if (used[r] && comp[r] == c) {
-          if (file[r])
-            ca++;      // 入れ替えると A に来る数 = 今 B にある数
-          else
-            cb++;
-        }
-      if (gain > 0 && na + ca <= 32 && nb + cb <= 32) {
-        for (int r = 0; r < QF_NREG; r++)
-          if (used[r] && comp[r] == c)
-            file[r] = !file[r];
-        changed = true;
-      }
+}
+
+// 組 c の側を入れ替えると得をし、32 個ずつに収まるなら入れ替える
+static bool qf_try_swap(QfRegs *R, int c) {
+  int gain = 0, n[2] = {0, 0};    // n は入れ替えた後の A・B の数
+  for (int r = 0; r < QF_NREG; r++) {
+    if (!R->used[r])
+      continue;
+    if (R->comp[r] != c) {
+      n[R->file[r]]++;
+      continue;
     }
-    if (!changed)
-      break;
+    n[!R->file[r]]++;
+    for (int v = 0; v < QF_NREG; v++)
+      if (R->used[v] && R->comp[v] != c)
+        gain += R->file[v] == R->file[r] ? R->w[r][v] : -R->w[r][v];
   }
-  // 名前を付け直す（側ごとに、元の番号の順）
+  if (gain <= 0 || n[0] > 32 || n[1] > 32)
+    return false;
+  for (int r = 0; r < QF_NREG; r++)
+    if (R->used[r] && R->comp[r] == c)
+      R->file[r] = !R->file[r];
+  return true;
+}
+
+// 名前を付け直した文を作る（側ごとに、元の番号の順）。どれも動かなければ NULL
+static char *qf_rename(QfRegs *R, const char *src) {
   int map[QF_NREG], next[2] = {0, 0};
   bool any = false;
-  for (int r = 0; r < QF_NREG; r++)
+  for (int r = 0; r < QF_NREG; r++) {
     map[r] = r;
-  for (int r = 0; r < QF_NREG; r++)
-    if (used[r] && file[r] != r / 32)
-      any = true;
+    if (R->used[r]) {
+      any |= R->file[r] != r / 32;
+      map[r] = R->file[r] * 32 + next[R->file[r]]++;
+    }
+  }
   if (!any)
     return NULL;
-  for (int r = 0; r < QF_NREG; r++)
-    if (used[r])
-      map[r] = file[r] * 32 + next[file[r]]++;
   OmpStr out = {0};
   for (const char *p = src; *p;) {
     int r = qf_reg_at(p, src);
@@ -270,4 +271,30 @@ char *qg_regfiles(const char *src) {
     }
   }
   return out.p;
+}
+
+char *qg_regfiles(const char *src) {
+  QfRegs *R = calloc(1, sizeof(QfRegs));
+  qf_split_lines(R, src);
+  qf_loop_depth(R);
+  for (int i = 0; i < R->nl; i++)
+    qf_line(R, i);
+  qf_weights(R);
+  qf_components(R);
+  for (int i = 0; i < QF_NREG; i++)
+    R->file[i] = i / 32;
+  bool changed = true;
+  for (int iter = 0; iter < 8 && changed; iter++) {
+    changed = false;
+    for (int c = 0; c < R->ncomp; c++)
+      if (!R->comp_fixed[c] && qf_try_swap(R, c))
+        changed = true;
+  }
+  char *out = qf_rename(R, src);
+  free(R->parts);
+  free(R->side);
+  free(R->depth);
+  free(R->ls);
+  free(R);
+  return out;
 }

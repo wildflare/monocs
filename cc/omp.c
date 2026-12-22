@@ -47,125 +47,123 @@ static bool omp_is_for(Token *t) {
   return !t->at_bol && (t->kind == TK_for || equal(t, "for"));
 }
 
-Node *omp_directive(Token **rest, Token *tok) {
-  omp_file = tok->file;
-  Token *line_end = omp_skip_line(tok);
-  Token *d = tok->next;
-  Token *stmt_tok = line_end;
-  OmpClauses c = {0};
+// 文 [body, end) を before と after ではさんで { … } の文にする
+static Node *omp_wrap(Token **rest, const char *before, Token *body, Token *end, const char *after) {
+  OmpBuild b;
+  ob_init(&b);
+  OmpStr s = {0};
+  omp_addf(&s, "{ %s %s", omp_decls, before);
+  ob_text(&b, s.p);
+  free(s.p);
+  if (body)
+    ob_range(&b, body, end);
+  ob_text(&b, after);
+  return stmt(rest, ob_finish(&b, end), NULL);
+}
 
-  if (equal(d, "parallel")) {
-    Token *k = d->next;
-    bool is_for = false;
-    if (omp_is_for(k)) {
-      is_for = true;
-      k = k->next;
-      if (equal(k, "simd"))
-        k = k->next;
-    } else if (equal(k, "sections")) {
-      error_tok(k, "OpenMP: sections is not supported");
-    }
-    return omp_parallel(rest, d, k, is_for, stmt_tok);
-  }
-
-  // target（2026-12-04）: GPU（デバイス）で動かす印。繰り返しを分けるループは omp_target_loop（形が合えば
-  // GPU の機械語も作る）、ほかは CPU で動かす（OpenMP が認める、デバイスがないときの動き）。
-  // メモリは ARM と共有なので map は何もしない。
-  //   target [teams] [distribute] [parallel] [for|loop] [simd]: 繰り返しを分ける語（distribute・for・loop）が
-  //   あれば parallel for と同じ、parallel だけなら parallel、ほかは文をそのまま 1 回。
-  //   target data: 文をそのまま。target enter data・exit data・update: 何もしない。
-  if (equal(d, "target")) {
-    Token *k = d->next;
-    if (!k->at_bol && equal(k, "data")) {
-      omp_clauses(k->next, &c);
-      return stmt(rest, stmt_tok, NULL);
-    }
-    if (!k->at_bol && (equal(k, "enter") || equal(k, "exit") || equal(k, "update"))) {
-      *rest = line_end;
-      return NULL;
-    }
-    bool par = false, loop = false;
-    for (; k->kind != TK_EOF && !k->at_bol; k = k->next) {
-      if (equal(k, "teams") || equal(k, "simd"))
-        continue;
-      if (equal(k, "parallel")) {
-        par = true;
-        continue;
-      }
-      if (equal(k, "distribute") || equal(k, "loop") || omp_is_for(k)) {
-        loop = true;
-        continue;
-      }
-      break;
-    }
-    if (loop)
-      return omp_target_loop(rest, d, k, stmt_tok);
-    if (par)
-      return omp_parallel(rest, d, k, false, stmt_tok);
-    omp_clauses(k, &c);
-    return stmt(rest, stmt_tok, NULL);
-  }
-
-  if (d->kind == TK_for || equal(d, "for")) {
-    Token *k = d->next;
+static Node *omp_parallel_directive(Token **rest, Token *d, Token *stmt_tok) {
+  Token *k = d->next;
+  bool is_for = false;
+  if (omp_is_for(k)) {
+    is_for = true;
+    k = k->next;
     if (equal(k, "simd"))
       k = k->next;
-    omp_clauses(k, &c);
-    Token *end;
-    OmpBuild b;
-    ob_init(&b);
-    omp_for_loop(&b, &end, stmt_tok, &c, false);
-    Token *t = ob_finish(&b, end);
-    return stmt(rest, t, NULL);
+  } else if (equal(k, "sections")) {
+    error_tok(k, "OpenMP: sections is not supported");
   }
+  return omp_parallel(rest, d, k, is_for, stmt_tok);
+}
 
-  if (equal(d, "critical") || equal(d, "atomic")) {
-    Token *end = omp_skip_stmt(stmt_tok);
-    OmpBuild b;
-    ob_init(&b);
-    OmpStr s = {0};
-    omp_addf(&s, "{ %s __monocs_omp_lock();", omp_decls);
-    ob_text(&b, s.p);
-    free(s.p);
-    ob_range(&b, stmt_tok, end);
-    ob_text(&b, " __monocs_omp_unlock(); }");
-    return stmt(rest, ob_finish(&b, end), NULL);
+// target（2026-12-04）: GPU（デバイス）で動かす印。繰り返しを分けるループは omp_target_loop（形が合えば
+// GPU の機械語も作る）、ほかは CPU で動かす（OpenMP が認める、デバイスがないときの動き）。
+// メモリは ARM と共有なので map は何もしない。
+//   target [teams] [distribute] [parallel] [for|loop] [simd]: 繰り返しを分ける語（distribute・for・loop）が
+//   あれば parallel for と同じ、parallel だけなら parallel、ほかは文をそのまま 1 回。
+//   target data: 文をそのまま。target enter data・exit data・update: 何もしない。
+static Node *omp_target_directive(Token **rest, Token *d, Token *stmt_tok) {
+  OmpClauses c = {0};
+  Token *k = d->next;
+  if (!k->at_bol && equal(k, "data")) {
+    omp_clauses(k->next, &c);
+    return stmt(rest, stmt_tok, NULL);
   }
+  if (!k->at_bol && (equal(k, "enter") || equal(k, "exit") || equal(k, "update"))) {
+    *rest = stmt_tok;
+    return NULL;
+  }
+  bool par = false, loop = false;
+  for (; k->kind != TK_EOF && !k->at_bol; k = k->next) {
+    if (equal(k, "teams") || equal(k, "simd"))
+      continue;
+    if (equal(k, "parallel")) {
+      par = true;
+      continue;
+    }
+    if (equal(k, "distribute") || equal(k, "loop") || omp_is_for(k)) {
+      loop = true;
+      continue;
+    }
+    break;
+  }
+  if (loop)
+    return omp_target_loop(rest, d, k, stmt_tok);
+  if (par)
+    return omp_parallel(rest, d, k, false, stmt_tok);
+  omp_clauses(k, &c);
+  return stmt(rest, stmt_tok, NULL);
+}
 
-  if (equal(d, "single") || equal(d, "master") || equal(d, "masked")) {
+static Node *omp_for_directive(Token **rest, Token *d, Token *stmt_tok) {
+  OmpClauses c = {0};
+  Token *k = d->next;
+  if (equal(k, "simd"))
+    k = k->next;
+  omp_clauses(k, &c);
+  Token *end;
+  OmpBuild b;
+  ob_init(&b);
+  omp_for_loop(&b, &end, stmt_tok, &c, false);
+  Token *t = ob_finish(&b, end);
+  return stmt(rest, t, NULL);
+}
+
+Node *omp_directive(Token **rest, Token *tok) {
+  omp_file = tok->file;
+  Token *line_end = omp_skip_line(tok);   // 指示のあとの文（指示の行の次）
+  Token *d = tok->next;
+
+  if (equal(d, "parallel"))
+    return omp_parallel_directive(rest, d, line_end);
+  if (equal(d, "target"))
+    return omp_target_directive(rest, d, line_end);
+  if (d->kind == TK_for || equal(d, "for"))
+    return omp_for_directive(rest, d, line_end);
+
+  if (equal(d, "critical") || equal(d, "atomic"))
+    return omp_wrap(rest, "__monocs_omp_lock();", line_end, omp_skip_stmt(line_end), " __monocs_omp_unlock(); }");
+
+  if (equal(d, "single")) {
+    OmpClauses c = {0};
     omp_clauses(d->next, &c);
-    bool single = equal(d, "single");
-    Token *end = omp_skip_stmt(stmt_tok);
-    OmpBuild b;
-    ob_init(&b);
-    OmpStr s = {0};
-    omp_addf(&s, "{ %s if (%s)", omp_decls, single ? "__monocs_omp_single()" : "omp_get_thread_num() == 0");
-    ob_text(&b, s.p);
-    free(s.p);
-    ob_range(&b, stmt_tok, end);
-    ob_text(&b, single && !c.nowait ? " __monocs_omp_barrier(); }" : " }");
-    return stmt(rest, ob_finish(&b, end), NULL);
+    return omp_wrap(rest, "if (__monocs_omp_single())", line_end, omp_skip_stmt(line_end),
+                    c.nowait ? " }" : " __monocs_omp_barrier(); }");
+  }
+  if (equal(d, "master") || equal(d, "masked")) {
+    OmpClauses c = {0};
+    omp_clauses(d->next, &c);
+    return omp_wrap(rest, "if (omp_get_thread_num() == 0)", line_end, omp_skip_stmt(line_end), " }");
   }
 
   if (equal(d, "task"))       // その場で動かす（OpenMP が認める、遅らせない task と同じ）
-    return stmt(rest, stmt_tok, NULL);
+    return stmt(rest, line_end, NULL);
 
-  const char *call = NULL;
   if (equal(d, "barrier"))
-    call = "__monocs_omp_barrier();";
-  else if (equal(d, "flush"))
-    call = "__monocs_omp_flush();";
-  else if (equal(d, "taskwait") || equal(d, "taskyield"))
-    call = ";";
-  if (call) {
-    OmpBuild b;
-    ob_init(&b);
-    OmpStr s = {0};
-    omp_addf(&s, "{ %s %s }", omp_decls, call);
-    ob_text(&b, s.p);
-    free(s.p);
-    return stmt(rest, ob_finish(&b, line_end), NULL);
-  }
+    return omp_wrap(rest, "__monocs_omp_barrier();", NULL, line_end, " }");
+  if (equal(d, "flush"))
+    return omp_wrap(rest, "__monocs_omp_flush();", NULL, line_end, " }");
+  if (equal(d, "taskwait") || equal(d, "taskyield"))
+    return omp_wrap(rest, ";", NULL, line_end, " }");
 
   if (equal(d, "simd") || equal(d, "declare") || equal(d, "ordered") || equal(d, "end") || equal(d, "requires")) {
     *rest = line_end;       // 読み捨てる（次の文はそのまま）
