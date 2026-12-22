@@ -29,7 +29,7 @@ Linux のプログラムで当たりやすい順に並べています。
   - （済み、2026-12-18）ssh の Ed25519 の鍵（ログインする鍵。署名の確かめは services/sshd/ed25519.c に自分で書いた。RFC 8032）
   - （済み、2026-12-18）mDNS（`monocs.local` の名前でつながる。lwIP の apps/mdns。名前は `/etc/hostname`）
 - （済み、2026-12-18）**ハードウェア**: SPI・softuart も、名前で選ぶ関数（`spi_device_open("spi0.0", …)`・`softuart_port_open("GPIO17", …)`）。GPIO・I2C・PWM・SPI・softuart のすべて
-- **シェル**: `>&2`・`1>&2`（番号を番号に向けるリダイレクト）を書けない（`2>&1` だけ。「'&' is not supported」になる。2026-12-22 に見つけた。スクリプトでよく使う形）
+- （済み、2026-12-22）**シェル**: `>&2`・`N>&M`・`N>&-`（書いた順に効く。bash と同じ）
 - **言語・コンパイラ**:
   - （済み、2026-12-18）サービスが定義する `_Thread_local` の変数（コア 3 の TLS の中にサービスごとの場所。os/kernel/svc.c）
   - `long double` を中間表現で扱う（2026-12-18 に保留。カーネルで中間表現を通らない 70 関数のうち約 50 が long double のため（softfp128・ldtoa・strtold・コンパイラの定数の計算）。速くなるのは long double を使うところだけ。進めるなら先に printf などの速さを測る）

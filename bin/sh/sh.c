@@ -833,7 +833,7 @@ static int cmd_help(int argc, char **argv)
 //   a | b | c → a の出力を /.pipe0 に書き、b は /.pipe0 を読んで /.pipe1 に書き、c は /.pipe1 を読む。
 //   終わったら一時ファイルを消す。stderr はいつも画面
 
-enum { T_WORD, T_PIPE, T_OUT, T_APPEND, T_IN, T_AND, T_OR, T_SEMI, T_ERR, T_ERR_APPEND, T_ERR_TO_OUT, T_NL,
+enum { T_WORD, T_PIPE, T_OUT, T_APPEND, T_IN, T_AND, T_OR, T_SEMI, T_DUP, T_NL,
        T_LPAREN, T_RPAREN, T_DSEMI, T_HEREDOC };
 
 typedef struct {
@@ -844,6 +844,7 @@ typedef struct {
     bool plain;     // 引用符も \ も展開もない（予約語になれる）
     bool brace;     // 引用符の外の { がある（{a,b}・{1..3} の展開）
     int off, end;   // 元の文の中の位置（関数の本体を文字列で覚えるため）
+    int8_t fd, to;      // リダイレクトの番号（[fd]> など）。T_DUP は to の向け先に（-1 なら閉じる）
 } Token;
 
 // 語の中の印（打ち込んだ文字には現れない制御文字）。展開は expand_tokens
@@ -1597,26 +1598,23 @@ static int tokenize_line(const char *line, Token *toks, int max, char *words, si
             p++;
             continue;
         }
-        if (p[0] == '2' && p[1] == '>' &&
-            (p == line || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n' || p[-1] == ';')) {
-            // 2> FILE、2>> FILE、2>&1（stderr の向け先）
-            if (p[2] == '&' && p[3] == '1') {
-                toks[n++] = (Token){.kind = T_ERR_TO_OUT};
-                p += 4;
+        // [N]< [N]> [N]>> [N]>&M [N]>&- [N]<&M（N は 0〜2。なければ < は 0、> は 1）
+        const char *op = *p >= '0' && *p <= '2' && (p[1] == '<' || p[1] == '>') ? p + 1 : p;
+        if (*op == '<' || *op == '>') {
+            int fd = op > p ? *p - '0' : *op == '>';
+            if (op[1] == '&') {
+                bool one = op[2] && word_end(op + 3);
+                if (!one || !strchr("012-", op[2])) {
+                    syntax_error("only &0, &1, &2 and &- can follow '%s'", *op == '>' ? ">" : "<");
+                    return TOK_ERROR;
+                }
+                toks[n++] = (Token){.kind = T_DUP, .fd = fd, .to = op[2] == '-' ? -1 : op[2] - '0'};
+                p = op + 3;
             } else {
-                toks[n++] = (Token){.kind = p[2] == '>' ? T_ERR_APPEND : T_ERR};
-                p += p[2] == '>' ? 3 : 2;
+                bool append = op[0] == '>' && op[1] == '>';
+                toks[n++] = (Token){.kind = *op == '<' ? T_IN : append ? T_APPEND : T_OUT, .fd = fd};
+                p = op + (append ? 2 : 1);
             }
-            continue;
-        }
-        if (*p == '>') {
-            toks[n++] = (Token){.kind = p[1] == '>' ? T_APPEND : T_OUT};
-            p += p[1] == '>' ? 2 : 1;
-            continue;
-        }
-        if (*p == '<') {
-            toks[n++] = (Token){.kind = T_IN};
-            p++;
             continue;
         }
         size_t start = w;
@@ -1804,13 +1802,11 @@ static const char *token_text(const Token *t)
     case T_IN: return "<";
     case T_OUT: return ">";
     case T_APPEND: return ">>";
-    case T_ERR: return "2>";
-    case T_ERR_APPEND: return "2>>";
     case T_LPAREN: return "(";
     case T_RPAREN: return ")";
     case T_DSEMI: return ";;";
     case T_HEREDOC: return "<<";
-    default: return "2>&1";
+    default: return ">&";
     }
 }
 
@@ -1844,8 +1840,7 @@ static bool expect(Parser *P, const char *w)
 
 static bool is_redirect(int kind)
 {
-    return kind == T_OUT || kind == T_APPEND || kind == T_IN || kind == T_ERR || kind == T_ERR_APPEND ||
-           kind == T_ERR_TO_OUT || kind == T_HEREDOC;
+    return kind == T_OUT || kind == T_APPEND || kind == T_IN || kind == T_DUP || kind == T_HEREDOC;
 }
 
 // ) か ;; で並びが終わるところか
@@ -1864,7 +1859,7 @@ static bool parse_redirects(Parser *P, Node *n)
 {
     n->ra = P->pos;
     while (P->pos < P->n && is_redirect(P->t[P->pos].kind)) {
-        if (P->t[P->pos].kind != T_ERR_TO_OUT) {
+        if (P->t[P->pos].kind != T_DUP) {
             if (P->pos + 1 >= P->n || P->t[P->pos + 1].kind != T_WORD) {
                 P->pos++;
                 unexpected(P);
@@ -2151,7 +2146,7 @@ static Node *parse_command(Parser *P)
                 unexpected(P);
                 return nullptr;
             }
-            if (is_redirect(k) && k != T_ERR_TO_OUT) {
+            if (is_redirect(k) && k != T_DUP) {
                 if (P->pos + 1 >= P->n || P->t[P->pos + 1].kind != T_WORD) {
                     P->pos++;
                     if (P->pos >= P->n)
@@ -2494,19 +2489,22 @@ static bool redir_in(const char *path)
     return redir_file(0, path, O_RDONLY);
 }
 
-static bool redir_out(const char *path, bool append)
+static bool redir_out(const char *path)
 {
-    return redir_file(1, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
+    return redir_file(1, path, O_WRONLY | O_CREAT | O_TRUNC);
 }
 
-// path が NULL なら 2>&1
-static bool redir_err(const char *path, bool append)
+// 番号 fd を、番号 to と同じ向け先にする（>&N）。to が -1 なら閉じる（>&-）
+static bool redir_dup(int fd, int to)
 {
-    if (!path) {
-        redir_flush();
-        return dup2(1, 2) == 2;
-    }
-    return redir_file(2, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
+    redir_flush();
+    if (to < 0)
+        close(fd);
+    else if (dup2(to, fd) != fd)
+        return false;
+    if (fd == 0)
+        clearerr(stdin);
+    return true;
 }
 
 // 一時ファイルの名前（パイプ・ヒアドキュメント・$(...)）。シェルが入れ子で動く（system() の sh -c など）ので、
@@ -2533,7 +2531,7 @@ static char *capture(const char *cmd)
     int outer_subst = subst_status;
     int st = 1;
     if (redir_push()) {
-        if (redir_out(path, false) && redir_push()) {
+        if (redir_out(path) && redir_push()) {
             nest++;
             st = take_exit(run_text(cmd));
             nest--;
@@ -3531,7 +3529,7 @@ static int expand_tokens(const Token *in, int n, Token **out, char **mem)
             continue;
         }
         // 分け直さない・ファイル名にしない・{a,b} を開かない: 代入の形、リダイレクトの行き先
-        bool redirect = i > 0 && is_redirect(in[i - 1].kind) && in[i - 1].kind != T_ERR_TO_OUT;
+        bool redirect = i > 0 && is_redirect(in[i - 1].kind) && in[i - 1].kind != T_DUP;
         bool split = !in[i].assign && !redirect;
         e.do_glob = split;
         e.src = &in[i];
@@ -3634,9 +3632,8 @@ typedef struct {
     int argc;
     char **assign;              // コマンドの前の NAME=値
     int nassign;
-    const char *in, *out, *err;
-    const char *heredoc;        // <<WORD の本文（展開したもの）
-    bool append, err_append, err_to_out;
+    Token *redir;               // リダイレクト（書いた順。kind・fd・to と、行き先のパス・ヒアドキュメントの本文は s）
+    int nredir;
 } Stage;
 
 // 繰り返しと中断: break・continue の残りの段数、動いている繰り返しの深さ、Ctrl-C
@@ -3656,7 +3653,8 @@ static void stage_free(Stage *s)
 {
     free(s->argv);
     free(s->assign);
-    s->argv = s->assign = nullptr;
+    free(s->redir);
+    *s = (Stage){0};
 }
 
 static int build_stage(Token *t, int n, Stage *s)
@@ -3664,7 +3662,8 @@ static int build_stage(Token *t, int n, Stage *s)
     memset(s, 0, sizeof *s);
     s->argv = malloc(sizeof *s->argv * (size_t)(n + 1));
     s->assign = malloc(sizeof *s->assign * (size_t)(n + 1));
-    if (!s->argv || !s->assign) {
+    s->redir = malloc(sizeof *s->redir * (size_t)(n + 1));
+    if (!s->argv || !s->assign || !s->redir) {
         fprintf(stderr, "too many arguments\n");
         stage_free(s);
         return 2;
@@ -3676,30 +3675,54 @@ static int build_stage(Token *t, int n, Stage *s)
                 continue;
             }
             s->argv[s->argc++] = t[i].s;
-        } else if (t[i].kind == T_ERR_TO_OUT) {
-            s->err_to_out = true;
-        } else {
-            if (i + 1 == n || t[i + 1].kind != T_WORD) {
-                fprintf(stderr, "syntax error near '%s'\n", token_text(&t[i]));
-                return 2;
-            }
-            if (t[i].kind == T_IN) {
-                s->in = t[++i].s;
-                s->heredoc = nullptr;
-            } else if (t[i].kind == T_HEREDOC) {
-                s->heredoc = t[++i].s;
-                s->in = nullptr;
-            } else if (t[i].kind == T_ERR || t[i].kind == T_ERR_APPEND) {
-                s->err_append = t[i].kind == T_ERR_APPEND;
-                s->err = t[++i].s;
-            } else {
-                s->append = t[i].kind == T_APPEND;
-                s->out = t[++i].s;
-            }
+            continue;
         }
+        Token *r = &s->redir[s->nredir++];
+        *r = t[i];
+        if (r->kind == T_DUP)
+            continue;
+        if (i + 1 == n || t[i + 1].kind != T_WORD) {
+            fprintf(stderr, "syntax error near '%s'\n", token_text(&t[i]));
+            return 2;
+        }
+        r->s = t[++i].s;
     }
     s->argv[s->argc] = nullptr;
     return 0;
+}
+
+// ヒアドキュメントの本文を一時ファイル here に書く
+static bool write_heredoc(const char *here, const char *text)
+{
+    FILE *f = fopen(here, "w");
+    if (!f)
+        return false;
+    bool ok = fputs(text, f) >= 0;
+    return fclose(f) == 0 && ok;
+}
+
+// リダイレクトを書いた順に効かせる（> F 2>&1 と 2>&1 > F は違う）。here はヒアドキュメントの一時ファイルの名前
+static bool apply_redirects(const Stage *s, const char *here)
+{
+    for (int i = 0; i < s->nredir; i++) {
+        const Token *r = &s->redir[i];
+        const char *path = r->kind == T_HEREDOC ? here : r->s;
+        bool ok = true;
+        switch (r->kind) {
+        case T_DUP:     ok = redir_dup(r->fd, r->to); break;
+        case T_HEREDOC: ok = write_heredoc(here, r->s) && redir_in(here); break;
+        case T_IN:      ok = redir_file(r->fd, path, O_RDONLY); break;
+        default:        ok = redir_file(r->fd, path, O_WRONLY | O_CREAT | (r->kind == T_APPEND ? O_APPEND : O_TRUNC)); break;
+        }
+        if (ok)
+            continue;
+        if (r->kind == T_DUP)
+            fprintf(stderr, "%d: %s\n", r->to, strerror(errno));
+        else
+            fprintf(stderr, "%s: %s\n", path, strerror(errno));
+        return false;
+    }
+    return true;
 }
 
 static int exec_node(Parser *P, Node *n);
@@ -3735,43 +3758,23 @@ static int run_pipeline(Parser *P, Node *n)
         Stage s = {0};
         int r = m < 0 ? 1 : build_stage(ex, m, &s);
         tmp_name(tmp[i], sizeof tmp[i], "pipe", i + nest * MAX_STAGES);   // 入れ子の中のパイプは別の名前
-        char here[48] = "";
-        if (r == 0 && s.heredoc) {
-            // ヒアドキュメント: 本文を一時ファイルに書いて、標準入力にする
-            tmp_name(here, sizeof here, "here", i + nest * MAX_STAGES);
-            FILE *hf = fopen(here, "w");
-            if (!hf || fputs(s.heredoc, hf) < 0) {
-                fprintf(stderr, "%s: %s\n", here, strerror(errno));
-                r = 1;
-            }
-            if (hf)
-                fclose(hf);
-            s.in = here;
-        }
         if (r != 0) {
-            if (here[0])
-                unlink(here);
             stage_free(&s);
             free(mem);
             free(ex);
             status = r;
             break;
         }
-        const char *in = s.in ? s.in : i > 0 ? tmp[i - 1] : nullptr;
-        const char *out = s.out ? s.out : i + 1 < ns ? tmp[i] : nullptr;
+        // パイプを先につなぎ、その上にコマンドのリダイレクトを重ねる（cmd > F | next の next は空の入力）
+        char here[48];
+        tmp_name(here, sizeof here, "here", i + nest * MAX_STAGES);
+        const char *in = i > 0 ? tmp[i - 1] : nullptr, *out = i + 1 < ns ? tmp[i] : nullptr;
         bool ok = true;
-        if (in && !redir_in(in)) {
-            fprintf(stderr, "%s: %s\n", in, strerror(errno));
+        if ((in && !redir_in(in)) || (out && !redir_out(out))) {
+            fprintf(stderr, "pipe: %s\n", strerror(errno));
             ok = false;
         }
-        if (ok && out && !redir_out(out, s.out && s.append)) {
-            fprintf(stderr, "%s: %s\n", out, strerror(errno));
-            ok = false;
-        }
-        if (ok && (s.err || s.err_to_out) && !redir_err(s.err_to_out ? nullptr : s.err, s.err_append)) {
-            fprintf(stderr, "%s: %s\n", s.err, strerror(errno));
-            ok = false;
-        }
+        ok = ok && apply_redirects(&s, here);
         if (!ok) {
             status = 1;
         } else if (c->kind != N_SIMPLE) {
@@ -3804,7 +3807,7 @@ static int run_pipeline(Parser *P, Node *n)
             }
             // 向け先を変えたときは、それを土台にして動かす（関数・sh・source の中のコマンドが終わっても、
             // この向け先に戻るように）
-            if (in || out || s.err || s.err_to_out) {
+            if (in || out || s.nredir) {
                 if (redir_push()) {
                     status = run_command(s.argc, s.argv);
                     redir_pop();
@@ -3826,20 +3829,17 @@ static int run_pipeline(Parser *P, Node *n)
             }
         }
         redir_end();
-        if (here[0])
-            unlink(here);
+        for (int k = 0; k < s.nredir; k++)
+            if (s.redir[k].kind == T_HEREDOC) {
+                unlink(here);
+                break;
+            }
         stage_free(&s);
         free(mem);
         free(ex);
         if (status < 0)
             status = 1;     // 動かせなかった（コンパイルの誤りなど）
         status &= 0xFF;
-        if (i + 1 < ns && s.out) {
-            // 出力をファイルに向けた段の次は、空の入力（bash と同じ）
-            int fd = open(tmp[i], O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            if (fd >= 0)
-                close(fd);
-        }
         if (!ok)
             break;
     }

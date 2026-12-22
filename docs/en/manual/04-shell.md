@@ -59,6 +59,7 @@ curses applications (mi, less and others) receive Ctrl-C as a key, so use Ctrl-\
 | `a \| b` | a's output becomes b's input (through a temporary file: b runs after a finishes) |
 | `> F`, `>> F`, `< F` | Standard output to a file (overwrite or append), a file as standard input |
 | `2> F`, `2>> F`, `2>&1` | The same for standard error |
+| `>&2`, `N>&M`, `N>&-` | Send number N (0 to 2; 1 if omitted) where M goes, or close it. Applied in the order written (`> F 2>&1` sends both to F; `2>&1 > F` sends only standard output to F) |
 | `> /dev/null` | Discard |
 | `<<WORD` … `WORD` | Here-document (`<<-WORD` and `<<'WORD'` too) |
 | `! a` | Invert success and failure |

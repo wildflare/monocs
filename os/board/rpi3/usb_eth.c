@@ -7,7 +7,7 @@
 
 // ECM（USB イーサネット）
 bool usb_eth_on;         // データインターフェースが代替設定 1（ホストが使っている）
-#define ETH_Q   32              // 送信待ちのフレーム（8 では TCP の送信であふれた）
+#define ETH_Q   128             // 送信待ちのフレーム（32 では、TCP の送信バッファ（44 個分）がひと続きに来るとあふれて送り直しになった。2 の累乗）
 static uint8_t eth_txq[ETH_Q][ETH_FRAME_MAX];
 static uint16_t eth_txq_len[ETH_Q];
 static uint32_t eth_txq_head, eth_txq_tail;

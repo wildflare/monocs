@@ -150,3 +150,18 @@ sh -c 'echo before; exit 3; echo after' >> o.txt; echo sh $? >> o.txt
 x=$(echo a; exit 5; echo b); echo cs $? $x >> o.txt
 printf 'f() { echo f; exit 6; }\nf\necho no\n' > ex.sh; sh ex.sh >> o.txt; echo script $? >> o.txt
 for i in 1 2; do sh -c "exit $i"; echo loop $? >> o.txt; done
+{ echo toerr >&2; echo toout; } > r1.txt 2> r2.txt; cat r1.txt r2.txt >> o.txt
+{ echo one 1>&2; ls /nonexist_monocs 2>&1 | wc -l; } > r1.txt 2> r2.txt; cat r1.txt r2.txt >> o.txt
+{ sh -c 'echo A; echo B >&2' 2>&1 > r3.txt; } > r4.txt; echo "[$(cat r3.txt)] [$(cat r4.txt)]" >> o.txt
+sh -c 'echo A; echo B >&2' > r3.txt 2>&1; cat r3.txt >> o.txt
+sh -c 'echo A; echo B >&2' 2>&1 >/dev/null | tr B b >> o.txt
+echo lost > r5.txt >&2 2>/dev/null; wc -c < r5.txt >> o.txt
+echo first > r6.txt > r7.txt; cat r6.txt r7.txt | wc -l >> o.txt
+echo skip > r8.txt | wc -c >> o.txt; cat 0< r8.txt >> o.txt
+f() { echo fout; echo ferr >&2; }; f 2> r9.txt >> o.txt; cat r9.txt >> o.txt
+x=$( { echo sub1; echo sub2 >&2; } 2>&1 ); echo $x >> o.txt
+if true; then echo c1; echo c2 1>&2; fi 2>> r9.txt >> o.txt; cat r9.txt >> o.txt
+cat <<EOF1 2>&1 >> o.txt
+here $((1+1))
+EOF1
+echo gone 2>&- > r10.txt; cat r10.txt >> o.txt; echo a2>r11.txt; cat r11.txt >> o.txt
