@@ -2,6 +2,7 @@
 // platform/linux-glibc-generic.c をもとに、パスとターゲット名を AArch64 にした。
 
 #include "slimcc.h"
+#include <libgen.h>
 
 static char *gcclibpath;
 

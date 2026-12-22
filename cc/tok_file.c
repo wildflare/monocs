@@ -28,6 +28,16 @@ typedef struct {
 #define TOKREC_SPACE 2
 #define TOKREC_UCN 4
 
+// 1 つのファイルの記録。名前がキーワードかは規格で変わるので、規格ごとに持つ（tokrec_std）。
+// 並びにつないだ後は書き換えない（つなぐ・たどるのは file_cache_lock の中）
+typedef struct TokRecs TokRecs;
+struct TokRecs {
+  TokRecs *next;
+  int std;
+  int n;
+  TokRec recs[];
+};
+
 typedef struct CachedFile CachedFile;
 struct CachedFile {
   CachedFile *next;
@@ -35,9 +45,7 @@ struct CachedFile {
   char *buf;
   SlashPos *sp;
   int len;
-  TokRec *recs;   // 字句解析の結果（NULL ならまだ。std の規格で読んだもの）
-  int nrec;
-  int std;
+  TokRecs *recs;  // 字句解析の結果
 };
 
 #define FILE_CACHE_BUCKETS 256
@@ -72,7 +80,10 @@ void file_cache_set(bool on) {
         heap_free(file_cache[i]->path);
         heap_free(file_cache[i]->buf);
         heap_free(file_cache[i]->sp);
-        heap_free(file_cache[i]->recs);
+        for (TokRecs *r = file_cache[i]->recs, *rn; r; r = rn) {
+          rn = r->next;
+          heap_free(r);
+        }
         heap_free(file_cache[i]);
         file_cache[i] = next;
       }
@@ -166,36 +177,48 @@ static bool is_literal_kind(TokenKind k) {
   return k == TK_STR || k == TK_CHAR_LIT || k == TK_CHAR_LIT_PPEV;
 }
 
-// 字句解析した結果を記録する（ほかのコアが先に記録していたら何もしない）
+// 字句解析の結果が変わりうる設定（規格と、GNU のキーワードを使うか）
+static int tokrec_std(void) {
+  return opt_std * 2 + opt_gnu_keywords;
+}
+
+static TokRecs *find_recs(CachedFile *c) {
+  int std = tokrec_std();
+  cache_lock();
+  TokRecs *r = c->recs;
+  while (r && r->std != std)
+    r = r->next;
+  cache_unlock();
+  return r;
+}
+
+// 字句解析した結果を記録する（ほかのコアも同時に記録すれば 2 つ並ぶが、中身は同じ）
 static void record_tokens(CachedFile *c, Token *tok) {
   int n = 0;
   for (Token *t = tok; t; t = t->next)
     n++;
-  TokRec *r = heap_malloc(sizeof(TokRec) * n);
+  TokRecs *rs = heap_malloc(sizeof(TokRecs) + sizeof(TokRec) * n);
+  rs->std = tokrec_std();
+  rs->n = n;
   int i = 0;
   for (Token *t = tok; t; t = t->next, i++)
-    r[i] = (TokRec){(uint32_t)(t->loc - c->buf), (uint32_t)t->len, t->line_no, t->display_line_no,
-                    (uint16_t)t->kind,
-                    (uint8_t)((t->at_bol ? TOKREC_BOL : 0) | (t->has_space ? TOKREC_SPACE : 0) |
-                              (t->has_ucn ? TOKREC_UCN : 0))};
+    rs->recs[i] = (TokRec){(uint32_t)(t->loc - c->buf), (uint32_t)t->len, t->line_no, t->display_line_no,
+                           (uint16_t)t->kind,
+                           (uint8_t)((t->at_bol ? TOKREC_BOL : 0) | (t->has_space ? TOKREC_SPACE : 0) |
+                                     (t->has_ucn ? TOKREC_UCN : 0))};
   cache_lock();
-  if (!c->recs) {
-    c->recs = r;
-    c->nrec = n;
-    c->std = opt_std;
-    r = NULL;
-  }
+  rs->next = c->recs;
+  c->recs = rs;
   cache_unlock();
-  heap_free(r);
 }
 
 // 記録からトークンを作る（tokenize と同じものになる）
-static Token *rebuild_tokens(CachedFile *c, File *file, Token **end) {
+static Token *rebuild_tokens(CachedFile *c, const TokRecs *rs, File *file, Token **end) {
   current_file = file;
   Token head = {0};
   Token *cur = &head, *prev = NULL;
-  for (int i = 0; i < c->nrec; i++) {
-    TokRec *r = &c->recs[i];
+  for (int i = 0; i < rs->n; i++) {
+    const TokRec *r = &rs->recs[i];
     const char *loc = c->buf + r->off;
     at_bol = r->flags & TOKREC_BOL;
     has_space = r->flags & TOKREC_SPACE;
@@ -218,8 +241,9 @@ static Token *rebuild_tokens(CachedFile *c, File *file, Token **end) {
 
 static Token *tokenize_cached(const char *path, Token **end) {
   CachedFile *c = find_cached(path);
-  if (c && c->recs && c->std == opt_std)
-    return rebuild_tokens(c, new_file(path, c->buf), end);
+  TokRecs *rs = c ? find_recs(c) : NULL;
+  if (rs)
+    return rebuild_tokens(c, rs, new_file(path, c->buf), end);
   if (c) {
     SlashDelta dlt = {0};
     if (c->len) {
@@ -339,8 +363,6 @@ Token *tokenize_file(const char *path, Token *tok, Token **end) {
       memcpy(c->sp, dlt.sp, sizeof(SlashPos) * dlt.len);
     }
     c->recs = NULL;
-    c->nrec = 0;
-    c->std = 0;
     unsigned h = fnv32(path) % FILE_CACHE_BUCKETS;
     cache_lock();
     c->next = file_cache[h];

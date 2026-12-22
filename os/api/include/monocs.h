@@ -135,6 +135,9 @@ void monocs_core0_where(uint64_t *pc, uint64_t *lr);    // コア 0 が最後の
 // セルフホスト用（シェルの slimcc・slimld コマンドと同じ。引数は argv[0] から。成功なら 0）
 int monocs_cc(int argc, char **argv);   // slimcc [-c] [-o OUT.o] [-I DIR] [-D NAME[=VAL]] [-U NAME]
                                            //   [-isystem DIR] [-nostdinc] [-ffunction-sections] [-std=STD] FILE
+// on の間、読んだヘッダーを覚えて次の monocs_cc で使い回す（同じヘッダーを読むたくさんの .c をコンパイルするとき。
+// その間にヘッダーを書き換えないこと）。main から呼ぶ。アプリが終わると切れる
+void monocs_cc_cache(bool on);
 int monocs_ld(int argc, char **argv);   // slimld [-v] [-Map FILE] -o kernel8.img FILE.o... LIB.a...
 
 // マルチコア（コア 1〜3 で関数を動かす）。アプリが終わると、動いている関数は止まる。

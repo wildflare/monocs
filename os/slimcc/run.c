@@ -13,6 +13,7 @@
 #include "../libc/termios_os.h"
 #include "pmu.h"
 #include "../net/udp_api.h"
+#include "cmd.h"
 #include "run.h"
 #include "../kernel/contap.h"
 #include "cache.h"
@@ -332,6 +333,7 @@ static void app_leave(const AppState *a, SlimccImage *img, const char *path)
     pipe_close_owner(a->owner);
     epoll_close_owner(a->owner);    // epoll・timerfd
     mman_close_owner(a->owner);
+    slimcc_app_cache_close_owner(a->owner);     // monocs_cc_cache の覚え
     qpu_close_owner(a->owner);      // GPU の QPU（電源を切り、動いたままのものも止める。ヒープを捨てる前に）
     tcp_api_close_owner(a->owner);
     udp_api_close_owner(a->owner);

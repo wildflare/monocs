@@ -1,4 +1,5 @@
 #include "slimcc.h"
+#include <sys/resource.h>
 
 #define ARENA_POOL_SIZE 8160
 

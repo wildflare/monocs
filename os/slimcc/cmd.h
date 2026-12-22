@@ -11,3 +11,6 @@ int slimld_cmd(int argc, char **argv);
 // アプリから（monocs_cc・monocs_ld）。カーネル用のヒープで動かす
 int slimcc_cmd_app(int argc, char **argv);
 int slimld_cmd_app(int argc, char **argv);
+// monocs_cc_cache: 読んだヘッダーを monocs_cc の間で使い回す。close_owner はアプリの終わりに
+void slimcc_app_cache(bool on);
+void slimcc_app_cache_close_owner(int owner);

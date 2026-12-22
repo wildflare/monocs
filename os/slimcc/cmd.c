@@ -9,6 +9,8 @@
 #include <string.h>
 #include "../libc/heap.h"
 #include "../kernel/lock.h"
+#include "../kernel/svc.h"
+#include "sysreg.h"
 #include "cmd.h"
 #include "ld.h"
 #include "libslimcc.h"
@@ -221,6 +223,29 @@ int slimld_cmd(int argc, char **argv)
     return r;
 }
 
+// 読んだヘッダーを覚えて、次の monocs_cc で使い回すか（monocs_cc_cache）。同じヘッダーを読むたくさんの .c を
+// コンパイルするとき用で、その間にヘッダーが書き換わらないこと。切り替えるのはアプリの main から（コア 0）
+static volatile bool cc_cache_on;
+static int cc_cache_owner;      // 頼んだアプリ
+
+void slimcc_app_cache(bool on)
+{
+    if (cpu_id() != 0 || on == cc_cache_on)
+        return;
+    cc_cache_owner = svc_owner();
+    cc_cache_on = on;
+    malloc_kernel_begin();
+    slimcc_cache_files(on);
+    malloc_kernel_end();
+}
+
+// アプリの終わり: 戻さずに終わった（止められた）とき、覚えを捨てる
+void slimcc_app_cache_close_owner(int owner)
+{
+    if (cc_cache_on && cc_cache_owner == owner)
+        slimcc_app_cache(false);
+}
+
 // アプリから呼ぶとき（monocs_cc・monocs_ld）。
 //   - コンパイラは状態を次のコンパイルまで持つことがあるので、アプリの実行中でもカーネル用のヒープを使う
 //     （os/libc/malloc.c）。
@@ -232,7 +257,13 @@ int slimcc_cmd_app(int argc, char **argv)
 {
     abort_defer_begin();
     malloc_kernel_begin();
+    // 覚えはコアごとに使い始める。コア 0 は slimcc_app_cache(false) かアプリの終わりまで使い続ける（それまで捨てない）
+    bool share = cc_cache_on;
+    if (share)
+        slimcc_cache_files(true);
     int r = slimcc_cmd(argc, argv);
+    if (share && cpu_id() != 0)
+        slimcc_cache_files(false);
     malloc_kernel_end();
     abort_defer_end();
     return r;

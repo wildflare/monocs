@@ -122,12 +122,14 @@ int main(void)
 
     int cores = monocs_cores();
     printf("%d cores, %u files\n", cores, (unsigned)NFILES);
+    monocs_cc_cache(true);      // 同じヘッダーを何度も読むので、読んだものを使い回す
     for (int c = 1; c < cores; c++)
         monocs_core_start(c, worker, NULL);
     worker(NULL);
     for (int c = 1; c < cores; c++)
         if (!monocs_core_wait(c))
             failed = 1;
+    monocs_cc_cache(false);
     if (failed) {
         printf("build failed\n");
         chdir("../..");

@@ -212,6 +212,9 @@ else
     ng "<complex.h> の関数"
 fi
 
+echo "8h. _BitInt の補助の関数を、要るときだけ読む（書き方ごと）"
+if sh test-a64/bitint_use.sh "$CC" > "$TMP/bitint_use" 2>&1; then ok "14 通り"; else ng "_BitInt の書き方"; head -8 "$TMP/bitint_use" | sed 's/^/      /'; fi
+
 echo "9. 自分自身のコンパイル（2 世代目と 3 世代目の一致）"
 srcs=$(make -s -f Makefile print-srcs | sed "s/\.c\b//g")
 mkdir -p "$TMP/s2" "$TMP/s3"

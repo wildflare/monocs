@@ -4,12 +4,8 @@
 #define _XOPEN_SOURCE 700
 #include <assert.h>
 #include <errno.h>
-#include <glob.h>
 #include <inttypes.h>
-#include <libgen.h>
 #include <limits.h>
-#include <signal.h>
-#include <spawn.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -17,11 +13,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
 
 #if defined(__has_builtin)
 # define SLIMCC_HAS_BUILTIN(x) __has_builtin(x)

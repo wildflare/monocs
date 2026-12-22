@@ -7,6 +7,13 @@
 #pragma once
 
 #include "slimcc.h"
+#include <glob.h>
+#include <libgen.h>
+#include <spawn.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 typedef enum {
   FILE_NONE = 0,

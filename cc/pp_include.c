@@ -1,6 +1,7 @@
 // 前処理: #include・#embed
 
 #include "pp_int.h"
+#include <libgen.h>
 
 static void format_path(char *buf, const char *p1, const char *p2) {
   if (PATH_MAX <= snprintf(buf, PATH_MAX, "%s/%s", p1, p2))

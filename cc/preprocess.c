@@ -60,6 +60,22 @@ Token *preprocess(const char *file, StringArray *incls, StringArray *imacros) {
   return head.next;
 }
 
+// _BitInt（と __int128）の計算・変換の関数（bitint_builtins）が要る字句か。_BitInt の型ができるのは、型の名前・
+// wb の付いた定数・mode(TI) と、あふれの確かめ（中で _BitInt の計算を使う）。キーワードはまだ TK_IDENT
+// （preprocess3 が決める）。試験は test-a64/bitint_use.sh
+static bool needs_bitint_builtins(Token *tok) {
+  static const char *const names[] = {"_BitInt", "__int128", "__int128_t", "__uint128_t", "TI", "__TI__",
+                                      "__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow"};
+  if (tok->kind == TK_PP_NUM)
+    return memchr(tok->loc, 'w', tok->len) || memchr(tok->loc, 'W', tok->len);
+  if (tok->kind != TK_IDENT || (*tok->loc != '_' && *tok->loc != 'T'))
+    return false;
+  for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
+    if (equal(tok, names[i]))
+      return true;
+  return false;
+}
+
 Token *prepare_parse(Token *tok) {
   {
     Token *cur;
@@ -76,7 +92,14 @@ Token *prepare_parse(Token *tok) {
                                                        "typedef unsigned __int128 __uint128_t;"),
                            NULL, &cur);
 
-    const char *path = search_include_paths("bitint_builtins", NULL);
+    // 使うときだけ読む（前はいつもコンパイルして、使わなければ捨てていた。空のファイルのコンパイルの 9 割がこれだった。
+    // 2026-12-22）
+    Token *use = tok;
+    while (use && use->kind != TK_EOF && !needs_bitint_builtins(use))
+      use = use->next;
+    const char *path = NULL;
+    if (use && use->kind != TK_EOF)
+      path = search_include_paths("bitint_builtins", NULL);
     if (path) {
       Token *end;
       cur->next = tokenize_file(path, NULL, &end);

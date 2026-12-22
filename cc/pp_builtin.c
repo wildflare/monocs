@@ -1,6 +1,8 @@
 // 前処理: 組み込みのマクロ（__FILE__・__DATE__・__has_include など）
 
 #include "pp_int.h"
+#include <sys/stat.h>
+#include <time.h>
 
 static Token *file_macro(Token *start) {
   Token *tok = start;

@@ -87,7 +87,7 @@ long_double_t eval_double(Node *node) {
       return eval_fp_cast(val, ty);
     }
 
-    error_tok(node->tok, "unimplemented cast");
+    return eval_error(node);   // _BitInt からの変換は、定数として計算しない（実行時に）
   case ND_NUM:
     if (node->num.constant) {
       FPVal fval = {0};
@@ -176,7 +176,7 @@ static BitBuf *eval_bitint_cast(Node *node) {
       eval_bitint_sign_ext(lhs->ty->size * 8, val, ty->bit_cnt, lhs->ty->is_unsigned);
     return val;
   }
-  error_tok(node->tok, "unimplemented cast");
+  return (void *)eval_error(node);   // 浮動小数点からの変換は、定数として計算しない（実行時に）
 }
 
 BitBuf *eval_bitint(Node *node) {

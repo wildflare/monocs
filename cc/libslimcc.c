@@ -8,6 +8,7 @@
 #define SLIMCC_NO_ZONE
 #include <stdatomic.h>
 #include "slimcc.h"
+#include <sys/stat.h>
 #include "libslimcc.h"
 #include <setjmp.h>
 #include <sys/stat.h>
