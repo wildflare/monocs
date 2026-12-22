@@ -25,5 +25,5 @@ int monocs_tls_recv(MonocsTls *t, void *buf, int len, int timeout_ms);
 void monocs_tls_close(MonocsTls *t);
 // 最後のエラーの説明（英語の 1 行）
 const char *monocs_tls_error(void);
-// 認証局の証明書のファイルを変える（既定は /etc/ssl/certs/ca-certificates.crt）。次の接続から
+// 認証局の証明書のファイルを変える（既定は /etc/ssl/certs/ca-certificates.crt。NULL で既定に戻す）。次の接続から
 void monocs_tls_set_ca_file(const char *path);

@@ -38,11 +38,18 @@ grep -q "^cert: SHA256:$want\$" "$T/g.txt" && ok "gemini cert hash" || { ng "gem
 GET() { printf '%s' 'GET / HTTP/1.0\r\nHost: '"$1"'\r\n'; }
 "$T/lt" example.com 443 "$(GET example.com)" > "$T/h.txt" 2>&1
 grep -q '^reply: HTTP/1.[01] 200' "$T/h.txt" && ok "https verified" || { ng "https verified"; cat "$T/h.txt"; }
-for bad in wrong.host expired self-signed untrusted-root; do
-    if "$T/lt" $bad.badssl.com 443 "$(GET $bad.badssl.com)" > "$T/b.txt" 2>&1; then ng "badssl $bad accepted"; cat "$T/b.txt"
-    else ok "badssl $bad refused ($(grep -o 'handshake: .*' "$T/b.txt"))"; fi
+# 証明書の誤り: 手元の試験用のサーバー（tools/test/curl/tlssrv.py。2026-12-22 までは badssl.com）
+python3 "$R/tools/test/curl/tlssrv.py" "$T/tls" 127.0.0.1 18443 > "$T/tlssrv.txt" 2>&1 &
+SRV=$!
+for i in $(seq 50); do grep -q ready "$T/tlssrv.txt" && break; sleep 0.2; done
+L() { n=$1; p=$2; shift 2; "$T/lt" "$@" -C "$T/tls/ca.pem" -s "$n.test" 127.0.0.1 "$p" "$(GET "$n.test")"; }
+L good 18443 > "$T/b.txt" 2>&1; grep -q "^reply: HTTP/1.[01] 200" "$T/b.txt" && ok "local good" || { ng "local good"; cat "$T/b.txt"; }
+for x in expired:18444 wronghost:18445 selfsigned:18446 untrusted:18447 notyet:18448; do
+    if L "${x%:*}" "${x#*:}" > "$T/b.txt" 2>&1; then ng "${x%:*} accepted"; cat "$T/b.txt"
+    else ok "${x%:*} refused ($(grep -o 'handshake: .*' "$T/b.txt"))"; fi
 done
-"$T/lt" -k self-signed.badssl.com 443 "$(GET self-signed.badssl.com)" | grep -q '^reply: HTTP' && ok "self-signed with -k" || ng "self-signed with -k"
+L selfsigned 18446 -k | grep -q '^reply: HTTP' && ok "self-signed with -k" || ng "self-signed with -k"
+kill $SRV; wait $SRV 2>/dev/null; SRV=
 
 # 3. クライアント証明書
 cd "$T"

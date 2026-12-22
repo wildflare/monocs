@@ -1,5 +1,6 @@
 // libtls と同じ形の関数（lib/tls/libtls.c）を試す小さなクライアント（2026-12-13）。Linux と Monocs の両方で動く。
-//   libtls_test [-k] [-n] [-c CERT -K KEY] HOST PORT REQUEST
+//   libtls_test [-k] [-n] [-c CERT -K KEY] [-C CAFILE] [-s NAME] HOST PORT REQUEST
+//     -C 認証局のファイル、-s 証明書で確かめる名前（既定は HOST）
 //     REQUEST の中の \r・\n は CR・LF、終わりに CR LF を足す
 //     -k 証明書を確かめない（Gemini と同じ。noverifycert・name・time）、-n 待つ形の fd で（既定は待たない形と poll）
 // 出力: 版・相手の証明書の SHA-256・答えの最初の行・受けたバイト数
@@ -23,14 +24,16 @@ static int wait_for(int fd, int want)
 int main(int argc, char **argv)
 {
     bool insecure = false, blocking = false;
-    const char *cert = NULL, *key = NULL;
+    const char *cert = NULL, *key = NULL, *ca = NULL, *name = NULL;
     int ch;
-    while ((ch = getopt(argc, argv, "knc:K:")) != -1) {
+    while ((ch = getopt(argc, argv, "knc:K:C:s:")) != -1) {
         switch (ch) {
         case 'k': insecure = true; break;
         case 'n': blocking = true; break;
         case 'c': cert = optarg; break;
         case 'K': key = optarg; break;
+        case 'C': ca = optarg; break;
+        case 's': name = optarg; break;
         default: return 2;
         }
     }
@@ -61,6 +64,10 @@ int main(int argc, char **argv)
         tls_config_insecure_noverifyname(conf);
         tls_config_insecure_noverifytime(conf);
     }
+    if (ca && tls_config_set_ca_file(conf, ca) == -1) {
+        printf("ca file: %s\n", tls_config_error(conf));
+        return 1;
+    }
     if (cert) {
         size_t cl, kl;
         uint8_t *cm = tls_load_file(cert, &cl, NULL), *km = tls_load_file(key, &kl, NULL);
@@ -77,7 +84,7 @@ int main(int argc, char **argv)
         return 1;
     }
     tls_config_free(conf);
-    if (tls_connect_socket(t, s, host) == -1) {
+    if (tls_connect_socket(t, s, name ? name : host) == -1) {
         printf("connect_socket: %s\n", tls_error(t));
         return 1;
     }

@@ -14,6 +14,8 @@
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
 #include "../kernel/spin.h"
+#include "../kernel/memory.h"
+#include "heap.h"
 #include "pthread_int.h"
 
 #define MAX_THREADS 64
@@ -95,6 +97,17 @@ static void trampoline(void *arg)
     pthr_wake();
 }
 
+// 大きさを頼まれていないスタック: Linux と同じ 8MB。ただし、空きの 1/16 まで。ここでは確保した分がすべて実メモリ
+// なので（Linux は触った分だけ）、8MB のまま何十本も作ると使い切り、最後のほうが作れなかった（2026-12-22）
+static size_t default_stack(void)
+{
+    size_t karena, kused, aarena, aused, total = memory_heap_end() - memory_heap_start();
+    malloc_heap_info(&karena, &kused, &aarena, &aused);
+    size_t left = total > kused + aused ? total - kused - aused : 0;
+    size_t s = left / 16 & ~(size_t)0xFFFF;
+    return s < 8u << 20 ? s : 8u << 20;         // 小さすぎれば、呼んだ側が 64KB にする
+}
+
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg)
 {
     // 作れるのはアプリ（コア 0）とそのスレッドから（サービス（コア 3）からは作れない）
@@ -122,7 +135,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
     sched_reap();   // 終わったスレッドのスタックを返す
     // 1. 空いたコアがあれば、そのコアを丸ごと（コアのスタックで、交代しない）。終わった直後のコアは少し待つ
     // 2. なければ、スレッドの少ないコアに足して交代で動かす（os/kernel/sched.c。2026-12-04）
-    size_t stack = attr && attr->stacksize ? attr->stacksize : 8u << 20;
+    size_t stack = attr && attr->stacksize ? attr->stacksize : default_stack();
     if (stack < 64u << 10)
         stack = 64u << 10;
     for (int pass = 0; pass < 3; pass++) {

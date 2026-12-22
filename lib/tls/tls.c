@@ -24,7 +24,8 @@ struct MonocsTls {
 };
 
 static char error_text[160];
-static const char *ca_file = "/etc/ssl/certs/ca-certificates.crt";
+#define DEFAULT_CA_FILE "/etc/ssl/certs/ca-certificates.crt"
+static const char *ca_file = DEFAULT_CA_FILE;
 
 const char *monocs_tls_error(void)
 {
@@ -37,8 +38,15 @@ static size_t nanchors, cap_anchors;
 
 void monocs_tls_set_ca_file(const char *path)
 {
-    ca_file = path;
-    nanchors = 0;   // 読み直す（前の分のメモリはアプリの終わりに戻る）
+    if (!path)
+        path = DEFAULT_CA_FILE;
+    if (!strcmp(path, ca_file))
+        return;
+    char *p = strdup(path);     // 呼んだ側の文字列は、後でなくなりうる
+    // 読み直す。前の一覧は、つないでいる途中のものが指しているので書き換えない（メモリはアプリの終わりに戻る）
+    anchors = nullptr;
+    nanchors = cap_anchors = 0;
+    ca_file = p ? p : "";       // メモリが足りなければ、既定に戻さずに失敗させる（信じる相手を広げない）
 }
 
 typedef struct {
@@ -313,8 +321,8 @@ static size_t load_anchors(void)
     free(der.p);
     if (!nanchors)
         snprintf(error_text, sizeof error_text, "no CA certificate in %s", ca_file);
-    else
-        cache_save(ca_size, ca_hash);
+    else if (!strcmp(ca_file, DEFAULT_CA_FILE))
+        cache_save(ca_size, ca_hash);   // 覚えは 1 つだけなので、読み解きの遅い既定の一覧（148 個）だけ
     return nanchors;
 }
 

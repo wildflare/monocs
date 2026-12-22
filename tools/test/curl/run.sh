@@ -7,7 +7,8 @@
 #       QEMU では HTTP/2 の Upgrade を頼んでも 1.1 の httpd から取れること、zlib（-lz）の試験も: zlib の test/example.c、test/minigzip.c で圧縮して Monocs の gunzip で戻す、その逆
 #   sh tools/test/curl/run.sh hw        実機（nos.py。NOS_HOST で Wi-Fi）: https（example.com、TLS 1.2・1.3）、
 #       HTTP/2（nghttp2。既定で h2、--http1.1、1 つの接続で 8 本同時、1.1 と同じ中身）、
-#       -L の転送、証明書の誤り（期限切れ・名前の違い・自己署名）を断る、-k、--compressed、easy.c で https
+#       -L の転送、証明書の誤り（期限切れ・まだ有効でない・名前の違い・自己署名・知らない認証局）を断る（相手は
+#       この Pi 5 で動かす tlssrv.py）、-k、--compressed、easy.c で https
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd)
 D=$R/tools/test/curl
@@ -18,7 +19,15 @@ if [ "${1:-}" = hw ]; then
     $N push "$D/easy.c" /tmp/curltest/easy.c > /dev/null
     $N push "$D/hw.sh" /tmp/curltest/hw.sh > /dev/null
     $N push "$R/third_party/mbedtls/programs/test/selftest.c" /tmp/curltest/selftest.c > /dev/null
-    $N --timeout 900 cmd 'cd /tmp/curltest; sh hw.sh' > "$T/out.txt" 2>&1 || true
+    # 証明書の試験の相手（tlssrv.py）を、この Pi 5 の、実機へ届くアドレスで待たせる
+    SRV=$(ip -4 route get "${NOS_HOST:-192.168.7.2}" | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    python3 "$D/tlssrv.py" "$T/tls" "$SRV" > "$T/srv.txt" 2>&1 &
+    SPID=$!
+    trap 'kill $SPID 2>/dev/null; rm -rf "$T"' EXIT
+    for i in $(seq 50); do grep -q ready "$T/srv.txt" && break; sleep 0.2; done
+    grep -q ready "$T/srv.txt" || { echo "FAILED: tlssrv.py"; cat "$T/srv.txt"; exit 1; }
+    $N push "$T/tls/ca.pem" /tmp/curltest/ca.pem > /dev/null
+    $N --timeout 900 cmd "cd /tmp/curltest; sh hw.sh $SRV" > "$T/out.txt" 2>&1 || true
     tr -d '\r' < "$T/out.txt" > "$T/o2"
     if diff "$D/hw.expect" "$T/o2" > "$T/d"; then
         echo "ok: curl hw ($(wc -l < "$D/hw.expect") 行)"

@@ -26,6 +26,7 @@
 #include "tls.h"
 
 size_t monocs_tls_anchors(const br_x509_trust_anchor **out, const char **why);   // tls.c
+void monocs_tls_set_ca_file(const char *path);  // tls.c
 
 struct tls_config {
     bool noverifycert, noverifyname, noverifytime;
@@ -634,6 +635,7 @@ int tls_connect_fds(struct tls *ctx, int fd_read, int fd_write, const char *serv
     size_t nta = 0;
     if (verify) {
         const char *why;
+        monocs_tls_set_ca_file(ctx->conf.ca_file);      // tls_config_set_ca_file のもの（なければ既定）
         nta = monocs_tls_anchors(&ta, &why);
         if (!nta) {
             set_error(t->error, "%s", why && *why ? why : "no CA certificates");

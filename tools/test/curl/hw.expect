@@ -7,9 +7,16 @@ h1 1.1 200
 big 2 200
 big-same
 200 1 https://github.com/
+hello over tls
+good=0
 expired=60
-wrong.host=60
-self-signed=60
+wronghost=60
+selfsigned=60
+untrusted=60
+notyet=60
+tls12-server 200
+tls13-only=35
+redirect 200 1
 insecure 200
 1
 1

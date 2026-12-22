@@ -10,16 +10,20 @@ B=https://raw.githubusercontent.com/curl/curl/curl-8_24_0/docs/libcurl/symbols-i
 curl -s -o b2.txt -w "big %{http_version} %{http_code}\n" $B
 curl -s --http1.1 -o b1.txt $B; cmp b1.txt b2.txt && test -s b2.txt && echo big-same
 curl -sL -o /dev/null -w "%{http_code} %{num_redirects} %{url_effective}\n" http://github.com/
-# badssl.com は、ときどき接続をリセットする（35。Pi 5 の curl でも起きる）。そのときだけ 1 回やり直す
-bad() {
-    curl -s "https://$1.badssl.com/" > /dev/null; r=$?
-    if [ $r = 35 ]; then sleep 1; curl -s "https://$1.badssl.com/" > /dev/null; r=$?; fi
-    echo "$1=$r"
+# 証明書の正しいもの・誤ったもの: Pi 5 の試験用のサーバー（tlssrv.py。run.sh が $1 にアドレスを渡す）。誤りは 60
+t() {
+    n=$1; p=$2; shift 2
+    curl -s -m 20 --cacert ca.pem --resolve "$n.test:$p:$SRV" --resolve "good.test:8443:$SRV" "$@" "https://$n.test:$p/"
 }
-bad expired
-bad wrong.host
-bad self-signed
-curl -sk -o /dev/null -w "insecure %{http_code}\n" https://self-signed.badssl.com/
+SRV=$1
+t good 8443; echo "good=$?"
+for x in expired:8444 wronghost:8445 selfsigned:8446 untrusted:8447 notyet:8448; do
+    t ${x%:*} ${x#*:} > /dev/null; echo "${x%:*}=$?"
+done
+t good 8449 -o /dev/null -w "tls12-server %{http_code}\n"
+t good 8449 -o /dev/null --tlsv1.3; echo "tls13-only=$?"
+t good 8450 -L -o /dev/null -w "redirect %{http_code} %{num_redirects}\n"
+t selfsigned 8446 -k -o /dev/null -w "insecure %{http_code}\n"
 curl -s --compressed -D hdr.txt -o page.html https://www.wikipedia.org/
 grep -ci "^content-encoding: gzip" hdr.txt; grep -c "</html>" page.html
 run -lcurl easy.c https://example.com/ | sed 's/bytes=[0-9]*/bytes=N/'
