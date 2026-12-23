@@ -69,7 +69,7 @@ Token *expand_tok(Token *tok) {
 
   for (; tok->kind != TK_EOF; pop_macro_lock(tok)) {
     if (tok->kind == TK_IDENT && !tok->dont_expand) {
-      Macro *m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+      Macro *m = find_macro(tok);
       if (m && expand_macro(&tok, tok, m, false))
         continue;
     }
@@ -245,7 +245,7 @@ static Token *subst_va_tail(Token **rest, Token *tok, Token *start, MacroContext
     rparen = tok;
     tok = tok->next;
   } else if (tok->kind == TK_IDENT) {
-    tail_m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+    tail_m = find_macro(tok);
     rparen = tok->next;
     tok = skip_tk(tok->next, TK_RPAREN);
   }
@@ -413,7 +413,7 @@ static Token *prepare_funclike_args(Token *start) {
     } else {
       pop_macro_lock(tok);
       if (tok->kind == TK_IDENT) {
-        Macro *m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+        Macro *m = find_macro(tok);
         if (m && m->is_locked)
           tok->dont_expand = true;
       }

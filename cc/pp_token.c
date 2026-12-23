@@ -5,6 +5,7 @@
 TLS CondStack cond_incl;
 TLS Macro *locked_macros;
 TLS HashMap macros;
+TLS uint8_t macro_filter[MACRO_FILTER_BITS / 8];
 TLS HashMap pragma_once;
 TLS HashMap include_guards;
 TLS HashMap attr_map; // __has_attribute で使う属性名の表

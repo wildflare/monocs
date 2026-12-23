@@ -9,7 +9,7 @@ static Token *read_pp_const_expr(Token *tok) {
 
   for (; tok->kind != TK_EOF; pop_macro_lock(tok)) {
     if (tok->kind == TK_IDENT && !tok->dont_expand) {
-      Macro *m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+      Macro *m = find_macro(tok);
       if (m && expand_macro(&tok, tok, m, false))
         continue;
     }
@@ -83,6 +83,8 @@ static Macro *new_macro(const char *name, int len, uint64_t hash, bool is_objlik
   Macro *m = arena_calloc(&pp_arena, sizeof(Macro));
   m->is_objlike = is_objlike;
   hashmap_get_or_insert_h(&macros, name, len, hash)->val = m;
+  uint32_t bit = macro_filter_bit((uint32_t)hash);
+  macro_filter[bit >> 3] |= 1 << (bit & 7);
   return m;
 }
 

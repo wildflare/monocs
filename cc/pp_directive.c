@@ -74,7 +74,7 @@ void preprocess2(Token *tok, Token **cur) {
 
   for (; tok->kind != TK_EOF; pop_macro_lock(tok)) {
     if (tok->kind == TK_IDENT && !tok->dont_expand) {
-      Macro *m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+      Macro *m = find_macro(tok);
       if (m && expand_macro(&tok, tok, m, true))
         continue;
     }
@@ -117,7 +117,7 @@ static void omp_expand_line(Token *omp) {
   Macro *start_m = locked_macros;
   for (Token *t = line; t->kind != TK_EOF; pop_macro_lock(t)) {
     if (t->kind == TK_IDENT && !t->dont_expand) {
-      Macro *m = hashmap_get2h(&macros, t->loc, t->len, tok_hash(t));
+      Macro *m = find_macro(t);
       if (m && expand_macro(&t, t, m, false))
         continue;
     }

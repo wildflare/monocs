@@ -98,7 +98,9 @@ Token *pragma_macro(Token *start);
 // pp_attr.c
 bool is_supported_attr(Token *tok);
 const char *supported_c_attr(Token **rest, Token *tok);
-Token *preprocess3(Token *tok);
+Token *preprocess3(Token *tok, Token **last);
+extern TLS bool need_bitint;            // preprocess3 が通した字句に、bitint_builtins の要るものがあった
+bool needs_bitint_builtins(Token *tok);
 
 static inline Token *add_fmark(Token *tok) {
   return add_fmark2(tok, 1);
@@ -183,10 +185,25 @@ static inline bool get_cond_incl(CondIncl **cond) {
   return true;
 }
 
+// 名前のマクロ。なければ NULL。ほとんどの名前はマクロでないので、大きな表（1 個 24 バイトで 1,024 個から）を見る前に、
+// 1KB のビットの表で外す（ビットが 0 なら確かにない。#undef しても消さない。2026-12-23）
+#define MACRO_FILTER_BITS 8192
+extern TLS uint8_t macro_filter[MACRO_FILTER_BITS / 8];
+static inline uint32_t macro_filter_bit(uint32_t hash) {
+  return (hash ^ hash >> 13) & (MACRO_FILTER_BITS - 1);
+}
+
+static inline Macro *find_macro(Token *tok) {
+  uint32_t hash = (uint32_t)tok_hash(tok), bit = macro_filter_bit(hash);
+  if (!(macro_filter[bit >> 3] >> (bit & 7) & 1))
+    return NULL;
+  return hashmap_get2h(&macros, tok->loc, tok->len, hash);
+}
+
 static inline bool has_macro(Token *tok) {
   if (tok->kind != TK_IDENT)
     error_tok(tok, "expected an identifier");
-  return hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+  return find_macro(tok);
 }
 
 static inline void newline_to_space(Token *tok) {

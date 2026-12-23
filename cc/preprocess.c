@@ -19,6 +19,7 @@ void preprocess_reset(void) {
   attr_map = (HashMap){0};
   free(macros.buckets);
   macros = (HashMap){0};
+  memset(macro_filter, 0, sizeof(macro_filter));
   free(pragma_once.buckets);
   pragma_once = (HashMap){0};
   free(include_guards.buckets);
@@ -66,13 +67,11 @@ Token *preprocess(const char *file, StringArray *incls, StringArray *imacros) {
 // _BitInt（と __int128）の計算・変換の関数（bitint_builtins）が要る字句か。_BitInt の型ができるのは、型の名前・
 // wb の付いた定数・mode(TI) と、あふれの確かめ（中で _BitInt の計算を使う）。キーワードはまだ TK_IDENT
 // （preprocess3 が決める）。試験は test-a64/bitint_use.sh
-static bool needs_bitint_builtins(Token *tok) {
+bool needs_bitint_builtins(Token *tok) {
   static const char *const names[] = {"_BitInt", "__int128", "__int128_t", "__uint128_t", "TI", "__TI__",
                                       "__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow"};
   if (tok->kind == TK_PP_NUM)
     return memchr(tok->loc, 'w', tok->len) || memchr(tok->loc, 'W', tok->len);
-  if (tok->kind != TK_IDENT || (*tok->loc != '_' && *tok->loc != 'T'))
-    return false;
   // 名前の長さはどれも 2・6〜8・10・11・22（字句ごとに調べるので、先に長さで外す）
   if (tok->len > 22 || !((1 << tok->len) & (1 << 2 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 10 | 1 << 11 | 1 << 22)))
     return false;
@@ -82,47 +81,45 @@ static bool needs_bitint_builtins(Token *tok) {
   return false;
 }
 
-Token *prepare_parse(Token *tok) {
-  {
-    Token *cur;
-    // AAPCS64 の va_list（Procedure Call Standard for the Arm 64-bit Architecture、
-    // 「Appendix: Variable argument lists」）。x86-64 と違い、配列ではなく構造体
-    Token *head = tokenize(new_file("slimcc_builtins", "typedef struct __va_list {"
-                                                       "  void *__stack;"
-                                                       "  void *__gr_top;"
-                                                       "  void *__vr_top;"
-                                                       "  int __gr_offs;"
-                                                       "  int __vr_offs;"
-                                                       "} __builtin_va_list;"
-                                                       "typedef __int128 __int128_t;"
-                                                       "typedef unsigned __int128 __uint128_t;"),
-                           NULL, &cur);
+// 頭に置く字句: va_list の宣言と、要るなら bitint_builtins
+static Token *prepend_builtins(Token *tok) {
+  Token *cur;
+  // AAPCS64 の va_list（Procedure Call Standard for the Arm 64-bit Architecture、
+  // 「Appendix: Variable argument lists」）。x86-64 と違い、配列ではなく構造体
+  Token *head = tokenize(new_file("slimcc_builtins", "typedef struct __va_list {"
+                                                     "  void *__stack;"
+                                                     "  void *__gr_top;"
+                                                     "  void *__vr_top;"
+                                                     "  int __gr_offs;"
+                                                     "  int __vr_offs;"
+                                                     "} __builtin_va_list;"
+                                                     "typedef __int128 __int128_t;"
+                                                     "typedef unsigned __int128 __uint128_t;"),
+                         NULL, &cur);
 
-    // 使うときだけ読む（前はいつもコンパイルして、使わなければ捨てていた。空のファイルのコンパイルの 9 割がこれだった。
-    // 2026-12-22）
-    Token *use = tok;
-    while (use && use->kind != TK_EOF &&
-           ((use->kind != TK_PP_NUM && (use->kind != TK_IDENT || (*use->loc != '_' && *use->loc != 'T'))) ||
-            !needs_bitint_builtins(use)))
-      use = use->next;    // 字句ごとに呼ぶので、頭の文字で先に外す
-    const char *path = NULL;
-    if (use && use->kind != TK_EOF)
-      path = search_include_paths("bitint_builtins", NULL);
-    if (path) {
-      Token *end;
-      cur->next = tokenize_file(path, NULL, &end);
-      cur = end;
-    }
-    for (Token *t = head; t; t = t->next)
-      finalize_tok2(t, t);
-
-    cur->next = tok;
-    tok = head;
+  // 使うときだけ読む（前はいつもコンパイルして、使わなければ捨てていた。空のファイルのコンパイルの 9 割がこれだった。
+  // 2026-12-22）
+  const char *path = need_bitint ? search_include_paths("bitint_builtins", NULL) : NULL;
+  if (path) {
+    Token *end;
+    cur->next = tokenize_file(path, NULL, &end);
   }
+  for (Token *t = head; t; t = t->next)
+    finalize_tok2(t, t);
+  head = preprocess3(head, &cur);
+  cur->next = tok;
+  return head;
+}
+
+// bitint_builtins が要るかは preprocess3 が字句をたどるついでに調べる（need_bitint）。前はそのためだけに全部の字句を
+// もう一度たどり、キャッシュから追い出されたものを読み直していた（L2 のミスの 9%。2026-12-23）
+Token *prepare_parse(Token *tok) {
+  need_bitint = false;
+  Token *last;
 
 #if !EAGER_FREE
   if (!(free_alloc = check_mem_usage()))
-    return preprocess3(tok);
+    return prepend_builtins(preprocess3(tok, &last));
 #endif
 
   Token *t = tok;
@@ -134,7 +131,7 @@ Token *prepare_parse(Token *tok) {
       free(tmp);
   }
 
-  tok = preprocess3(tok);
+  tok = prepend_builtins(preprocess3(tok, &last));
 
   for (t = tok_freelist; t;) {
     Token *tmp = t;

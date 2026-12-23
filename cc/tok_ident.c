@@ -171,130 +171,149 @@ TLS HashMap keyword_map;
 TLS char *digit_sep_buf;
 TLS size_t digit_sep_buflen;
 
-TokenKind ident_keyword(Token *tok) {
-  if (keyword_map.capacity == 0) {
-    hashmap_reserve(&keyword_map, 256);     // 約 110 個。大きくしながら作り直さない
-    hashmap_put(&keyword_map, "return", (void *)TK_return);
-    hashmap_put(&keyword_map, "if", (void *)TK_if);
-    hashmap_put(&keyword_map, "else", (void *)TK_else);
-    hashmap_put(&keyword_map, "for", (void *)TK_for);
-    hashmap_put(&keyword_map, "while", (void *)TK_while);
-    hashmap_put(&keyword_map, "do", (void *)TK_do);
-    hashmap_put(&keyword_map, "goto", (void *)TK_goto);
-    hashmap_put(&keyword_map, "break", (void *)TK_break);
-    hashmap_put(&keyword_map, "continue", (void *)TK_continue);
-    hashmap_put(&keyword_map, "switch", (void *)TK_switch);
-    hashmap_put(&keyword_map, "case", (void *)TK_case);
-    hashmap_put(&keyword_map, "default", (void *)TK_default);
-    hashmap_put(&keyword_map, "sizeof", (void *)TK_sizeof);
-    hashmap_put(&keyword_map, "_Generic", (void *)TK_Generic);
-    hashmap_put(&keyword_map, "_Countof", (void *)TK_Countof);
+// キーワードでない名前を、表を見る前に外すためのビットの表（pp_int.h の macro_filter と同じ）
+#define KEYWORD_FILTER_BITS 2048
+TLS static uint8_t keyword_filter[KEYWORD_FILTER_BITS / 8];
+static uint32_t keyword_bit(uint32_t hash) {
+  return (hash ^ hash >> 11) & (KEYWORD_FILTER_BITS - 1);
+}
 
-    hashmap_put(&keyword_map, "__func__", (void *)TK_FUNCTION);
-    hashmap_put(&keyword_map, "__FUNCTION__", (void *)TK_FUNCTION);
+static void init_keywords(void) {
+  hashmap_reserve(&keyword_map, 256);     // 約 110 個。大きくしながら作り直さない
+  hashmap_put(&keyword_map, "return", (void *)TK_return);
+  hashmap_put(&keyword_map, "if", (void *)TK_if);
+  hashmap_put(&keyword_map, "else", (void *)TK_else);
+  hashmap_put(&keyword_map, "for", (void *)TK_for);
+  hashmap_put(&keyword_map, "while", (void *)TK_while);
+  hashmap_put(&keyword_map, "do", (void *)TK_do);
+  hashmap_put(&keyword_map, "goto", (void *)TK_goto);
+  hashmap_put(&keyword_map, "break", (void *)TK_break);
+  hashmap_put(&keyword_map, "continue", (void *)TK_continue);
+  hashmap_put(&keyword_map, "switch", (void *)TK_switch);
+  hashmap_put(&keyword_map, "case", (void *)TK_case);
+  hashmap_put(&keyword_map, "default", (void *)TK_default);
+  hashmap_put(&keyword_map, "sizeof", (void *)TK_sizeof);
+  hashmap_put(&keyword_map, "_Generic", (void *)TK_Generic);
+  hashmap_put(&keyword_map, "_Countof", (void *)TK_Countof);
 
-    hashmap_put(&keyword_map, "__label__", (void *)TK_GNU_label);
+  hashmap_put(&keyword_map, "__func__", (void *)TK_FUNCTION);
+  hashmap_put(&keyword_map, "__FUNCTION__", (void *)TK_FUNCTION);
 
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "alignof", (void *)TK_alignof);
-    hashmap_put(&keyword_map, "__alignof", (void *)TK_alignof);
-    hashmap_put(&keyword_map, "__alignof__", (void *)TK_alignof);
-    hashmap_put(&keyword_map, "_Alignof", (void *)TK_alignof);
+  hashmap_put(&keyword_map, "__label__", (void *)TK_GNU_label);
 
-    if (opt_gnu_keywords)
-      hashmap_put(&keyword_map, "asm", (void *)TK_asm);
-    hashmap_put(&keyword_map, "__asm", (void *)TK_asm);
-    hashmap_put(&keyword_map, "__asm__", (void *)TK_asm);
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "alignof", (void *)TK_alignof);
+  hashmap_put(&keyword_map, "__alignof", (void *)TK_alignof);
+  hashmap_put(&keyword_map, "__alignof__", (void *)TK_alignof);
+  hashmap_put(&keyword_map, "_Alignof", (void *)TK_alignof);
 
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "static_assert", (void *)TK_static_assert);
-    hashmap_put(&keyword_map, "_Static_assert", (void *)TK_static_assert);
+  if (opt_gnu_keywords)
+    hashmap_put(&keyword_map, "asm", (void *)TK_asm);
+  hashmap_put(&keyword_map, "__asm", (void *)TK_asm);
+  hashmap_put(&keyword_map, "__asm__", (void *)TK_asm);
 
-    if (opt_std >= STD_C23) {
-      hashmap_put(&keyword_map, "true", (void *)TK_true);
-      hashmap_put(&keyword_map, "false", (void *)TK_false);
-      hashmap_put(&keyword_map, "nullptr", (void *)TK_nullptr);
-    }
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "static_assert", (void *)TK_static_assert);
+  hashmap_put(&keyword_map, "_Static_assert", (void *)TK_static_assert);
 
-    if (opt_fdefer_ts)
-      hashmap_put(&keyword_map, "defer", (void *)TK_defer);
-    hashmap_put(&keyword_map, "_Defer", (void *)TK_defer);
-
-    hashmap_put(&keyword_map, "void", (void *)TK_void);
-    hashmap_put(&keyword_map, "char", (void *)TK_char);
-    hashmap_put(&keyword_map, "short", (void *)TK_short);
-    hashmap_put(&keyword_map, "int", (void *)TK_int);
-    hashmap_put(&keyword_map, "long", (void *)TK_long);
-    hashmap_put(&keyword_map, "float", (void *)TK_float);
-    hashmap_put(&keyword_map, "double", (void *)TK_double);
-    hashmap_put(&keyword_map, "unsigned", (void *)TK_unsigned);
-    hashmap_put(&keyword_map, "struct", (void *)TK_struct);
-    hashmap_put(&keyword_map, "union", (void *)TK_union);
-    hashmap_put(&keyword_map, "enum", (void *)TK_enum);
-    hashmap_put(&keyword_map, "typedef", (void *)TK_typedef);
-    hashmap_put(&keyword_map, "static", (void *)TK_static);
-    hashmap_put(&keyword_map, "extern", (void *)TK_extern);
-    hashmap_put(&keyword_map, "auto", (void *)TK_auto);
-    hashmap_put(&keyword_map, "register", (void *)TK_register);
-    hashmap_put(&keyword_map, "_Atomic", (void *)TK_Atomic);
-    hashmap_put(&keyword_map, "_Noreturn", (void *)TK_Noreturn);
-    hashmap_put(&keyword_map, "_BitInt", (void *)TK_BitInt);
-    hashmap_put(&keyword_map, "__int128", (void *)TK_int128);
-    hashmap_put(&keyword_map, "_Complex", (void *)TK_Complex);
-    hashmap_put(&keyword_map, "__complex__", (void *)TK_Complex);
-    hashmap_put(&keyword_map, "__complex", (void *)TK_Complex);
-
-    hashmap_put(&keyword_map, "__auto_type", (void *)TK_auto_type);
-
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "alignas", (void *)TK_alignas);
-    hashmap_put(&keyword_map, "_Alignas", (void *)TK_alignas);
-
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "bool", (void *)TK_bool);
-    hashmap_put(&keyword_map, "_Bool", (void *)TK_bool);
-
-    hashmap_put(&keyword_map, "const", (void *)TK_const);
-    hashmap_put(&keyword_map, "__const", (void *)TK_const);
-    hashmap_put(&keyword_map, "__const__", (void *)TK_const);
-
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "constexpr", (void *)TK_constexpr);
-
-    if (opt_std >= STD_C99 || opt_gnu_keywords)
-      hashmap_put(&keyword_map, "inline", (void *)TK_inline);
-    hashmap_put(&keyword_map, "__inline", (void *)TK_inline);
-    hashmap_put(&keyword_map, "__inline__", (void *)TK_inline);
-
-    if (opt_std >= STD_C99)
-      hashmap_put(&keyword_map, "restrict", (void *)TK_restrict);
-    hashmap_put(&keyword_map, "__restrict", (void *)TK_restrict);
-    hashmap_put(&keyword_map, "__restrict__", (void *)TK_restrict);
-
-    hashmap_put(&keyword_map, "signed", (void *)TK_signed);
-    hashmap_put(&keyword_map, "__signed", (void *)TK_signed);
-    hashmap_put(&keyword_map, "__signed__", (void *)TK_signed);
-
-    if (opt_std >= STD_C23 || opt_gnu_keywords)
-      hashmap_put(&keyword_map, "typeof", (void *)TK_typeof);
-    hashmap_put(&keyword_map, "__typeof", (void *)TK_typeof);
-    hashmap_put(&keyword_map, "__typeof__", (void *)TK_typeof);
-
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "typeof_unqual", (void *)TK_typeof_unqual);
-    hashmap_put(&keyword_map, "__typeof_unqual", (void *)TK_typeof_unqual);
-    hashmap_put(&keyword_map, "__typeof_unqual__", (void *)TK_typeof_unqual);
-
-    if (opt_std >= STD_C23)
-      hashmap_put(&keyword_map, "thread_local", (void *)TK_thread_local);
-    hashmap_put(&keyword_map, "_Thread_local", (void *)TK_thread_local);
-    hashmap_put(&keyword_map, "__thread", (void *)TK_thread_local);
-
-    hashmap_put(&keyword_map, "volatile", (void *)TK_volatile);
-    hashmap_put(&keyword_map, "__volatile", (void *)TK_volatile);
-    hashmap_put(&keyword_map, "__volatile__", (void *)TK_volatile);
+  if (opt_std >= STD_C23) {
+    hashmap_put(&keyword_map, "true", (void *)TK_true);
+    hashmap_put(&keyword_map, "false", (void *)TK_false);
+    hashmap_put(&keyword_map, "nullptr", (void *)TK_nullptr);
   }
 
-  void *val = hashmap_get2h(&keyword_map, tok->loc, tok->len, tok_hash(tok));
+  if (opt_fdefer_ts)
+    hashmap_put(&keyword_map, "defer", (void *)TK_defer);
+  hashmap_put(&keyword_map, "_Defer", (void *)TK_defer);
+
+  hashmap_put(&keyword_map, "void", (void *)TK_void);
+  hashmap_put(&keyword_map, "char", (void *)TK_char);
+  hashmap_put(&keyword_map, "short", (void *)TK_short);
+  hashmap_put(&keyword_map, "int", (void *)TK_int);
+  hashmap_put(&keyword_map, "long", (void *)TK_long);
+  hashmap_put(&keyword_map, "float", (void *)TK_float);
+  hashmap_put(&keyword_map, "double", (void *)TK_double);
+  hashmap_put(&keyword_map, "unsigned", (void *)TK_unsigned);
+  hashmap_put(&keyword_map, "struct", (void *)TK_struct);
+  hashmap_put(&keyword_map, "union", (void *)TK_union);
+  hashmap_put(&keyword_map, "enum", (void *)TK_enum);
+  hashmap_put(&keyword_map, "typedef", (void *)TK_typedef);
+  hashmap_put(&keyword_map, "static", (void *)TK_static);
+  hashmap_put(&keyword_map, "extern", (void *)TK_extern);
+  hashmap_put(&keyword_map, "auto", (void *)TK_auto);
+  hashmap_put(&keyword_map, "register", (void *)TK_register);
+  hashmap_put(&keyword_map, "_Atomic", (void *)TK_Atomic);
+  hashmap_put(&keyword_map, "_Noreturn", (void *)TK_Noreturn);
+  hashmap_put(&keyword_map, "_BitInt", (void *)TK_BitInt);
+  hashmap_put(&keyword_map, "__int128", (void *)TK_int128);
+  hashmap_put(&keyword_map, "_Complex", (void *)TK_Complex);
+  hashmap_put(&keyword_map, "__complex__", (void *)TK_Complex);
+  hashmap_put(&keyword_map, "__complex", (void *)TK_Complex);
+
+  hashmap_put(&keyword_map, "__auto_type", (void *)TK_auto_type);
+
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "alignas", (void *)TK_alignas);
+  hashmap_put(&keyword_map, "_Alignas", (void *)TK_alignas);
+
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "bool", (void *)TK_bool);
+  hashmap_put(&keyword_map, "_Bool", (void *)TK_bool);
+
+  hashmap_put(&keyword_map, "const", (void *)TK_const);
+  hashmap_put(&keyword_map, "__const", (void *)TK_const);
+  hashmap_put(&keyword_map, "__const__", (void *)TK_const);
+
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "constexpr", (void *)TK_constexpr);
+
+  if (opt_std >= STD_C99 || opt_gnu_keywords)
+    hashmap_put(&keyword_map, "inline", (void *)TK_inline);
+  hashmap_put(&keyword_map, "__inline", (void *)TK_inline);
+  hashmap_put(&keyword_map, "__inline__", (void *)TK_inline);
+
+  if (opt_std >= STD_C99)
+    hashmap_put(&keyword_map, "restrict", (void *)TK_restrict);
+  hashmap_put(&keyword_map, "__restrict", (void *)TK_restrict);
+  hashmap_put(&keyword_map, "__restrict__", (void *)TK_restrict);
+
+  hashmap_put(&keyword_map, "signed", (void *)TK_signed);
+  hashmap_put(&keyword_map, "__signed", (void *)TK_signed);
+  hashmap_put(&keyword_map, "__signed__", (void *)TK_signed);
+
+  if (opt_std >= STD_C23 || opt_gnu_keywords)
+    hashmap_put(&keyword_map, "typeof", (void *)TK_typeof);
+  hashmap_put(&keyword_map, "__typeof", (void *)TK_typeof);
+  hashmap_put(&keyword_map, "__typeof__", (void *)TK_typeof);
+
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "typeof_unqual", (void *)TK_typeof_unqual);
+  hashmap_put(&keyword_map, "__typeof_unqual", (void *)TK_typeof_unqual);
+  hashmap_put(&keyword_map, "__typeof_unqual__", (void *)TK_typeof_unqual);
+
+  if (opt_std >= STD_C23)
+    hashmap_put(&keyword_map, "thread_local", (void *)TK_thread_local);
+  hashmap_put(&keyword_map, "_Thread_local", (void *)TK_thread_local);
+  hashmap_put(&keyword_map, "__thread", (void *)TK_thread_local);
+
+  hashmap_put(&keyword_map, "volatile", (void *)TK_volatile);
+  hashmap_put(&keyword_map, "__volatile", (void *)TK_volatile);
+  hashmap_put(&keyword_map, "__volatile__", (void *)TK_volatile);
+
+  for (int i = 0; i < keyword_map.capacity; i++) {
+    if (keyword_map.buckets[i].key) {
+      uint32_t bit = keyword_bit(keyword_map.buckets[i].hash);
+      keyword_filter[bit >> 3] |= 1 << (bit & 7);
+    }
+  }
+}
+
+TokenKind ident_keyword(Token *tok) {
+  if (keyword_map.capacity == 0)
+    init_keywords();
+  uint32_t hash = (uint32_t)tok_hash(tok), bit = keyword_bit(hash);
+  if (!(keyword_filter[bit >> 3] >> (bit & 7) & 1))
+    return TK_IDENT;    // ほとんどの名前はここで終わる
+  void *val = hashmap_get2h(&keyword_map, tok->loc, tok->len, hash);
   return val ? (TokenKind)(intptr_t)val : TK_IDENT;
 }

@@ -107,7 +107,7 @@ Token *pragma_macro(Token *start) {
     pop_macro_lock(tok);
 
     if (tok->kind == TK_IDENT && !tok->dont_expand) {
-      Macro *m = hashmap_get2h(&macros, tok->loc, tok->len, tok_hash(tok));
+      Macro *m = find_macro(tok);
       if (m && expand_macro(&tok, tok, m, false))
         continue;
     }

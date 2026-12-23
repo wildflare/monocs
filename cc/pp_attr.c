@@ -169,7 +169,7 @@ static void filter_attr(Token *tok, Token **lst, bool is_bracket) {
         cur = cur->next = copy_token(t);
       cur->next = new_eof(tok);
 
-      *lst = (*lst)->attr_next = preprocess3(head.next);
+      *lst = (*lst)->attr_next = preprocess3(head.next, NULL);
       (*lst)->kind = is_bracket ? TK_BATTR : TK_ATTR;
       (*lst)->attr_next = NULL;
     }
@@ -190,7 +190,10 @@ static Token *free_line(Token *start, Token *tok) {
   return nxt;
 }
 
-Token *preprocess3(Token *tok) {
+TLS bool need_bitint;
+
+// last があれば、終わりの印（EOF）の前の字句を入れる
+Token *preprocess3(Token *tok, Token **last) {
   Token head = {0};
   Token *cur = &head;
 
@@ -252,6 +255,7 @@ Token *preprocess3(Token *tok) {
           end = end->next;
         for (Token *t = tok; t != end; t = t->next) {
           t->attr_next = NULL;
+          need_bitint |= needs_bitint_builtins(t);
           cur = cur->next = t;
         }
         stash_attr(tok, &attr_head, &attr_cur);
@@ -267,7 +271,12 @@ Token *preprocess3(Token *tok) {
     }
 
     switch (tok->kind) {
+    case TK_PP_NUM:
+      need_bitint = need_bitint || needs_bitint_builtins(tok);
+      break;
     case TK_IDENT:
+      if ((*tok->loc == '_' || *tok->loc == 'T') && !need_bitint)   // 頭の文字で先に外す
+        need_bitint = needs_bitint_builtins(tok);
       if (tok->has_ucn)
         convert_ucn_ident(tok);
       else
@@ -289,5 +298,7 @@ Token *preprocess3(Token *tok) {
     continue;
   }
   cur->next = tok;
+  if (last)
+    *last = cur;
   return head.next;
 }
