@@ -191,6 +191,7 @@ static void on_request(struct evhttp_request *req, void *arg)
                         evhttp_request_get_command(req) == EVHTTP_REQ_POST ? "POST" : "GET",
                         evhttp_uri_get_path(evhttp_request_get_evhttp_uri(req)), cmd ? cmd : "-",
                         evbuffer_get_length(in));
+    int up = cmd && !strcmp(cmd, "up");
     if (cmd && !strcmp(cmd, "big"))
         for (int i = 0; i < 20000; i++)
             evbuffer_add_printf(b, "line %05d\n", i);
@@ -200,7 +201,8 @@ static void on_request(struct evhttp_request *req, void *arg)
     else
         evhttp_send_reply(req, HTTP_OK, "OK", b);
     evbuffer_free(b);
-    if (--http_left == 0)
+    // 起動を待つ確認（/up）は数えない（時間切れでやり直すと数がずれて、最後の答えを待たずに終わっていた。2026-12-23）
+    if (!up && --http_left == 0)
         event_base_loopexit(hbase, &(struct timeval){0, 200000});
 }
 
