@@ -26,6 +26,7 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 | [13. コマンド一覧](13-commands.md) | 組み込みのコマンドと /usr/bin のコマンド | コマンドを探す |
 | [14. 付録](14-appendix.md) | 上限の数、ないもの、用語、関連する文書 | 細かいことを確かめる |
 | [BASIC](basic.md) | N88-BASIC 風の BASIC（`basic`）の使い方 | BASIC で遊びたい |
+| [BASIC リファレンス](basic-reference.md) | BASIC の文・関数・エラーを 1 つずつ、例と一緒に | 書き方を調べたい |
 
 ## ほかの文書との関係
 

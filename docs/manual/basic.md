@@ -26,6 +26,7 @@ Ok
 - 終わるときは `SYSTEM`（`EXIT`・`QUIT` でも）か、行の頭で Ctrl-D。動いているプログラムは Ctrl-C で止まり、`CONT` で続きから動きます。
 - ↑ ↓ で前に打った行を出せます。直したい行は `EDIT 番号` で出して、その場で直せます。
 - `basic FILE.bas` で、プログラムを動かしてそのままシェルに戻ります。
+- 文と関数の詳しい説明と例は [BASIC リファレンス](basic-reference.md) にあります。
 - 例は `/usr/share/samples/basic`（絵 graph、跳ねる玉 ball、数当て guess、星空 stars、LED の点滅 led、マンデルブロ集合 mandel、速さ bench）。
 
 ## 文

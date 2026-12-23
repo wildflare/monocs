@@ -27,6 +27,7 @@ is the newer one. Comments in the source code (including the headers in `/usr/in
 | [13. Command list](13-commands.md) | Built-in commands and the commands in /usr/bin | You look for a command |
 | [14. Appendix](14-appendix.md) | Limits, what is missing, terms, related documents | You check the details |
 | [BASIC](basic.md) | How to use `basic`, a BASIC in the style of N88-BASIC | You want to play with BASIC |
+| [BASIC reference](basic-reference.md) | Every statement, function and error of BASIC, with examples | You want to look up how to write something |
 
 ## Monocs in 30 seconds
 

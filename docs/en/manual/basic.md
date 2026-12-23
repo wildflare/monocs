@@ -26,6 +26,7 @@ Ok
 - Leave with `SYSTEM` (`EXIT` and `QUIT` work too), or Ctrl-D at the start of a line. Ctrl-C stops a running program and `CONT` continues it.
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
+- Every statement and function is explained with an example in the [BASIC reference](basic-reference.md).
 - Examples are in `/usr/share/samples/basic` (graph: pictures, ball: a bouncing ball, guess: a number game, stars: a star field, led: blink an LED, mandel: the Mandelbrot set, bench: speed).
 
 ## Statements
