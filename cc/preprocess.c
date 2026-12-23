@@ -101,8 +101,10 @@ Token *prepare_parse(Token *tok) {
     // 使うときだけ読む（前はいつもコンパイルして、使わなければ捨てていた。空のファイルのコンパイルの 9 割がこれだった。
     // 2026-12-22）
     Token *use = tok;
-    while (use && use->kind != TK_EOF && !needs_bitint_builtins(use))
-      use = use->next;
+    while (use && use->kind != TK_EOF &&
+           ((use->kind != TK_PP_NUM && (use->kind != TK_IDENT || (*use->loc != '_' && *use->loc != 'T'))) ||
+            !needs_bitint_builtins(use)))
+      use = use->next;    // 字句ごとに呼ぶので、頭の文字で先に外す
     const char *path = NULL;
     if (use && use->kind != TK_EOF)
       path = search_include_paths("bitint_builtins", NULL);

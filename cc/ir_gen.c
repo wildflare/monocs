@@ -30,6 +30,10 @@ static void ir_optimize(void) {
     ir_div_const();
     ir_dce();
   }
+  if (ir_sink_literals()) { // *p = (T){...} をスタックに組み立てない（2026-12-23）
+    ir_simplify_all();
+    ir_dce();
+  }
   ir_fold_addresses();
   ir_load_elim();
   if (ir_cse_fp())          // 読み出しをまとめて同じ値とわかった計算も
@@ -231,6 +235,41 @@ static void ir_params(Obj *fn) {
     ir_store_param(p, &pv[i * 4]);
 }
 
+// 条件が頭にあるループ（while (*p) など。メモリを読む条件は反転しない）の頭を、ループの終わりに置く（2026-12-23）:
+//   頭: 条件で外へ; 本体…; b 頭   →   b 頭; 本体…; 頭: 条件で本体へ
+// 命令は増やさず、1 周ごとの b が 1 つ減る。入るときに b が 1 つ増えるが、外へ出る分岐が落ちるだけになるので、
+// 1 周もしなくても、飛ぶ数は変わらない
+#define ROTATE_MAX 400
+
+static void ir_rotate_loops(void) {
+  int *pos = ir_alloc(sizeof(int) * ir_nblocks);
+  int *latch = ir_alloc(sizeof(int) * ir_nblocks);    // 頭の番号 → 戻ってくるブロックのうち、いちばん後ろの位置
+  for (int i = 0; i < ir_norder; i++)
+    pos[ir_order[i]->id] = i;
+  bool any = false;
+  for (int i = 0; i < ir_norder; i++)
+    for (int k = 0; k < ir_order[i]->nsucc; k++) {
+      int id = ir_order[i]->succ[k]->id;
+      if (pos[id] > 0 && pos[id] < i)
+        latch[id] = i, any = true;
+    }
+  if (!any)
+    return;
+  for (int h = ir_norder - 1; h > 0; h--) {     // 内側（後ろ）から。動かすのは h より後ろだけ
+    IrBlock *H = ir_order[h];
+    int t = latch[H->id];
+    if (!t || t - h > ROTATE_MAX || H->last->op != IR_CBR || ir_order[t]->last->op != IR_BR)
+      continue;
+    int a = pos[H->succ[0]->id], b = pos[H->succ[1]->id];
+    if (!((a == h + 1 && b > t) || (b == h + 1 && a > t)))
+      continue;
+    memmove(&ir_order[h], &ir_order[h + 1], sizeof(IrBlock *) * (t - h));
+    ir_order[t] = H;
+    for (int i = h; i <= t; i++)
+      pos[ir_order[i]->id] = i;
+  }
+}
+
 // ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
 static void ir_make_order(void) {
   // ブロックの並び（深さ優先の帰りがけ順の逆）
@@ -243,6 +282,7 @@ static void ir_make_order(void) {
     ir_order[i] = ir_order[ir_norder - 1 - i];
     ir_order[ir_norder - 1 - i] = t;
   }
+  ir_rotate_loops();
 
   ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
   for (int i = 0; i < ir_norder; i++)

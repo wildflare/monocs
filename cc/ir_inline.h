@@ -109,12 +109,12 @@ static inline bool ir_struct_ty(Type *ty) {
   return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
 }
 
-static inline void ir_memcpy(IrInst *dst, IrInst *src, int64_t size) {
+static inline IrInst *ir_memcpy(IrInst *dst, IrInst *src, int64_t size) {
   IrInst *in = ir_new(IR_MEMCPY);
   in->a = dst;
   in->b = src;
   in->imm = size;
-  ir_emit(in);
+  return ir_emit(in);
 }
 
 static inline IrInst *ir_laddr(int ofs) {
@@ -164,7 +164,7 @@ static inline void ir_store_piece(IrInst *addr, int64_t k, IrInst *v, Type *pt) 
 static inline void ir_copy_struct(IrInst *dst, IrInst *src, Type *ty) {
   Type *pt = ir_piece_ty(ty);
   if (!pt) {
-    ir_memcpy(dst, src, ty->size);
+    ir_memcpy(dst, src, ty->size)->vol = (ty->qual & (Q_VOLATILE | Q_ATOMIC)) != 0;
     return;
   }
   for (int64_t k = 0; k < ty->size; k += pt->size)

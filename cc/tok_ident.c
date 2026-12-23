@@ -35,20 +35,9 @@ static const bool ident_char[256] = {
   ['_'] = 1, ['$'] = 1,
 };
 
-Token *read_ident(const char *p) {
-  const char *start = p;
+static Token *read_ident_slow(const char *start, const char *p) {
   bool has_ucn = false;
   bool invalid = false;
-
-  // ふつうの名前は、読みながら名前の表のハッシュも計算する（tok_hash と同じ値。後で読み直さない。2026-12-22）
-  uint32_t hash = HASH_INIT;
-  for (; ident_char[(unsigned char)*p]; p++)
-    hash = hash_step(hash, *p);
-  if (p != start && *p != '\\' && (unsigned char)*p < 128) {
-    Token *tok = new_token(TK_IDENT, start, p);
-    tok->hash = hash;
-    return tok;
-  }
 
   for (;;) {
     if (Is_c_ident(*p)) {
@@ -78,6 +67,19 @@ Token *read_ident(const char *p) {
 
   Token *tok = new_token(TK_IDENT, start, p);
   tok->has_ucn = has_ucn;
+  return tok;
+}
+
+Token *read_ident(const char *start) {
+  // ふつうの名前は、読みながら名前の表のハッシュも計算する（tok_hash と同じ値。後で読み直さない。2026-12-22）
+  uint32_t hash = HASH_INIT;
+  const char *p = start;
+  for (; ident_char[(unsigned char)*p]; p++)
+    hash = hash_step(hash, *p);
+  if (p == start || *p == '\\' || (unsigned char)*p >= 128)
+    return read_ident_slow(start, p);
+  Token *tok = new_token(TK_IDENT, start, p);
+  tok->hash = hash;
   return tok;
 }
 

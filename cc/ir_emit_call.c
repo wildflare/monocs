@@ -211,6 +211,12 @@ void ir_emit_memcpy(IrInst *in) {
   // gen_copy.c の gen_mem_copy と同じ命令を、型付きの記録で（2026-11-16）
   for (int64_t i = 0; i < in->imm;) {
     int64_t rem = in->imm - i;
+    if (rem >= 16) {    // A53 では stp は str 1 つと同じ速さ（2026-12-23）
+      E3("ldp", aX(16), aX(17), aMem0(src, i));
+      E3("stp", aX(16), aX(17), aMem0(dst, i));
+      i += 16;
+      continue;
+    }
     int p2 = rem >= 8 ? 8 : rem >= 4 ? 4 : rem >= 2 ? 2 : 1;
     AOp r = aR(p2 == 8 ? 'x' : 'w', 16);
     E2(ld_ins(p2, true), r, aMem0(src, i));

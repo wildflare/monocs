@@ -71,30 +71,37 @@ static HashEntry *get_entry(HashMap *map, const char *key, int keylen) {
   return get_entry_h(map, key, keylen, fnv_hash(key, keylen));
 }
 
-// hash は fnv_hash の値（下位 32 ビットだけでもよい）
+// ent から後ろの、key の項目か空きを見つける（ハッシュの合う項目があったときだけ）
+static HashEntry *find_from(HashMap *map, const char *key, int keylen, HashEntry *ent) {
+  uint32_t h32 = ent->hash;
+  for (HashEntry *end = map->buckets + map->capacity;;) {
+    if (!ent->key || (ent->hash == h32 && ent->keylen == keylen && ent->key != TOMBSTONE && !memcmp(ent->key, key, keylen)))
+      return ent;
+    if (++ent == end)
+      ent = map->buckets;
+  }
+}
+
+// key の項目。なければ、入れる所の空き（表に空きがあること）。hash は fnv_hash の値（下位 32 ビットだけでもよい）。
+// ほとんどは空きに当たって終わるので、文字列を比べるのは別の関数に（呼び出しをまたいで残す値がなく、レジスタを
+// 退避しなくてよい。2026-12-23）
+static HashEntry *find_entry(HashMap *map, const char *key, int keylen, uint32_t h32) {
+  HashEntry *ent = &map->buckets[h32 & (uint32_t)(map->capacity - 1)], *end = map->buckets + map->capacity;
+  for (;;) {
+    if (!ent->key)
+      return ent;
+    if (ent->hash == h32)
+      return find_from(map, key, keylen, ent);
+    if (++ent == end)
+      ent = map->buckets;
+  }
+}
+
 static HashEntry *get_entry_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
   if (!map->buckets)
     return NULL;
-
-  uint64_t msk = map->capacity - 1;
-  HashEntry *buckets = map->buckets;
-  uint32_t h32 = (uint32_t)hash;
-
-  for (;;) {
-    HashEntry *ent = &buckets[hash++ & msk];
-
-    switch ((uintptr_t)ent->key) {
-    case 0: {
-      return NULL;
-    }
-    default:
-      if (ent->hash == h32 && ent->keylen == keylen && !memcmp(ent->key, key, keylen))
-        return ent;
-    case TOMBSTONE_CASE: {
-      break;
-    }
-    }
-  }
+  HashEntry *ent = find_entry(map, key, keylen, (uint32_t)hash);
+  return ent->key ? ent : NULL;
 }
 
 HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
@@ -114,28 +121,14 @@ HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen) {
 
 // 表の大きさは呼ぶ側が用意してある（hash は fnv_hash の値か、その下位 32 ビット）
 static HashEntry *insert_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
-  uint64_t msk = map->capacity - 1;
-  HashEntry *buckets = map->buckets;
-  uint32_t h32 = (uint32_t)hash;
-
-  for (;;) {
-    HashEntry *ent = &buckets[hash++ & msk];
-
-    switch ((uintptr_t)ent->key) {
-    case 0:
-      ent->key = key;
-      ent->keylen = keylen;
-      ent->hash = h32;
-      map->used++;
-      return ent;
-    default:
-      if (ent->hash == h32 && ent->keylen == keylen && !memcmp(ent->key, key, keylen))
-        return ent;
-    case TOMBSTONE_CASE: {
-      break;
-    }
-    }
+  HashEntry *ent = find_entry(map, key, keylen, (uint32_t)hash);
+  if (!ent->key) {
+    ent->key = key;
+    ent->keylen = keylen;
+    ent->hash = (uint32_t)hash;
+    map->used++;
   }
+  return ent;
 }
 
 void *hashmap_get(HashMap *map, const char *key) {

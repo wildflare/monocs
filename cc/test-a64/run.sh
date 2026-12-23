@@ -270,6 +270,22 @@ for s in 1 2 3 4 5 6 7 8; do
     if [ -f "$TMP/fp$s/ok" ]; then ok "種 $s: 60 個の関数"; else ng "種 $s"; fi
 done
 
+echo "8q. 構造体の複合リテラルの代入 *p = (T){...}（test-a64/lit_gen.py）: GCC と、並べ替えをしないときと同じ結果"
+litgen() {
+    d="$TMP/lit$1"; mkdir -p "$d"
+    python3 test-a64/lit_gen.py "$1" > "$d/v.c"
+    gcc -O0 -w -o "$d/g" "$d/v.c" && "$d/g" > "$d/g.out" || return
+    $CC -w -o "$d/s" "$d/v.c" && "$d/s" > "$d/s.out" && cmp -s "$d/g.out" "$d/s.out" || return
+    $CC -w -fno-schedule-insns2 -o "$d/n" "$d/v.c" && "$d/n" > "$d/n.out" && cmp -s "$d/g.out" "$d/n.out" && echo ok > "$d/ok"
+}
+for s in 1 2 3 4; do
+    litgen $s &
+done
+wait
+for s in 1 2 3 4; do
+    if [ -f "$TMP/lit$s/ok" ]; then ok "種 $s: 60 個の関数"; else ng "種 $s"; fi
+done
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

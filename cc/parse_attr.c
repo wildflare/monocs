@@ -278,6 +278,8 @@ Type *mode_attr(Token *name, Token *tok, VarAttr *attr, Type *ty) {
 }
 
 void tyspec_attr(Token *tok, VarAttr *attr, TokenKind kind) {
+  if (!tok->attr_next)
+    return;       // ほとんどの字句には属性が付いていない（2026-12-23）
   if (!attr->mode)
     attr->mode = find_mode_attr(tok, kind);
   attr_aligned(tok, kind, &attr->align);

@@ -150,10 +150,15 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
     // Skip block comments.
     if (Startswith2(p, '/', '*')) {
       const char *q = p + 2;
-      for (; !Startswith2(q, '*', '/'); q++) {
-        if (*q == '\n')
+      for (;; q++) {
+        unsigned char c = *q;
+        if (c > '*')
+          continue;       // ほとんどの文字（英数字・漢字など）は、この 1 回の比べだけ（2026-12-23）
+        if (c == '*' && q[1] == '/')
+          break;
+        if (c == '\n')
           lp.line++;
-        else if (!*q)
+        else if (!c)
           error_at(p, "unclosed block comment");
       }
       p = q + 2;
@@ -204,7 +209,7 @@ Token *tokenize(File *file, SlashDelta *delta, Token **end) {
         continue;
       }
     } else {
-      Token *lit = read_literal(p);
+      Token *lit = *p == '"' || *p == '\'' || *p == 'u' || *p == 'U' || *p == 'L' ? read_literal(p) : NULL;
       if (lit) {
         cur = cur->next = lit;
         set_line(&lp, cur);

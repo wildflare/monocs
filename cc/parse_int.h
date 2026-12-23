@@ -179,13 +179,17 @@ typedef struct {
   int dist;
 } NameGuess;
 
-#define DeclAttr(Fn, ...)                    \
-  do {                                       \
-    if (name) {                              \
-      Fn(name, TK_ATTR, __VA_ARGS__);        \
-      Fn(name->next, TK_BATTR, __VA_ARGS__); \
-    }                                        \
-    Fn(tok, TK_ATTR, __VA_ARGS__);           \
+// 属性の付いていない字句がほとんどなので、関数を呼ぶ前に並びがあるかを見る
+#define DeclAttr(Fn, ...)                      \
+  do {                                         \
+    if (name) {                                \
+      if (name->attr_next)                     \
+        Fn(name, TK_ATTR, __VA_ARGS__);        \
+      if (name->next->attr_next)               \
+        Fn(name->next, TK_BATTR, __VA_ARGS__); \
+    }                                          \
+    if (tok->attr_next)                        \
+      Fn(tok, TK_ATTR, __VA_ARGS__);           \
   } while (0)
 
 extern TLS Obj *globals;

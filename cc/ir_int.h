@@ -23,7 +23,7 @@
 //            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_expr.c（式・条件）、ir_stmt.c（文）、
 //            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_asm.c（インラインアセンブリ）
 // 最適化:    ir_simplify.c（簡約）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
-//            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_ifcvt.c（csel・ccmp）、ir_strength.c、ir_licm.c
+//            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_strength.c、ir_licm.c
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c（命令ごと）、
 //            ir_fuse.c（まとめる印）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
@@ -523,6 +523,9 @@ uint64_t ir_fingerprint(void);
 
 // ir_mem2reg.c
 bool ir_mem2reg(void);
+
+// ir_literal.c
+bool ir_sink_literals(void);
 
 // ir_ifcvt.c
 bool ir_if_convert(void);
