@@ -347,6 +347,7 @@ bool assemble_neon(const char *mn, char **ops, int n) {
     {"fadd", 0x0E20D400, 3, 1}, {"fsub", 0x0EA0D400, 3, 1}, {"fmul", 0x2E20DC00, 3, 1}, {"fdiv", 0x2E20FC00, 3, 1},
     {"fmla", 0x0E20CC00, 3, 1}, {"fmls", 0x0EA0CC00, 3, 1}, {"fneg", 0x2EA0F800, 2, 1}, {"mul", 0x0E209C00, 3, 2},
     {"mla", 0x0E209400, 3, 2},  {"mls", 0x2E209400, 3, 2},  {"neg", 0x2E20B800, 2, 3},  {"mvn", 0x2E205800, 2, 4},
+    {"fcmeq", 0x0E20E400, 3, 1}, {"fcmge", 0x2E20E400, 3, 1}, {"fcmgt", 0x2EA0E400, 3, 1},
     {"smax", 0x0E206400, 3, 2}, {"smin", 0x0E206C00, 3, 2}, {"scvtf", 0x0E21D800, 2, 1}, {"ucvtf", 0x2E21D800, 2, 1},
     {"fcvtzs", 0x0EA1B800, 2, 1}, {"fcvtzu", 0x2EA1B800, 2, 1},
   };

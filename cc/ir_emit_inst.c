@@ -193,9 +193,11 @@ static void ir_emit_vec(IrInst *in) {
     [VO_SXTL2] = "sshll2", [VO_XTN] = "uzp1", [VO_XTN_HI] = "uzp2", [VO_SHRN] = "shrn", [VO_SHRN2] = "shrn2",
     [VO_USHR] = "ushr", [VO_SSHR] = "sshr", [VO_SHL] = "shl", [VO_UHADD] = "uhadd", [VO_URHADD] = "urhadd",
     [VO_UADDLP] = "uaddlp", [VO_SADDLP] = "saddlp", [VO_UADALP] = "uadalp", [VO_SADALP] = "sadalp",
+    [VO_CMEQ] = "cmeq", [VO_CMGT] = "cmgt", [VO_CMGE] = "cmge", [VO_CMHI] = "cmhi", [VO_CMHS] = "cmhs",
+    [VO_FCMEQ] = "fcmeq", [VO_FCMGT] = "fcmgt", [VO_FCMGE] = "fcmge", [VO_BSL] = "bsl",
   };
   int op = (int)in->imm;
-  bool bits = op == VO_AND || op == VO_OR || op == VO_XOR || op == VO_NOT;
+  bool bits = op == VO_AND || op == VO_OR || op == VO_XOR || op == VO_NOT || op == VO_BSL;
   // レーンの並び（幅で引く）: ふつう、下の半分だけ
   static const char *const full[] = {[1] = ".16b", [2] = ".8h", [4] = ".4s", [8] = ".2d"};
   static const char *const half[] = {[1] = ".8b", [2] = ".4h", [4] = ".2s"};

@@ -15,3 +15,8 @@ float PRE(fdot)(const float *x, const float *y, int n) { float s = 0; for (int i
 void PRE(blend)(unsigned char *z, const unsigned char *x, const unsigned char *y, int k, int n) { for (int i = 0; i < n; i++) z[i] = (x[i] * k + y[i] * (255 - k)) >> 8; }
 void PRE(s16gain)(short *z, const short *x, int k, int n) { for (int i = 0; i < n; i++) z[i] = (x[i] * k) >> 15; }
 int PRE(u8max)(const unsigned char *x, int n) { int m = 0; for (int i = 0; i < n; i++) if (x[i] > m) m = x[i]; return m; }
+int PRE(countc)(const char *s, int n, char c) { int k = 0; for (int i = 0; i < n; i++) if (s[i] == c) k++; return k; }
+void PRE(thresh)(unsigned char *y, const unsigned char *x, int t, int n) { for (int i = 0; i < n; i++) y[i] = x[i] > t ? 255 : 0; }
+void PRE(relu)(float *y, const float *x, int n) { for (int i = 0; i < n; i++) y[i] = x[i] < 0 ? 0 : x[i]; }
+int PRE(sumpos)(const int *x, int n) { int s = 0; for (int i = 0; i < n; i++) if (x[i] > 0) s += x[i]; return s; }
+void PRE(mm)(float *c, const float *a, const float *b, int n) { for (int i = 0; i < n; i++) for (int k = 0; k < n; k++) for (int j = 0; j < n; j++) c[i * n + j] += a[i * n + k] * b[k * n + j]; }

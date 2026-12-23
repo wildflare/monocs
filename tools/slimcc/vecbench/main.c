@@ -4,13 +4,14 @@
  void p##iadd(int*,const int*,const int*,int); int p##isum(const int*,int); int p##idot(const int*,const int*,int); int p##imax(const int*,int); \
  void p##u8avg(unsigned char*,const unsigned char*,const unsigned char*,int); unsigned p##u8sum(const unsigned char*,int); void p##u8xor(unsigned char*,const unsigned char*,int); \
  void p##i2f(float*,const int*,int); float p##fdot(const float*,const float*,int); \
- void p##blend(unsigned char*,const unsigned char*,const unsigned char*,int,int); void p##s16gain(short*,const short*,int,int); int p##u8max(const unsigned char*,int);
+ void p##blend(unsigned char*,const unsigned char*,const unsigned char*,int,int); void p##s16gain(short*,const short*,int,int); int p##u8max(const unsigned char*,int); \
+ int p##countc(const char*,int,char); void p##thresh(unsigned char*,const unsigned char*,int,int); void p##relu(float*,const float*,int); int p##sumpos(const int*,int); void p##mm(float*,const float*,const float*,int);
 DECL(s_) DECL(g_) DECL(v_)
 #define N 4096
 static _Alignas(16) float fx[N], fy[N], fz[N]; static _Alignas(16) double dx[N/2], dy[N/2]; static _Alignas(16) int ix[N], iy[N], iz[N];
 static _Alignas(16) unsigned char bx[N], by[N], bz[N]; static _Alignas(16) short sx[N], sz[N]; static volatile long sink;
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e9 + t.tv_nsec; }
-#define T(call) ({ double best = 1e18; for (int k = 0; k < 7; k++) { double a = now(); for (int r = 0; r < 100; r++) { call; } double d = now() - a; if (d < best) best = d; } best / 100; })
+#define T(call) ({ double best = 1e18; for (int k = 0; k < 7; k++) { double a = now(); for (int r = 0; r < 40; r++) { call; } double d = now() - a; if (d < best) best = d; } best / 40; })
 #define ROW(name, n, S, G, V) { double s = T(S), g = T(G), v = T(V); printf("%-7s slimcc %5.2f  gcc %5.2f  gcc-vec %5.2f cyc/elem  slim/vec x%.1f\n", name, s / n, g / n, v / n, s / v); }
 int main(void) {
   for (int i = 0; i < N; i++) { fx[i] = i; fy[i] = i * 2; ix[i] = i * 7919 % 1000; iy[i] = i; bx[i] = i; by[i] = i * 3; sx[i] = i * 7; }
@@ -28,5 +29,10 @@ int main(void) {
   ROW("blend", N, s_blend(bz,bx,by,77,N), g_blend(bz,bx,by,77,N), v_blend(bz,bx,by,77,N))
   ROW("s16gain", N, s_s16gain(sz,sx,20000,N), g_s16gain(sz,sx,20000,N), v_s16gain(sz,sx,20000,N))
   ROW("u8max", N, sink += s_u8max(bx,N), sink += g_u8max(bx,N), sink += v_u8max(bx,N))
+  ROW("countc", N, sink += s_countc((char*)bx,N,7), sink += g_countc((char*)bx,N,7), sink += v_countc((char*)bx,N,7))
+  ROW("thresh", N, s_thresh(bz,bx,99,N), g_thresh(bz,bx,99,N), v_thresh(bz,bx,99,N))
+  ROW("relu", N, s_relu(fz,fx,N), g_relu(fz,fx,N), v_relu(fz,fx,N))
+  ROW("sumpos", N, sink += s_sumpos(ix,N), sink += g_sumpos(ix,N), sink += v_sumpos(ix,N))
+  ROW("mm64", (64*64*64), s_mm(fz,fx,fy,64), g_mm(fz,fx,fy,64), v_mm(fz,fx,fy,64))
   ROW("fdot", N, sink += s_fdot(fx,fy,N), sink += g_fdot(fx,fy,N), sink += v_fdot(fx,fy,N))
 }

@@ -11,7 +11,38 @@ static bool ir_vec_is_written(VecPlan *P, Obj *var) {
   return false;
 }
 
-// ループの中で値が変わらず、前に 1 回だけ計算してよい式か（メモリを読まない・副作用がない）
+// 番地がループの中で変わらない場所か
+static bool ir_vec_inv_place(VecPlan *P, Node *lv, int depth) {
+  if (depth > 16 || lv->dfr_from || lv->dfr_dest || (lv->ty->qual & (Q_VOLATILE | Q_ATOMIC)))
+    return false;
+  switch (lv->kind) {
+  case ND_VAR:
+    return !ir_is_ssa_node(lv) && lv->m.var->kind != OBJ_INDIR && lv->m.var->kind != OBJ_TLS && lv->ty->kind != TY_VLA &&
+           lv->ty->kind != TY_FUNC;
+  case ND_MEMBER:
+    return !lv->m.member->is_bitfield && ir_vec_inv_place(P, lv->m.lhs, depth + 1);
+  case ND_DEREF:
+    return ir_vec_invariant(P, lv->m.lhs, depth + 1);
+  default:
+    return false;
+  }
+}
+
+// 変わらない番地からの読み出し。書き込みと重ならないことは、ループの前に調べる（ir_vec_check_invloads）
+static bool ir_vec_inv_load(VecPlan *P, Node *e, int depth) {
+  if (e->ty->size > 8 || !ir_vec_inv_place(P, e, depth))
+    return false;
+  for (int i = 0; i < P->ninvload; i++)
+    if (ir_vec_same_expr(P->invload[i], e))
+      return true;
+  // 条件が成り立つときだけの読み出しは、先にしてはいけない（同じものを必ず読む所がほかにあれば、上で見つかる）
+  if (P->incond || P->mask >= 0 || P->ninvload == VEC_MAX_INVLOADS)
+    return false;
+  P->invload[P->ninvload++] = e;
+  return true;
+}
+
+// ループの中で値が変わらず、前に 1 回だけ計算してよい式か（副作用がない。メモリの読み出しは P->invload に覚える）
 bool ir_vec_invariant(VecPlan *P, Node *e, int depth) {
   if (!e || depth > 16 || e->dfr_from || e->dfr_dest || !e->ty || !ir_value_ty(e->ty) || (e->ty->qual & Q_ATOMIC))
     return false;
@@ -19,8 +50,16 @@ bool ir_vec_invariant(VecPlan *P, Node *e, int depth) {
   case ND_NUM:
     return true;
   case ND_VAR:
-    return ir_is_ssa_node(e) && !ir_vec_is_written(P, e->m.var);
-  case ND_CAST: case ND_POS: case ND_NEG: case ND_BITNOT:
+    return ir_is_ssa_node(e) ? !ir_vec_is_written(P, e->m.var) : ir_vec_inv_load(P, e, depth);
+  case ND_DEREF: case ND_MEMBER:
+    return ir_vec_inv_load(P, e, depth);
+  case ND_ADDR:
+    return ir_vec_inv_place(P, e->m.lhs, depth + 1);
+  case ND_CAST:
+    if (e->m.lhs->ty->kind == TY_ARRAY)
+      return e->ty->kind == TY_PTR && ir_vec_inv_place(P, e->m.lhs, depth + 1);
+    return ir_vec_invariant(P, e->m.lhs, depth + 1);
+  case ND_POS: case ND_NEG: case ND_BITNOT:
     return ir_vec_invariant(P, e->m.lhs, depth + 1);
   case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_REM:
   case ND_BITAND: case ND_BITOR: case ND_BITXOR: case ND_SHL: case ND_SHR: case ND_SAR:
@@ -141,7 +180,7 @@ static bool ir_vec_lin(VecPlan *P, Node *e, int64_t m, VecLin *l, int depth) {
     *l = s;
   }
   // 変わらない式なら、丸ごと 1 つの項に
-  if (!is_integer(e->ty) || !ir_vec_invariant(P, e, 0))
+  if ((!is_integer(e->ty) && e->ty->kind != TY_PTR) || !ir_vec_invariant(P, e, 0))
     return false;
   return ir_vec_add_term(l, (VecTerm){.node = e, .m = m});
 }
@@ -194,8 +233,10 @@ static Obj *ir_vec_root(const VecLin *l) {
     const VecTerm *t = &l->t[i];
     if (t->var && !t->is_addr && t->var->ty->kind != TY_PTR)
       continue;     // 整数の添字
-    if (!t->var)
+    if (!t->var && is_integer(t->node->ty))
       continue;     // 整数の式
+    if (!t->var)
+      return NULL;  // ポインタの読み出し（m->data など）
     if (!t->is_addr || root || t->m != 1)
       return NULL;
     root = t->var;

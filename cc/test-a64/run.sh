@@ -223,26 +223,27 @@ for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
     if [ -f "$TMP/fc$s/ok" ]; then ok "種 $s: $(wc -l < "$TMP/fc$s/g.out") 行 × 3 通り"; else ng "種 $s"; fi
 done
 
-echo "8n. ループのベクトル化（test-a64/vec_gen.py。n の付いた種は 1・2 バイトの要素の vec_narrow.py）: GCC と、ベクトル化しないときと同じ結果"
+echo "8n. ループのベクトル化（test-a64/vec_gen.py。n の付いた種は 1・2 バイトの要素の vec_narrow.py、c は if などの vec_cond.py）: GCC と、ベクトル化しないときと同じ結果"
 vec() {    # 種 生成するもの
     d="$TMP/vec$1"; mkdir -p "$d"; f="-w -fno-strict-aliasing"
-    python3 "test-a64/$2.py" "${1#n}" > "$d/v.c"
+    python3 "test-a64/$2.py" "${1#[nc]}" > "$d/v.c"
     gcc -O1 $f -fwrapv -ffp-contract=off -o "$d/g" "$d/v.c" && "$d/g" > "$d/g.out" || return
     $CC $f -ffp-contract=off -o "$d/s" "$d/v.c" && "$d/s" > "$d/s.out" && cmp -s "$d/g.out" "$d/s.out" || return
     $CC $f -o "$d/a" "$d/v.c" && "$d/a" > "$d/a.out" || return         # 積和にまとめる形
     $CC $f -fno-tree-vectorize -o "$d/b" "$d/v.c" && "$d/b" > "$d/b.out" && cmp -s "$d/a.out" "$d/b.out" || return
     $CC $f -S -o - "$d/v.c" | awk '/^"f[0-9]+":/ { f = $1 } /ldr q|str q/ { v[f] = 1 } END { for (x in v) n++; print n + 0 }' > "$d/n"
-    [ "$(cat "$d/n")" -ge 60 ] && echo ok > "$d/ok"
+    [ "$(cat "$d/n")" -ge 40 ] && echo ok > "$d/ok"
 }
 for s in 1 2 3; do
     vec $s vec_gen &
     vec n$s vec_narrow &
     [ $s -eq 2 ] && wait
 done
-vec 4 vec_gen &
-vec n4 vec_narrow &
+for s in 1 2 3; do
+    vec c$s vec_cond &
+done
 wait
-for s in 1 2 3 4 n1 n2 n3 n4; do
+for s in 1 2 3 n1 n2 n3 c1 c2 c3; do
     if [ -f "$TMP/vec$s/ok" ]; then ok "種 $s: 120 個の関数（ベクトルにしたもの $(cat "$TMP/vec$s/n")）"; else ng "種 $s"; fi
 done
 

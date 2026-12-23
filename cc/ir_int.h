@@ -131,6 +131,8 @@ typedef enum {
   VO_UHADD, VO_URHADD,            // (a + b) >> 1、(a + b + 1) >> 1
   VO_UADDLP, VO_SADDLP,           // 隣どうしを足して倍の幅（size）に
   VO_UADALP, VO_SADALP,           // それを c に足す
+  VO_CMEQ, VO_CMGT, VO_CMGE, VO_CMHI, VO_CMHS, VO_FCMEQ, VO_FCMGT, VO_FCMGE,  // 成り立つレーンは全部 1、ほかは 0
+  VO_BSL,                         // c のビットが 1 なら a、0 なら b
   VO_ZERO,
   VO_PAIR,                        // 64 ビットの整数 a・b を並べる
   VO_ADDV, VO_SMAXV, VO_SMINV, VO_UMAXV, VO_UMINV,  // 要素をまとめて 1 つに（値は整数のレジスタ）

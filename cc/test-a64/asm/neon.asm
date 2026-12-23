@@ -95,6 +95,15 @@ def_fn neon_test p2align=5
   sminv s31, v30.4s
   umaxv s0, v1.4s
   uminv h31, v30.4h
+  fcmeq v0.4s, v1.4s, v2.4s
+  fcmeq v31.2d, v30.2d, v29.2d
+  fcmge v0.4s, v1.4s, v2.4s
+  fcmgt v0.2s, v1.2s, v2.2s
+  fcmgt v31.2d, v30.2d, v29.2d
+  cmhi v0.16b, v1.16b, v2.16b
+  cmhs v0.8h, v1.8h, v2.8h
+  cmgt v0.4s, v1.4s, v2.4s
+  bsl v0.16b, v1.16b, v2.16b
   uzp1 v0.16b, v1.16b, v2.16b
   uzp2 v31.8h, v30.8h, v29.8h
   uhadd v0.16b, v1.16b, v2.16b

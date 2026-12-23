@@ -2,6 +2,8 @@
 //
 // ir_vec.c       流れ: 数えるループを見分け、計画を立て（ir_vec_plan）、ベクトルのループを今のループの前に置く
 // ir_vec_plan.c  本体の文を調べて計画（VecPlan）にする。扱えなければ false（まだ何も出していない）
+// ir_vec_expr.c  式を計算の節（VecNode）にする。レーンの幅を選ぶ
+// ir_vec_range.c 整数の式の値の範囲
 // ir_vec_addr.c  番地をループの変数の 1 次式（VecLin）にする
 #pragma once
 
@@ -38,9 +40,10 @@ typedef struct {
   int64_t lo, hi;
 } VecRange;
 
-typedef enum { VN_LOAD, VN_INV, VN_OP, VN_IV } VecNodeKind;   // VN_IV: V の値（32 ビット）
+typedef enum { VN_LOAD, VN_INV, VN_OP, VN_IV, VN_ZERO } VecNodeKind;   // VN_IV: V の値（32 ビット）
 
 #define VEC_MAX_REDS 4
+#define VEC_MAX_INVLOADS 8
 
 // 計算の節（番号の順に計算する）
 typedef struct {
@@ -69,6 +72,7 @@ typedef struct {
   Type *ty;         // 要素の型
   int group;        // 番地の差が定数だとわかっている仲間
   int64_t off;      // 仲間の最初のものからの位置
+  bool cond;        // 条件が成り立つときだけの読み出し（同じ場所を必ず読み書きするものがほかになければ、先に読めない）
 } VecRef;
 
 typedef struct {
@@ -113,6 +117,10 @@ typedef struct {
   VecRed reds[VEC_MAX_REDS];
   int nreds;
   bool uses_iv;     // VN_IV がある
+  Node *invload[VEC_MAX_INVLOADS];  // ループの中で変わらないとみなす読み出し（m->n など。書き込みと重ならないかを先に調べる）
+  int ninvload;
+  int mask;         // if の中: 成り立つ要素が全部 1 の節（-1 はいつも）
+  int incond;       // ?: の腕・&& の右など、いつも計算するとは限らない所の深さ
   VecVal cur;       // ND_NULL_EXPR（複合代入の左辺の今の値）
 } VecPlan;
 
@@ -123,6 +131,28 @@ bool ir_vec_same_expr(Node *x, Node *y);
 bool ir_vec_same_terms(const VecLin *x, const VecLin *y);
 bool ir_vec_distinct(const VecLin *x, const VecLin *y);
 
-// ir_vec_plan.c
+// ir_vec_range.c
 VecClass ir_vec_class(Type *ty);
+VecRange ir_vec_type_range(Type *ty);
+bool ir_vec_within(VecRange a, VecRange b);
+bool ir_vec_fits_u(VecRange r, int w);
+bool ir_vec_fits_s(VecRange r, int w);
+bool ir_vec_const_node(Node *n, int64_t *v);
+int ir_vec_find_tmp(VecPlan *P, Obj *var);
+VecRange ir_vec_range(VecPlan *P, Node *e, int depth);
+
+// ir_vec_expr.c
+int ir_vec_op(VecPlan *P, VecClass cls, int w, int op, int a, int b, int c);
+int ir_vec_conv(VecPlan *P, int v, int w, bool sign);
+int ir_vec_new_ref(VecPlan *P, Node *lv, bool store);
+Node *ir_vec_strip_int(Node *n);
+bool ir_vec_minmax(Node *cond, Node *t, Node *f, bool *max, Node **l, Node **r);
+int ir_vec_exact(VecRange r, int w, bool type_signed, bool *sign);
+int ir_vec_mask(VecPlan *P, Node *c, int depth);
+int ir_vec_bsl(VecPlan *P, VecClass cls, int w, int m, int a, int b);
+int ir_vec_use(VecPlan *P, VecVal v, int w);
+int ir_vec_int(VecPlan *P, Node *e, int w, int depth);
+int ir_vec_fp(VecPlan *P, Node *e, int depth);
+
+// ir_vec_plan.c
 bool ir_vec_plan(VecPlan *P, Node *body);

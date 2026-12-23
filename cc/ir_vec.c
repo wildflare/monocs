@@ -185,6 +185,28 @@ static void ir_vec_check_overlap(VecPlan *P, IrInst **base, IrInst *n, IrBlock *
     }
 }
 
+// 変わらないとみなす読み出しが、書き込みの範囲に入っていないか
+static void ir_vec_check_invloads(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no) {
+  for (int g = 0; g < P->ngroups; g++) {
+    int64_t lo = INT64_MAX, hi = INT64_MIN, c = P->groups[g].lin.c;
+    for (int i = 0; i < P->nrefs; i++)
+      if (P->refs[i].group == g && P->refs[i].store) {
+        lo = MIN(lo, P->refs[i].off);
+        hi = MAX(hi, P->refs[i].off);
+      }
+    for (int i = 0; i < P->ninvload && lo <= hi; i++) {
+      VecLin l;
+      if (ir_vec_lin_addr(P, P->invload[i], &l) && ir_vec_distinct(&l, &P->groups[g].lin))
+        continue;
+      // 重なる: base + lo - size < 番地 < base + hi + n * c。(unsigned)(番地 - base - lo + size - 1) < 幅
+      int size = P->invload[i]->ty->size;
+      IrInst *d = ir_bin(IR_SUB, ir_addr(P->invload[i]), base[g]);
+      ir_vec_require(ir_vec_offset(d, size - 1 - lo),
+                     ir_vec_offset(ir_bin(IR_MUL, n, ir_const(c)), hi - lo + size - 1), CC_HS, no);
+    }
+  }
+}
+
 // ループをまたぐベクトルの変数の型（ir_read_var が作る合流が fsz 16 の値になる）
 static Type *ir_vec_ty(void) {
   Type *ty = ir_alloc(sizeof(Type));
@@ -298,6 +320,8 @@ static void ir_vec_body(VecPlan *P, IrInst **ptr, IrInst **inv, IrInst **iv, Obj
         in->size = VEC_BYTES;
       } else if (n->kind == VN_INV) {
         *v = inv[st->node];
+      } else if (n->kind == VN_ZERO) {
+        *v = inv[st->node];
       } else if (n->kind == VN_IV) {
         *v = iv[k];
       } else if (n->kind == VN_LOAD) {
@@ -355,11 +379,15 @@ bool ir_vectorize(Node *node) {
   for (int g = 0; g < P->ngroups; g++)
     base[g] = ir_addr(P->groups[g].lv);
   ir_vec_check_overlap(P, base, n, scalar);
+  ir_vec_check_invloads(P, base, n, scalar);
 
   IrInst *inv[VEC_MAX_NODES];
   for (int i = 0; i < P->nnodes; i++)
     if (P->nodes[i].kind == VN_INV)
       inv[i] = ir_vec_value(VO_DUP, P->nodes[i].w, ir_expr(P->nodes[i].inv), NULL, NULL);
+  for (int i = 0; i < P->nnodes; i++)
+    if (P->nodes[i].kind == VN_ZERO)
+      inv[i] = ir_vec_value(VO_ZERO, P->nodes[i].w, NULL, NULL, NULL);
   if (P->ntmp)
     n = ir_bin(IR_SUB, n, ir_const(1));
   IrInst *done = ir_bin(IR_AND, n, ir_const(-block));
