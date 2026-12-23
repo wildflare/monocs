@@ -32,6 +32,19 @@ IrInst *ir_cast(IrInst *v, Type *from, Type *to) {
   return ir_normalize(v, to);
 }
 
+// 2 のべき乗（bits は float・double のビット列）の逆数のビット列。正確に表せなければ 0
+// x / 32 は x * 0.03125 と、どんな x でも（非正規化数・無限大・NaN でも）1 ビットも違わない。割り算は 19 サイクル、
+// 掛け算は 4 サイクル（2026-12-23。GCC も -ffast-math なしでする）
+uint64_t ir_fp_recip(uint64_t bits, int size) {
+  int m = size == 8 ? 52 : 23, bias = size == 8 ? 1023 : 127;
+  uint64_t frac = bits & ((1ULL << m) - 1), sign = bits >> (size * 8 - 1) & 1;
+  int e = (int)(bits >> m & (uint64_t)(2 * bias + 1));
+  int r = 2 * bias - e;
+  if (frac || e == 0 || r <= 0 || r > 2 * bias)
+    return 0;
+  return sign << (size * 8 - 1) | (uint64_t)r << m;
+}
+
 // 二項演算（オペランドは通常の算術変換を済ませてある）
 IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty) {
   if (ir_fp_ty(opty)) {
@@ -48,6 +61,11 @@ IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty) 
     case ND_GT: return ir_fcmp(l, r, CC_FGT);
     case ND_GE: return ir_fcmp(l, r, CC_FGE);
     default: ir_unsupported();
+    }
+    uint64_t inv = fop == IR_FDIV && r->op == IR_FCONST ? ir_fp_recip((uint64_t)r->imm, r->fsz) : 0;
+    if (inv) {
+      fop = IR_FMUL;
+      r = ir_fconst(inv, r->fsz);
     }
     IrInst *in = ir_bin(fop, l, r);
     ir_set_class(in, opty);
@@ -168,10 +186,49 @@ IrInst *ir_fp_contract(Node *node) {
   IrInst *b = ir_expr(n[1]);
   if (!c_first)
     c = ir_expr(n[2]);
-  IrInst *in = ir_new(op);
-  in->a = a;
-  in->b = b;
-  in->c = c;
+  if (ir_contract_early) {
+    IrInst *in = ir_new(op);
+    in->a = a;
+    in->b = b;
+    in->c = c;
+    ir_set_class(in, node->ty);
+    return ir_emit(in);
+  }
+  // 掛け算と足し算で作り、まとめてよいことを imm に印しておく（1 は a、2 は b が掛け算。ir_fuse_fma）
+  IrInst *m = ir_new(IR_FMUL);
+  m->a = a;
+  m->b = b;
+  ir_set_class(m, node->ty);
+  m = ir_emit(m);
+  IrInst *in = ir_new(node->kind == ND_ADD ? IR_FADD : IR_FSUB);
+  in->a = c_first ? c : m;
+  in->b = c_first ? m : c;
+  in->imm = c_first ? 2 : 1;
   ir_set_class(in, node->ty);
   return ir_emit(in);
+}
+
+// 印のある足し算を積和にする。積をほかでも使うなら、しない: 掛け算はどのみち要り、A53 の積和（8 サイクル）は
+// 足し算（4 サイクル）より遅い（GCC と同じ考え。2026-12-23）
+void ir_fuse_fma(void) {
+  bool counted = false;
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next) {
+      if ((in->op != IR_FADD && in->op != IR_FSUB) || !in->imm)
+        continue;
+      int side = (int)in->imm;
+      in->imm = 0;
+      if (!counted)
+        ir_count_uses();
+      counted = true;
+      IrInst *m = side == 1 ? in->a : in->b, *c = side == 1 ? in->b : in->a;
+      if (m->op != IR_FMUL || m->uses != 1 || m->bb != in->bb)
+        continue;
+      in->op = in->op == IR_FADD ? IR_FMADD : side == 1 ? IR_FNMSUB : IR_FMSUB;
+      in->a = m->a;
+      in->b = m->b;
+      in->c = c;
+      m->uses = 0;
+      ir_remove(m);
+    }
 }

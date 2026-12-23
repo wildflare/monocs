@@ -114,7 +114,7 @@ static int ir_find_loops(IrLoopInfo *loops) {
 }
 
 // ループの前のブロック（外からの入口が 1 つだけのとき。前任が条件分岐なら辺の間に作る）。なければ NULL
-static IrBlock *ir_preheader(IrLoopInfo *L) {
+static IrBlock *ir_preheader(IrLoopInfo *L, IrLoopInfo *loops, int nloops) {
   IrBlock *pre = NULL;
   int outside = 0;
   for (int q = 0; q < L->head->npreds; q++) {
@@ -146,6 +146,22 @@ static IrBlock *ir_preheader(IrLoopInfo *L) {
     if (L->head->preds[q] == pre)
       L->head->preds[q] = p;
   p->idom = pre;
+  // 外側のループの中に作ったなら、そのループのブロックでもある（2026-12-23。前は数えておらず、ここに出した計算を外側の
+  // ループの「外で決まる値」とみなして、それを使う計算をもっと前へ出し、まだない値を読んでいた）。並びにも入れて、
+  // ここに出した計算を、さらに外へ出せるようにする
+  for (int j = 0; j < nloops; j++)
+    if (loops[j].in[pre->id] && loops[j].in[L->head->id])
+      loops[j].in[p->id] = true;
+  IrBlock **order = ir_alloc(sizeof(IrBlock *) * (ir_nrpo + 1));
+  int n = 0;
+  for (int i = 0; i < ir_nrpo; i++) {
+    if (ir_rpo[i] == L->head)
+      order[n++] = p;
+    order[n++] = ir_rpo[i];
+  }
+  ir_rpo = order;
+  ir_nrpo = n;
+  L->head->idom = p;
   return p;
 }
 
@@ -258,7 +274,7 @@ void ir_licm(void) {
   int nloops = ir_find_loops(loops);
   for (int i = 0; i < nloops; i++) {
     IrLoopInfo *L = &loops[i];
-    IrBlock *pre = ir_preheader(L);
+    IrBlock *pre = ir_preheader(L, loops, nloops);
     // 関数の呼び出しを含むループは外に出さない（呼び出しをまたぐ値は退避が要るレジスタにしか置けず、
     // 足りなくなるとスタックに逃がして、かえって遅くなる。呼び出しの時間のほうが大きい）
     if (!pre || ir_loop_has_call(L))

@@ -86,6 +86,7 @@ static bool is_gnu_attr(Token *tok) {
     PutAttr("gnu_inline");
     PutAttr("mode");
     PutAttr("naked");
+    PutAttr("noinline");
     PutAttr("noreturn");
     PutAttr("packed");
     PutAttr("returns_twice");

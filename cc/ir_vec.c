@@ -431,6 +431,8 @@ bool ir_vectorize(Node *node) {
   if (v0->op == IR_CONST && is_const_expr(vc.bound, &e) && e - v0->imm + vc.incl <= (least - 1) * step)
     return false;     // 回数が少ないとわかっている
 
+  if (!opt_vectorize)
+    return true;      // ベクトル化しないときも、浮動小数点の積和は同じところでまとめる（答えが変わらないように）
   int mark = ir_nvals;
   IrBlock *scalar = ir_new_block();
   if (vc.wide) {

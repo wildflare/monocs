@@ -362,6 +362,7 @@ typedef struct {
   uint8_t nop;    // IRR_INSN のオペランドの数
   uint16_t file;  // ソースの位置（opt_line_info のとき。display_files の番号。line 0 はなし。2026-12-03）
   uint32_t line;
+  bool vol;       // volatile・アトミックの読み書き（ほかの読み書きと 1 命令にまとめない）
   const char *mn; // IRR_INSN の命令の名前
   AOp op[4];
 } IrRec;

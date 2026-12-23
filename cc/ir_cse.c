@@ -78,6 +78,182 @@ bool ir_cse_candidate(IrInst *in) {
   }
 }
 
+//
+// 浮動小数点の共通部分式の除去（2026-12-23）
+//
+// 丸めモードは、関数（fesetround など）かインラインアセンブリでしか変わらない。同じ計算でも、間にそれがあれば答えが
+// 変わりうるので、「最後に変わりえた所」を番号（時期）にし、時期が同じときだけまとめる。ブロックの入口の時期は、前任の
+// 出口が全部同じならそれ、違えばそのブロックだけの番号（メモリの値の合流 phi と同じ考え）
+//
+static bool ir_fp_pure(IrInst *in) {
+  switch (in->op) {
+  case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV: case IR_FMADD: case IR_FMSUB: case IR_FNMSUB:
+  case IR_FNEG: case IR_FABS: case IR_I2F: case IR_F2F:
+    return in->fsz != VEC_FSZ;
+  case IR_FSQRT:
+    return in->sqrt_nonneg;
+  default:
+    return false;
+  }
+}
+
+static bool ir_new_epoch(IrInst *in) { return in->op == IR_CALL || in->op == IR_ASM; }
+
+// 浮動小数点の計算が 2 つ以上あれば、ブロックの入口の時期を返す。なければ NULL
+static int *ir_fp_epochs(int **outp) {
+  int nfp = 0;
+  for (int i = 0; i < ir_nrpo; i++)
+    for (IrInst *in = ir_rpo[i]->first; in; in = in->next)
+      nfp += ir_fp_pure(in);
+  if (nfp < 2)
+    return NULL;
+  int *ep = ir_alloc(sizeof(int) * ir_nblocks), *out = ir_alloc(sizeof(int) * ir_nblocks);   // 0 は未定
+  // 番号: ブロックの合流は id * 2 + 1、最後の呼び出しの後は id * 2 + 2（ブロックの途中の時期は ir_cse_fp が別に数える）
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (int i = 0; i < ir_nrpo; i++) {
+      IrBlock *bb = ir_rpo[i];
+      int merge = bb->id * 2 + 1, e = i == 0 ? merge : 0;
+      for (int k = 0; k < bb->npreds && i > 0; k++) {
+        int o = out[bb->preds[k]->id];
+        if (o)
+          e = !e || e == o ? o : merge;
+      }
+      if (ep[bb->id] == merge)
+        e = merge;        // 1 度分かれたら戻さない（必ず止まるように）
+      if (e == ep[bb->id] && out[bb->id])
+        continue;
+      ep[bb->id] = e;
+      int o = e;
+      for (IrInst *in = bb->last; in; in = in->prev)
+        if (ir_new_epoch(in)) {
+          o = bb->id * 2 + 2;
+          break;
+        }
+      if (o != out[bb->id]) {
+        out[bb->id] = o;
+        changed = true;
+      }
+    }
+  }
+  *outp = out;
+  return ep;
+}
+
+static bool ir_same_fp(IrInst *x, IrInst *y) {
+  if (x->op != y->op || x->fsz != y->fsz || x->sign != y->sign || x->size != y->size || x->imm != y->imm || x->c != y->c)
+    return false;
+  return (x->a == y->a && x->b == y->b) ||
+         ((x->op == IR_FMUL || (x->op == IR_FADD && !x->imm)) && x->a == y->b && x->b == y->a);
+}
+
+#define FP_TAB 64
+
+typedef struct {
+  IrInst *table[FP_TAB];
+  IrInst **chain;     // 番号で引く。同じ所の次
+  int *when;          // 番号で引く。計算した時期
+} FpTable;
+
+static unsigned ir_fp_hash(IrInst *in) {
+  return (in->op * 7 + in->a->id + (in->b ? in->b->id : 0)) % FP_TAB;
+}
+
+// in と同じ計算で、時期が e、bb を支配するもの
+static IrInst *ir_fp_find(FpTable *T, IrInst *in, int e, IrBlock *bb) {
+  IrInst *c = T->table[ir_fp_hash(in)];
+  while (c && !(T->when[c->id] == e && ir_same_fp(c, in) && ir_dominates(c->bb, bb)))
+    c = T->chain[c->id];
+  return c;
+}
+
+// 合流した値の計算が、どの前任でも済んでいれば、その結果を合流させて使う（while (x * x + y * y < 4) の判定で計算した
+// x * x を、次の回の頭で使うなど）
+static bool ir_fp_phi_cse(FpTable *T, int *out, int n) {
+  bool any = false;
+  for (int i = 0; i < ir_nrpo; i++) {
+    IrBlock *bb = ir_rpo[i];
+    if (bb->npreds < 2 || bb->npreds > 4)
+      continue;
+    for (IrInst *in = bb->first; in && !ir_new_epoch(in); in = in->next) {
+      if (in->repl || !ir_fp_pure(in) || in->id >= n || in->imm)
+        continue;
+      IrInst *op[3] = {in->a, in->b, in->c}, *val[4];
+      int nphi = 0;
+      bool ok = true;
+      for (int k = 0; k < 3 && ok; k++)
+        if (op[k] && (op[k] = ir_resolve(op[k]))->bb == bb) {
+          ok = op[k]->op == IR_PHI;
+          nphi++;
+        }
+      if (!ok || !nphi)
+        continue;
+      for (int p = 0; p < bb->npreds && ok; p++) {
+        IrInst t = *in;
+        IrInst **to[3] = {&t.a, &t.b, &t.c};
+        for (int k = 0; k < 3; k++)
+          if (op[k])
+            *to[k] = op[k]->bb == bb ? ir_resolve(op[k]->args[p]) : op[k];
+        val[p] = ir_fp_find(T, &t, out[bb->preds[p]->id], bb->preds[p]);
+        ok = val[p] && val[p] != in;
+      }
+      if (!ok)
+        continue;
+      IrInst *m = ir_new(IR_PHI);
+      m->fp = true;
+      m->fsz = in->fsz;
+      m->size = in->size;
+      for (int p = 0; p < bb->npreds; p++)
+        ir_add_arg(m, val[p]);
+      ir_prepend(bb, m);
+      in->repl = m;
+      ir_repl_pending = any = true;
+    }
+  }
+  return any;
+}
+
+// 置き換えたものがあれば true
+bool ir_cse_fp(void) {
+  int *out, *ep = ir_fp_epochs(&out);
+  if (!ep)
+    return false;
+  FpTable T = {0};
+  T.chain = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
+  T.when = ir_alloc(sizeof(int) * (ir_nvals + 1));
+  int next = ir_nblocks * 2 + 3, n = ir_nvals;
+  bool any = false;
+  for (int i = 0; i < ir_nrpo; i++) {
+    IrBlock *bb = ir_rpo[i];
+    int e = ep[bb->id], left = 0;
+    for (IrInst *in = bb->first; in; in = in->next)
+      left += ir_new_epoch(in);
+    for (IrInst *in = bb->first; in; in = in->next) {
+      if (ir_new_epoch(in)) {
+        e = --left ? next++ : bb->id * 2 + 2;
+        continue;
+      }
+      if (in->repl || !ir_fp_pure(in) || in->id >= n)
+        continue;
+      if (ir_repl_pending)
+        ir_resolve_operands(in);
+      IrInst *c = ir_fp_find(&T, in, e, bb);
+      if (c) {
+        in->repl = c;
+        ir_repl_pending = any = true;
+        continue;
+      }
+      unsigned h = ir_fp_hash(in);
+      T.when[in->id] = e;
+      T.chain[in->id] = T.table[h];
+      T.table[h] = in;
+    }
+  }
+  if (ir_repl_pending)
+    ir_fixup();
+  return ir_fp_phi_cse(&T, out, n) || any;
+}
+
 static uint64_t ir_expr_hash(IrInst *in) {
   uint64_t h = in->op * 0x9E3779B97F4A7C15ULL;
   h ^= (uint64_t)(in->a ? in->a->id + 1 : 0) * 0xC2B2AE3D27D4EB4FULL;
@@ -120,6 +296,7 @@ void ir_cse(void) {
       }
     }
   }
+  ir_cse_fp();
   if (ir_repl_pending)
     ir_fixup();
 }

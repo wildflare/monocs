@@ -288,6 +288,7 @@ void tyspec_attr(Token *tok, VarAttr *attr, TokenKind kind) {
   bool_attr(tok, kind, "nocommon", &attr->is_nocommon);
   bool_attr(tok, kind, "gnu_inline", &attr->is_gnu_inline);
   bool_attr(tok, kind, "always_inline", &attr->is_always_inline);
+  bool_attr(tok, kind, "noinline", &attr->is_noinline);
   bool_attr(tok, kind, "naked", &attr->is_naked);
   bool_attr(tok, kind, "noreturn", &attr->is_noreturn);
   bool_attr(tok, kind, "returns_twice", &attr->is_returns_twice);
@@ -354,6 +355,9 @@ void func_attr(Token *name, Token *tok, VarAttr *attr, Obj *fn) {
 
   fn->is_always_inline |= attr->is_always_inline;
   DeclAttr(bool_attr, "always_inline", &fn->is_always_inline);
+
+  fn->is_noinline |= attr->is_noinline;
+  DeclAttr(bool_attr, "noinline", &fn->is_noinline);
 }
 
 void cleanup_attr(Token *name, Token *tok, VarAttr *attr, Obj *var) {

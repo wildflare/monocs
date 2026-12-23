@@ -2,6 +2,8 @@
 
 #include "ir_int.h"
 
+static TLS bool ir_rec_vol;    // 今出している命令は volatile・アトミックの読み書き
+
 void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d) {
   ir_rec_reserve();
   IrRec *r = &ir_recs[ir_nrecs++];
@@ -10,6 +12,7 @@ void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d) {
   r->nop = (uint8_t)nop;
   r->file = (uint16_t)ir_rec_file;
   r->line = (uint32_t)ir_rec_line;
+  r->vol = ir_rec_vol;
   r->s = NULL;
   r->len = 0;
   r->op[0] = a;
@@ -262,6 +265,7 @@ static bool ir_sched_fixed(IrInst *in) {
 void ir_emit_inst(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
   ir_rec_line = in->line;
   ir_rec_file = in->file;
+  ir_rec_vol = (in->op == IR_LOAD || in->op == IR_STORE) && (in->vol || in->acq);
   bool fixed = ir_sched_on && ir_sched_fixed(in);
   if (fixed)
     Printstn(SCH_FIXED_BEGIN);
@@ -276,6 +280,7 @@ void ir_emit_inst(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
   }
   if (fixed)
     Printstn(SCH_FIXED_END);
+  ir_rec_vol = false;
 }
 
 // 並びの i 番目のブロックの終わりから落ちて着くブロック（間の、何も出さずに次へ落ちるだけのブロックは通る）

@@ -55,6 +55,7 @@ typedef struct {
   bool is_nocommon;
   bool is_gnu_inline;
   bool is_always_inline;
+  bool is_noinline;
   bool is_naked;
   bool is_noreturn;
   bool is_returns_twice;

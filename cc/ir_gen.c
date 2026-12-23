@@ -32,7 +32,10 @@ static void ir_optimize(void) {
   }
   ir_fold_addresses();
   ir_load_elim();
+  if (ir_cse_fp())          // 読み出しをまとめて同じ値とわかった計算も
+    ir_fixup();
   ir_dce();
+  ir_fuse_fma();
   ir_sr_changed = false;
   ir_licm();   // 命令を動かすだけで、作りも消しもせず、使われる数も変えない（ので、この後の ir_dce は要らない。2026-11-27）
   if (ir_sr_changed)   // 強度の削減で使われなくなった掛け算
@@ -114,7 +117,7 @@ static void ir_place_params(Obj *fn) {
 static void ir_scan_fn(Obj *fn) {
   IrSet pinned = {0};
   ir_has_asm = false;
-  ir_has_alloca = ir_has_ld4 = false;
+  ir_has_alloca = ir_has_ld4 = ir_contract_early = false;
   ir_has_labelval = false;
   ir_dispatch = NULL;
   ir_lbl_lists = NULL;
@@ -326,6 +329,8 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_out_of_ssa();
   ir_count_uses();
   ir_make_order();
+  if (opt_sched)
+    ir_presched();    // 浮動小数点のループを、レジスタを割り当てる前に並べ替える（2026-12-23）
   ir_fused = ir_alloc(ir_nvals + 1);
   ir_mark_fused();
   ir_drop_imm_uses();

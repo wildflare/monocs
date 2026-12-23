@@ -486,6 +486,26 @@ int ir_vec_fp(VecPlan *P, Node *e, int depth) {
     return ir_vec_select(P, e, cls, w, depth);
   case ND_NEG:
     return ir_vec_op(P, cls, w, VO_FNEG, ir_vec_fp(P, e->m.lhs, depth + 1), -1, -1);
+  case ND_DIV: {      // 2 のべき乗の定数で割る: 逆数を掛ける（ir_binary と同じ）
+    FPVal d = {0};
+    if (P->incond || P->mask >= 0 || !is_const_fp(e->m.rhs, &d))
+      return -1;
+    uint64_t inv = ir_fp_recip(w == 4 ? d.chunk32[0] : d.chunk[0], w);
+    int a = inv ? ir_vec_fp(P, e->m.lhs, depth + 1) : -1;
+    if (a < 0)
+      return -1;
+    Node *r = ir_alloc(sizeof(Node));
+    *r = (Node){.kind = ND_NUM, .ty = e->ty, .tok = e->tok};
+    if (w == 4) {
+      union { uint32_t u; float f; } x = {(uint32_t)inv};
+      r->num.fval = x.f;
+    } else {
+      union { uint64_t u; double f; } x = {inv};
+      r->num.fval = x.f;
+    }
+    int b = ir_vec_inv(P, r, cls, w);
+    return b < 0 ? -1 : ir_vec_op(P, cls, w, VO_FMUL, a, b, -1);
+  }
   case ND_ADD: case ND_SUB: case ND_MUL: {
     if (P->incond || P->mask >= 0)
       return -1;    // 条件の成り立たない要素の計算で、浮動小数点の例外の印（fetestexcept）が立ちうる

@@ -11,7 +11,7 @@
 // 間にほかの仕事を入れる。
 //
 // 遅延と同時に出せる組は、実機で測った値（tools/perf/a53lat.c。ARM は A53 の表を公開していない）:
-// - 出す数: 1 サイクルに 2 つ。ロード・ストアは 1 つ（ldp・stp・q レジスタは 2 サイクル）、掛け算は
+// - 出す数: 1 サイクルに 2 つ。ロード・ストアは 1 つ（ldp・q レジスタの読み出しは 2 サイクル）、掛け算は
 //   w が毎サイクル・x が 2 サイクルに 1 つ、割り算は終わるまで次を受けない。浮動小数点の足し算・
 //   掛け算は 2 つ、積和は 1 つ（両方を使う）、割り算・平方根は終わるまで次を受けない。
 // - 結果: ふつうの演算 1、ロード 2（浮動小数点のレジスタへは 3、ldp は 3）、掛け算 w 2・x 3、
@@ -545,7 +545,7 @@ static bool sch_parse_mem(SchIns *in, const SchOp *op, SchOpnd *ops, int nops) {
   in->base = m->reg;
   in->off = m->off;
   in->pipe = SP_LS;
-  in->occ = nreg == 2 || (rc == 'q' && load) ? 2 : 1;
+  in->occ = (nreg == 2 || rc == 'q') && load ? 2 : 1;
   if (load && ops[0].reg >= 32 && nreg == 1)
     in->lat = 3;
   return true;

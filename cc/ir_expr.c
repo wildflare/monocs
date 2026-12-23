@@ -98,7 +98,10 @@ static IrInst *ir_expr_post_incdec(Node *node) {
 
 static IrInst *ir_expr_neg(Node *node) {
   if (ir_fp_ty(node->ty)) {
-    IrInst *in = ir_un(IR_FNEG, ir_expr(node->m.lhs));
+    IrInst *x = ir_expr(node->m.lhs);
+    if (x->op == IR_FCONST)     // -0.5 など（符号のビットを反転するだけ）
+      return ir_fconst((uint64_t)x->imm ^ 1ULL << (x->fsz * 8 - 1), x->fsz);
+    IrInst *in = ir_un(IR_FNEG, x);
     ir_set_class(in, node->ty);
     return in;
   }

@@ -253,11 +253,40 @@ for s in 1 2 3 n1 n2 n3 c1 c2 c3 s1 s2 s3 k1 k2 k3; do
     if [ -f "$TMP/vec$s/ok" ]; then ok "種 $s: 120 個の関数（ベクトルにしたもの $(cat "$TMP/vec$s/n")）"; else ng "種 $s"; fi
 done
 
+echo "8o. 浮動小数点の式と読み書きの混ざったループ（test-a64/fp_gen.py。丸めモードを変える呼び出しも）: GCC の -O0、並べ替えをしないときと同じ結果"
+fpgen() {
+    d="$TMP/fp$1"; mkdir -p "$d"; f="-w -fno-strict-aliasing -ffp-contract=off"
+    python3 test-a64/fp_gen.py "$1" > "$d/v.c"
+    gcc -O0 -frounding-math $f -o "$d/g" "$d/v.c" -lm && "$d/g" > "$d/g.out" || return
+    $CC $f -o "$d/s" "$d/v.c" -lm && "$d/s" > "$d/s.out" && cmp -s "$d/g.out" "$d/s.out" || return
+    $CC $f -fno-schedule-insns2 -o "$d/n" "$d/v.c" -lm && "$d/n" > "$d/n.out" && cmp -s "$d/g.out" "$d/n.out" && echo ok > "$d/ok"
+}
+for s in 1 2 3 4 5 6 7 8; do
+    fpgen $s &
+    [ $s -eq 4 ] && wait
+done
+wait
+for s in 1 2 3 4 5 6 7 8; do
+    if [ -f "$TMP/fp$s/ok" ]; then ok "種 $s: 60 個の関数"; else ng "種 $s"; fi
+done
+
+echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
+for o in "" -fno-schedule-insns2; do
+    n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }
+        END { for (i = 1; i <= 7; i++) { f = "\"v" i "\":"; printf "%d/%d ", a[f], p[f] } }')
+    if [ "$n" = "2/0 3/0 3/0 2/0 4/0 2/0 6/0 " ]; then ok "volatile ${o:-（既定）}"; else ng "volatile $o: $n"; fi
+done
+
 echo "8m. always_inline（書く場所 6 通り）"
 if $CC -std=gnu23 -S -o "$TMP/ai.s" test-a64/always_inline.c && ! grep -q 'bl "p' "$TMP/ai.s"; then
     ok "always_inline"
 else
     ng "always_inline: 呼び出しが残っている"
+fi
+if [ "$($CC -std=gnu23 -S -o - test-a64/noinline.c | grep -c 'bl "p')" = 6 ]; then
+    ok "noinline"
+else
+    ng "noinline: 展開された"
 fi
 
 echo "8c. GCC と同じ結果になること（test-a64/gccmatch/*.c: va_arg、あふれの確かめなど）"

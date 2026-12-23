@@ -138,13 +138,21 @@ static void ir_rotated_for(Node *node) {
   ir_cur = brk;
 }
 
+static void ir_for1(Node *node);
+
 static void ir_for(Node *node) {
+  bool early = ir_contract_early;
+  ir_for1(node);
+  ir_contract_early = early;
+}
+
+static void ir_for1(Node *node) {
   if (node->ctrl.for_init)
     ir_stmt(node->ctrl.for_init);
   if (ir_loop_idiom(node))
     return;
-  if (opt_vectorize)
-    ir_vectorize(node);     // できるだけまとめて進めておく。残りを下のループで
+  if (ir_vectorize(node))     // できるだけまとめて進めておく。残りを下のループで
+    ir_contract_early = true; // 残りも、ベクトルと同じところで積和にする（要素によって丸めが違わないように）
   IrUnroll un;
   if (opt_unroll && ir_unroll_ok(node, &un) && ir_dup_ok(node->ctrl.cond, &(int){0})) {
     ir_unroll_for(node, &un);

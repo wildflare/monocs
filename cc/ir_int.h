@@ -380,6 +380,7 @@ extern TLS int ir_nlabels, ir_caplabels;
 extern TLS IrSlot *ir_slots;
 extern TLS int ir_nslots, ir_capslots;
 extern TLS int ir_frame;  // 局所変数と逃がした値に使った量（x29 から下）
+extern TLS bool ir_contract_early;
 extern TLS bool ir_has_ld4;
 extern TLS bool ir_has_alloca;  // __builtin_alloca を使う（インライン展開しない）
 extern TLS bool ir_stk_params;  // スタックで渡された引数がある（フレームを省かない。[x29 + 16] から読む）
@@ -449,6 +450,8 @@ IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty);
 bool ir_is_binary(NodeKind k);
 IrInst *ir_update(NodeKind kind, Type *ty, Node *rhs, IrInst *cur);
 IrInst *ir_fp_contract(Node *node);
+uint64_t ir_fp_recip(uint64_t bits, int size);
+void ir_fuse_fma(void);
 bool ir_fp_contract_match(Node *node, IrOp *op, Node *n[3]);
 
 // ir_call.c
@@ -500,6 +503,7 @@ void ir_dominators(void);
 bool ir_dominates(IrBlock *a, IrBlock *b);
 bool ir_cse_candidate(IrInst *in);
 void ir_cse(void);
+bool ir_cse_fp(void);
 bool ir_is_pure(IrInst *in);
 void ir_dce(void);
 
@@ -553,6 +557,10 @@ void ir_linear_scan(void);
 void ir_keep_fp_args(void);
 bool *ir_hot_blocks(void);
 
+// ir_presched.c
+void ir_presched(void);
+
+
 // ir_gen.c
 bool ir_gen_fn(Obj *fn);
 
@@ -580,6 +588,7 @@ void ir_rec_reserve(void);
 void ir_rec_text(const char *s, size_t n);
 void ir_rec_take_side(void);
 void ir_relax_tbz(void);
+void ir_pair_stores(void);
 void ir_rec_write(FILE *out);
 
 // ir_aop.c

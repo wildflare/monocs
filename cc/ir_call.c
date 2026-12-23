@@ -52,7 +52,7 @@ static bool ir_can_inline(Node *node) {
   if (!is_direct_fncall(fexpr) || ir_ninlines == IR_INLINE_DEPTH)
     return false;
   Obj *fn = fexpr->m.var;
-  if (!fn->ir_inlinable || fn == ir_fn || fn->is_weak)
+  if (!fn->ir_inlinable || fn == ir_fn || fn->is_weak || fn->is_noinline)
     return false;
   if (fn->ir_size > ir_inline_limit(fn))
     return false;

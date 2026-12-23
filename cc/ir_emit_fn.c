@@ -67,6 +67,7 @@ void ir_emit_fn(Obj *fn) {
   ir_side_buf = NULL;
   output_file = out;
   ir_rec_out = NULL;
+  ir_pair_stores();
   ir_relax_tbz();
   ir_rec_write(out);
 }

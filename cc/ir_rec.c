@@ -254,6 +254,88 @@ void ir_relax_tbz(void) {
     internal_error();
 }
 
+// となりどうしの書き込みを stp に（2026-12-23）: str a, [b, #o]・str c, [b, #o + 大きさ]。A53 では stp は str 1 つと同じ
+// 1 サイクル（実機で測った）。ldp は ldr 2 つと同じ 2 サイクルなので、読み出しはまとめない。先の書き込みを後の所へ下げる
+// ので、間にあってよいのは、b も先の値も書き換えない計算と、同じ土台の重ならない読み書きだけ
+#define PAIR_WINDOW 6
+
+static int pair_size(const IrRec *r) {
+  if (r->kind != IRR_INSN || r->vol || r->nop != 2 || r->mn[0] != 's' || r->mn[1] != 't' || r->mn[2] != 'r' || r->mn[3] ||
+      r->op[0].kind != AO_REG || r->op[1].kind != AO_MEM || (r->op[1].mode != AOM_OFF && r->op[1].mode != AOM_OFF0))
+    return 0;
+  switch (r->op[0].c) {
+  case 'w': case 's': return 4;
+  case 'x': case 'd': return 8;
+  case 'q': return 16;
+  default: return 0;
+  }
+}
+
+// 間にあってよいのは、結果を 1 つのレジスタに書くとわかっている命令だけ
+static bool pair_plain(const IrRec *r) {
+  static const char *const names[] = {"add", "adrp", "and", "asr", "cset", "eor", "fadd", "fcvt", "fcvtzs", "fdiv", "fmadd",
+                                      "fmov", "fmsub", "fmul", "fnmsub", "fsub", "lsl", "lsr", "madd", "mov", "movk", "movz",
+                                      "mul", "orr", "scvtf", "sub", "sxtw", "cmp", "uxtw"};
+  for (int i = 0; i < (int)(sizeof(names) / sizeof(*names)); i++)
+    if (names[i][0] == r->mn[0] && !strcmp(names[i], r->mn))
+      return r->nop && r->op[0].kind == AO_REG;
+  return false;
+}
+
+static bool pair_same_reg(const AOp *a, const AOp *b) {
+  bool ga = a->c == 'x' || a->c == 'w', gb = b->c == 'x' || b->c == 'w';
+  return ga == gb && a->r == b->r;
+}
+
+static bool ir_pair_store(IrRec *r, int left) {
+  int size = pair_size(r);
+  AOp base = aX(r->op[1].r);
+  for (int k = 1; k <= PAIR_WINDOW && k < left; k++) {
+    IrRec *t = r + k;
+    if (t->kind != IRR_INSN || t->vol)
+      return false;
+    int ts = pair_size(t);
+    int64_t d = ts ? t->op[1].imm - r->op[1].imm : 0;
+    if (ts && t->op[1].r == r->op[1].r) {
+      if (ts == size && t->op[0].c == r->op[0].c && (d == size || d == -size)) {
+        IrRec *lo = d > 0 ? r : t;
+        int64_t o = lo->op[1].imm;
+        if (o % size || o < -64 * size || o > 63 * size)
+          return false;
+        AOp x = lo->op[0], y = (d > 0 ? t : r)->op[0], m = lo->op[1];
+        t->mn = "stp";
+        t->nop = 3;
+        t->op[0] = x;
+        t->op[1] = y;
+        t->op[2] = m;
+        return true;
+      }
+      if (d < size && d > -ts)
+        return false;
+      continue;
+    }
+    if (ts)
+      return false;
+    bool load = !strcmp(t->mn, "ldr") && t->nop == 2 && t->op[1].kind == AO_MEM && t->op[1].mode == AOM_OFF &&
+                t->op[1].r == r->op[1].r && (t->op[1].imm >= r->op[1].imm + size || t->op[1].imm + 16 <= r->op[1].imm);
+    if ((!load && !pair_plain(t)) || pair_same_reg(&t->op[0], &base) || pair_same_reg(&t->op[0], &r->op[0]))
+      return false;
+  }
+  return false;
+}
+
+void ir_pair_stores(void) {
+  int j = 0;
+  for (int i = 0; i < ir_nrecs; i++) {
+    if (pair_size(&ir_recs[i]) && ir_pair_store(&ir_recs[i], ir_nrecs - i))
+      continue;
+    if (j != i)
+      ir_recs[j] = ir_recs[i];
+    j++;
+  }
+  ir_nrecs = j;
+}
+
 void ir_rec_write(FILE *out) {
   if (!opt_direct) {
     ir_rec_write_text(out);
