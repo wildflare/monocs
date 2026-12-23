@@ -24,8 +24,8 @@ def remote(cmd, timeout=40):
         return None
 
 
-def uptime():
-    m = re.match(r'(?:(\d+) days?, )?(\d+):(\d+):(\d+)', remote('uptime') or '')
+def uptime(timeout=40):
+    m = re.match(r'(?:(\d+) days?, )?(\d+):(\d+):(\d+)', remote('uptime', timeout) or '')
     return None if not m else int(m[1] or 0) * 86400 + int(m[2]) * 3600 + int(m[3]) * 60 + int(m[4])
 
 
@@ -143,23 +143,30 @@ threading.Thread(target=http_load, args=(stop,), daemon=True).start()
 end, n, slow = time.time() + minutes * 60, 0, 0
 while time.time() < end:
     n += 1
+    t0 = time.time()
     t = Term()
     try:
         why = session(t)
     except OSError as e:
         why = f'接続が切れた ({e})'
     t.close()
+    t1 = time.time()
+    tries = 0
     # 残った fd を止めてから、時計を見る（固まっていれば、ウォッチドッグの再起動まで待つ）
     now = None
-    for _ in range(6):
-        now = uptime()                  # MONOCS_STOP_APP: 残った fd は、1 秒待ってから止められる
+    # MONOCS_STOP_APP が止めるのは 1 回に 1 つ（less の次に、その親の fd）なので、短く待って送り直す
+    for _ in range(20):
+        now = uptime(6)
         if now is not None:
             break
-        time.sleep(10)
+        tries += 1
+        time.sleep(1)
     if now is None or now < last:
         print(f'** 再起動か固まり: {n} 回目、{why}、uptime {last} -> {now}\n最後のキー: {t.log[-40:]}')
         print(remote('dmesg | head -30; echo ==CRASH; cat /var/log/dmesg.crash'))
         sys.exit(1)
+    if time.time() - t1 > 20:            # 固まらなくても、ssh の答えが遅いのは手がかり
+        print(f'{time.strftime("%T")} {n} 回目: 操作 {t1 - t0:.0f} 秒の後、uptime の答えまで {time.time() - t1:.1f} 秒（答えなし {tries} 回）', flush=True)
     if why:
         slow += 1
         print(f'{time.strftime("%T")} {n} 回目: {why}（実機は動いている） {t.log[-8:]}', flush=True)
