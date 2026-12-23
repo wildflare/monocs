@@ -203,7 +203,12 @@ static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
         g->free_until[ir_low_reg((int)cur->imm)] >= cur->end)
       return ir_low_reg((int)cur->imm);
     // 呼び出しの引数・戻り値・return する値は、そのレジスタ（ir_fixed_hints。2026-11-27）
+    // 合流の値（phi）は、まとめたい相手と同じレジスタにできるなら、そちらが先（ループの後の呼び出しの引数に合わせて、
+    // 1 周ごとの mov を残していた。2026-12-23）
     int r = s->preg[cur->id];
+    IrInst *h = cur->op == IR_PHI ? ir_resolve(cur->hint) : NULL;
+    if (h && h->reg && ir_order_tab[h->reg] == 1 && g->free_until[h->reg] >= cur->end)
+      return h->reg;
     if (r && g->free_until[r] >= cur->end)
       return r;
   }

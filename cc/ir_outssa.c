@@ -19,7 +19,52 @@ static IrInst *ir_copy_to(IrInst *dst, IrInst *src) {
   return in;
 }
 
+// p の指す先から次の番地を読んで進むループで、前の p も持ち越すもの（リストを逆順にするなど）は、前の p を写しに移す（2026-12-23）:
+//   頭: q = [p]; … p を使う; r = p; p = q   →   頭: t = p; q = [p]; … t を使う; r = t
+// 読んだ q を p と同じレジスタに受けられ、次の読み出しがすぐ始まる（前は p = q の mov を待っていた）。mov の数は同じ
+static void ir_split_chase(void) {
+  for (int b = 0; b < ir_nblocks; b++) {
+    IrBlock *H = ir_blocks[b];
+    if (!H->reachable || H->npreds != 2)
+      continue;
+    for (IrInst *p = H->first; p && p->op == IR_PHI; p = p->next) {
+      if (p->fp || p->nargs != 2)
+        continue;
+      for (int k = 0; k < 2; k++) {
+        IrInst *q = p->args[k];
+        if (q->op != IR_LOAD || q->bb != H || q->a != p || q->c || q->size != 8 || q->vol || H->preds[k] != H)
+          continue;
+        bool carried = false;     // ほかの頭の phi に渡す
+        for (IrInst *o = H->first; o && o->op == IR_PHI; o = o->next)
+          carried |= o != p && o->args[k] == p;
+        if (!carried)
+          continue;
+        IrInst *at = H->first;
+        while (at->op == IR_PHI)
+          at = at->next;
+        IrInst *t = ir_new(IR_ADD);     // t = p（命令は add t, p, #0）
+        t->a = p;
+        t->b = ir_const_before(at, 0);
+        ir_insert_before(at, t);
+        for (int i = 0; i < ir_nblocks; i++)
+          for (IrInst *in = ir_blocks[i]->reachable ? ir_blocks[i]->first : NULL; in; in = in->next) {
+            if (in == t || in == q)
+              continue;
+            if (in->a == p) in->a = t;
+            if (in->b == p) in->b = t;
+            if (in->c == p) in->c = t;
+            for (int m = 0; m < in->nargs; m++)
+              if (in->args[m] == p && !(in->op == IR_PHI && in->bb == H && in->bb->preds[m] != H))
+                in->args[m] = t;
+          }
+        break;
+      }
+    }
+  }
+}
+
 void ir_out_of_ssa(void) {
+  ir_split_chase();
   int nblocks = ir_nblocks;
   for (int b = 0; b < nblocks; b++) {
     IrBlock *bb = ir_blocks[b];

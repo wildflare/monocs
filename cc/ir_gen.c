@@ -273,6 +273,68 @@ static void ir_rotate_loops(void) {
   }
 }
 
+// ループの途中に挟まった、ループの外のブロック（if (見つかった) { …; break; } の中など）を、ループの後ろへ移す（2026-12-23）。
+// 挟まっていると、1 周ごとに飛び越す分岐が 1 つ増える（連結リストを探すループなど）
+static void ir_move_exits(void) {
+  int *pos = ir_alloc(sizeof(int) * ir_nblocks), *latch = ir_alloc(sizeof(int) * ir_nblocks);
+  int *mark = ir_alloc(sizeof(int) * ir_nblocks);     // ループの中のブロックに、頭の番号 + 1
+  for (int i = 0; i < ir_norder; i++)
+    pos[ir_order[i]->id] = i;
+  bool any = false;
+  for (int i = 0; i < ir_norder; i++)
+    for (int k = 0; k < ir_order[i]->nsucc; k++) {
+      int id = ir_order[i]->succ[k]->id;
+      if (pos[id] > 0 && pos[id] < i)
+        latch[id] = i, any = true;
+    }
+  if (!any)
+    return;
+  IrBlock **work = ir_alloc(sizeof(IrBlock *) * (ROTATE_MAX + 2)), **out = ir_alloc(sizeof(IrBlock *) * (ROTATE_MAX + 2));
+  for (int h = ir_norder - 1; h > 0; h--) {     // 内側（後ろ）から
+    IrBlock *H = ir_order[h];
+    int t = latch[H->id], n = 0;
+    if (!t || t - h > ROTATE_MAX)
+      continue;
+    t = 0;
+    for (int p = 0; p < H->npreds; p++)         // 中のループの並べ替えで動いているので、位置を取り直す
+      if (pos[H->preds[p]->id] > t)
+        t = pos[H->preds[p]->id];
+    if (t <= h || t - h > ROTATE_MAX)
+      continue;
+    // 戻ってくるブロックから前任をさかのぼって、頭まで
+    mark[H->id] = H->id + 1;
+    bool ok = true;
+    for (int p = 0; p < H->npreds; p++)
+      if (pos[H->preds[p]->id] > h && mark[H->preds[p]->id] != H->id + 1) {
+        mark[H->preds[p]->id] = H->id + 1;
+        work[n++] = H->preds[p];
+      }
+    for (int i = 0; i < n && ok; i++)
+      for (int p = 0; p < work[i]->npreds; p++) {
+        IrBlock *q = work[i]->preds[p];
+        if (mark[q->id] == H->id + 1)
+          continue;
+        if (pos[q->id] < h || pos[q->id] > t) {
+          ok = false;       // 途中から入れるループ・並びからはみ出したもの
+          break;
+        }
+        mark[q->id] = H->id + 1;
+        work[n++] = q;
+      }
+    if (!ok || n + 1 == t - h + 1)
+      continue;
+    int k = h, no = 0;
+    for (int i = h; i <= t; i++)
+      if (mark[ir_order[i]->id] == H->id + 1)
+        ir_order[k++] = ir_order[i];
+      else
+        out[no++] = ir_order[i];
+    memcpy(ir_order + k, out, sizeof(IrBlock *) * no);
+    for (int i = h; i <= t; i++)
+      pos[ir_order[i]->id] = i;
+  }
+}
+
 // ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
 static void ir_make_order(void) {
   // ブロックの並び（深さ優先の帰りがけ順の逆）
@@ -285,6 +347,7 @@ static void ir_make_order(void) {
     ir_order[i] = ir_order[ir_norder - 1 - i];
     ir_order[ir_norder - 1 - i] = t;
   }
+  ir_move_exits();
   ir_rotate_loops();
 
   ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
