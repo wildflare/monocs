@@ -21,9 +21,9 @@
 //
 // 作る:      ir_gen.c（全体の流れ）、ir_core.c（ブロックと命令）、ir_ssa.c（SSA と局所変数）、ir_mem.c（番地・読み書き）、
 //            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_expr.c（式・条件）、ir_stmt.c（文）、
-//            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_asm.c（インラインアセンブリ）
+//            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_unroll_full.c（小さなループを全部開く）、ir_asm.c（インラインアセンブリ）
 // 最適化:    ir_simplify.c（簡約）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
-//            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_strength.c、ir_licm.c
+//            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_strength.c、ir_licm.c
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c（命令ごと）、
 //            ir_fuse.c（まとめる印）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
@@ -225,7 +225,11 @@ struct IrInst {
   // 確かめずに fsqrt だけにし、呼び出しとしても扱わない
   bool sqrt_nonneg;
   // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
-  bool rbool;
+  // MUL では mreg: 定数を、ずらす命令と足し算に分けず、レジスタに置く（ir_mark_muladd。後で madd・msub にまとめる。2026-12-23）
+  union {
+    bool rbool;
+    bool mreg;
+  };
   // ADD・SUB・AND・OR・XOR の b を、ずらしてから使う（ir_fold_shifted。2026-12-18）: 上の 2 ビットがずらし方
   // （0 は ror（量が 0 なら、ずらさない）、1 lsl、2 lsr、3 asr）、下の 6 ビットがずらす量。add x, a, b, lsl #k の形（x の形だけ）
   uint8_t bshift;
@@ -316,6 +320,7 @@ typedef struct {
   Obj *var;       // V
   Obj *bound;     // E が変数ならその変数（定数なら NULL）
   int64_t step;   // s
+  bool full;        // 全部開く（ir_unroll_full.c）: 本体の中のループも、全部開けるならよい
 } IrUnroll;
 
 typedef struct {
@@ -482,6 +487,12 @@ bool ir_dup_ok(Node *n, int *count);
 bool ir_loop_step(Node *inc, Obj **var, int64_t *step);
 bool ir_unroll_ok(Node *node, IrUnroll *u);
 bool ir_loop_idiom(Node *node);
+bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count);
+void ir_unroll_copy(Node *node, IrBlock *brk, IrBlock *next);
+// ir_unroll_full.c
+bool ir_full_ok(Node *node, int *trips, int *size);
+bool ir_unroll_full(Node *node);
+// ir_loop.c の続き
 void ir_unroll_for(Node *node, IrUnroll *u);
 
 // ir_vec.c
@@ -646,6 +657,7 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb);
 // ir_fuse.c
 int ir_tbz_bit(IrInst *c);
 void ir_fold_shifted(void);
+void ir_mark_muladd(void);
 void ir_mark_fused(void);
 
 // ir_emit_fn.c

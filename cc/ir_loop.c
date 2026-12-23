@@ -52,10 +52,10 @@ static bool ir_writes_var(Node *lhs, Obj *var) {
 // 本体を 2 か所に出してよいか（V・E を書き換えない、ラベル・switch・asm・ループなどがない）。*count は
 // 節点の数。中にループがあるもの（いちばん内側でないループ）は展開しない（本体ごと 3 つになってコードが
 // 膨れ、外側の分岐が減るだけ）
-static bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
+bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   if (!n)
     return true;
-  if (++*count > 40 || n->dfr_from || n->dfr_dest)
+  if (++*count > (u->full ? 500 : 40) || n->dfr_from || n->dfr_dest)
     return false;
   switch (n->kind) {
   case ND_NUM: case ND_VAR: case ND_NULL_EXPR: case ND_NULL_STMT: case ND_BREAK: case ND_CONT:
@@ -75,6 +75,16 @@ static bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   case ND_COND: case ND_IF:
     return ir_unroll_body_ok(n->ctrl.cond, u, count) && ir_unroll_body_ok(n->ctrl.then, u, count) &&
            ir_unroll_body_ok(n->ctrl.els, u, count);
+  case ND_FOR: {
+    int trips, size;
+    Obj *iv;
+    int64_t step;
+    if (!u->full || !ir_full_ok(n, &trips, &size) || !ir_loop_step(n->ctrl.for_inc, &iv, &step) || iv == u->var ||
+        !ir_unroll_body_ok(n->ctrl.then, u, &(int){0}))
+      return false;
+    *count += size;
+    return true;
+  }
   case ND_BLOCK:
     if (n->blk.local_labels)
       return false;
@@ -148,6 +158,7 @@ bool ir_unroll_ok(Node *node, IrUnroll *u) {
     return false;
   u->var = var;
   u->bound = NULL;
+  u->full = false;
   if (!e)
     return false;
   if (e->kind == ND_VAR) {
@@ -373,7 +384,7 @@ bool ir_loop_idiom(Node *node) {
 }
 
 // 本体を 1 つ出す（continue は cont へ。cont で V を増やして next へ）
-static void ir_unroll_copy(Node *node, IrBlock *brk, IrBlock *next) {
+void ir_unroll_copy(Node *node, IrBlock *brk, IrBlock *next) {
   IrBlock *cont = ir_new_block();
   ir_push_loop(node, brk, cont);
   ir_stmt(node->ctrl.then);

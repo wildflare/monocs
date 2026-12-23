@@ -302,6 +302,22 @@ for s in 1 2 3 4; do
     if [ -f "$TMP/scan$s/ok" ]; then ok "種 $s: 120 個の関数"; else ng "種 $s"; fi
 done
 
+echo "8s. 回数の決まった小さなループを全部開く（test-a64/full_gen.py）: GCC と、開かないときと同じ結果"
+fullgen() {
+    d="$TMP/full$1"; mkdir -p "$d"
+    python3 test-a64/full_gen.py "$1" > "$d/v.c"
+    gcc -O1 -fwrapv -ffp-contract=off -w -o "$d/g" "$d/v.c" && "$d/g" > "$d/g.out" || return
+    $CC -w -ffp-contract=off -o "$d/s" "$d/v.c" && "$d/s" > "$d/s.out" && cmp -s "$d/g.out" "$d/s.out" || return
+    $CC -w -ffp-contract=off -fno-unroll-loops -o "$d/n" "$d/v.c" && "$d/n" > "$d/n.out" && cmp -s "$d/g.out" "$d/n.out" && echo ok > "$d/ok"
+}
+for s in 1 2 3 4; do
+    fullgen $s &
+done
+wait
+for s in 1 2 3 4; do
+    if [ -f "$TMP/full$s/ok" ]; then ok "種 $s: 100 個の関数"; else ng "種 $s"; fi
+done
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

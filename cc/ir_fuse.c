@@ -86,6 +86,34 @@ static bool ir_fold_madd(IrInst *in) {
   return false;
 }
 
+// x - y * 10・x * 10 + y のように、定数の掛け算がずらす命令と足し算の 2 つになり、結果を 32 ビットの足し算・引き算が 1 回だけ
+// 使うなら、定数をレジスタに置いて madd・msub の 1 つにする（2026-12-23。実機で n % 10 が 2 サイクル速い）。
+// 定数をループの外に出せるよう、ir_licm の前に印を付ける。movz 1 つで作れる定数だけ
+void ir_mark_muladd(void) {
+  bool counted = false;
+  for (int b = 0; b < ir_nblocks; b++) {
+    if (!ir_blocks[b]->reachable)
+      continue;
+    for (IrInst *m = ir_blocks[b]->first; m; m = m->next) {
+      int k = 0, sh = 0;
+      if (m->op != IR_MUL || m->fp || !(m->nsw || m->wform) || m->b->op != IR_CONST || m->b->imm > 65535 ||
+          !ir_mul_shape(m->b->imm, &k, &sh, NULL) || sh == 0)   // 奇数なら 1 つで済む
+        continue;
+      if (!counted)
+        ir_count_uses();
+      counted = true;
+      if (m->uses != 1)
+        continue;
+      for (IrInst *in = m->next; in; in = in->next)
+        if (in->a == m || in->b == m) {
+          m->mreg = ((in->op == IR_ADD && in->a != in->b) || (in->op == IR_SUB && in->b == m)) && (in->nsw || in->wform) &&
+                    (in->a == m ? in->b : in->a)->op != IR_CONST;
+          break;
+        }
+    }
+  }
+}
+
 // 読み出しをまとめた（ir_load_elim）後で同じ値とわかった回転（w[i] >> 7 | w[i] << 25 など。2026-12-22）
 static void ir_fold_ror(IrInst *in) {
   IrInst *s[2] = {in->a, in->b};

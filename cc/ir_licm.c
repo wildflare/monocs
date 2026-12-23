@@ -13,6 +13,9 @@
 // （即値に入る定数は数えない）。実機で、配列の和のループが 2 倍速くなった（大域の配列の番地の計算が
 // ループの中で毎回くり返されていた）。
 #define IR_LICM_MAX 12
+// 浮動小数点の読み出しは別に数える（2026-12-23）: 外に出しても 1 命令減るだけなのに、数が多いと、作るのに 3 命令かかる定数が
+// 出られなくなり、レジスタも足りなくなる（全部開いたループの、構造体の配列の係数など）。4・6・8 を実機で比べて 6
+#define IR_LICM_FLOADS 6
 
 static bool ir_licm_op(IrInst *in) {
   switch (in->op) {
@@ -247,7 +250,7 @@ static void ir_hoist_loop(IrLoopInfo *L, IrBlock *pre) {
   IrLoopMem mem;
   ir_scan_loop_mem(L, &mem);
   IrHoisted hs = {0};
-  int moved = 0;
+  int moved = 0, floads = 0;
   for (int i = 0; i < ir_nrpo && moved < IR_LICM_MAX; i++) {
     IrBlock *bb = ir_rpo[i];
     if (!L->in[bb->id])
@@ -257,13 +260,13 @@ static void ir_hoist_loop(IrLoopInfo *L, IrBlock *pre) {
       if (in->repl)
         continue;
       if (in->op == IR_LOAD) {
-        if (!mem.loads_ok || !ir_licm_load(in, L, bb, mem.stores, mem.nst, mem.exits, mem.nexit))
+        if (!mem.loads_ok || (in->fp && floads == IR_LICM_FLOADS) || !ir_licm_load(in, L, bb, mem.stores, mem.nst, mem.exits, mem.nexit))
           continue;
       } else if (!ir_licm_op(in) || !ir_licm_outside(in->a, L->in) || !ir_licm_outside(in->b, L->in)) {
         continue;
       }
       if (ir_hoist(in, pre, &hs) && in->op != IR_CONST)
-        moved++;
+        *(in->op == IR_LOAD && in->fp ? &floads : &moved) += 1;
     }
   }
 }

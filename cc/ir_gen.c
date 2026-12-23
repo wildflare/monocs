@@ -42,6 +42,7 @@ static void ir_optimize(void) {
   ir_fuse_fma();
   if (ir_rotate_mem_loops())    // while (*p) など（2026-12-23）
     ir_dce();
+  ir_mark_muladd();
   ir_sr_changed = false;
   ir_licm();   // 命令を動かすだけで、作りも消しもせず、使われる数も変えない（ので、この後の ir_dce は要らない。2026-11-27）
   if (ir_sr_changed)   // 強度の削減で使われなくなった掛け算

@@ -101,9 +101,13 @@ void ir_hoist_edge_copies(void) {
     IrInst *br = bb->last;
     if (!br || br->op != IR_CBR || bb->nsucc != 2)
       continue;
+    // 分岐が比べの結果（フラグ）で決まるなら、写しは何も壊さない。値で分岐する（cbz・tbz。2026-12-23）なら、その値の
+    // レジスタに書く写しは寄せられない
     IrInst *c = br->a;
-    if (!ir_fused[c->id] || (c->op != IR_CMP && c->op != IR_FCMP))
-      continue;
+    bool flags = ir_fused[c->id] && (c->op == IR_CMP || c->op == IR_FCMP);
+    IrInst *rd[4] = {c, ir_fused[c->id] ? c->a : NULL, ir_fused[c->id] ? c->b : NULL, ir_fused[c->id] ? c->c : NULL};
+    if (!flags && (c->op == IR_CALL || c->fp))
+      continue;       // 戻り値のレジスタ（w0）のまま調べる形
     for (int k = 0; k < 2; k++) {
       IrBlock *m = bb->succ[k], *f = bb->succ[1 - k];
       if (m == f || m->npreds != 1 || !m->last || m->last->op != IR_BR || m->succ[0] == m)
@@ -126,6 +130,9 @@ void ir_hoist_edge_copies(void) {
           ok = false;
           break;
         }
+        for (int w = 0; w < 4 && !flags; w++)
+          if (rd[w] && rd[w]->reg == dst->reg && !dst->fp)
+            ok = false;
         // もう一方の後続の入口で、同じレジスタの値が生きていないか
         for (int w = 0; w < IR_SET_WORDS(ir_nlive) && ok; w++)
           for (uint64_t bits = f->live_in[w]; bits && ok; bits &= bits - 1) {

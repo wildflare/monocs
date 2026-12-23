@@ -130,7 +130,7 @@ bool ir_imm_operand(IrInst *user, IrInst *v) {
     // 負なら逆の命令（sub・add・cmn）の即値（2026-11-27）
     return v->imm > -4096 && v->imm < 4096;
   case IR_MUL:
-    return ir_mul_shape(v->imm, NULL, NULL, NULL) != 0;   // ずらす命令と足し算・引き算（2026-11-27）
+    return !user->mreg && ir_mul_shape(v->imm, NULL, NULL, NULL) != 0;   // ずらす命令と足し算・引き算（2026-11-27）
   case IR_SHL:
   case IR_SHR:
   case IR_SAR:
