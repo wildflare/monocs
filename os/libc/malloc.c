@@ -263,6 +263,33 @@ static block_t *find_free(heap_t *h, size_t size)
     return nullptr;
 }
 
+// 小さな確保の近道（2026-12-23）: ちょうどの区分に空きがなく、大きな空きの頭を切り取るとき、残りが同じ区分のままなら、
+// リストから外して入れ直さずに、その場で残りにずらす（続けて確保するとき、ほとんどがこれ）。選ぶ空きは find_free と同じ。
+// 使えなければ nullptr（ふつうの道へ）
+static block_t *carve(heap_t *h, size_t size)
+{
+    if (size >= SMALL_BLOCK || h->sl_map[0] >> (size / ALIGN))
+        return nullptr;
+    uint32_t f = h->fl_map & ~1U;
+    if (!f)
+        return nullptr;
+    int fl = __builtin_ctz(f), sl = __builtin_ctz(h->sl_map[fl]);
+    block_t *b = h->heads[fl][sl];
+    size_t left = bsize(b) - size;
+    if (left < (size_t)(SL_COUNT + sl) << (fl - 1 + FL_SHIFT - SL_LOG2))   // この区分の始め（mapping の逆）
+        return nullptr;
+    block_t *rest = (block_t *)((char *)b + size), *next = b->next_free;
+    rest->size = left | F_FREE;             // すぐ前（b）は使用中になる
+    rest->prev_free = nullptr;
+    rest->next_free = next;
+    if (next)
+        next->prev_free = rest;
+    h->heads[fl][sl] = rest;
+    next_phys(rest)->prev_size = left;      // F_PREV_FREE は付いたまま
+    b->size = size | (b->size & F_PREV_FREE);
+    return b;
+}
+
 // 領域を少なくとも size だけ広げる
 static bool grow(heap_t *h, size_t size)
 {
@@ -330,7 +357,13 @@ static void *alloc_locked(heap_t *h, size_t n)
     size_t size;
     if (!block_size_for(n, &size))
         return nullptr;
-    block_t *b = find_free(h, size);
+    block_t *b = carve(h, size);
+    if (b) {
+        h->in_use += size;
+        note_use(h);
+        return payload(b);
+    }
+    b = find_free(h, size);
     if (!b) {
         if (!grow(h, size)) {
             if (malloc_out_of_memory)
