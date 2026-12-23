@@ -337,6 +337,59 @@ static bool ir_sr_mul(IrSr *S, IrInst *m) {
   return true;
 }
 
+// 3. i = i + 1; x = a[i]; のように、足したばかりの添字で読むものは、足す前の添字と、ずらした土台（a + 1。ループの前で 1 回
+//    だけ作る）で読み、足すのを読み出しの後に回す（A53 は、番地に使う値を 1 サイクル早く要るので、足し算の結果を待っていた。
+//    2026-12-23。クイックソートの while (a[++i] < p) など）。レジスタを 1 つ使うので、1 つのループで 2 つまで
+//
+// add の後、ld の前で、add の値を使わないか（add から ld まで、まっすぐ続くブロックだけ）
+static bool ir_sr_unused_until(IrInst *add, IrInst *ld) {
+  IrBlock *bb = add->bb;
+  for (IrInst *in = add->next; in != ld; in = in->next) {
+    if (!in || in == bb->last) {        // 次のブロックへ
+      if (bb == ld->bb || bb->nsucc != 1 || bb->succ[0]->npreds != 1 || bb->succ[0]->first->op == IR_PHI)
+        return false;
+      bb = bb->succ[0];
+      if (bb->first == ld)
+        return true;
+      in = bb->first;
+    }
+    if (in->a == add || in->b == add || in->c == add)
+      return false;
+    for (int k = 0; k < in->nargs; k++)
+      if (in->args[k] == add)
+        return false;
+  }
+  return true;
+}
+
+static void ir_sr_early_loads(IrSr *S) {
+  IrLoopInfo *L = S->L;
+  int made = 0;
+  for (int i = 0; i < ir_nrpo && made < 2; i++)
+    for (IrInst *ld = L->in[ir_rpo[i]->id] ? ir_rpo[i]->first : NULL; ld && made < 2; ld = ld->next) {
+      if (ld->op != IR_LOAD || ld->vol || ld->acq || ld->fp_base || !ld->a || !ld->c || !ir_licm_outside(ld->a, L->in))
+        continue;
+      IrInst *add = ld->c;
+      if (!(add->op == IR_ADD || add->op == IR_SUB) || add->fp || add->wform || !add->b ||
+          add->b->op != IR_CONST || add->a->op != IR_PHI || add->a->bb != L->head)
+        continue;
+      // 読んだ値で、そのブロックの終わりの分岐を決めるときだけ（ほかの計算があれば、命令の並べ替えが待ちを埋めるので、
+      // レジスタが減るだけ損になる。展開した crc のループが 6% 遅くなった）
+      IrInst *br = ld->bb->last, *cmp = br->op == IR_CBR ? br->a : NULL;
+      if (!cmp || (cmp != ld && cmp->a != ld && cmp->b != ld))
+        continue;
+      if (!L->in[add->bb->id] || ld->b == add || !ir_sr_unused_until(add, ld))
+        continue;
+      uint64_t c = add->op == IR_ADD ? (uint64_t)add->b->imm : -(uint64_t)add->b->imm;
+      ld->a = ir_sr_add_pre(S->pre, ld->a, ir_const_before(S->pre->last, (int64_t)(c << ld->shift)));
+      ld->c = add->a;
+      ir_remove(add);
+      ir_insert_before(ld->next, add);
+      ir_sr_changed = true;
+      made++;
+    }
+}
+
 void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
   IrBlock *h = L->head;
   if (h->npreds != 2)
@@ -357,4 +410,5 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
       for (IrInst *m = ir_rpo[i]->first; m; m = m->next)
         if (!ir_sr_mul(&S, m))
           break;
+  ir_sr_early_loads(&S);
 }

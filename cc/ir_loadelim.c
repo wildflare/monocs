@@ -55,7 +55,8 @@ static bool ir_same_location(IrInst *x, IrInst *y) {
 
 // 冗長な読み出しの除去: 同じ場所をもう一度読むとき、書いた直後に読むときは、メモリを読まずにその値を使う。
 // 基本ブロックごとに「わかっている中身」の表を持ち、前任が 1 つならその終わりの表を、2 つ以上なら
-// すべての前任の表で一致するものだけを引き継ぐ（戻る辺の前任がまだなら、何も引き継がない）。
+// すべての前任の表で一致するものだけを引き継ぐ（戻る辺の前任がまだなら、ループの中の書き込みで変わりうるものを消す:
+// ir_avail_loop）。
 // 書き込みは重なりうるもの（ir_may_alias）を消す。呼び出し・memcpy・インラインアセンブリはすべて消す。
 // FSQRT は負の数のとき sqrt を呼んで errno（int）を書くので、整数の読み出しだけ消す
 #define IR_AVAIL_MAX 64
@@ -113,6 +114,81 @@ typedef struct {
   bool done;
 } IrAvailOut;
 
+// 命令 in の後も中身がわかっているものだけを残す
+static void ir_avail_clobber(IrAvailSet *s, IrInst *in) {
+  switch (in->op) {
+  case IR_LOAD:
+    if (in->acq)
+      s->n = 0;     // 獲得（acquire）より後の読み出しを、前の値で済ませない
+    break;
+  case IR_STORE:
+    ir_avail_kill(s, in);
+    break;
+  case IR_FSQRT: {
+    if (in->sqrt_nonneg)
+      break;
+    int k = 0;
+    for (int x = 0; x < s->n; x++)
+      if (s->e[x].mem->size != 4 || s->e[x].val->fp)
+        s->e[k++] = s->e[x];
+    s->n = k;
+    break;
+  }
+  case IR_CALL: case IR_MEMZERO: case IR_MEMCPY: case IR_VST: case IR_ASM: case IR_ASMOUT:
+  case IR_PARAM_STRUCT: case IR_CAS: case IR_XCHG:
+    s->n = 0;
+    break;
+  default:
+    break;
+  }
+}
+
+// ループの頭 h（戻りの辺の前任がまだ済んでいない）で、入口から引き継いだもののうち、ループの中の書き込みで変わりうるものを
+// 消す（2026-12-23。前は全部消していて、読むだけのループを挟むと同じ場所を読み直していた。クイックソートの入れ替えなど）。
+// ループのブロックは、戻りの前任から前任をさかのぼって h まで。大きなループ・h が支配しない形はあきらめる
+static void ir_avail_loop(IrAvailSet *s, IrBlock *h, IrAvailOut *out) {
+  enum { MAX = 64 };
+  IrBlock *work[MAX];
+  int n = 0;
+  for (int p = 0; p < h->npreds; p++)
+    if (!out[h->preds[p]->id].done && h->preds[p] != h) {
+      if (n == MAX) {
+        s->n = 0;
+        return;
+      }
+      work[n++] = h->preds[p];
+    }
+  for (int i = 0; i < n && s->n; i++) {
+    if (!ir_dominates(h, work[i])) {
+      s->n = 0;
+      return;
+    }
+    for (int p = 0; p < work[i]->npreds; p++) {
+      IrBlock *q = work[i]->preds[p];
+      bool seen = q == h;
+      for (int k = 0; k < n && !seen; k++)
+        seen = work[k] == q;
+      if (seen)
+        continue;
+      if (n == MAX) {
+        s->n = 0;
+        return;
+      }
+      work[n++] = q;
+    }
+  }
+  // 小数の値は持ち越さない（読むのを省くより、ループの間レジスタを占める損が大きい。双二次フィルターの係数で逃がした値が
+  // 増えて 5% 遅くなった）
+  int k = 0;
+  for (int i = 0; i < s->n; i++)
+    if (!s->e[i].val->fp)
+      s->e[k++] = s->e[i];
+  s->n = k;
+  for (int i = -1; i < n && s->n; i++)
+    for (IrInst *in = (i < 0 ? h : work[i])->first; in && s->n; in = in->next)
+      ir_avail_clobber(s, in);
+}
+
 void ir_load_elim(void) {
   IrAvailOut *out = ir_alloc(sizeof(IrAvailOut) * ir_nblocks);
   IrAvailSet cur;   // 大きいので、ループの外に置く（ブロックごとに作り直さない）
@@ -122,17 +198,17 @@ void ir_load_elim(void) {
     cur.e = cur.buf;
     cur.n = 0;
     // 前任の表を引き継ぐ
-    bool all_done = bb->npreds > 0;
-    for (int p = 0; p < bb->npreds; p++)
-      if (!out[bb->preds[p]->id].done)
+    bool all_done = true, first = true;
+    for (int p = 0; p < bb->npreds; p++) {
+      IrAvailOut *o = &out[bb->preds[p]->id];
+      if (!o->done) {
         all_done = false;
-    if (all_done) {
-      IrAvailOut *o0 = &out[bb->preds[0]->id];
-      cur.n = o0->n;
-      if (o0->n)
-        memcpy(cur.e, o0->e, sizeof(IrAvail) * o0->n);
-      for (int p = 1; p < bb->npreds; p++) {
-        IrAvailOut *o = &out[bb->preds[p]->id];
+      } else if (first) {
+        first = false;
+        cur.n = o->n;
+        if (o->n)
+          memcpy(cur.e, o->e, sizeof(IrAvail) * o->n);
+      } else {
         int k = 0;
         for (int x = 0; x < cur.n; x++) {
           bool found = false;
@@ -144,6 +220,8 @@ void ir_load_elim(void) {
         cur.n = k;
       }
     }
+    if (!all_done && cur.n)
+      ir_avail_loop(&cur, bb, out);
     for (IrInst *in = bb->first; in; in = in->next) {
       if (in->op == IR_LOAD || in->op == IR_STORE) {
         // この回の中で置き換えた読み出し（repl）を、土台・添字・書く値にも反映してから比べる（2026-11-27。前は
@@ -177,21 +255,8 @@ void ir_load_elim(void) {
         if (!in->vol)
           ir_avail_add(&cur, in, in->b);
         break;
-      case IR_FSQRT: {
-        if (in->sqrt_nonneg)
-          break;
-        int k = 0;
-        for (int x = 0; x < cur.n; x++)
-          if (cur.e[x].mem->size != 4 || cur.e[x].val->fp)
-            cur.e[k++] = cur.e[x];
-        cur.n = k;
-        break;
-      }
-      case IR_CALL: case IR_MEMZERO: case IR_MEMCPY: case IR_VST: case IR_ASM: case IR_ASMOUT:
-      case IR_PARAM_STRUCT: case IR_CAS: case IR_XCHG:
-        cur.n = 0;
-        break;
       default:
+        ir_avail_clobber(&cur, in);
         break;
       }
     }
