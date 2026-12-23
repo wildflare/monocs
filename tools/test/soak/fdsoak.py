@@ -154,9 +154,9 @@ while time.time() < end:
     tries = 0
     # 残った fd を止めてから、時計を見る（固まっていれば、ウォッチドッグの再起動まで待つ）
     now = None
-    # MONOCS_STOP_APP が止めるのは 1 回に 1 つ（less の次に、その親の fd）なので、短く待って送り直す
+    # 残ったアプリ（fd と、そこから開いた less など）は MONOCS_STOP_APP が内側から順に止める
     for _ in range(20):
-        now = uptime(6)
+        now = uptime(8)
         if now is not None:
             break
         tries += 1

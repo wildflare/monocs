@@ -62,6 +62,8 @@
 #define CHAN_WINDOW     (1024 * 1024)   // 相手がこちらに送ってよい量（使った分を足し直す）
 #define CHAN_PACKET     32768
 #define LOGIN_GRACE_US  60000000ULL     // 認証が済むまでの時間
+#define STOP_AGAIN_US   500000ULL   // MONOCS_STOP_APP: 止めても空かなければ、この間をおいてまた止める
+#define STOP_MAX        16          // その回数の上限（system() の入れ子は 8 段まで）
 #define MAX_AUTH_TRIES  6
 #define MAX_FAILS       5
 #define LOCK_US         30000000ULL
@@ -342,9 +344,11 @@ typedef struct {
     // 接続の exec が動いていれば、終わるまで待ってから始める）。相手から届いた標準入力は、行が受け取るまで exec_in
     // （exec の間だけ確保する。CHAN_WINDOW バイト）にためる（受け取った分だけ窓を足し直すので、窓の大きさを超えない）
     bool chan_exec, exec_started, exec_in_eof, exec_eof_sent, exec_told;
-    bool stop_app, app_stopped;
+    bool stop_app;                  // 環境変数 MONOCS_STOP_APP=1 を受けた: 待たせているコンソールのアプリを止める
+    int stops;                      // 止めた回数（system() で重なったアプリは、内側から 1 つずつ止まる）
+    uint64_t stop_us;               // 最後に止めた時刻
     Sftp *sftp;                     // subsystem "sftp"（sftp.c）
-    bool sftp_eof;     // 環境変数 MONOCS_STOP_APP=1 を受けた: 待たせているコンソールのアプリを止める
+    bool sftp_eof;
     uint64_t exec_since;            // exec を頼まれた時刻（待っていることを知らせる）
     uint64_t eat_enter_until;       // 引き継ぐかの答え（y）の後に押された Enter を、この時刻まではアプリに渡さない
     char *exec_cmd;
@@ -1534,7 +1538,7 @@ static void exec_tell_waiting(const char *msg)
     int n = (int)strlen(msg);
     if ((uint32_t)n > C->peer_window || TX_SIZE - C->tx_len < 16384)
         return;
-    uint8_t buf[160];
+    uint8_t buf[256];
     Buf b = {buf, 0, sizeof buf, false};
     put_u8(&b, MSG_CHANNEL_EXTENDED_DATA);
     put_u32(&b, C->peer_chan);
@@ -1656,10 +1660,14 @@ static bool pump_exec(void)
         MonocsSysStat st;
         monocs_sysstat(&st);
         char msg[224];
-        if (C->stop_app && !C->app_stopped && timer_now_us() - C->exec_since >= 1000000) {
-            // 頼まれていれば、1 秒待っても空かないとき、コンソールのアプリ（なければシェルの繰り返し）を止める
+        uint64_t now = timer_now_us();
+        if (C->stop_app && C->stops < STOP_MAX &&
+            (C->stops == 0 ? now - C->exec_since >= 1000000 : now - C->stop_us >= STOP_AGAIN_US)) {
+            // 頼まれていれば、1 秒待っても空かないとき、コンソールのアプリ（なければシェルの繰り返し）を止める。
+            // 止まるのはいちばん内側だけ（fd から開いた less など）なので、空くまで続けて止める
             monocs_console_interrupt();
-            C->app_stopped = true;
+            C->stops++;
+            C->stop_us = now;
             snprintf(msg, sizeof msg, "Monocs: stopped '%s' on the console to run this command\r\n",
                      st.app[0] ? st.app : "shell command");
             C->exec_told = false;       // 止めたことは、待っていると知らせた後でも、すぐ知らせる
@@ -1746,7 +1754,8 @@ static void begin_conn(int h)
     C->con_sent_us = 0;
     C->rx_head_done = false;
     C->auth_tries = 0;
-    C->chan_open = C->chan_shell = C->chan_exec = C->stop_app = C->app_stopped = false;
+    C->chan_open = C->chan_shell = C->chan_exec = C->stop_app = false;
+    C->stops = 0;
     C->started_us = timer_now_us();
     memset(&C->c2s, 0, sizeof C->c2s);
     memset(&C->s2c, 0, sizeof C->s2c);
