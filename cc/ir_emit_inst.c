@@ -363,6 +363,9 @@ static void ir_emit_binary(IrInst *in) {
   } else if (imm_b) {
     bool logic = in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
     E3(names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
+  } else if (in->bnot && !in->fp && in->op != IR_MUL) {
+    AOp b = ir_srcA(in->b, aX(17));
+    E3(in->op == IR_AND ? "bic" : in->op == IR_OR ? "orn" : "eon", d, a, w ? aWof(b) : b);
   } else if (in->bshift) {
     static const char *const sh[] = {"ror", "lsl", "lsr", "asr"};
     if (w && (in->bshift & 63) >= 32)

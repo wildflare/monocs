@@ -229,6 +229,7 @@ struct IrInst {
   union {
     bool rbool;
     bool mreg;
+    bool bnot;      // AND・OR・XOR の b を反転してから使う（bic・orn・eon。ir_fold_not。2026-12-23）
   };
   // ADD・SUB・AND・OR・XOR の b を、ずらしてから使う（ir_fold_shifted。2026-12-18）: 上の 2 ビットがずらし方
   // （0 は ror（量が 0 なら、ずらさない）、1 lsl、2 lsr、3 asr）、下の 6 ビットがずらす量。add x, a, b, lsl #k の形（x の形だけ）
@@ -555,6 +556,7 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre);
 // ir_outssa.c
 void ir_out_of_ssa(void);
 void ir_hoist_edge_copies(void);
+void ir_place_edge_copies(void);
 
 // ir_live.c
 extern TLS IrInst **ir_vals;  // 番号 → 値

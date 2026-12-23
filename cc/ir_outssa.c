@@ -7,7 +7,7 @@
 // 使われていなければ、写しを分岐の前で動かしても、もう一方の道では誰も読まない。分岐はブロックの先へ直接飛び、
 // ブロックは届かなくなって出さない（ループの戻りが「b.cond で抜ける → mov → b で戻る」から「mov → b.cond で
 // 戻る」になる）。ループの戻りの辺（行き先が前任を支配する）だけ。レジスタの割り当ての後なので、割り当ては変わらない
-#define IR_HOIST_COPIES_MAX 4
+#define IR_HOIST_COPIES_MAX 8
 
 //
 // SSA を抜ける: phi を、前任の最後のコピーにする
@@ -157,5 +157,34 @@ void ir_hoist_edge_copies(void) {
       m->npreds = 0;
       break;
     }
+  }
+}
+
+// 分岐の前に寄せられなかった戻りの写し（抜けた先でも、写す前の値を使う）のブロック m は、ループの頭 h のすぐ前に置く（2026-12-23）:
+//   … b.ge 出口; 写し; b h      →      m: 写し; h: …; b.lt m
+// 1 回ごとの分岐が 1 つ減る（SHA-256 の a〜h の入れ替えなど）。前から h に落ちてきていたところは、b h で入る（1 回だけ）。
+// レジスタの割り当ての後に、出す順番だけを変える
+void ir_place_edge_copies(void) {
+  for (int i = 0; i + 2 < ir_norder; i++) {
+    IrBlock *bb = ir_order[i], *m = ir_order[i + 1];
+    if (!bb->last || bb->last->op != IR_CBR || bb->nsucc != 2 || !m->last || m->last->op != IR_BR || m->npreds != 1 ||
+        m->preds[0] != bb || m->jmp_id)
+      continue;
+    IrBlock *h = m->succ[0], *out = bb->succ[0] == m ? bb->succ[1] : bb->succ[0];
+    // 抜けた先が m のすぐ後にあること（でなければ分岐は減らない）
+    if (h == m || out == m || ir_order[i + 2] != out || !h->idom || !bb->idom || !ir_dominates(h, bb))
+      continue;
+    int n = 0;
+    for (IrInst *in = m->first; in != m->last; in = in->next)
+      n += !ir_emits_nothing(in);
+    int k = i;
+    while (k > 0 && ir_order[k] != h)
+      k--;
+    if (n == 0 || k == 0 || ir_order[k] != h)
+      continue;
+    memmove(ir_order + k + 1, ir_order + k, sizeof(IrBlock *) * (i + 1 - k));
+    ir_order[k] = m;
+    for (int j = k; j <= i + 1; j++)
+      ir_order[j]->order = j;
   }
 }

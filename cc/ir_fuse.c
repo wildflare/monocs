@@ -165,8 +165,63 @@ static void ir_fold_select(IrInst *in) {
   }
 }
 
+// a & ~b・a | ~b・a ^ ~b を bic・orn・eon に（2026-12-23）
+static void ir_fold_not(IrInst *in) {
+  if (in->op != IR_AND && in->op != IR_OR && in->op != IR_XOR)
+    return;
+  for (int side = 1; side >= 0; side--) {
+    IrInst *n = side ? in->b : in->a, *o = side ? in->a : in->b;
+    if (n->op != IR_NOT || n->uses != 1 || n == o || n->fp || o->op == IR_CONST)
+      continue;
+    // 反転が 32 ビット（上位は 0）なら、w の形で計算する。もう一方も 32 ビットに収まっていること
+    if (n->wform && !in->wform && !ir_fits(o, 32, false))
+      continue;
+    if (!n->wform && in->wform && n->a->low32)
+      continue;
+    in->wform |= n->wform;
+    in->a = o;
+    in->b = n->a;
+    in->bnot = true;
+    n->uses = 0;
+    ir_remove(n);
+    return;
+  }
+}
+
+// (a & b) ^ (a & c) → a & (b ^ c)（| も。2026-12-23）。AND をほかで使わないとき
+static void ir_fold_distrib(IrInst *in) {
+  IrInst *l = in->a, *r = in->b;
+  if ((in->op != IR_XOR && in->op != IR_OR) || in->fp || l == r || l->op != IR_AND || r->op != IR_AND || l->uses != 1 ||
+      r->uses != 1 || l->bshift || r->bshift || l->bnot || r->bnot || l->wform != r->wform || l->wform != in->wform ||
+      l->b->op == IR_CONST || r->b->op == IR_CONST)
+    return;
+  for (int i = 0; i < 4; i++) {
+    IrInst *x = i & 1 ? l->b : l->a, *b = i & 1 ? l->a : l->b;
+    IrInst *y = i & 2 ? r->b : r->a, *c = i & 2 ? r->a : r->b;
+    if (x != y)
+      continue;
+    IrInst *t = ir_new(in->op);
+    t->a = b;
+    t->b = c;
+    t->wform = in->wform;
+    t->uses = 1;
+    ir_insert_before(in, t);
+    in->op = IR_AND;
+    in->a = x;
+    in->b = t;
+    x->uses--;
+    ir_remove(l);
+    ir_remove(r);
+    return;
+  }
+}
+
 void ir_fold_shifted(void) {
   ir_count_uses();
+  for (int bi = 0; bi < ir_nblocks; bi++)
+    if (ir_blocks[bi]->reachable)
+      for (IrInst *in = ir_blocks[bi]->first; in; in = in->next)
+        ir_fold_distrib(in);
   for (int bi = 0; bi < ir_nblocks; bi++)
     for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
       if (in->op == IR_SELECT && !in->fp && !in->bshift) {
@@ -196,8 +251,10 @@ void ir_fold_shifted(void) {
       if (in->b->op == IR_CONST || in->a == in->b)
         continue;
       if (!ir_foldable_shift(in, in->b)) {
-        if (!comm || !ir_foldable_shift(in, in->a))
+        if (!comm || !ir_foldable_shift(in, in->a)) {
+          ir_fold_not(in);
           continue;
+        }
         IrInst *t = in->a;
         in->a = in->b;
         in->b = t;

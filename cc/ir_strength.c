@@ -203,6 +203,68 @@ static IrInst *ir_sr_add_ck(IrInst *m, IrInst *q, int64_t c, IrInst *k) {
   return r;
 }
 
+// 読み書きの添字 x が P か P + c（P はループの頭の、1 回ごとに定数を足す phi）か
+static bool ir_sr_index(IrInst *x, IrLoopInfo *L, int il, IrInst **phi, int64_t *c, IrInst **inc) {
+  *phi = x;
+  *c = 0;
+  if (x->op == IR_SUB && !x->fp && !x->wform && x->b->op == IR_CONST && x->a->op == IR_PHI) {
+    *phi = x->a;
+    *c = -x->b->imm;
+  } else if (x->op == IR_ADD && ir_sr_add_ok(x) && x->b->op == IR_CONST && x->a->op == IR_PHI) {
+    *phi = x->a;
+    *c = x->b->imm;
+  }
+  if ((*phi)->op != IR_PHI || (*phi)->bb != L->head || (*phi)->fp || (*phi)->nargs != 2)
+    return false;
+  *inc = (*phi)->args[il];
+  return ir_sr_add_ok(*inc) && (*inc)->a == *phi && (*inc)->b->op == IR_CONST && L->in[(*inc)->bb->id] &&
+         (x == *phi || x->nsw == (*inc)->nsw);
+}
+
+// 0. w[i]・w[i - 15]・w[i - 2] のように、同じ配列を、添字を定数だけずらして 3 か所以上で読み書きするなら、進めるポインタ Q から
+//    [Q + 位置] で（添字の足し算がなくなる。2026-12-23）
+static void ir_sr_offsets(IrSr *S) {
+  enum { MAX = 16 };
+  IrLoopInfo *L = S->L;
+  IrInst *ref[MAX], *phi0 = NULL, *inc0 = NULL;
+  int64_t ofs[MAX];
+  int n = 0, adds = 0;
+  for (int i = 0; i < ir_nrpo; i++)
+    for (IrInst *m = L->in[ir_rpo[i]->id] ? ir_rpo[i]->first : NULL; m; m = m->next) {
+      IrInst *phi, *inc;
+      int64_t c;
+      if ((m->op != IR_LOAD && m->op != IR_STORE) || m->fp_base || m->acq || !m->a || !m->c || n == MAX ||
+          !ir_licm_outside(m->a, L->in) || !ir_sr_index(m->c, L, S->il, &phi, &c, &inc))
+        continue;
+      if (n && (m->a != ref[0]->a || m->shift != ref[0]->shift || phi != phi0))
+        continue;
+      if (c < -4096 || c > 4096)
+        continue;
+      int64_t o = m->imm + c * (1LL << m->shift);
+      if (o < -256 || o > 255)      // どの大きさの読み書きにも書ける範囲
+        continue;
+      bool dup = c == 0;
+      for (int j = 0; j < n; j++)
+        dup |= ofs[j] == o;
+      adds += !dup;
+      phi0 = phi;
+      inc0 = inc;
+      ref[n] = m;
+      ofs[n++] = o;
+    }
+  if (adds < 3)
+    return;
+  SrIv iv = {.phi = phi0, .base = ref[0]->a};
+  IrInst *q = ir_sr_make(S, &iv, ir_const_before(S->pre->last, 1LL << ref[0]->shift), inc0);
+  for (int j = 0; j < n; j++) {
+    ref[j]->a = q;
+    ref[j]->c = NULL;
+    ref[j]->shift = 0;
+    ref[j]->imm = ofs[j];
+  }
+  ir_sr_changed = true;
+}
+
 // 1. 読み書き m の番地 [B + T * K + c' << shift + imm]（B・c' はループの外）を、1 回ごとに進めるポインタ Q に
 //    （[Q + c * K + imm]。2 次元配列 b[k][j] の k のループ。掛け算も番地の足し算もなくなる）。
 //    同じ P・K・B・添字の読み書きは、同じ Q を使う（K は定数なら値で比べる）。もう作れなければ false
@@ -283,6 +345,7 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
   if (ip < 0 || !L->in[h->preds[1 - ip]->id])
     return;
   IrSr S = {.L = L, .pre = pre, .ip = ip, .il = 1 - ip};
+  ir_sr_offsets(&S);
 
   for (int i = 0; i < ir_nrpo && S.made < IR_SR_MAX; i++)
     if (L->in[ir_rpo[i]->id])

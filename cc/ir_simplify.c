@@ -146,6 +146,9 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
     return ir_known_fits(32, true, bits, sign);
   if (v->wform)
     return ir_known_fits(32, false, bits, sign);
+  // b をずらす・反転する形にまとめた後（ir_fold_shifted）は、b の幅では決められない。AND なら a より大きくならない
+  if ((v->op == IR_AND || v->op == IR_OR || v->op == IR_XOR) && (v->bshift || v->bnot))
+    return v->op == IR_AND && ir_fits_r(v->a, sign ? bits - 1 : bits, false, depth + 1);
   switch (v->op) {
   case IR_CONST:
     if (sign)
