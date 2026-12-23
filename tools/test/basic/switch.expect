@@ -1,0 +1,46 @@
+Monocs BASIC 0.1 (N88-BASIC style)
+Ok
+ 200010000  20001  4 
+ 30000 
+Break in 70
+Ok
+ 4  30000 
+Ok
+ 1  2  3 
+ 3 
+Ok
+Ok
+ 200010000  20001  8 
+ 60000 
+Break in 70
+Ok
+ 200010000  20001  4 
+ 30000 
+Break in 70
+Ok
+ 1  2  3 
+edited
+ 3 
+Ok
+Ok
+ 1  2  3 
+edited
+ 3 
+Ok
+Ok
+[80] 1  2  3 
+[85]edited
+[90] 3 
+Ok
+Ok
+85 PRINT "edited"
+Ok
+Ok
+Ok
+ 1  2  3 
+ 3 
+Ok
+Ok
+ 1  2  3 
+Type mismatch in 80
+Ok

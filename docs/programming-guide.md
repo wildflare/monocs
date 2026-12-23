@@ -299,7 +299,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 | コンソールの写し | `monocs_console_open/close/read/input/set_size`（telnet のサービス用） |
 | システムの様子 | `monocs_sysstat`（コアごとの眠っていた時間・割り込みの数・様子、メモリ、サービスごとの時間、温度。`/usr/bin/top` が使う） |
 | シェルの 1 行を動かしてもらう | `monocs_rexec_start/read/write/write_eof/status/release`（sshd の exec 用。シェルがプロンプトで待つ間に動かす。出力・入力は輪で受け渡す） |
-| コンパイラ | `monocs_cc(argc, argv)`、`monocs_ld(argc, argv)`（シェルの cc・ld と同じ。セルフホストのビルド用）、`monocs_cc_cache(on)`（on の間、読んだヘッダーを `monocs_cc` の間で使い回す。たくさんの .c をコンパイルするとき。その間にヘッダーを書き換えないこと） |
+| コンパイラ | `monocs_cc(argc, argv)`、`monocs_ld(argc, argv)`（シェルの cc・ld と同じ。セルフホストのビルド用）、`monocs_cc_cache(on)`（on の間、読んだヘッダーを `monocs_cc` の間で使い回す。たくさんの .c をコンパイルするとき。その間にヘッダーを書き換えないこと）、`monocs_cc_load(name, text, flags)`・`monocs_cc_symbol(handle, 名前)`・`monocs_cc_unload(handle)`（C のソースをその場でコンパイルして、動いているプログラムの中に読み込む。`/usr/bin/basic` が使う。main から。読み込んだ C から OS の関数は名前で呼べるが、呼んだプログラムの関数・変数は番地で渡す。`_Thread_local` の変数は使えない） |
 
 
 ---

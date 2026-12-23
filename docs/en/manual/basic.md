@@ -26,7 +26,7 @@ Ok
 - Leave with `SYSTEM` (`EXIT` and `QUIT` work too), or Ctrl-D at the start of a line. Ctrl-C stops a running program and `CONT` continues it.
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
-- Examples are in `/usr/share/samples/basic` (graph: pictures, ball: a bouncing ball, guess: a number game, stars: a star field, led: blink an LED, bench: speed).
+- Examples are in `/usr/share/samples/basic` (graph: pictures, ball: a bouncing ball, guess: a number game, stars: a star field, led: blink an LED, mandel: the Mandelbrot set, bench: speed).
 
 ## Statements
 
@@ -87,6 +87,15 @@ Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `M
 | `$` | String | No fixed limit on the length |
 
 Make loop variables integers with `DEFINT I` and the like. Use `#` for large numbers.
+
+## Speed
+
+A program starts in the interpreter. Once it has kept running for a while (about 20,000 statements), `basic` translates it to C, compiles it with slimcc and continues in machine code. There is nothing to do beyond the usual `RUN`, and results and errors are the same as in the interpreter.
+
+- Arithmetic, arrays, `IF`, `FOR`, `GOSUB` and string expressions become faster. Statements such as `PRINT`, `LINE` and `INPUT` are still carried out by the interpreter's own code, so they change little.
+- To gain more, make loop variables and array subscripts integers, for example with `DEFINT I-N`.
+- After you edit a line, the program is compiled again the next time it runs.
+- Set the environment variable `BASIC_COMPILE` to `0` to always interpret, or to `1` to compile from the start. `BASIC_DUMP=FILE` writes out the generated C.
 
 ## Differences from N88-BASIC
 

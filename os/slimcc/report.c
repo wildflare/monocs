@@ -50,7 +50,7 @@ static const char *const k_change[] = {
 static const char *const k_net[] = {
     "socket", "connect", "bind", "listen", "accept", "accept4", "send", "sendto", "recv", "recvfrom",
     "getaddrinfo", "gethostbyname", "monocs_tcp_*", "monocs_udp_*", "monocs_resolve", "monocs_tls_*", nullptr };
-static const char *const k_proc[] = { "system", "popen", "monocs_cc", "monocs_ld", "monocs_rexec_*", nullptr };
+static const char *const k_proc[] = { "system", "popen", "monocs_cc", "monocs_cc_load", "monocs_ld", "monocs_rexec_*", nullptr };
 static const char *const k_sys[] = {
     "monocs_disk_*", "monocs_reboot", "settimeofday", "clock_settime", "monocs_set_timezone", "monocs_wifi_*",
     "monocs_console_*", "setenv", "putenv", "unsetenv", "setuid", "setgid", nullptr };

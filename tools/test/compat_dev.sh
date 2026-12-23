@@ -22,6 +22,8 @@
 # 18. 名前を付けた AF_UNIX（tools/test/unix/untest.c が Linux と同じ）
 # 19. system() の戻り値（tools/test/sysret/sysret.c が Linux と同じ）
 # 20. mDNS（NAME.local。tools/test/mdns/run.sh）
+# 21. IPv6（tools/test/ipv6/run.sh）
+# 22. BASIC（tools/test/basic: 決まった入力と、乱数のプログラムをインタプリタと C に直したもので比べる）
 # Wi-Fi だけ（NOS_HOST）でも動く（結果は nos.py cmd で読む）。4 は USB の telnet が要るので、Wi-Fi のときは飛ばす
 # 失敗があれば 1 で終わる
 set -u
@@ -176,5 +178,8 @@ else echo "sysret: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 sh "$R/tools/test/mdns/run.sh" || fail=1
 # 21. IPv6（::1。Linux と比べる）
 sh "$R/tools/test/ipv6/run.sh" hw || fail=1
+# 22. BASIC
+sh "$R/tools/test/basic/run.sh" hw || fail=1
+sh "$R/tools/test/basic/monocs.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

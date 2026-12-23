@@ -204,6 +204,9 @@ API_AS(monocs_mutex_lock, app_mutex_lock)   // コア間のロック（os/kernel
 API_AS(monocs_mutex_unlock, app_mutex_unlock)
 API_AS(monocs_cc, slimcc_cmd_app)    // ファイルをコンパイルして .o を書く（シェルの slimcc と同じ）
 API_AS(monocs_cc_cache, slimcc_app_cache)   // 読んだヘッダーを monocs_cc の間で使い回す
+API_AS(monocs_cc_load, slimcc_app_load)     // C のソースをコンパイルして、動いているプログラムの中に読み込む
+API_AS(monocs_cc_symbol, slimcc_app_symbol)
+API_AS(monocs_cc_unload, slimcc_app_unload)
 API_AS(monocs_ld, slimld_cmd_app)    // カーネルをリンクする（シェルの slimld と同じ）
 API_AS(monocs_term_size, term_size)  // 端末の画面の大きさ（os/kernel/term.c）
 API_AS(monocs_term_cols, term_cols)  // 端末の桁数（覚えている値。ls など）

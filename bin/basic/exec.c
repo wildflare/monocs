@@ -1,5 +1,6 @@
 // 文を動かす: 流れを変える文（FOR・GOSUB・IF など）、エラーの扱い、文の振り分け
 #include "basic.h"
+#include <math.h>
 #include <signal.h>
 #include <time.h>
 
@@ -10,18 +11,12 @@ int err_code, err_line;
 volatile int break_flag;
 bool tracing;
 
-typedef struct { double *var; int type; double limit, step; Line *line; Tok *ip; } For;
-typedef struct { Line *line; Tok *ip; } Pos;
-typedef struct { Pos at; int nfor, nwhile; } Gosub;
+For for_stack[FOR_MAX + 1];
+Pos while_stack[FOR_MAX + 1];
+Gosub *gosubs;
+int nfor, nwhile, ngosub, gosub_cap;
 
-#define FOR_MAX   256
-#define GOSUB_MAX 10000
-static For fors[FOR_MAX];
-static Pos whiles[FOR_MAX];
-static Gosub *gosubs;
-static int nfor, nwhile, ngosub, gosub_cap;
-
-static Tok *stmt_ip;                // 今の文の頭
+Tok *stmt_ip;                       // 今の文の頭
 static Pos cont;                    // CONT で続ける所（line が NULL ならない）
 static int on_error;                // ON ERROR GOTO の行（0 はなし）
 static bool in_handler;             // エラーの処理の中（RESUME まで）
@@ -119,6 +114,7 @@ void run_program(int no)
 {
     if (!nlines)
         stop_to_top();
+    native_start();
     if (no >= 0)
         go_to(no);
     else
@@ -127,15 +123,15 @@ void run_program(int no)
 
 // ---- FOR・WHILE ----
 
-// 今の位置から後ろで、組になる NEXT か WEND の次へ移る（open は FOR か WHILE）。繰り返しを 1 回もしないとき
-static void skip_loop(int open, int close, int error)
+// p から後ろで、組になる NEXT か WEND の次へ移す（open は FOR か WHILE）。繰り返しを 1 回もしないとき
+bool find_loop_end(Pos *p, int open, int close)
 {
     int depth = 1;
-    Line *l = cur_line;
-    for (Tok *t = ip;; t++) {
+    Line *l = p->line;
+    for (Tok *t = p->ip;; t++) {
         if (t->op == T_EOL) {
             if (l->no < 0 || l->idx + 1 >= nlines)
-                err(error);
+                return false;
             l = lines[l->idx + 1];
             t = l->tok - 1;
         } else if (t->op == open && (open == K_WHILE || (t[1].op == T_VAR && t[2].op == '='))) {
@@ -143,11 +139,8 @@ static void skip_loop(int open, int close, int error)
         } else if (t->op == close) {
             for (;;) {                  // NEXT J,I は 2 つ分
                 if (--depth == 0) {
-                    cur_line = l;
-                    ip = t + 1;
-                    if (close == K_NEXT && ip->op == T_VAR)
-                        ip++;
-                    return;
+                    *p = (Pos){l, t + 1 + (close == K_NEXT && t[1].op == T_VAR)};
+                    return true;
                 }
                 if (close != K_NEXT || t[1].op != T_VAR || t[2].op != ',')
                     break;
@@ -155,6 +148,30 @@ static void skip_loop(int open, int close, int error)
             }
         }
     }
+}
+
+static void skip_loop(int open, int close, int error)
+{
+    Pos p = {cur_line, ip};
+    if (!find_loop_end(&p, open, close))
+        err(error);
+    cur_line = p.line;
+    ip = p.ip;
+}
+
+int for_begin(For f)
+{
+    for (int i = 0; i < nfor; i++)      // 同じ変数の FOR に入り直したら、そこから内側を捨てる
+        if (fors[i].var == f.var)
+            nfor = i;
+    if (f.step >= 0 ? *f.var > f.limit : *f.var < f.limit)
+        return 1;
+    if (nfor == FOR_MAX)
+        return 2;
+    double k = f.step >= 0 ? floor(f.limit) : ceil(f.limit);
+    f.ilimit = k > 40000 ? 40000 : k < -40000 ? -40000 : (int)k;
+    fors[nfor++] = f;
+    return 0;
 }
 
 static void next_loops(void);
@@ -172,18 +189,14 @@ static void stmt_for(void)
     if (!at_end())
         err(E_SYNTAX);
     *r.d = from;
-    for (int i = 0; i < nfor; i++)      // 同じ変数の FOR に入り直したら、そこから内側を捨てる
-        if (fors[i].var == r.d)
-            nfor = i;
-    if (step >= 0 ? from > limit : from < limit) {
+    switch (for_begin((For){.var = r.d, .limit = limit, .step = step, .type = r.type, .line = cur_line, .ip = ip})) {
+    case 1:
         skip_loop(K_FOR, K_NEXT, E_FOR);
         if (accept(','))
             next_loops();
-        return;
+        break;
+    case 2: err(E_MEMORY);
     }
-    if (nfor == FOR_MAX)
-        err(E_MEMORY);
-    fors[nfor++] = (For){r.d, r.type, limit, step, cur_line, ip};
 }
 
 static void next_loops(void)
@@ -250,6 +263,7 @@ static void push_gosub(Tok *after)
         err(E_MEMORY);
     if (ngosub == gosub_cap) {
         gosub_cap = gosub_cap ? gosub_cap * 2 : 64;
+        gosub_cap = gosub_cap > GOSUB_MAX ? GOSUB_MAX : gosub_cap;
         gosubs = realloc(gosubs, gosub_cap * sizeof(*gosubs));
     }
     gosubs[ngosub++] = (Gosub){{cur_line, after}, nfor, nwhile};
@@ -372,6 +386,21 @@ static void assign(void)
     store(r, expr());
 }
 
+void exec_simple(void)
+{
+    int op = ip->op;
+    if (op != T_VAR)
+        ip++;
+    if (op == T_VAR || op == K_LET)
+        assign();
+    else if (op == K_PRINT)
+        stmt_print();
+    else if (!exec_other(op))
+        err(E_SYNTAX);
+    if (!at_end())
+        err(E_SYNTAX);
+}
+
 // 文を続けて動かす。終わりは longjmp（stop_to_top・err）だけ
 [[noreturn]] static void run(void)
 {
@@ -381,6 +410,12 @@ static void assign(void)
         if (--count < 0) {
             count = 200;
             poll_events();
+            if (cur_line->no >= 0)
+                native_tick();
+        }
+        if (ip->entry && !tracing) {
+            native_run();
+            stmt_ip = ip;
         }
         if (ntemps)
             str_sweep();
@@ -397,8 +432,6 @@ static void assign(void)
         case ':': ip++; continue;
         case K_ELSE:                    // THEN の側を動かし終えた
         case K_REM: ip = line_end(); continue;
-        case T_VAR: assign(); break;
-        case K_LET: ip++; assign(); break;
         case K_DATA: ip++; continue;
         case K_IF: ip++; stmt_if(); continue;
         case K_GOTO: ip++; go_to(line_number()); continue;
@@ -418,7 +451,6 @@ static void assign(void)
         case K_RESUME: ip++; stmt_resume(); continue;
         case K_ERROR: ip++; err(expr_range(1, 255));
         case K_RUN: ip++; stmt_run(); continue;
-        case K_PRINT: ip++; stmt_print(); break;
         case K_END:
             ip++;
             if (cur_line->no >= 0) {
@@ -436,10 +468,7 @@ static void assign(void)
             cur_line = cont.line;
             ip = cont.ip;
             continue;
-        default:
-            ip++;
-            if (!exec_other(op))
-                err(E_SYNTAX);
+        default: exec_simple(); continue;
         }
         if (!at_end())
             err(E_SYNTAX);

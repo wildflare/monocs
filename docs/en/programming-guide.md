@@ -299,7 +299,7 @@ What to do: write small things yourself. If something really must be in the OS, 
 | Console tap | `monocs_console_open/close/read/input/set_size` (for the telnet and ssh services) |
 | System state | `monocs_sysstat` (per-core idle time, interrupt counts and state, memory, per-service time, temperature; used by `/usr/bin/top`) |
 | Running a shell line | `monocs_rexec_start/read/write/write_eof/status/release` (for sshd's exec. The shell runs the line while it waits at its prompt; output and input are passed through rings) |
-| Compiler | `monocs_cc(argc, argv)`, `monocs_ld(argc, argv)` (the same as the shell's cc and ld; for self-hosted builds), `monocs_cc_cache(on)` (while on, headers already read are reused between `monocs_cc` calls; for compiling many .c files. Do not modify the headers meanwhile) |
+| Compiler | `monocs_cc(argc, argv)`, `monocs_ld(argc, argv)` (the same as the shell's cc and ld; for self-hosted builds), `monocs_cc_cache(on)` (while on, headers already read are reused between `monocs_cc` calls; for compiling many .c files. Do not modify the headers meanwhile), `monocs_cc_load(name, text, flags)`, `monocs_cc_symbol(handle, symbol)`, `monocs_cc_unload(handle)` (compile C source on the spot and load it into the running program; used by `/usr/bin/basic`. Call from main. The loaded C can call OS functions by name, but functions and variables of the calling program must be passed as addresses. `_Thread_local` variables are not available) |
 
 ---
 

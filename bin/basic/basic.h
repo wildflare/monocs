@@ -12,6 +12,7 @@
 //   term.c   画面・キー・GPIO、edit.c  行の編集（シェルと同じもの）
 //   gfx.c    絵を描く（LINE・CIRCLE・PAINT など。640×400 の配列に）
 //   gshow.c  絵を端末に出す（Sixel か点字）。そのために、画面にどの文字があるかも覚えておく
+//   native.c 長く動くプログラムを C に直して、コンパイルして動かす。comp.c が文を、cexpr.c が式を C にする
 //   main.c   Ok の画面と、直接打った行
 //
 // 行は読んだときに字句（Tok）の並びにし、動かすときは字句をそのままたどる。変数の名前は字句にする時点で
@@ -70,6 +71,7 @@ struct Tok {
     uint16_t op;            // T_* か、記号の文字
     uint8_t type;           // T_NUM・T_VAR・T_FN の型
     uint16_t pos;           // 行の文字列の中の位置（RENUM が使う）
+    uint16_t entry;         // C に直したプログラムへ、ここから入れる番号（0 は入れない。native.c）
     union { double d; Str *s; Name *n; };
 };
 
@@ -123,6 +125,29 @@ extern int err_code, err_line;
 extern volatile int break_flag;
 extern bool tracing;
 
+// FOR・WHILE・GOSUB の積み重ね（native.c のコードも同じものを使う）
+typedef struct { Line *line; Tok *ip; } Pos;
+typedef struct {
+    double *var;
+    double limit, step;
+    int type, ilimit;               // ilimit は、整数の変数がこれを越えたら終わり（limit を整数にしたもの）
+    Line *line;
+    Tok *ip;                        // 繰り返しの中の頭
+} For;
+typedef struct { Pos at; int nfor, nwhile; } Gosub;
+#define FOR_MAX   256
+#define GOSUB_MAX 10000
+extern For for_stack[FOR_MAX + 1];
+#define fors (for_stack + 1)        // 空のときに 1 つ前を見てもよいように
+extern Pos while_stack[FOR_MAX + 1];
+#define whiles (while_stack + 1)
+extern Gosub *gosubs;
+extern int nfor, nwhile, ngosub, gosub_cap;
+extern Tok *stmt_ip;                // 今の文の頭
+int for_begin(For f);               // 積む。1 回もしないなら 1、積めなければ 2
+bool find_loop_end(Pos *p, int open, int close);    // p から後ろで、組になる NEXT・WEND の次
+void exec_simple(void);             // ip から、流れを変えない文を 1 つ
+
 bool run_line(Line *l);             // 直接打った行を動かす（RUN もここから）。エラーで止まれば false
 void reset_run(bool clear_vars);    // FOR・GOSUB などの積み重ねを空に（変数も消すか）
 void restore_data(int line_no);     // READ の位置（-1 で頭から）
@@ -152,6 +177,13 @@ void load_program(const char *name, bool merge);
 void save_program(const char *name);
 void new_program(void);
 
+// ---- C に直して動かす（native.c） ----
+
+void native_tick(void);                             // 動かし続けている。長くなったらコンパイルする
+void native_start(void);                            // プログラムを始める
+void native_drop(void);                             // プログラムが変わる（コードを捨てる）
+void native_run(void);                              // ip->entry から動かす。戻ったら、ip の文はインタプリタで動かす
+
 // ---- 値・文字列 ----
 
 Str *str_new(const char *s, int len);               // 文の終わりに捨てる一時の文字列
@@ -179,6 +211,7 @@ Name *find_name(const char *s, int len);
 void clear_vars(void);
 void set_deftype(int from, int to, int type);
 extern uint8_t deftype[26];
+extern int option_base;
 static inline int var_type(const Name *n, int type) { return type == VT_DEFAULT ? deftype[n->s[0] - 'A'] : type; }
 typedef struct { int type; union { double *d; Str **s; }; } Ref;
 Ref parse_ref(void);                                // 変数か配列の要素の場所
@@ -189,12 +222,20 @@ void set_option_base(int base);
 
 // ---- 式 ----
 
+enum { OP_IMP = 1, OP_EQV, OP_XOR, OP_OR, OP_AND, OP_NOT, OP_REL, OP_ADD, OP_MOD, OP_IDIV, OP_MUL, OP_NEG, OP_POW };
+extern const uint8_t op_prec[T_LAST];               // 演算の強さ（演算でなければ 0）
+extern Str str_empty;
+int str_compare(const Str *a, const Str *b);
+Str *str_cat(const Str *a, const Str *b);
 Value expr(void);
 double expr_num(void);
 int expr_int(void);                                 // 整数に丸める（-32768〜32767）
 int expr_range(int lo, int hi);                     // 範囲の外なら Illegal function call
 Str *expr_str(void);
 Value call_builtin(int op);                         // func.c。字句は関数の名前の次から
+Value builtin(int op, const Value *a, int n);       // 引数の値がそろっている形
+void func_arity(int op, int *min, int *max);        // 引数の数
+double rnd(double d);
 Value call_fn(Name *n, int type);                   // stmt.c
 void seed_random(double d);
 

@@ -14,3 +14,8 @@ int slimld_cmd_app(int argc, char **argv);
 // monocs_cc_cache: 読んだヘッダーを monocs_cc の間で使い回す。close_owner はアプリの終わりに
 void slimcc_app_cache(bool on);
 void slimcc_app_cache_close_owner(int owner);
+
+// monocs_cc_load（os/slimcc/ccload.c）: C のソースをコンパイルして、動いているプログラムの中に読み込む
+void *slimcc_app_load(const char *path, const char *text, const char *const *flags);
+void *slimcc_app_symbol(void *img, const char *name);
+void slimcc_app_unload(void *img);

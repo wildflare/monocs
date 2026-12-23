@@ -138,6 +138,13 @@ int monocs_cc(int argc, char **argv);   // slimcc [-c] [-o OUT.o] [-I DIR] [-D N
 // on の間、読んだヘッダーを覚えて次の monocs_cc で使い回す（同じヘッダーを読むたくさんの .c をコンパイルするとき。
 // その間にヘッダーを書き換えないこと）。main から呼ぶ。アプリが終わると切れる
 void monocs_cc_cache(bool on);
+// C のソースをその場でコンパイルして、動いているプログラムの中に読み込む（main から。失敗なら NULL で、理由は標準エラー）。
+// text がソースの文字列なら、それを name という名前で。NULL なら name のファイルを読む。flags は "-O2" のような run と同じ
+// オプションの並び（NULL で終わる。なければ NULL）。読み込んだ C からは OS の関数を名前で呼べるが、呼んだプログラムの
+// 関数・変数の名前は見えないので、番地で渡す。読み込んだものは、プログラムが終わると消える
+void *monocs_cc_load(const char *name, const char *text, const char *const *flags);
+void *monocs_cc_symbol(void *handle, const char *symbol);   // 関数・変数の番地。なければ NULL
+void monocs_cc_unload(void *handle);
 int monocs_ld(int argc, char **argv);   // slimld [-v] [-Map FILE] -o kernel8.img FILE.o... LIB.a...
 
 // マルチコア（コア 1〜3 で関数を動かす）。アプリが終わると、動いている関数は止まる。

@@ -289,6 +289,8 @@ void stmt_sleep(void)               // SLEEP 秒（小数も）
     struct timespec ts = {.tv_sec = (time_t)d, .tv_nsec = (long)((d - (time_t)d) * 1e9)};
     while (nanosleep(&ts, &ts) < 0 && errno == EINTR && !break_flag)
         ;
+    if (break_flag)
+        longjmp(top_jmp, JMP_BREAK);
 }
 
 // ---- GPIO ----

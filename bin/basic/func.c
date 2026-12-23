@@ -23,22 +23,28 @@ static double next_random(void)
     return rnd_last = (double)((rnd_state * 0x2545F4914F6CDD1D) >> 40) / (1 << 24);     // 24 ビットなので 1 にならない
 }
 
-// ---- 引数 ----
+// ---- 引数（parse_args が並べた値を受け取る） ----
 
-static double arg_num(void)
+static double number(Value v)
 {
-    expect('(');
-    double d = expr_num();
-    expect(')');
-    return d;
+    if (v.type == VT_STR)
+        err(E_TYPE);
+    return v.d;
 }
 
-static Str *arg_str(void)
+static Str *string(Value v)
 {
-    expect('(');
-    Str *s = expr_str();
-    expect(')');
-    return s;
+    if (v.type != VT_STR)
+        err(E_TYPE);
+    return v.s;
+}
+
+static int range(Value v, int lo, int hi)       // expr_range と同じ
+{
+    double d = floor(number(v) + 0.5);
+    if (!(d >= lo && d <= hi))
+        err(E_ILLEGAL);
+    return (int)d;
 }
 
 static Str *substr(const Str *s, int from, int count)   // from は 0 から、文字の数で
@@ -47,17 +53,14 @@ static Str *substr(const Str *s, int from, int count)   // from は 0 から、�
     return str_new(s->s + a, e - a);
 }
 
-static Value math_func(int op)
+static Value math_func(int op, Value v)
 {
-    expect('(');
-    Value v = expr();
-    expect(')');
-    if (v.type == VT_STR)
-        err(E_TYPE);
-    double d = v.d;
+    double d = number(v);
     int type = v.type;
     switch (op) {       // 型を変えないもの
-    case F_ABS: return num(fit(type == VT_INT && d == -32768 ? VT_SNG : type, fabs(d)), type == VT_INT && d == -32768 ? VT_SNG : type);
+    case F_ABS:
+        type = type == VT_INT && d == -32768 ? VT_SNG : type;
+        return num(fit(type, fabs(d)), type);
     case F_INT: return num(floor(d), type);
     case F_FIX: return num(trunc(d), type);
     case F_SGN: return num((d > 0) - (d < 0), VT_INT);
@@ -95,82 +98,80 @@ static Value now_string(const char *format)
     return str(str_new(buf, strftime(buf, sizeof(buf), format, &tm)));
 }
 
-static Value mid(void)
+static Value instr(const Value *a, int n)       // INSTR([始め,]文字列,探すもの)
 {
-    expect('(');
-    Str *s = expr_str();
-    expect(',');
-    int from = expr_range(1, 32767), n = accept(',') ? expr_range(0, 32767) : s->chars;
-    expect(')');
-    return str(from > s->chars ? str_new("", 0) : substr(s, from - 1, n));
-}
-
-static Value instr(void)
-{
-    expect('(');
-    Value v = expr();
-    int from = 1;
-    if (v.type != VT_STR) {
-        from = to_int16(v.d);
-        if (from < 1)
-            err(E_ILLEGAL);
-        expect(',');
-        v = str(expr_str());
-    }
-    expect(',');
-    Str *a = v.s, *b = expr_str();
-    expect(')');
-    if (from > a->chars)
+    int from = n == 3 ? to_int16(number(a[0])) : 1;
+    if (from < 1)
+        err(E_ILLEGAL);
+    Str *s = string(a[n - 2]), *b = string(a[n - 1]);
+    if (from > s->chars)
         return num(0, VT_INT);
-    int at = str_offset(a, from - 1);
-    char *p = memmem(a->s + at, a->len - at, b->s, b->len);
+    int at = str_offset(s, from - 1);
+    char *p = memmem(s->s + at, s->len - at, b->s, b->len);
     if (!p)
         return num(0, VT_INT);
-    int n = 1;
-    for (char *q = a->s; q < p; q++)
-        n += (*q & 0xC0) != 0x80;
-    return num(n, VT_INT);
+    int k = 1;
+    for (char *q = s->s; q < p; q++)
+        k += (*q & 0xC0) != 0x80;
+    return num(k, VT_INT);
 }
 
-static Value repeat(int op)     // STRING$(n, 文字か番号)、SPACE$(n)
+static Value repeat(int n, const Value *v)      // STRING$(n, 文字か番号)、SPACE$(n)（v は NULL）
 {
-    expect('(');
-    int n = expr_range(0, 32767), len = 1;
     char c[4] = " ";
-    if (op == F_STRING) {
-        expect(',');
-        Value v = expr();
-        if (v.type != VT_STR) {
-            len = utf8_encode(c, to_int16(v.d) & 0xFFFF);
-        } else {
-            if (!v.s->len)
-                err(E_ILLEGAL);
-            len = str_offset(v.s, 1);
-            memcpy(c, v.s->s, len);
-        }
+    int len = 1;
+    if (v && v->type != VT_STR) {
+        len = utf8_encode(c, to_int16(v->d) & 0xFFFF);
+    } else if (v) {
+        if (!v->s->len)
+            err(E_ILLEGAL);
+        len = str_offset(v->s, 1);
+        memcpy(c, v->s->s, len);
     }
-    expect(')');
     Str *s = str_alloc(n * len);
     for (int i = 0; i < n; i++)
         memcpy(s->s + i * len, c, len);
     return str(str_done(s));
 }
 
-static Value radix(const char *format)
+static Value radix(const char *format, double d)
 {
-    double d = floor(arg_num() + 0.5);
+    d = floor(d + 0.5);
     if (!(d >= -32768 && d <= 65535))
         err(E_OVERFLOW);
     char buf[16];
     return str(str_new(buf, sprintf(buf, format, (unsigned)(int)d & 0xFFFF)));
 }
 
-Value call_builtin(int op)
+double rnd(double d)
+{
+    if (d < 0)
+        seed_random(d);
+    return d == 0 ? rnd_last : next_random();
+}
+
+// 引数の数。書いていない関数は 1 つ。最後の組は、かっこのないもの
+static const struct { uint8_t min, max; } arity[T_LAST - F_FIRST] = {
+#define A(op, lo, hi) [op - F_FIRST] = {lo + 1, hi + 1}
+    A(F_LEFT, 2, 2), A(F_RIGHT, 2, 2), A(F_MID, 2, 3), A(F_INSTR, 2, 3), A(F_STRING, 2, 2), A(F_RND, 0, 1),
+    A(F_INKEY, 0, 0), A(F_TIME, 0, 0), A(F_DATE, 0, 0), A(F_TIMER, 0, 0), A(F_ERR, 0, 0), A(F_ERL, 0, 0), A(F_CSRLIN, 0, 0),
+#undef A
+};
+
+void func_arity(int op, int *min, int *max)
+{
+    int lo = arity[op - F_FIRST].min, hi = arity[op - F_FIRST].max;
+    *min = lo ? lo - 1 : 1;
+    *max = lo ? hi - 1 : 1;
+}
+
+// 値のそろった関数。引数の数は、呼ぶ側が確かめてある
+Value builtin(int op, const Value *a, int n)
 {
     char buf[40];
     switch (op) {
     case F_ASC: {
-        Str *s = arg_str();
+        Str *s = string(a[0]);
         int len;
         if (!s->len)
             err(E_ILLEGAL);
@@ -178,56 +179,42 @@ Value call_builtin(int op)
         return num(c, c > 32767 ? VT_SNG : VT_INT);
     }
     case F_CHR: {
-        double d = arg_num();
+        double d = number(a[0]);
         if (!(d >= 0 && d < 0x110000))
             err(E_ILLEGAL);
         return str(str_new(buf, utf8_encode(buf, (int)(d + 0.5))));
     }
     case F_LEN: {
-        int n = arg_str()->chars;
-        return num(n, n > 32767 ? VT_SNG : VT_INT);
+        int k = string(a[0])->chars;
+        return num(k, k > 32767 ? VT_SNG : VT_INT);
     }
     case F_LEFT:
     case F_RIGHT: {
-        expect('(');
-        Str *s = expr_str();
-        expect(',');
-        int n = expr_range(0, 32767);
-        expect(')');
-        n = n > s->chars ? s->chars : n;
-        return str(op == F_LEFT ? substr(s, 0, n) : substr(s, s->chars - n, n));
+        Str *s = string(a[0]);
+        int k = range(a[1], 0, 32767);
+        k = k > s->chars ? s->chars : k;
+        return str(op == F_LEFT ? substr(s, 0, k) : substr(s, s->chars - k, k));
     }
-    case F_MID: return mid();
-    case F_INSTR: return instr();
-    case F_STRING:
-    case F_SPACE: return repeat(op);
-    case F_HEX: return radix("%X");
-    case F_OCT: return radix("%o");
-    case F_STR: {
-        expect('(');
-        Value v = expr();
-        expect(')');
-        if (v.type == VT_STR)
-            err(E_TYPE);
-        return str(str_new(buf, fmt_number(buf, &v)));
+    case F_MID: {
+        Str *s = string(a[0]);
+        int from = range(a[1], 1, 32767), k = n == 3 ? range(a[2], 0, 32767) : s->chars;
+        return str(from > s->chars ? str_new("", 0) : substr(s, from - 1, k));
     }
+    case F_INSTR: return instr(a, n);
+    case F_STRING: return repeat(range(a[0], 0, 32767), &a[1]);
+    case F_SPACE: return repeat(range(a[0], 0, 32767), NULL);
+    case F_HEX: return radix("%X", number(a[0]));
+    case F_OCT: return radix("%o", number(a[0]));
+    case F_STR: number(a[0]); return str(str_new(buf, fmt_number(buf, &a[0])));
     case F_VAL: {
-        Str *s = arg_str();
+        Str *s = string(a[0]);
         const char *end;
         int type;
         double d = parse_number(s->s + strspn(s->s, " "), &end, &type);
         return num(d, type);
     }
-    case F_RND: {
-        double d = ip->op == '(' ? arg_num() : 1;
-        if (d < 0)
-            seed_random(d);
-        return num(d == 0 ? rnd_last : next_random(), VT_SNG);
-    }
+    case F_RND: return num(rnd(n ? number(a[0]) : 1), VT_SNG);
     case F_INKEY: return str(inkey());
-    case F_INPUT:
-        expect('(');
-        return str(input_chars());
     case F_TIME: return now_string("%H:%M:%S");
     case F_DATE: return now_string("%y/%m/%d");
     case F_TIMER: {
@@ -239,30 +226,49 @@ Value call_builtin(int op)
     }
     case F_ERR: return num(err_code, VT_INT);
     case F_ERL: return num(err_line, VT_SNG);
-    case F_FRE:
-        expect('(');
-        expr();
-        expect(')');
-        return num((double)sysconf(_SC_AVPHYS_PAGES) * sysconf(_SC_PAGESIZE), VT_DBL);
-    case F_POS: arg_num(); return num(screen.col, VT_INT);
+    case F_FRE: return num((double)sysconf(_SC_AVPHYS_PAGES) * sysconf(_SC_PAGESIZE), VT_DBL);
+    case F_POS: number(a[0]); return num(screen.col, VT_INT);
     case F_CSRLIN: {
         int x, y;
         cursor_pos(&x, &y);
         return num(y, VT_INT);
     }
-    case F_EOF: return num(file_eof(get_file((int)arg_num())) ? -1 : 0, VT_INT);
+    case F_EOF: return num(file_eof(get_file((int)number(a[0]))) ? -1 : 0, VT_INT);
     case F_LOF: {
-        FILE *f = get_file((int)arg_num())->f;
+        FILE *f = get_file((int)number(a[0]))->f;
         long at = ftell(f);
         fseek(f, 0, SEEK_END);
         long size = ftell(f);
         fseek(f, at, SEEK_SET);
         return num(size, VT_DBL);
     }
+    case F_GPIO: return num(gpio_value((int)number(a[0])), VT_INT);
+    }
+    return math_func(op, a[0]);
+}
+
+// 字句から引数を読んで動かす。ip は関数の名前の次
+Value call_builtin(int op)
+{
+    switch (op) {
+    case F_INPUT: expect('('); return str(input_chars());
     case F_POINT: return num(gfx_point(), VT_INT);
-    case F_GPIO: return num(gpio_value((int)arg_num()), VT_INT);
     case F_TAB:
     case F_SPC: err(E_SYNTAX);      // PRINT の中だけ（io.c）
     }
-    return math_func(op);
+    Value a[3];
+    int min, max, n = 0;
+    func_arity(op, &min, &max);
+    if (max && (min || ip->op == '(')) {
+        expect('(');
+        do {
+            if (n == max)
+                err(E_SYNTAX);
+            a[n++] = expr();
+        } while (accept(','));
+        expect(')');
+        if (n < min)
+            err(E_SYNTAX);
+    }
+    return builtin(op, a, n);
 }

@@ -1,5 +1,5 @@
 // 絵を描く: PSET・LINE・CIRCLE・PAINT・GET@・PUT@。描く先は vram（点ごとに色の番号）で、端末に出すのは gshow.c
-#include "basic.h"
+#include "comp.h"
 #include <math.h>
 
 uint8_t vram[GH][GW];
@@ -82,13 +82,29 @@ static bool accept_name(const char *s)
 
 // ---- 点と線 ----
 
+static void set_point(int x, int y, int c)
+{
+    plot(x, y, c);
+    show_dirty(x, y, x, y);
+}
+
 void stmt_pset(bool set)
 {
     int x, y;
     coord(&x, &y);
-    plot(x, y, opt_color(set ? gfx_fg : gfx_bg));
-    show_dirty(x, y, x, y);
+    set_point(x, y, opt_color(set ? gfx_fg : gfx_bg));
 }
+
+// native.c の直したプログラムから。色は -1 が PSET、-2 が PRESET の始めの色
+void rt_pset(int x, int y, int c)
+{
+    last_x = x;
+    last_y = y;
+    set_point(x, y, c == -1 ? gfx_fg : c == -2 ? gfx_bg : c & 7);
+}
+
+static int point(int x, int y) { return (unsigned)x < GW && (unsigned)y < (unsigned)gheight ? vram[y][x] : -1; }
+int rt_point(int x, int y) { return point(x, y); }
 
 int gfx_point(void)
 {
@@ -97,7 +113,7 @@ int gfx_point(void)
     expect(',');
     int y = expr_int();
     expect(')');
-    return (unsigned)x < GW && (unsigned)y < (unsigned)gheight ? vram[y][x] : -1;
+    return point(x, y);
 }
 
 static unsigned style;                  // 線の模様（16 点の繰り返し。上のビットから）

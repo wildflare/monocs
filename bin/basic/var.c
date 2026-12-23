@@ -4,7 +4,7 @@
 #define HASH 256
 static Name *names[HASH];
 uint8_t deftype[26] = {[0 ... 25] = VT_SNG};
-static int option_base;
+int option_base;
 
 Name *find_name(const char *s, int len)
 {

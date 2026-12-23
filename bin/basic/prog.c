@@ -39,6 +39,7 @@ void delete_lines(int from, int to)
     int a = find_line(from), b = find_line(to + 1);
     if (a == b)
         return;
+    native_drop();
     for (int i = a; i < b; i++)
         free_line(lines[i]);
     memmove(lines + a, lines + b, (nlines - b) * sizeof(*lines));
@@ -55,6 +56,7 @@ void enter_line(int no, const char *src)
     delete_lines(no, no);
     if (!l)
         return;
+    native_drop();
     if (nlines == cap) {
         cap = cap ? cap * 2 : 256;
         lines = realloc(lines, cap * sizeof(*lines));
@@ -106,6 +108,7 @@ void renum(int new_no, int old_no, int step)
     int first = find_line(old_no);
     if (step <= 0 || (first && lines[first - 1]->no >= new_no) || new_no + (nlines - first - 1) * (long)step > 65529)
         err(E_ILLEGAL);
+    native_drop();
     for (int i = 0; i < nlines; i++) {
         Line *l = lines[i];
         char *text = NULL;

@@ -2,15 +2,13 @@
 #include "basic.h"
 #include <math.h>
 
-enum { P_IMP = 1, P_EQV, P_XOR, P_OR, P_AND, P_NOT, P_REL, P_ADD, P_MOD, P_IDIV, P_MUL, P_NEG, P_POW };
-
-static const uint8_t prec[T_LAST] = {
-    ['^'] = P_POW, ['*'] = P_MUL, ['/'] = P_MUL, ['\\'] = P_IDIV, [K_MOD] = P_MOD, ['+'] = P_ADD, ['-'] = P_ADD,
-    ['='] = P_REL, ['<'] = P_REL, ['>'] = P_REL, [T_LE] = P_REL, [T_GE] = P_REL, [T_NE] = P_REL,
-    [K_AND] = P_AND, [K_OR] = P_OR, [K_XOR] = P_XOR, [K_EQV] = P_EQV, [K_IMP] = P_IMP,
+const uint8_t op_prec[T_LAST] = {
+    ['^'] = OP_POW, ['*'] = OP_MUL, ['/'] = OP_MUL, ['\\'] = OP_IDIV, [K_MOD] = OP_MOD, ['+'] = OP_ADD, ['-'] = OP_ADD,
+    ['='] = OP_REL, ['<'] = OP_REL, ['>'] = OP_REL, [T_LE] = OP_REL, [T_GE] = OP_REL, [T_NE] = OP_REL,
+    [K_AND] = OP_AND, [K_OR] = OP_OR, [K_XOR] = OP_XOR, [K_EQV] = OP_EQV, [K_IMP] = OP_IMP,
 };
 
-static Str empty = {.refs = STATIC_REF};
+Str str_empty = {.refs = STATIC_REF, .s = ""};     // 終わりの '\0' の場所も取る
 
 static Value parse(int min);
 
@@ -29,11 +27,11 @@ static Value primary(void)
             int type = var_type(t->n, t->type);
             ip++;
             if (type == VT_STR)
-                return str(t->n->v[VT_STR].s ? t->n->v[VT_STR].s : &empty);
+                return str(t->n->v[VT_STR].s ? t->n->v[VT_STR].s : &str_empty);
             return num(t->n->v[type].d, type);
         }
         Ref r = parse_ref();
-        return r.type == VT_STR ? str(*r.s ? *r.s : &empty) : num(*r.d, r.type);
+        return r.type == VT_STR ? str(*r.s ? *r.s : &str_empty) : num(*r.d, r.type);
     }
     case T_FN:
         ip++;
@@ -46,7 +44,7 @@ static Value primary(void)
     }
     case '-': {
         ip++;
-        Value v = parse(P_NEG);
+        Value v = parse(OP_NEG);
         if (v.type == VT_STR)
             err(E_TYPE);
         v.d = -v.d;
@@ -56,10 +54,10 @@ static Value primary(void)
     }
     case '+':
         ip++;
-        return parse(P_NEG);
+        return parse(OP_NEG);
     case K_NOT: {
         ip++;
-        Value v = parse(P_NOT);
+        Value v = parse(OP_NOT);
         if (v.type == VT_STR)
             err(E_TYPE);
         return num(~to_int16(v.d), VT_INT);
@@ -72,10 +70,20 @@ static Value primary(void)
     err(at_end() ? E_MISSING : E_SYNTAX);
 }
 
-static int str_compare(const Str *a, const Str *b)
+int str_compare(const Str *a, const Str *b)
 {
     int n = a->len < b->len ? a->len : b->len, c = memcmp(a->s, b->s, n);
     return c ? c : a->len - b->len;
+}
+
+Str *str_cat(const Str *a, const Str *b)
+{
+    Str *s = str_alloc(a->len + b->len);
+    memcpy(s->s, a->s, a->len);
+    memcpy(s->s + a->len, b->s, b->len);
+    s->s[s->len] = '\0';
+    s->chars = a->chars + b->chars;
+    return s;
 }
 
 static Value compare(int op, Value a, Value b)
@@ -149,26 +157,21 @@ static Value parse(int min)
 {
     Value a = primary();
     for (;;) {
-        int op = ip->op, p = prec[op];
+        int op = ip->op, p = op_prec[op];
         if (!p || p < min)
             return a;
         ip++;
         Value b = parse(p + 1);
         if ((a.type == VT_STR) != (b.type == VT_STR))
             err(E_TYPE);
-        if (p == P_REL) {
+        if (p == OP_REL) {
             a = compare(op, a, b);
         } else if (a.type == VT_STR) {
             if (op != '+')
                 err(E_TYPE);
-            Str *s = str_alloc(a.s->len + b.s->len);
-            memcpy(s->s, a.s->s, a.s->len);
-            memcpy(s->s + a.s->len, b.s->s, b.s->len);
-            s->s[s->len] = '\0';
-            s->chars = a.s->chars + b.s->chars;
-            a = str(s);
+            a = str(str_cat(a.s, b.s));
         } else {
-            a = p <= P_AND ? logical(op, a.d, b.d) : arith(op, a, b);
+            a = p <= OP_AND ? logical(op, a.d, b.d) : arith(op, a, b);
         }
     }
 }
