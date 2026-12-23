@@ -71,9 +71,46 @@ void term_cooked(void)
     raw_mode = false;
 }
 
-int read_key_wait(void)
+static uint8_t pushed[8192];        // 端末への問い合わせの間に打たれたキー（貼り付けたプログラムも入る）
+static int npushed, first_pushed;
+
+void unread_key(int c)
+{
+    if (npushed < (int)sizeof(pushed))
+        pushed[npushed++] = c;
+}
+
+int pushed_key(void)
+{
+    int c = first_pushed < npushed ? pushed[first_pushed++] : -1;
+    if (first_pushed == npushed)
+        first_pushed = npushed = 0;
+    return c;
+}
+
+static bool key_ready(int ms)
+{
+    struct pollfd p = {.fd = 0, .events = POLLIN};
+    return npushed || poll(&p, 1, ms) > 0;
+}
+
+// 端末から 1 バイト。ms まで待つ（戻したキーは見ない）
+int read_key(int ms)
 {
     term_raw();
+    fflush(stdout);
+    struct pollfd p = {.fd = 0, .events = POLLIN};
+    unsigned char c;
+    return poll(&p, 1, ms) > 0 && read(0, &c, 1) == 1 ? c : -1;
+}
+
+int read_key_wait(void)
+{
+    int k = pushed_key();
+    if (k >= 0)
+        return k;
+    term_raw();
+    show_flush(true);
     fflush(stdout);
     if (!have_term)
         return getchar();
@@ -86,12 +123,6 @@ int read_key_wait(void)
     return n == 1 ? (c == '\n' ? '\r' : c) : -1;
 }
 
-static bool key_ready(int ms)
-{
-    struct pollfd p = {.fd = 0, .events = POLLIN};
-    return poll(&p, 1, ms) > 0;
-}
-
 // 打ってあるキー。なければ ""。矢印は N88-BASIC と同じ番号（右 28、左 29、上 30、下 31）
 Str *inkey(void)
 {
@@ -101,6 +132,7 @@ Str *inkey(void)
         term_raw();
     if (!key_ready(0)) {
         // 打つのを待って回るプログラムが CPU を使い切らないように、少しだけ眠る（1ms なので速さは変わらない）
+        show_flush(false);
         fflush(stdout);
         nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
         return str_new("", 0);
@@ -127,6 +159,7 @@ Str *inkey(void)
 
 int read_line(const char *prompt, char *buf, int size, const char *preset, bool history)
 {
+    show_flush(true);
     fflush(stdout);
     term_cooked();
     screen.col = 0;
@@ -137,6 +170,13 @@ int read_line(const char *prompt, char *buf, int size, const char *preset, bool 
         if (n > 0 && history)
             line_edit_add_history(buf);
         break_flag = 0;
+        if (n >= 0) {
+            show_typed(prompt, strlen(prompt));
+            show_typed(buf, n);
+            show_typed("\n", 1);
+        } else {
+            show_unknown();
+        }
         return n;
     }
 #endif
@@ -152,6 +192,11 @@ int read_line(const char *prompt, char *buf, int size, const char *preset, bool 
     }
     int n = strcspn(buf, "\r\n");
     buf[n] = '\0';
+    if (have_term) {
+        show_typed(prompt, strlen(prompt));
+        show_typed(buf, n);
+        show_typed("\n", 1);
+    }
     return n;
 }
 
@@ -159,12 +204,16 @@ int read_line(const char *prompt, char *buf, int size, const char *preset, bool 
 
 static bool colored;
 
-void stmt_cls(void)
+void stmt_cls(void)                 // 1（なし）文字、2 絵、3 両方
 {
-    if (!at_end())
-        expr();                     // CLS 1〜3 の番号は区別しない
-    put_text(&screen, "\n", 1);     // 桁を 0 に戻す（すぐ消えるので見えない）
-    fputs("\033[H\033[2J", stdout);
+    int n = at_end() ? 1 : expr_range(1, 3);
+    if (n >= 2)
+        gfx_clear();
+    if (n != 2) {
+        fputs("\033[H\033[2J", stdout);
+        show_clear_text();
+        screen.col = 0;
+    }
 }
 
 void stmt_locate(void)              // LOCATE 桁,行（どちらも 0 から）[,カーソルを出すか]
@@ -180,48 +229,49 @@ void stmt_locate(void)              // LOCATE 桁,行（どちらも 0 から）
         printf("\033[%d;%dH", y + 1, x + 1);
     else
         printf("\033[%dG", x + 1);
+    show_move(x, y);
     screen.col = x;
 }
 
-void stmt_color(void)               // COLOR 文字の色[,背景の色]。0 黒 1 青 2 赤 3 紫 4 緑 5 水色 6 黄 7 白
+// COLOR 文字の色[,背景の色[,縁の色[,絵の色]]]。0 黒 1 青 2 赤 3 紫 4 緑 5 水色 6 黄 7 白
+// COLOR=(番号,色) は、絵の番号の色を変える
+void stmt_color(void)
 {
     static const uint8_t ansi[8] = {0, 4, 1, 5, 2, 6, 3, 7};
-    if (ip->op != ',') {
-        int c = expr_range(0, 7);
-        c == 7 ? printf("\033[39m") : printf("\033[%dm", 90 + ansi[c]);     // 7 は端末のふつうの色
-    }
-    if (accept(',') && !at_end() && ip->op != ',') {
-        int c = expr_range(0, 7);
-        c == 0 ? printf("\033[49m") : printf("\033[%dm", 40 + ansi[c]);
-    }
-    while (accept(','))             // 残りの引数は端末では意味がない
-        if (!at_end() && ip->op != ',')
-            expr();
-    colored = true;
-}
-
-void cursor_pos(int *x, int *y)     // 端末に聞く（ESC [ 6 n → ESC [ 行 ; 桁 R）
-{
-    *x = screen.col;
-    *y = 0;
-    if (!have_term)
+    if (accept('=')) {
+        expect('(');
+        int n = expr_range(0, 7);
+        expect(',');
+        palette[n] = expr_range(0, 7);
+        expect(')');
+        show_dirty_all();
         return;
-    term_raw();
-    fputs("\033[6n", stdout);
-    fflush(stdout);
-    char buf[32];
-    int n = 0;
-    while (n < 31 && key_ready(300) && (buf[n++] = read_key_wait()) != 'R')
-        ;
-    buf[n] = '\0';
-    char *p = strchr(buf, '[');
-    if (p && sscanf(p, "[%d;%d", y, x) == 2)
-        --*x, --*y;
+    }
+    int v[4] = {-1, -1, -1, -1};
+    for (int i = 0; i < 4 && !at_end(); i++) {
+        if (ip->op != ',')
+            v[i] = expr_range(0, 7);
+        if (!accept(','))
+            break;
+    }
+    if (v[0] >= 0)
+        v[0] == 7 ? printf("\033[39m") : printf("\033[%dm", 90 + ansi[v[0]]);     // 7 は端末のふつうの色
+    if (v[1] >= 0) {
+        v[1] == 0 ? printf("\033[49m") : printf("\033[%dm", 40 + ansi[v[1]]);
+        gfx_bg = v[1];
+    }
+    if (v[3] >= 0)
+        gfx_fg = v[3];
+    show_color(v[0], v[1]);
+    colored = true;
 }
 
 void term_exit(void)
 {
     fresh_line();
+    show_flush(true);
+    if (show_end())
+        fputs("\033[999;1H\n", stdout);      // 絵の上にシェルのプロンプトを書かない
     if (colored)
         fputs("\033[0m", stdout);
     fputs(have_term && isatty(1) ? "\033[?25h" : "", stdout);
@@ -234,6 +284,7 @@ void stmt_sleep(void)               // SLEEP 秒（小数も）
     double d = expr_num();
     if (!(d >= 0 && d < 1e9))
         err(E_ILLEGAL);
+    show_flush(true);
     fflush(stdout);
     struct timespec ts = {.tv_sec = (time_t)d, .tv_nsec = (long)((d - (time_t)d) * 1e9)};
     while (nanosleep(&ts, &ts) < 0 && errno == EINTR && !break_flag)

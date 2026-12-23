@@ -4,7 +4,7 @@
 
 enum { P_IMP = 1, P_EQV, P_XOR, P_OR, P_AND, P_NOT, P_REL, P_ADD, P_MOD, P_IDIV, P_MUL, P_NEG, P_POW };
 
-static const uint8_t prec[256] = {
+static const uint8_t prec[T_LAST] = {
     ['^'] = P_POW, ['*'] = P_MUL, ['/'] = P_MUL, ['\\'] = P_IDIV, [K_MOD] = P_MOD, ['+'] = P_ADD, ['-'] = P_ADD,
     ['='] = P_REL, ['<'] = P_REL, ['>'] = P_REL, [T_LE] = P_REL, [T_GE] = P_REL, [T_NE] = P_REL,
     [K_AND] = P_AND, [K_OR] = P_OR, [K_XOR] = P_XOR, [K_EQV] = P_EQV, [K_IMP] = P_IMP,

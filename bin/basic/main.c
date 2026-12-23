@@ -15,7 +15,8 @@ static void handle(const char *s)
         return;
     int code = setjmp(top_jmp);         // 字句にする間・行を足す間の誤り（run_line は自分で受ける）
     if (code) {
-        printf("%s\n", err_text(code));
+        put_text(&screen, err_text(code), strlen(err_text(code)));
+        put_newline(&screen);
         return;
     }
     if (!isdigit((unsigned char)*s)) {
@@ -55,7 +56,7 @@ int main(int argc, char **argv)
     bool ok = true;
     for (;;) {
         if (ok)
-            printf("Ok\n");
+            put_text(&screen, "Ok\n", 3);
         int n = read_line("", buf, sizeof(buf), NULL, true);
         if (n == -1)
             break;

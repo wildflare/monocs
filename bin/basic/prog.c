@@ -73,10 +73,14 @@ void new_program(void)
     tracing = false;
 }
 
-void list_lines(FILE *f, int from, int to)
+void list_lines(File *f, int from, int to)
 {
-    for (int i = find_line(from); i < nlines && lines[i]->no <= to && !break_flag; i++)
-        fprintf(f, "%d %s\n", lines[i]->no, lines[i]->text);
+    for (int i = find_line(from); i < nlines && lines[i]->no <= to && !break_flag; i++) {
+        char no[16];
+        put_text(f, no, sprintf(no, "%d ", lines[i]->no));
+        put_text(f, lines[i]->text, strlen(lines[i]->text));
+        put_text(f, "\n", 1);
+    }
 }
 
 // ---- RENUM ----
@@ -113,8 +117,9 @@ void renum(int new_no, int old_no, int step)
                 continue;
             int no = (int)l->tok[k].d, at = find_line(no);
             if (at == nlines || lines[at]->no != no) {
+                char buf[60];
                 if (no)
-                    printf("Undefined line %d in %d\n", no, l->no);
+                    put_text(&screen, buf, sprintf(buf, "Undefined line %d in %d\n", no, l->no));
                 continue;
             }
             if (!f)
@@ -193,7 +198,7 @@ void load_program(const char *name, bool merge)
 void save_program(const char *name)
 {
     FILE *f = open_program(name, "w");
-    list_lines(f, 0, 65529);
+    list_lines(&(File){.f = f}, 0, 65529);
     if (fclose(f))
         err(E_IO);
 }

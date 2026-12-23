@@ -23,10 +23,10 @@ SAVE "HELLO"
 Ok
 ```
 
-- Leave with `SYSTEM`, or Ctrl-D at the start of a line. Ctrl-C stops a running program and `CONT` continues it.
+- Leave with `SYSTEM` (`EXIT` and `QUIT` work too), or Ctrl-D at the start of a line. Ctrl-C stops a running program and `CONT` continues it.
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
-- Examples are in `/usr/share/samples/basic` (guess: a number game, stars: a star field, led: blink an LED, bench: speed).
+- Examples are in `/usr/share/samples/basic` (graph: pictures, ball: a bouncing ball, guess: a number game, stars: a star field, led: blink an LED, bench: speed).
 
 ## Statements
 
@@ -37,7 +37,8 @@ Ok
 | Variables | `LET`, `DIM`, `ERASE`, `OPTION BASE`, `SWAP`, `DEFINT`, `DEFSNG`, `DEFDBL`, `DEFSTR`, `DEF FN`, `CLEAR` |
 | Data | `DATA`, `READ`, `RESTORE` |
 | Errors | `ON ERROR GOTO`, `RESUME`, `ERROR` |
-| Screen | `CLS`, `LOCATE column,row` (from 0), `COLOR text[,background]`, `BEEP` |
+| Screen | `CLS` (1 text, 2 graphics, 3 both), `LOCATE column,row` (from 0), `COLOR text[,background[,,graphics]]`, `BEEP` |
+| Graphics | `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`, `PAINT`, `GET@`, `PUT@`, `COLOR=(number,color)` (see "Graphics" below) |
 | Files | `OPEN "name" FOR INPUT (OUTPUT, APPEND) AS #1`, `PRINT #1`, `INPUT #1`, `LINE INPUT #1`, `CLOSE` |
 | Program | `LIST`, `RUN`, `NEW`, `SAVE`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `AUTO`, `EDIT`, `CONT`, `TRON`, `TROFF` |
 | Folders | `FILES`, `KILL`, `NAME … AS …`, `CHDIR` |
@@ -50,9 +51,31 @@ The colors are 0 black, 1 blue, 2 red, 3 magenta, 4 green, 5 cyan, 6 yellow and 
 
 - Numbers: `ABS` `INT` `FIX` `SGN` `SQR` `SIN` `COS` `TAN` `ATN` `EXP` `LOG` `RND` `CINT` `CSNG` `CDBL`
 - Strings: `LEN` `LEFT$` `RIGHT$` `MID$` `INSTR` `CHR$` `ASC` `STR$` `VAL` `STRING$` `SPACE$` `HEX$` `OCT$`
-- Other: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `GPIO(pin)` (an input with a pull-up), and `TAB` and `SPC` inside `PRINT`
+- Other: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `POINT(x,y)` (the color of a dot) `GPIO(pin)` (an input with a pull-up), and `TAB` and `SPC` inside `PRINT`
 
 Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `MOD`, `+` `-`, comparisons, `NOT` `AND` `OR` `XOR` `EQV` `IMP`.
+
+## Graphics
+
+```
+10 SCREEN 3:CLS 3
+20 LINE (100,100)-(300,250),4,BF
+30 CIRCLE (400,200),80,6:PAINT (400,200),2,6
+```
+
+| Statement | What it does |
+|---|---|
+| `SCREEN 0`, `SCREEN 3` | 640×200 (at the start) or 640×400 dots, 8 colors |
+| `PSET (x,y)[,color]`, `PRESET (x,y)` | Draw or clear a dot |
+| `LINE (x0,y0)-(x1,y1)[,color][,B or BF][,pattern]` | A line, a box with `B`, a filled box with `BF`. Without the first point it starts from the last one |
+| `CIRCLE (x,y),radius[,color][,start][,end][,ratio][,F[,color]]` | A circle, arc or ellipse. Angles are in radians; a negative one also draws the line from the center (a pie slice). `F` fills it |
+| `PAINT (x,y)[,color][,border color]` | Fill up to the border color |
+| `GET@ (x0,y0)-(x1,y1),array`, `PUT@ (x,y),array[,mode]` | Cut out and paste. The mode is `PSET`, `PRESET`, `OR`, `AND` or `XOR` (the default: pasting twice restores the picture) |
+
+- `STEP(dx,dy)` gives a point relative to the last one. The picture lies over the 80×25 text screen, so `LOCATE` can label it.
+- An integer array for `GET@` needs `((width+7)\8)*height*3/2+2` elements.
+- If the terminal supports **Sixel**, pictures appear with real dots (Windows Terminal 1.22 or later, for example; `basic` asks the terminal). Otherwise they are drawn with braille characters. Set the environment variable `BASIC_GRAPHICS` to `sixel`, `braille` or `none` to choose.
+- The picture is sent at most once every 30 ms, and before `SLEEP`, `INPUT` and other waits. For smooth animation, draw a frame and then `SLEEP .03`.
 
 ## Number types
 
@@ -68,7 +91,8 @@ Make loop variables integers with `DEFINT I` and the like. Use `#` for large num
 ## Differences from N88-BASIC
 
 - It has not been compared with the real one. Details that could not be confirmed (how many digits a single-precision number shows, the file error numbers) follow memory and similar BASICs.
-- There are no graphics (`LINE`, `CIRCLE`, `PSET`), sound (`PLAY`), machine code (`POKE`, `USR`) or random-access files. `SCREEN`, `CONSOLE` and `WIDTH` are read and ignored.
+- There is no sound (`PLAY`), machine code (`POKE`, `USR`), random-access files, `WINDOW`, `VIEW` or graphics pages (the later arguments of `SCREEN`). `CONSOLE` and `WIDTH` are read and ignored.
+- Text written over a picture hides the picture in that character cell (the real one shows it between the strokes).
 - You cannot move the cursor up the screen to change an earlier line; use `EDIT`.
 - Text is UTF-8. `LEN("日本")` is 2: a Japanese character counts as one. `ASC` and `CHR$` use Unicode numbers.
 - Program files are plain text (you can edit them with any editor). A name without a `.` gets `.bas`.

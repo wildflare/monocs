@@ -13,6 +13,8 @@ static File files[FILES];
 
 void put_text(File *f, const char *s, int len)
 {
+    if (f == &screen)
+        show_text(s, len);          // 端末にカーソルの位置を聞くことがあるので、書く前に
     fwrite(s, 1, len, f->f);
     int start = 0;
     for (int i = 0; i < len; i++) {
@@ -26,16 +28,15 @@ void put_text(File *f, const char *s, int len)
 
 void put_newline(File *f)
 {
-    putc('\n', f->f);
-    f->col = 0;
+    put_text(f, "\n", 1);
     if (f != &screen && ferror(f->f))
         err(E_IO);
 }
 
 void put_pad(File *f, int col)
 {
-    for (; f->col < col; f->col++)
-        putc(' ', f->f);
+    while (f->col < col)
+        put_text(f, " ", 1);
 }
 
 void fresh_line(void)
@@ -101,8 +102,7 @@ void stmt_print(void)
                 char buf[48];
                 int n = fmt_number(buf, &v);
                 buf[n++] = ' ';
-                fwrite(buf, 1, n, f->f);
-                f->col += n;
+                put_text(f, buf, n);
             }
         }
         }
@@ -139,11 +139,28 @@ static char *keyboard_line(void)
 {
     static char *buf;
     static size_t size;
+    show_flush(true);
+    // 端末に聞いている間に打たれたもの。1 行そろっていればそれを使い、途中なら続きを端末から読む
+    char head[1024];
+    int nhead = 0, c = 0;
+    while (nhead < (int)sizeof(head) - 4 && (c = pushed_key()) >= 0 && c != '\r' && c != '\n')
+        head[nhead++] = c;
+    put_text(&screen, head, nhead);
+    if (nhead && c >= 0) {
+        put_newline(&screen);
+        free(buf);
+        size = nhead + 1;
+        buf = malloc(size);
+        memcpy(buf, head, nhead);
+        buf[nhead] = '\0';
+        return buf;
+    }
     fflush(stdout);
     term_cooked();
     ssize_t n;
     while ((n = getline(&buf, &size, stdin)) < 0) {
         if (break_flag) {
+            show_unknown();
             clearerr(stdin);
             longjmp(top_jmp, JMP_BREAK);
         }
@@ -157,6 +174,16 @@ static char *keyboard_line(void)
         longjmp(top_jmp, JMP_BREAK);
     while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
         buf[--n] = '\0';
+    show_typed(buf, n);             // 打った文字は端末が出している
+    show_typed("\n", 1);
+    if (nhead) {
+        char *all = malloc(nhead + n + 1);
+        memcpy(all, head, nhead);
+        memcpy(all + nhead, buf, n + 1);
+        free(buf);
+        buf = all;
+        size = nhead + n + 1;
+    }
     screen.col = 0;
     return buf;
 }

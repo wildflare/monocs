@@ -2,21 +2,21 @@
 #include "basic.h"
 #include <ctype.h>
 
-static const struct { const char *s; uint8_t op; } words[] = {
+static const struct { const char *s; uint16_t op; } words[] = {
     {"ABS", F_ABS}, {"AND", K_AND}, {"AS", K_AS}, {"ASC", F_ASC}, {"ATN", F_ATN}, {"AUTO", K_AUTO}, {"BEEP", K_BEEP},
-    {"CDBL", F_CDBL}, {"CHDIR", K_CHDIR}, {"CHR$", F_CHR}, {"CINT", F_CINT}, {"CLEAR", K_CLEAR}, {"CLOSE", K_CLOSE},
+    {"CDBL", F_CDBL}, {"CHDIR", K_CHDIR}, {"CHR$", F_CHR}, {"CINT", F_CINT}, {"CIRCLE", K_CIRCLE}, {"CLEAR", K_CLEAR}, {"CLOSE", K_CLOSE},
     {"CLS", K_CLS}, {"COLOR", K_COLOR}, {"CONSOLE", K_CONSOLE}, {"CONT", K_CONT}, {"COS", F_COS}, {"CSNG", F_CSNG},
     {"CSRLIN", F_CSRLIN}, {"DATA", K_DATA}, {"DATE$", F_DATE}, {"DEF", K_DEF}, {"DEFDBL", K_DEFDBL},
     {"DEFINT", K_DEFINT}, {"DEFSNG", K_DEFSNG}, {"DEFSTR", K_DEFSTR}, {"DELETE", K_DELETE}, {"DIM", K_DIM},
     {"EDIT", K_EDIT}, {"ELSE", K_ELSE}, {"END", K_END}, {"EOF", F_EOF}, {"EQV", K_EQV}, {"ERASE", K_ERASE},
-    {"ERL", F_ERL}, {"ERR", F_ERR}, {"ERROR", K_ERROR}, {"EXP", F_EXP}, {"FILES", K_FILES}, {"FIX", F_FIX},
-    {"FOR", K_FOR}, {"FRE", F_FRE}, {"GOSUB", K_GOSUB}, {"GOTO", K_GOTO}, {"GPIO", F_GPIO}, {"HEX$", F_HEX},
+    {"ERL", F_ERL}, {"ERR", F_ERR}, {"ERROR", K_ERROR}, {"EXIT", K_SYSTEM}, {"EXP", F_EXP}, {"FILES", K_FILES}, {"FIX", F_FIX},
+    {"FOR", K_FOR}, {"FRE", F_FRE}, {"GET", K_GET}, {"GOSUB", K_GOSUB}, {"GOTO", K_GOTO}, {"GPIO", F_GPIO}, {"HEX$", F_HEX},
     {"IF", K_IF}, {"IMP", K_IMP}, {"INKEY$", F_INKEY}, {"INPUT", K_INPUT}, {"INPUT$", F_INPUT}, {"INSTR", F_INSTR},
     {"INT", F_INT}, {"KILL", K_KILL}, {"LEFT$", F_LEFT}, {"LEN", F_LEN}, {"LET", K_LET}, {"LINE", K_LINE},
     {"LIST", K_LIST}, {"LOAD", K_LOAD}, {"LOCATE", K_LOCATE}, {"LOF", F_LOF}, {"LOG", F_LOG}, {"MERGE", K_MERGE},
     {"MID$", F_MID}, {"MOD", K_MOD}, {"NAME", K_NAME}, {"NEW", K_NEW}, {"NEXT", K_NEXT}, {"NOT", K_NOT},
-    {"OCT$", F_OCT}, {"ON", K_ON}, {"OPEN", K_OPEN}, {"OPTION", K_OPTION}, {"OR", K_OR}, {"POS", F_POS},
-    {"PRINT", K_PRINT}, {"RANDOMIZE", K_RANDOMIZE}, {"READ", K_READ}, {"REM", K_REM}, {"RENUM", K_RENUM},
+    {"OCT$", F_OCT}, {"ON", K_ON}, {"OPEN", K_OPEN}, {"OPTION", K_OPTION}, {"OR", K_OR}, {"PAINT", K_PAINT}, {"POINT", F_POINT}, {"POS", F_POS},
+    {"PRESET", K_PRESET}, {"PRINT", K_PRINT}, {"PSET", K_PSET}, {"PUT", K_PUT}, {"QUIT", K_SYSTEM}, {"RANDOMIZE", K_RANDOMIZE}, {"READ", K_READ}, {"REM", K_REM}, {"RENUM", K_RENUM},
     {"RESTORE", K_RESTORE}, {"RESUME", K_RESUME}, {"RETURN", K_RETURN}, {"RIGHT$", F_RIGHT}, {"RND", F_RND},
     {"RUN", K_RUN}, {"SAVE", K_SAVE}, {"SCREEN", K_SCREEN}, {"SGN", F_SGN}, {"SHELL", K_SHELL}, {"SIN", F_SIN},
     {"SLEEP", K_SLEEP}, {"SPACE$", F_SPACE}, {"SPC", F_SPC}, {"SQR", F_SQR}, {"STEP", K_STEP}, {"STOP", K_STOP},

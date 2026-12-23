@@ -259,6 +259,7 @@ Value call_builtin(int op)
         fseek(f, at, SEEK_SET);
         return num(size, VT_DBL);
     }
+    case F_POINT: return num(gfx_point(), VT_INT);
     case F_GPIO: return num(gpio_value((int)arg_num()), VT_INT);
     case F_TAB:
     case F_SPC: err(E_SYNTAX);      // PRINT の中だけ（io.c）

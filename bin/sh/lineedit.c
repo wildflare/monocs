@@ -37,6 +37,9 @@ int wcwidth(wchar_t c);
 #ifndef LINE_EDIT_WAIT      // 端末から読めるまで待つ
 #define LINE_EDIT_WAIT  monocs_shell_wait_input
 #endif
+#ifndef LINE_EDIT_PENDING   // 先に読んであるキー（なければ -1）
+#define LINE_EDIT_PENDING() (-1)
+#endif
 #define HISTORY_MAX     200
 #define ESC_WAIT_US     50000   // ESC の後、続きのバイトを待つ時間
 
@@ -133,6 +136,9 @@ void line_edit_set_idle(void (*)(void))
 static int read_byte_wait(void)
 {
     unsigned char c;
+    int pending = LINE_EDIT_PENDING();
+    if (pending >= 0)
+        return pending;
     for (;;) {
         // 待つ間は /dev/tty を閉じておく（その間に ssh の exec の行が動く。Monocs の fd の番号は動かすプログラムと
         // 分け合うので、開いたままだとそのプログラムの open の番号が 3 からにならない）。端末の設定は fd ではなく端末のもの
@@ -150,6 +156,9 @@ static int read_byte_wait(void)
 // 続きのバイトを少しだけ待つ。来なければ -1
 static int read_byte_soon(void)
 {
+    int pending = LINE_EDIT_PENDING();
+    if (pending >= 0)
+        return pending;
     struct pollfd p = {.fd = tty, .events = POLLIN};
     unsigned char c;
     if (poll(&p, 1, ESC_WAIT_US / 1000) <= 0 || read(tty, &c, 1) != 1)

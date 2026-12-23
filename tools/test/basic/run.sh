@@ -18,4 +18,5 @@ for t in lang errors; do
     [ "$1" = update ] && cp "$T/out" "$D/$t.expect"
     if diff "$D/$t.expect" "$T/out"; then echo "ok: basic $t"; else echo "NG: basic $t"; bad=1; fi
 done
+[ "$1" = hw ] || python3 "$D/gfx_test.py" "$T/basic" 60 || bad=1      # 絵（要る: python3 の numpy）
 exit $bad

@@ -295,7 +295,7 @@ static void stmt_list(void)
     int from, to;
     line_range(&from, &to);
     fresh_line();
-    list_lines(stdout, from, to);
+    list_lines(&screen, from, to);
 }
 
 static void stmt_delete(void)
@@ -423,14 +423,20 @@ bool exec_other(int op)
     case K_TROFF: tracing = false; break;
     case K_WRITE: stmt_write(); break;
     case K_INPUT: stmt_input(); break;
-    case K_LINE: expect(K_INPUT); stmt_line_input(); break;
+    case K_LINE: accept(K_INPUT) ? stmt_line_input() : stmt_line(); break;
+    case K_PSET: case K_PRESET: stmt_pset(op == K_PSET); break;
+    case K_CIRCLE: stmt_circle(); break;
+    case K_PAINT: stmt_paint(); break;
+    case K_GET: stmt_get(); break;
+    case K_PUT: stmt_put(); break;
+    case K_SCREEN: stmt_screen(); break;
     case K_OPEN: stmt_open(); break;
     case K_CLOSE: stmt_close(); break;
     case K_CLS: stmt_cls(); break;
     case K_LOCATE: stmt_locate(); break;
     case K_COLOR: stmt_color(); break;
     case K_BEEP: put_text(&screen, "\a", 1); break;
-    case K_SCREEN: case K_CONSOLE: case K_WIDTH: ip = skip_stmt(ip); break;     // 端末では意味がないので読み捨てる
+    case K_CONSOLE: case K_WIDTH: ip = skip_stmt(ip); break;     // 端末では意味がないので読み捨てる
     case F_GPIO: stmt_gpio(); break;
     case K_SLEEP: stmt_sleep(); break;
     case K_LIST: stmt_list(); break;
@@ -454,9 +460,11 @@ bool exec_other(int op)
     case K_SHELL: {
         const char *cmd = at_end() ? "sh" : file_arg();
         fresh_line();
+        show_flush(true);
         fflush(stdout);
         term_cooked();
         system(cmd);
+        show_unknown();
         break_flag = 0;
         break;
     }
