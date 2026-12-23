@@ -63,7 +63,7 @@ grep -q "^http $WEB: 200" "$T/sock.txt" && echo "sockets: http $WEB 200" || echo
 grep -q 'tcp echo 1MB: match' "$T/sock.txt" && echo "sockets: tcp echo 1MB $(grep 'tcp echo' "$T/sock.txt" | grep -o '[0-9.]* s')"
 
 # 4. SIGWINCH
-if [ -n "${NOS_HOST:-}" ]; then echo "sigwinch: skip（USB の telnet が要る）"; else
+if [ -n "${NOS_HOST:-}" ] && [ "$NOS_HOST" != 192.168.7.2 ]; then echo "sigwinch: skip（USB の telnet が要る）"; else
 $N push "$R/tools/test/device/winch.c" /tmp/winch.c > /dev/null || { echo "push failed"; fail=1; }
 python3 "$R/tools/test/tnterm.py" 24 80 'wait:1' 'keys:\r' 'until:> :5' 'keys:cc -o /tmp/winch /tmp/winch.c && /tmp/winch\r' 'until:winch ready:120' 'naws:30:90' \
     'until:winch got:10' 'wait:1' 'screen:winch' 'keys:exit\r' 'wait:1' > "$T/winch.txt" 2>&1
