@@ -1,0 +1,14 @@
+// ベクトル化の候補のループ。n は 4096（L1 に入る大きさ）
+#define N 4096
+void PRE(saxpy)(float *restrict y, const float *restrict x, float a, int n) { for (int i = 0; i < n; i++) y[i] += a * x[i]; }
+void PRE(fadd)(float *z, const float *x, const float *y, int n) { for (int i = 0; i < n; i++) z[i] = x[i] + y[i]; }
+void PRE(dscale)(double *y, const double *x, double a, int n) { for (int i = 0; i < n; i++) y[i] = a * x[i]; }
+void PRE(iadd)(int *z, const int *x, const int *y, int n) { for (int i = 0; i < n; i++) z[i] = x[i] + y[i]; }
+int PRE(isum)(const int *x, int n) { int s = 0; for (int i = 0; i < n; i++) s += x[i]; return s; }
+int PRE(idot)(const int *x, const int *y, int n) { int s = 0; for (int i = 0; i < n; i++) s += x[i] * y[i]; return s; }
+int PRE(imax)(const int *x, int n) { int m = x[0]; for (int i = 1; i < n; i++) if (x[i] > m) m = x[i]; return m; }
+void PRE(u8avg)(unsigned char *z, const unsigned char *x, const unsigned char *y, int n) { for (int i = 0; i < n; i++) z[i] = (x[i] + y[i]) >> 1; }
+unsigned PRE(u8sum)(const unsigned char *x, int n) { unsigned s = 0; for (int i = 0; i < n; i++) s += x[i]; return s; }
+void PRE(u8xor)(unsigned char *z, const unsigned char *x, int n) { for (int i = 0; i < n; i++) z[i] ^= x[i]; }
+void PRE(i2f)(float *z, const int *x, int n) { for (int i = 0; i < n; i++) z[i] = x[i] * 0.5f; }
+float PRE(fdot)(const float *x, const float *y, int n) { float s = 0; for (int i = 0; i < n; i++) s += x[i] * y[i]; return s; }

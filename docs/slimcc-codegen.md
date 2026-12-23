@@ -926,3 +926,37 @@ sha の 130・134 は、関数の前にある命令の数の偶奇で決まる�
 
 試験: fpcall_gen.py（cc-test の 8l。GCC の .o と混ぜてもつなぐ）、always_inline.c（8m）、gccmatch/fp_v0.c。わざと入れた 4 種類の
 誤りを見つけることを確かめた。slimcc は noinline を見ないので、短い関数の試験は volatile の関数ポインタから呼ぶ。
+
+## 35. ベクトル化（2026-12-23。測って、作り方の案を立てたところ）
+
+実機で、よくある配列のループ 12 種類（4,096 要素、L1・L2 に入る大きさ）を測った（`tools/slimcc/vecbench/run.sh`）。
+gcc はベクトル化なし、gcc-vec は GCC -O3 のベクトル化あり。1 要素あたりのサイクル:
+
+```
+saxpy   slimcc 11.53  gcc 12.01  gcc-vec  3.77 cyc/elem  slim/vec x3.1
+fadd    slimcc  9.63  gcc 10.11  gcc-vec  3.81 cyc/elem  slim/vec x2.5
+dscale  slimcc  7.52  gcc  8.02  gcc-vec  4.52 cyc/elem  slim/vec x1.7
+iadd    slimcc  5.53  gcc  7.29  gcc-vec  2.96 cyc/elem  slim/vec x1.9
+isum    slimcc  3.51  gcc  3.01  gcc-vec  1.26 cyc/elem  slim/vec x2.8
+idot    slimcc  5.52  gcc  5.03  gcc-vec  1.79 cyc/elem  slim/vec x3.1
+imax    slimcc  3.01  gcc  4.01  gcc-vec  1.76 cyc/elem  slim/vec x1.7
+u8avg   slimcc  6.01  gcc  8.01  gcc-vec  0.57 cyc/elem  slim/vec x10.5
+u8sum   slimcc  2.51  gcc  3.01  gcc-vec  0.82 cyc/elem  slim/vec x3.1
+u8xor   slimcc  4.51  gcc  6.01  gcc-vec  0.51 cyc/elem  slim/vec x8.9
+i2f     slimcc 11.02  gcc 12.02  gcc-vec  3.26 cyc/elem  slim/vec x3.4
+fdot    slimcc  6.03  gcc  5.04  gcc-vec  5.79 cyc/elem  slim/vec x1.0
+```
+
+- ベクトル化しない GCC とは同じくらい。ベクトル化すると 1.7〜10 倍。u8 のループがいちばん効く。
+- fdot（浮動小数点の合計）は、足す順番が変わると答えが変わるので、GCC も -ffast-math なしではしない。
+- 前の結論「matmul だけ」は、当時のベンチマークにこの形のループが少なかったため。
+
+案（段階）:
+1. 内蔵アセンブラに命令を足し、中間表現に 128 ビットの値を足す。いちばん内側の、回数を先に計算できる数えるループだけを、
+   4 バイトの整数・float と 8 バイトの double の、続いた番地の読み書きと + - * で。配列どうしが重なるかを実行の前に調べ、
+   重なるか回数が少なければ今のループを使う。余りも今のループで。
+2. 整数の合計・積和・最大・最小、int と float の変換。
+3. 1・2 バイトの要素（広げる・狭める）、ビット演算とずらし。
+4. 外側のループの値を使う形（matmul）と、選ぶ形（if の入った本体）。
+
+しないもの: 浮動小数点の合計、ばらばらの番地、呼び出しのある本体。
