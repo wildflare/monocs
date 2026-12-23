@@ -1,0 +1,95 @@
+Monocs BASIC 0.1 (N88-BASIC style)
+Ok
+ 1 [name 1 ]
+ 2 [name 2 ]
+ 3 [name 3 ]
+a,b 5 c-1  48 
+name, age? ?Redo from start
+name, age? hi taro 20 
+line? [ hello, world]
+<abc>
+File not found in 100
+Ok
+Syntax error
+Ok
+ 2  65535 
+Ok
+Out of memory in 20
+Ok
+Ok
+Ok
+Ok
+WHILE without WEND in 10
+Ok
+NEXT without FOR in 10
+Ok
+RETURN without GOSUB in 10
+Ok
+WEND without WHILE in 10
+Ok
+Ok
+Out of memory in 10
+Ok
+Ok
+Overflow in 10
+Ok
+Ok
+Subscript out of range in 10
+Ok
+Duplicate Definition in 10
+Ok
+Out of DATA in 10
+Ok
+10 READ X
+Ok
+unterminated
+Ok
+Syntax error
+Ok
+ 1 
+Syntax error
+Ok
+Type mismatch
+Ok
+Type mismatch
+Ok
+Syntax error
+Illegal function call
+Ok
+Overflow
+Ok
+ 3 
+x 3 
+Ok
+ 0  0 
+Ok
+Illegal function call
+Ok
+Type mismatch
+Ok
+ 1  2  3 
+Ok
+b
+Ok
+xy
+Ok
+Syntax error
+Ok
+-1  8  8 -1 
+Ok
+-1 -1 -1 
+Ok
+Overflow
+Ok
+Overflow
+Ok
+ 12345678  1.23457E+06  .3  .3  33.3333  10000000000  .000015 
+Ok
+Undefined line number
+Ok
+あああ 3  12354 あ
+Ok
+-2 -1  3 
+Ok
+ 32768 -32768  32768 
+Ok

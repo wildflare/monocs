@@ -31,7 +31,12 @@
 
 int wcwidth(wchar_t c);
 
+#ifndef HISTORY_FILE        // bin/basic が、別の値で読み込む
 #define HISTORY_FILE    "/root/.shell_history"
+#endif
+#ifndef LINE_EDIT_WAIT      // 端末から読めるまで待つ
+#define LINE_EDIT_WAIT  monocs_shell_wait_input
+#endif
 #define HISTORY_MAX     200
 #define ESC_WAIT_US     50000   // ESC の後、続きのバイトを待つ時間
 
@@ -132,7 +137,7 @@ static int read_byte_wait(void)
         // 待つ間は /dev/tty を閉じておく（その間に ssh の exec の行が動く。Monocs の fd の番号は動かすプログラムと
         // 分け合うので、開いたままだとそのプログラムの open の番号が 3 からにならない）。端末の設定は fd ではなく端末のもの
         close(tty);
-        monocs_shell_wait_input();
+        LINE_EDIT_WAIT();
         tty = open("/dev/tty", O_RDWR);
         if (tty < 0)
             return 0x04;    // 開けない（fd が足りない）: 行頭の Ctrl-D と同じに
@@ -573,6 +578,13 @@ static void complete(Edit *e, const LineCompleter *lc)
 
 static int line_edit_raw(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history);
 
+static const char *preset;      // 次の 1 行に初めから入れておく文
+
+void line_edit_preset(const char *text)
+{
+    preset = text;
+}
+
 // 端末を 1 文字ずつ・エコーなし・Ctrl-C はキーにして読み、終わったら戻す
 int line_edit(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history)
 {
@@ -613,6 +625,9 @@ static int line_edit_raw(const char *prompt, char *buf, int size, const LineComp
         history_load();
     int hidx = nhistory;            // 履歴のどれを出しているか（nhistory は今打っている行）
     char *editing = nullptr;        // 履歴を見る前に打っていた行
+    if (preset)
+        insert(&e, preset, (int)strlen(preset));
+    preset = nullptr;
 
     for (;;) {
         int c = read_key();

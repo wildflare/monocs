@@ -91,6 +91,7 @@ All of them are kept as C source and compiled the first time you use them.
 | `cut -b\|-c\|-f LIST [-d D]`, `tr [-cds] SET1 [SET2]` | Cut out fields, translate characters |
 | `sed [-n] [-E] [-i[SUF]] [-e SCRIPT] [-f FILE]` | Stream editing (s, d, p, a, i, c, y, N, D, h, G, b, t and more, including GNU's `\+`, `\?`, `\\|` and `\U`) |
 | `awk [-F FS] [-v VAR=VAL] [--csv] [-f FILE \| 'PROG'] [FILE…]` | The pattern-action language (The One True Awk, with UTF-8 and CSV; the folder `/usr/bin/awk`) |
+| `basic [FILE.bas]` | A BASIC in the style of N88-BASIC ([how to use it](basic.md)) |
 | `xargs [-0] [-n N] [-L N] [-I R] [-r] [-t] CMD…` | Run a command with input as arguments (one at a time through system()) |
 | `tee [-a] FILE…`, `xxd [-p] [-i] [-r] [-g N] [-c N] [-l N] [-s N]` | Save while passing through, view in hex (and convert back) |
 | `printf FORMAT [ARG…]`, `seq [-w] [-s SEP] [-f FMT] [A [B]] C`, `sleep N[smhd]…` | Formatted output, number sequences, waiting |

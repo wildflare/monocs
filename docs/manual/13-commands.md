@@ -91,6 +91,7 @@
 | `cut -b\|-c\|-f LIST [-d D]`・`tr [-cds] SET1 [SET2]` | 切り出す・文字を置き換える |
 | `sed [-n] [-E] [-i[SUF]] [-e SCRIPT] [-f FILE]` | 流れの編集（s・d・p・a・i・c・y・N・D・h・G・b・t など、GNU の `\+`・`\?`・`\\|`・`\U` も） |
 | `awk [-F FS] [-v VAR=VAL] [--csv] [-f FILE \| 'PROG'] [FILE…]` | パターンと処理の言語（The One True Awk。UTF-8・CSV も。`/usr/bin/awk` のフォルダ） |
+| `basic [FILE.bas]` | N88-BASIC 風の BASIC（[使い方](basic.md)） |
 | `xargs [-0] [-n N] [-L N] [-I R] [-r] [-t] CMD…` | 入力を引数にして動かす（system() で 1 つずつ） |
 | `tee [-a] FILE…`・`xxd [-p] [-i] [-r] [-g N] [-c N] [-l N] [-s N]` | 写しながら保存・16 進で見る（と戻す） |
 | `printf FORMAT [ARG…]`・`seq [-w] [-s SEP] [-f FMT] [A [B]] C`・`sleep N[smhd]…` | 書式付きで出す・数の並び・待つ |

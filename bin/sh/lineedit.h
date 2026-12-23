@@ -15,6 +15,8 @@ typedef struct {
 // prompt を出して 1 行を読み、長さを返す（buf は size バイト。'\0' で終わる）。
 // use_history なら ↑↓ で履歴を出す。lc があれば Tab で補う（ファイル名はいつも）
 int line_edit(const char *prompt, char *buf, int size, const LineCompleter *lc, bool use_history);
+// 次の line_edit に、初めから text を入れておく（直して Enter。NULL なら空）
+void line_edit_preset(const char *text);
 // 入力を待つ間に呼ぶ関数（シェルのプロンプトの間だけ。ssh の exec の行を動かす。NULL で外す）
 void line_edit_set_idle(void (*fn)(void));
 

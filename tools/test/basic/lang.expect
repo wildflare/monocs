@@ -1,0 +1,146 @@
+Monocs BASIC 0.1 (N88-BASIC style)
+Ok
+ 5 
+Ok
+ .333333 -.333333  .6666666666666666       100000        1E+06 
+ 1E+10         .001          1E-07         123457 
+Ok
+ 3  1 -1  1024 -4  .5  255 -1  15  32768 -1  0 
+Ok
+abcdef 3 本語テhello
+Ok
+ 7  3  12 12.5 A 65 FF10
+Ok
+*****   |AAA
+Ok
+-1 -6  2  7  5 -2 -2 
+Ok
+-3 -2  3 -1  4  1.41421  3.14159  3.141592653589793  2.71828  2.30259 
+Ok
+  3.14  2.50
+Ok
+1,234,567
+Ok
+     ¥1,234.50-
+Ok
+***12.3
+Ok
+  +5  -5
+Ok
+ 1.23E+04
+Ok
+[abc] x whole
+Ok
+%12345
+Ok
+A= 1 B= 2
+Ok
+A             B             C
+Ok
+          X   Y
+Ok
+Syntax error
+Ok
+Division by zero
+Ok
+Type mismatch
+Ok
+Undefined line number
+Ok
+ 1  2  3 
+ 1  1 
+ 2  2 
+ 2  1 
+sub 1 
+sub 2 
+ 12 x, yplain text
+yes
+second
+ 1  2  3 
+ 10  26 
+<q><r<z>>
+ 7  0 
+hEYXo
+ 3  12 
+ERR 11 ERL 180 
+resumed
+ERR 200 ERL 190 
+after
+done
+Ok
+100 ON 2 GOTO 10,110,20
+110 W=0:WHILE W<3:W=W+1:PRINT W;:WEND:PRINT
+120 DEF FNA(X)=X*X+1:PRINT FNA(3);FNA(FNA(2))
+130 DEF FNS$(A$)="<"+A$+">":PRINT FNS$("q")+FNS$("r"+FNS$("z"))
+Ok
+Ok
+100 FOR I=1 TO 3:PRINT I;:NEXT:PRINT
+110 FOR I=1 TO 2:FOR J=I TO 1 STEP -1:PRINT I;J:NEXT J,I
+120 FOR K=5 TO 1:PRINT "NO":NEXT K
+130 GOSUB 330:GOSUB 330
+140 READ A,B$,C$:PRINT A;B$;C$
+150 DATA 12, "x, y" , plain text
+160 IF A=12 THEN PRINT "yes" ELSE PRINT "no"
+170 IF A=13 THEN PRINT "yes" ELSE IF A=12 THEN PRINT "second" ELSE PRINT "third"
+180 IF A=13 THEN 300 ELSE 190
+190 ON 2 GOTO 100,200,110
+200 W=0:WHILE W<3:W=W+1:PRINT W;:WEND:PRINT
+210 DEF FNA(X)=X*X+1:PRINT FNA(3);FNA(FNA(2))
+220 DEF FNS$(A$)="<"+A$+">":PRINT FNS$("q")+FNS$("r"+FNS$("z"))
+230 DIM D(3,4):D(3,4)=7:PRINT D(3,4);D(0,0)
+240 A$="hello":MID$(A$,2,3)="EYXX":PRINT A$
+250 SWAP A,W:PRINT A;W
+260 ON ERROR GOTO 320
+270 X=1/0:PRINT "resumed"
+280 ERROR 200
+290 PRINT "after"
+300 PRINT "done" 'comment
+310 END
+320 PRINT "ERR";ERR;"ERL";ERL:RESUME NEXT
+330 N%=N%+1:PRINT "sub";N%:RETURN
+Ok
+ 1  2  3 
+ 1  1 
+ 2  2 
+ 2  1 
+sub 1 
+sub 2 
+ 12 x, yplain text
+yes
+second
+ 1  2  3 
+ 10  26 
+<q><r<z>>
+ 7  0 
+hEYXo
+ 3  12 
+ERR 11 ERL 270 
+resumed
+ERR 200 ERL 280 
+after
+done
+Ok
+Undefined line number
+Ok
+Ok
+Ok
+Ok
+Ok
+Ok
+100 FOR I=1 TO 3:PRINT I;:NEXT:PRINT
+110 FOR I=1 TO 2:FOR J=I TO 1 STEP -1:PRINT I;J:NEXT J,I
+Ok
+Break in 10
+Ok
+cont ok
+ 1  2  3 
+ 1  1 
+ 2  2 
+ 2  1 
+Ok
+cont ok
+ 1  2  3 
+ 1  1 
+ 2  2 
+ 2  1 
+Ok
