@@ -143,6 +143,8 @@ static void ir_for(Node *node) {
     ir_stmt(node->ctrl.for_init);
   if (ir_loop_idiom(node))
     return;
+  if (opt_vectorize)
+    ir_vectorize(node);     // できるだけまとめて進めておく。残りを下のループで
   IrUnroll un;
   if (opt_unroll && ir_unroll_ok(node, &un) && ir_dup_ok(node->ctrl.cond, &(int){0})) {
     ir_unroll_for(node, &un);

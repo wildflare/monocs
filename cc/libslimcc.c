@@ -264,6 +264,7 @@ static void apply_options(const SlimccOptions *opt) {
   opt_openmp = opt && opt->openmp;
   opt_sched = !(opt && opt->no_schedule);
   opt_unroll = !(opt && opt->no_unroll);
+  opt_vectorize = !(opt && opt->no_vectorize);
   opt_line_info = opt && (opt->line_info || opt->debug_vars);
   opt_debug_vars = opt && opt->debug_vars;
   opt_strict_aliasing = !(opt && opt->no_strict_aliasing);

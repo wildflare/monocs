@@ -48,6 +48,7 @@ static int compile(const char *src, const char *obj, int kind)
     switch (kind) {
     case KIND_OS:
         argv[argc++] = "-std=c23";
+        argv[argc++] = "-fno-tree-vectorize";   // Makefile の KSLIM_OSFLAGS と同じ
         argv[argc++] = "-Ibuild/fatfs";
         argv[argc++] = "-Icc";
         argv[argc++] = "-Ithird_party/lwip/src/include";

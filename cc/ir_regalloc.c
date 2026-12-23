@@ -279,7 +279,7 @@ static int ir_scan_spill(IrScan *s, IrInst *cur) {
       cvict = j;
   }
   if (cvict < 0 && (victim < 0 || !ir_spill_cheaper(s->active[victim], cur, s->wt))) {
-    cur->spill = ir_new_spill();
+    cur->spill = ir_new_spill(cur);
     return 0;
   }
   int j = cvict >= 0 ? cvict : victim;
@@ -287,7 +287,7 @@ static int ir_scan_spill(IrScan *s, IrInst *cur) {
   int reg = v->reg;
   v->reg = 0;
   if (cvict < 0)
-    v->spill = ir_new_spill();   // 定数なら、逃がす場所もなし（作り直す）
+    v->spill = ir_new_spill(v);   // 定数なら、逃がす場所もなし（作り直す）
   s->active[j] = s->active[--s->nactive];
   return reg;
 }
@@ -298,6 +298,8 @@ void ir_linear_scan(void) {
   ir_scan_init(&s);
   for (int i = 0; i < s.n; i++) {
     IrInst *cur = s.list[i];
+    if (cur->cross_call && cur->fp && cur->fsz == VEC_FSZ)
+      ir_unsupported();   // v8〜v15 も下位 64 ビットしか残らない（ベクトルのループは呼び出しを含まないので、来ない）
     ir_scan_advance(&s, cur->start);
     IrRegs g;
     ir_scan_free(&s, cur, &g);

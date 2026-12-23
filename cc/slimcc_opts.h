@@ -53,6 +53,7 @@ extern TLS bool opt_fdefer_ts;
 extern TLS bool opt_ir; // 中間表現（SSA）を使うコード生成（ir_*.c）。既定で真、-fno-slimcc-ir で偽
 extern TLS bool opt_strict_aliasing; // 型による別名の判定（ir_*.c）。既定で真、-fno-strict-aliasing で偽
 extern TLS bool opt_unroll; // ループの展開（ir_*.c）。既定で真、-fno-unroll-loops で偽
+extern TLS bool opt_vectorize; // ループのベクトル化（ir_vec.c）。既定で真、-fno-tree-vectorize で偽
 extern TLS bool opt_sched; // 命令の並べ替え（sched_*.c）。既定で真、-fno-schedule-insns2 で偽
 extern TLS bool opt_short_enums;
 extern TLS bool opt_gnu_keywords;

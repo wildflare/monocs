@@ -167,6 +167,58 @@ static void ir_emit_fcmp(IrInst *in) {
   ir_finish_dstA(in);
 }
 
+// ベクトルのレジスタ v（IR_VEC の値）を、並びの名前（v16.4s など）で
+static AOp ir_varr(AOp r, const char *arr) {
+  char b[16];
+  int n = 0;
+  b[n++] = 'v';
+  n += ao_putd(b + n, r.r);
+  strcpy(b + n, arr);
+  return aText(b);
+}
+
+// ベクトルの計算
+static void ir_emit_vec(IrInst *in) {
+  static const char *const names[] = {
+    [VO_ADD] = "add", [VO_SUB] = "sub", [VO_MUL] = "mul", [VO_AND] = "and", [VO_OR] = "orr", [VO_XOR] = "eor",
+    [VO_MLA] = "mla", [VO_MLS] = "mls", [VO_NEG] = "neg", [VO_NOT] = "mvn", [VO_FADD] = "fadd", [VO_FSUB] = "fsub",
+    [VO_FMUL] = "fmul", [VO_FMLA] = "fmla", [VO_FMLS] = "fmls", [VO_FNEG] = "fneg",
+  };
+  int op = (int)in->imm;
+  bool bits = op == VO_AND || op == VO_OR || op == VO_XOR || op == VO_NOT;
+  const char *arr = bits ? ".16b" : in->size == 8 ? ".2d" : ".4s";
+  AOp d = ir_fdstA(in);
+  if (op == VO_DUP) {
+    if (in->a->fp)
+      E2("dup", ir_varr(d, arr), ir_varr(ir_fsrcA(in->a, 31), in->size == 8 ? ".d[0]" : ".s[0]"));
+    else
+      E2("dup", ir_varr(d, arr), aWof(ir_srcA(in->a, aX(16))));
+    ir_finish_fdstA(in);
+    return;
+  }
+  AOp a = ir_fsrcA(in->a, 30);
+  if (!in->b) {
+    E2(names[op], ir_varr(d, arr), ir_varr(a, arr));
+    ir_finish_fdstA(in);
+    return;
+  }
+  AOp b = ir_fsrcA(in->b, 31);
+  if (!in->c) {
+    E3(names[op], ir_varr(d, arr), ir_varr(a, arr), ir_varr(b, arr));
+    ir_finish_fdstA(in);
+    return;
+  }
+  // 積和は、足す側のレジスタに書く。結果のレジスタが掛ける側と同じなら、v29 で計算して写す
+  AOp c = ir_fsrcA(in->c, 29);
+  AOp t = !ao_same(d, c) && (ao_same(d, a) || ao_same(d, b)) ? aF(29, VEC_FSZ) : d;
+  if (!ao_same(t, c))
+    E2("mov", ir_varr(t, ".16b"), ir_varr(c, ".16b"));
+  E3(names[op], ir_varr(t, arr), ir_varr(a, arr), ir_varr(b, arr));
+  if (!ao_same(t, d))
+    E2("mov", ir_varr(d, ".16b"), ir_varr(t, ".16b"));
+  ir_finish_fdstA(in);
+}
+
 // 整数の二項演算（余りを除く）
 static void ir_emit_binary(IrInst *in) {
   static const char *const names[] = {
@@ -468,6 +520,9 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     return;
   case IR_FCMP:
     ir_emit_fcmp(in);
+    return;
+  case IR_VEC:
+    ir_emit_vec(in);
     return;
   case IR_I2F: {
     AOp d = ir_fdstA(in);

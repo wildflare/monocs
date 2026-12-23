@@ -131,33 +131,47 @@ static bool ir_fp_mul_of(Node *n, Type *ty) {
          n->m.rhs->ty->kind == ty->kind;
 }
 
-IrInst *ir_fp_contract(Node *node) {
+// node が a*b + c などの形なら、まとめる命令と n = {a, b, c}（ir_vec_plan.c も、同じ形を同じようにまとめるために使う）
+bool ir_fp_contract_match(Node *node, IrOp *op, Node *n[3]) {
   Type *ty = node->ty;
   bool on = opt_fp_contract >= 0 ? opt_fp_contract : !is_iso_std;
   if (!on || (node->kind != ND_ADD && node->kind != ND_SUB) ||
       (ty->kind != TY_DOUBLE && ty->kind != TY_FLOAT) || node->m.lhs->ty->kind != ty->kind ||
       node->m.rhs->ty->kind != ty->kind)
-    return NULL;
-  Node *l = node->m.lhs, *r = node->m.rhs;
-  IrOp op;
-  IrInst *a, *b, *c;
-  if (ir_fp_mul_of(r, ty)) {    // c + a*b、c - a*b（左から順に評価する）
-    c = ir_expr(l);
-    a = ir_expr(r->m.lhs);
-    b = ir_expr(r->m.rhs);
-    op = node->kind == ND_ADD ? IR_FMADD : IR_FMSUB;
+    return false;
+  Node *l = node->m.lhs, *r = node->m.rhs, *mul, *c;
+  if (ir_fp_mul_of(r, ty)) {    // c + a*b、c - a*b
+    mul = r;
+    c = l;
+    *op = node->kind == ND_ADD ? IR_FMADD : IR_FMSUB;
   } else if (ir_fp_mul_of(l, ty)) {     // a*b + c、a*b - c
-    a = ir_expr(l->m.lhs);
-    b = ir_expr(l->m.rhs);
-    c = ir_expr(r);
-    op = node->kind == ND_ADD ? IR_FMADD : IR_FNMSUB;
+    mul = l;
+    c = r;
+    *op = node->kind == ND_ADD ? IR_FMADD : IR_FNMSUB;
   } else {
-    return NULL;
+    return false;
   }
+  n[0] = mul->m.lhs;
+  n[1] = mul->m.rhs;
+  n[2] = c;
+  return true;
+}
+
+IrInst *ir_fp_contract(Node *node) {
+  IrOp op;
+  Node *n[3];
+  if (!ir_fp_contract_match(node, &op, n))
+    return NULL;
+  bool c_first = n[2] == node->m.lhs;     // 左から順に評価する
+  IrInst *c = c_first ? ir_expr(n[2]) : NULL;
+  IrInst *a = ir_expr(n[0]);
+  IrInst *b = ir_expr(n[1]);
+  if (!c_first)
+    c = ir_expr(n[2]);
   IrInst *in = ir_new(op);
   in->a = a;
   in->b = b;
   in->c = c;
-  ir_set_class(in, ty);
+  ir_set_class(in, node->ty);
   return ir_emit(in);
 }

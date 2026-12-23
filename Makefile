@@ -273,9 +273,13 @@ $(BUILD)/os/kernel/version.o $(KSLIM)/os/kernel/version.o: $(VERSION_H)
 # 依存関係（ヘッダーなど）は slimcc の -MMD で .d に書く
 KSLIM_DEP       = -MMD -MP -MF $(@:.o=.d) -MT $@
 
+# os/ はベクトル化しない: MMU を有効にする前はメモリがデバイス扱いで、境界のそろっていない 16 バイトの読み書きが例外に
+# なる（GCC 版の -mstrict-align と同じ理由。tools/selfhost/build.c も同じ）
+KSLIM_OSFLAGS   := -fno-tree-vectorize
+
 $(KSLIM)/%.o: %.c $(KSLIM_CC) | $(PICOLIBC_LIB) $(FATFS_STAMP)
 	@mkdir -p $(dir $@)
-	$(KSLIM_CC) -std=c23 $(KSLIM_INC) -I$(FATFS) -I$(SLIMCC) $(LWIP_INC) $(BOARD_INC) $(KSLIM_DEP) -c -o $@ $<
+	$(KSLIM_CC) -std=c23 $(KSLIM_OSFLAGS) $(KSLIM_INC) -I$(FATFS) -I$(SLIMCC) $(LWIP_INC) $(BOARD_INC) $(KSLIM_DEP) -c -o $@ $<
 
 $(KSLIM)/%.o: %.S $(KSLIM_CC)
 	@mkdir -p $(dir $@)

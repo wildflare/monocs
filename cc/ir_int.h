@@ -21,7 +21,7 @@
 //
 // 作る:      ir_gen.c（全体の流れ）、ir_core.c（ブロックと命令）、ir_ssa.c（SSA と局所変数）、ir_mem.c（番地・読み書き）、
 //            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_expr.c（式・条件）、ir_stmt.c（文）、
-//            ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_asm.c（インラインアセンブリ）
+//            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開・memset と memcpy）、ir_asm.c（インラインアセンブリ）
 // 最適化:    ir_simplify.c（簡約）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
 //            ir_loadelim.c（読み出しの除去）、ir_mem2reg.c、ir_ifcvt.c（csel・ccmp）、ir_strength.c、ir_licm.c
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_a64.c（レジスタの組と規約）
@@ -110,7 +110,21 @@ typedef enum {
   IR_SWTAB,
   IR_LABELADDR,         // ラベルの番地（adr。imm は .L.jmp の番号）
   IR_SELECT,            // a が 0 でなければ b、0 なら c（整数。csel。分岐をなくす if 変換 ir_if_convert。2026-11-26）,
+  IR_VEC,               // ベクトルの計算（imm は IrVecOp、size は要素の大きさ。fp で fsz 16 の値。ir_vec.c。2026-12-23）
 } IrOp;
+
+// IR_VEC の計算。整数は 32 ビットの要素
+typedef enum {
+  VO_DUP,                         // a（スカラー）をすべての要素に
+  VO_ADD, VO_SUB, VO_MUL, VO_AND, VO_OR, VO_XOR,
+  VO_MLA, VO_MLS,                 // c + a*b、c - a*b
+  VO_NEG, VO_NOT,
+  VO_FADD, VO_FSUB, VO_FMUL,
+  VO_FMLA, VO_FMLS,               // c + a*b、c - a*b（丸めは 1 回）
+  VO_FNEG,
+} IrVecOp;
+
+#define VEC_FSZ 16    // ベクトルの値の fsz
 
 // 浮動小数点の比較（fcmp）: NaN（順序なし）では <・<=・>・>=・== が偽、!= が真。
 // < は mi（否定は pl）、<= は ls（否定は hi）、> は gt（否定は le）、>= は ge（否定は lt）で、否定は NaN で真になる
@@ -152,7 +166,7 @@ struct IrInst {
   bool sign;
   bool vol;         // volatile なメモリの読み書き
   bool acq;         // _Atomic の変数の読み出し（ldar。vol も立てる。アドレッシングモードに畳み込まない）
-  // 浮動小数点の値（fsz は 4 か 8）。LOAD・STORE・CALL・PARAM・PHI・COPY・UNDEF にも付く
+  // 浮動小数点の値（fsz は 4 か 8。16 はベクトル）。LOAD・STORE・CALL・PARAM・PHI・COPY・UNDEF にも付く
   bool fp;
   // 32 ビットの整数演算: wform なら w レジスタの命令で計算する（結果はゼロ拡張）。
   // nsw なら符号つきのあふれがない（C では未定義動作）ので、結果は符号拡張した 32 ビットの値のまま
@@ -413,6 +427,7 @@ IrInst *ir_binary(NodeKind kind, IrInst *l, IrInst *r, Type *opty, Type *resty);
 bool ir_is_binary(NodeKind k);
 IrInst *ir_update(NodeKind kind, Type *ty, Node *rhs, IrInst *cur);
 IrInst *ir_fp_contract(Node *node);
+bool ir_fp_contract_match(Node *node, IrOp *op, Node *n[3]);
 
 // ir_call.c
 IrInst *ir_funcall(Node *node);
@@ -439,9 +454,13 @@ void ir_switch(Node *node);
 
 // ir_loop.c
 bool ir_dup_ok(Node *n, int *count);
+bool ir_loop_step(Node *inc, Obj **var, int64_t *step);
 bool ir_unroll_ok(Node *node, IrUnroll *u);
 bool ir_loop_idiom(Node *node);
 void ir_unroll_for(Node *node, IrUnroll *u);
+
+// ir_vec.c
+bool ir_vectorize(Node *node);
 
 // ir_simplify.c
 extern TLS IrBlock **ir_rpo;

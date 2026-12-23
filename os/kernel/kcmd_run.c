@@ -33,6 +33,7 @@ int cmd_run(int argc, char **argv)
            (strchr("sDUIl", argv[1][1]) || !strcmp(argv[1], "-fopenmp") || !strcmp(argv[1], "-g") ||
             !strcmp(argv[1], "-d") ||
             !strcmp(argv[1], "-fno-schedule-insns2") || !strcmp(argv[1], "-fschedule-insns2") ||
+            !strcmp(argv[1], "-fno-tree-vectorize") || !strcmp(argv[1], "-ftree-vectorize") ||
             !strcmp(argv[1], "-fno-unroll-loops") || !strcmp(argv[1], "-funroll-loops") ||
             !strcmp(argv[1], "-fno-strict-aliasing") || !strcmp(argv[1], "-fstrict-aliasing"))) {
         flags[nflags++] = argv[1];
@@ -41,7 +42,7 @@ int cmd_run(int argc, char **argv)
     }
     flags[nflags] = nullptr;
     if (argc < 2) {
-        printf("usage: run [-w|-n] [-g] [-d] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
+        printf("usage: run [-w|-n] [-g] [-d] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-tree-vectorize] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
         return 1;
     }
     if (watch && !strcmp(argv[1], "-")) {

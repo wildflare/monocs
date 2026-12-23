@@ -94,29 +94,34 @@ static bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   }
 }
 
-bool ir_unroll_ok(Node *node, IrUnroll *u) {
-  Node *cond = node->ctrl.cond, *inc = node->ctrl.for_inc;
-  if (!cond || !inc || !node->ctrl.then)
-    return false;
+// 増やす式 V++・V--・V += c・V -= c から、V（SSA の整数）と 1 回に足す量
+bool ir_loop_step(Node *inc, Obj **var, int64_t *step) {
   // 値を使わない式（void への変換）、後置の増減を「足してから戻す」にした形（parse_expr.c の new_inc_dec）
   while (inc->kind == ND_CAST)
     inc = inc->m.lhs;
   if (inc->kind == ND_ADD && inc->m.rhs && inc->m.rhs->kind == ND_NUM)
     inc = ir_strip_cast(inc->m.lhs);
-  // 増やす式: V++・V--・V += c・V -= c
+  if (inc->kind != ND_POST_INCDEC && inc->kind != ND_ARITH_ASSIGN)
+    return false;
   Node *lv = ir_strip_cast(inc->m.lhs);
   if (!lv || lv->kind != ND_VAR)
     return false;
-  Obj *var = lv->m.var;
-  if (!ir_is_ssa_var(var) || !is_integer(var->ty) || var->ty->kind == TY_BOOL || !ir_is_signed(var->ty))
+  *var = lv->m.var;
+  if (!ir_is_ssa_var(*var) || !is_integer((*var)->ty) || (*var)->ty->kind == TY_BOOL || !ir_const_node(inc->m.rhs, step))
     return false;
-  int64_t c;
-  if (inc->kind == ND_POST_INCDEC && ir_const_node(inc->m.rhs, &c))
-    u->step = c;
-  else if (inc->kind == ND_ARITH_ASSIGN && (inc->arith_kind == ND_ADD || inc->arith_kind == ND_SUB) &&
-           ir_const_node(inc->m.rhs, &c))
-    u->step = inc->arith_kind == ND_ADD ? c : -c;
-  else
+  if (inc->kind == ND_ARITH_ASSIGN && inc->arith_kind == ND_SUB)
+    *step = -*step;
+  else if (inc->kind == ND_ARITH_ASSIGN && inc->arith_kind != ND_ADD)
+    return false;
+  return true;
+}
+
+bool ir_unroll_ok(Node *node, IrUnroll *u) {
+  Node *cond = node->ctrl.cond, *inc = node->ctrl.for_inc;
+  if (!cond || !inc || !node->ctrl.then)
+    return false;
+  Obj *var;
+  if (!ir_loop_step(inc, &var, &u->step) || !ir_is_signed(var->ty))
     return false;
   if (u->step == 0 || u->step > (1 << 20) || u->step < -(1 << 20))
     return false;

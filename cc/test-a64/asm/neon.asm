@@ -53,6 +53,35 @@ def_fn neon_test p2align=5
   st1 {v0.16b}, [x0]
   st1 {v0.16b, v1.16b}, [x1], #32
   st1 {v2.8h, v3.8h, v4.8h, v5.8h}, [x6]
+  fadd v0.4s, v1.4s, v2.4s
+  fadd v31.2d, v30.2d, v29.2d
+  fadd v3.2s, v4.2s, v5.2s
+  fsub v0.4s, v1.4s, v2.4s
+  fsub v31.2d, v30.2d, v29.2d
+  fmul v0.4s, v1.4s, v2.4s
+  fmul v31.2d, v30.2d, v29.2d
+  fdiv v0.4s, v1.4s, v2.4s
+  fdiv v31.2d, v30.2d, v29.2d
+  fmla v0.4s, v1.4s, v2.4s
+  fmla v31.2d, v30.2d, v29.2d
+  fmls v0.4s, v1.4s, v2.4s
+  fmls v31.2d, v30.2d, v29.2d
+  fneg v0.4s, v1.4s
+  fneg v31.2d, v30.2d
+  mul v0.4s, v1.4s, v2.4s
+  mul v31.8h, v30.8h, v29.8h
+  mul v3.16b, v4.16b, v5.16b
+  mla v0.4s, v1.4s, v2.4s
+  mla v31.8h, v30.8h, v29.8h
+  mls v0.4s, v1.4s, v2.4s
+  mls v31.2s, v30.2s, v29.2s
+  neg v0.4s, v1.4s
+  neg v31.2d, v30.2d
+  neg v3.8b, v4.8b
+  mvn v0.16b, v1.16b
+  mvn v31.8b, v30.8b
+  dup v0.2d, v1.d[0]
+  dup v31.4s, v30.s[0]
   ccmp x0, x1, 0, eq
   ccmp w0, w1, #4, ne
   ccmp x2, 0, 0, hs

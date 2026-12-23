@@ -336,6 +336,37 @@ bool assemble_neon(const char *mn, char **ops, int n) {
   Reg r0;
 #define VEC0() (n >= 1 && parse_reg(ops[0], &r0) && r0.kind == RK_V && r0.arr[0])
 
+  // 浮動小数点（要素は s か d。大きさは bit 22）と、整数の掛け算・積和、1 入力のもの（ベクトル化 ir_vec.c が使う。2026-12-23）
+  static const struct {
+    const char *name;
+    uint32_t base;
+    uint8_t nop;      // オペランドの数
+    uint8_t el;       // 1: 浮動小数点（s・d）、2: 整数（b・h・s）、3: 整数（b・h・s・d）、4: ビット（b だけ）
+  } vec[] = {
+    {"fadd", 0x0E20D400, 3, 1}, {"fsub", 0x0EA0D400, 3, 1}, {"fmul", 0x2E20DC00, 3, 1}, {"fdiv", 0x2E20FC00, 3, 1},
+    {"fmla", 0x0E20CC00, 3, 1}, {"fmls", 0x0EA0CC00, 3, 1}, {"fneg", 0x2EA0F800, 2, 1}, {"mul", 0x0E209C00, 3, 2},
+    {"mla", 0x0E209400, 3, 2},  {"mls", 0x2E209400, 3, 2},  {"neg", 0x2E20B800, 2, 3},  {"mvn", 0x2E205800, 2, 4},
+  };
+  if (mn[0] == 'f' || mn[0] == 'm' || mn[0] == 'n')
+    for (size_t i = 0; i < sizeof(vec) / sizeof(*vec); i++) {
+      if (strcmp(mn, vec[i].name) || !VEC0())
+        continue;
+      if (n != vec[i].nop)
+        asm_error("'%s' needs %d operands", mn, vec[i].nop);
+      Reg rn = need_vec(ops[1]), rm = {0};
+      if (n == 3)
+        rm = need_vec(ops[2]);
+      if (strcmp(rn.arr, r0.arr) || (n == 3 && strcmp(rm.arr, r0.arr)))
+        asm_error("'%s' needs the same arrangement for all operands", mn);
+      uint32_t sz = vec_size(&r0), q = vec_q(&r0);
+      if ((vec[i].el == 1 && sz < 2) || (vec[i].el == 2 && sz == 3) || (vec[i].el == 4 && sz) || (sz == 3 && !q))
+        asm_error("bad arrangement '%s' for '%s'", r0.arr, mn);
+      if (vec[i].el == 1)
+        sz &= 1;
+      emit32(vec[i].base | (q << 30) | (sz << 22) | (rm.num << 16) | (rn.num << 5) | r0.num);
+      return true;
+    }
+
   // add・sub（ベクトル）
   if (n == 3 && (MN_IS("add") || MN_IS("sub")) && VEC0()) {
     enc_v3same(MN_IS("add") ? 0x0E208400 : 0x2E208400, true, ops, n);

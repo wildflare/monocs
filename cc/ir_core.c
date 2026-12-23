@@ -4,6 +4,7 @@
 
 TLS bool opt_strict_aliasing = true; // 型による別名の判定（-fstrict-aliasing・-fno-strict-aliasing。GCC の -O2 と同じ）
 TLS bool opt_unroll = true; // ループの展開（-funroll-loops・-fno-unroll-loops）
+TLS bool opt_vectorize = true; // ループのベクトル化（-ftree-vectorize・-fno-tree-vectorize。ir_vec*.c）
 TLS bool opt_ir = true; // 既定で使う。-fno-slimcc-ir で今までのコード生成だけにする
 
 // 条件の否定（分岐を逆にするとき）

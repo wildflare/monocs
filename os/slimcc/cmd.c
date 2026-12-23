@@ -103,7 +103,7 @@ done:
 static int usage(const char *name)
 {
     fprintf(stderr, "usage: %s [-c] [-o OUT.o] [-I DIR] [-D NAME[=VAL]] [-U NAME] [-isystem DIR] "
-                    "[-nostdinc] [-ffunction-sections] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-strict-aliasing] [-std=STD] FILE.c\n", name);
+                    "[-nostdinc] [-ffunction-sections] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-tree-vectorize] [-fno-strict-aliasing] [-std=STD] FILE.c\n", name);
     return 1;
 }
 
@@ -118,6 +118,8 @@ static bool set_flag(SlimccOptions *opt, const char *a)
         opt->no_schedule = a[2] == 'n';         // 命令の並べ替え（cc/sched_*.c。既定でする）
     else if (!strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops"))
         opt->no_unroll = a[2] == 'n';           // ループの展開（cc/ir_*.c。既定でする）
+    else if (!strcmp(a, "-fno-tree-vectorize") || !strcmp(a, "-ftree-vectorize"))
+        opt->no_vectorize = a[2] == 'n';        // ループのベクトル化（cc/ir_vec.c。既定でする）
     else if (!strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing"))
         opt->no_strict_aliasing = a[2] == 'n';  // 型による別名の判定（cc/ir_*.c。既定でする）
     else if (!strncmp(a, "-std=", 5))

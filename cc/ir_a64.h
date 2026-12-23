@@ -48,8 +48,9 @@ static inline int ir_cmp_start(const void *x, const void *y) {
   return a->id < b->id ? -1 : a->id > b->id;
 }
 
-static inline int ir_new_spill(void) {
-  ir_frame = align_to(ir_frame + 8, 8);
+static inline int ir_new_spill(IrInst *v) {
+  int sz = v->fp && v->fsz == VEC_FSZ ? VEC_FSZ : 8;
+  ir_frame = align_to(ir_frame + sz, sz);
   return -ir_frame;
 }
 

@@ -1679,6 +1679,7 @@ static void add_flags_from(Make *m, MakeInfo *mi, const char *text)
         } else if (!strncmp(a, "-std=", 5) || (!strncmp(a, "-D", 2) && a[2]) || (!strncmp(a, "-U", 2) && a[2]) ||
                    (!strncmp(a, "-I", 2) && a[2]) || !strcmp(a, "-fopenmp") ||
                    !strcmp(a, "-fno-schedule-insns2") || !strcmp(a, "-fschedule-insns2") ||
+                   !strcmp(a, "-fno-tree-vectorize") || !strcmp(a, "-ftree-vectorize") ||
                    !strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops") ||
                    !strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing")) {
             add_flag(mi, a);

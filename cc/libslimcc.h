@@ -24,6 +24,7 @@ typedef struct {
   bool no_schedule;                 // -fno-schedule-insns2（命令を並べ替えない。cc/sched_*.c）
   bool no_strict_aliasing;          // -fno-strict-aliasing（型による別名の判定をしない。cc/ir_*.c）
   bool no_unroll;                   // -fno-unroll-loops（ループを展開しない。cc/ir_*.c）
+  bool no_vectorize;                // -fno-tree-vectorize（ループをベクトルの命令にしない。cc/ir_vec.c）
   bool debug_vars;                  // run -g: 最適化しない今までのコード生成で、変数の表（.slimcc_vars）を出す（2026-12-03）
   bool line_info;                   // 命令にソースの行を付け、行の表を作る（slimcc_line_at。落ちたときの表示。2026-12-03）
   const char *const *forced_includes; // -include FILE（ソースの頭で #include "FILE" したのと同じ。NULL で終わる。NULL 可）

@@ -497,6 +497,7 @@ static bool parse_f_opt(ArgState *st) {
     {"slimcc-ir", &opt_ir, on},                      // 中間表現（SSA）を使うコード生成
     {"schedule-insns2", &opt_sched, on},             // 命令の並べ替え（GCC と同じ名前）
     {"unroll-loops", &opt_unroll, on},               // ループの展開（ir_unroll_for）
+    {"tree-vectorize", &opt_vectorize, on},          // ループのベクトル化（ir_vec.c。GCC と同じ名前）
   };
   if (match_bool(arg, tab, COUNT(tab)))
     return true;

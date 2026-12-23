@@ -20,9 +20,12 @@
 // - 受け取る側: ロード・ストアの番地、ずらす・取り出す命令（lsl・ubfx・sxtw などの即値の形）の入力、
 //   add などのずらす・広げる側の入力、掛け算・割り算の入力は 1 サイクル早く要る（+1）。ストアの値・
 //   浮動小数点から整数への fmov は 1 遅くてよい（-1）。積和の足す側は 4 遅くてよい。
+// - ベクトル（16 バイト。2026-12-23 に実機で）: どの計算も浮動小数点の口を 2 つとも使う（1 サイクルに 1 つ）。結果は
+//   スカラーと同じで、fadd・fmul 4、fmla・fmls 8（足す側は 4）、整数の足し算・neg・dup 2、掛け算・mla 4（足す側は 1）、
+//   ビットの演算・mov 1。ldr q は 2 サイクルに 1 つ、str q は毎サイクル。
 //
 // 区切り（動かさない。その前の命令はすべて前に、後の命令はすべて後に残る）: ラベル、ディレクティブ、
-// 分岐・呼び出し・ret、表にない命令（dmb・ldar・mrs・ベクトルの命令など）、sp・x29・x30 を書く命令
+// 分岐・呼び出し・ret、表にない命令（dmb・ldar・mrs など）、sp・x29・x30 を書く命令
 // （割り込みが同じスタックを使うので、sp より下への読み書きを sp を動かす命令の向こうへ出さない）、
 // インラインアセンブリと volatile・アトミックの読み書き（ir_emit_inst が SCH_FIXED_BEGIN・END の行で囲む）。
 // メモリ: ロードどうしは入れ替える。ストアとは、同じ土台のレジスタ（間で書き換えていない）・即値の
@@ -74,6 +77,8 @@ enum {
   SC_FDIV,
   SC_SCVTF,
   SC_FCVTZ,
+  SC_VMLA,    // ベクトルの積和（書く先が足す側）
+  SC_VEC,     // ベクトルだけの命令
   SC_TERM,    // 分岐・呼び出し（区切り）
 };
 enum {
@@ -124,6 +129,7 @@ static const SchOp sch_ops[] = {
   {"csinc", SC_ALU, 0, SF_USEF, 1},
   {"csinv", SC_ALU, 0, SF_USEF, 1},
   {"csneg", SC_ALU, 0, SF_USEF, 1},
+  {"dup", SC_VEC, 0, 0, 2},
   {"eon", SC_ALU, 0, 0, 1},
   {"eor", SC_ALU, 0, 0, 1},
   {"extr", SC_BFI, 0, 0, 1},
@@ -140,6 +146,8 @@ static const SchOp sch_ops[] = {
   {"fmaxnm", SC_FP, 0, 0, 4},
   {"fmin", SC_FP, 0, 0, 4},
   {"fminnm", SC_FP, 0, 0, 4},
+  {"fmla", SC_VMLA, 0, 0, 8},
+  {"fmls", SC_VMLA, 0, 0, 8},
   {"fmov", SC_FMOV, 0, 0, 1},
   {"fmsub", SC_FMA, 0, 0, 8},
   {"fmul", SC_FP, 0, 0, 4},
@@ -166,6 +174,8 @@ static const SchOp sch_ops[] = {
   {"lsl", SC_ALUSH, 0, 0, 1},
   {"lsr", SC_ALUSH, 0, 0, 1},
   {"madd", SC_MUL, 0, 0, 2},
+  {"mla", SC_VMLA, 0, 0, 4},
+  {"mls", SC_VMLA, 0, 0, 4},
   {"mneg", SC_MUL, 0, 0, 2},
   {"mov", SC_ALU, 0, 0, 1},
   {"movk", SC_MOVK, 0, 0, 1},
@@ -244,7 +254,7 @@ enum { SO_REG, SO_IMM, SO_MEM, SO_EXT, SO_OTHER };
 typedef struct {
   int8_t kind;
   int8_t reg;       // SO_REG: 番号（SCH_ZERO もある）。SO_MEM: 土台
-  char rc;          // SO_REG: x w sp v（b h s d q）
+  char rc;          // SO_REG: x w sp v（b h s d q。並びの付いたもの v0.4s は v）
   int8_t index;     // SO_MEM: 添字のレジスタ（-1 なし）
   bool wb;          // SO_MEM: 前置の書き戻し（!）
   bool known;       // SO_MEM: オフセットが即値
@@ -413,8 +423,15 @@ static bool sch_parse_operand(SchOpnd *ops, int i, const char *q, int qn) {
     o->kind = SO_EXT;
     if (i >= 1 && ops[i - 1].kind == SO_REG)
       ops[i - 1].shifted = true;
-  } else if (memchr(q, '.', qn) && (q[0] == 'v')) {
-    return false;  // ベクトルの命令
+  } else if (q[0] == 'v' && qn > 3 && memchr(q, '.', qn)) {
+    int num = 0, k = 1;     // v16.4s・v0.s[0]
+    for (; k < qn && q[k] >= '0' && q[k] <= '9'; k++)
+      num = num * 10 + (q[k] - '0');
+    if (k == 1 || q[k] != '.' || num > 31)
+      return false;
+    o->kind = SO_REG;
+    o->reg = (int8_t)(32 + num);
+    o->rc = 'v';
   } else {
     o->kind = SO_OTHER;  // ラベル・条件・:lo12:sym など
   }
@@ -498,7 +515,7 @@ static bool sch_parse_mem(SchIns *in, const SchOp *op, SchOpnd *ops, int nops) {
   in->base = m->reg;
   in->off = m->off;
   in->pipe = SP_LS;
-  in->occ = (nreg == 2 || rc == 'q') ? 2 : 1;
+  in->occ = nreg == 2 || (rc == 'q' && load) ? 2 : 1;
   if (load && ops[0].reg >= 32 && nreg == 1)
     in->lat = 3;
   return true;
@@ -506,6 +523,16 @@ static bool sch_parse_mem(SchIns *in, const SchOp *op, SchOpnd *ops, int nops) {
 
 // 使う口と時間（op->lat と違うもの）を決める。模型にのらなければ false
 static bool sch_set_timing(SchIns *in, const SchOp *op, const SchOpnd *ops, int nops, const char *s) {
+  if (nops >= 2 && ops[0].kind == SO_REG && ops[0].rc == 'v') {
+    in->pipe = SP_FMA;
+    if (op->cls == SC_MUL)
+      in->lat = 4;
+    else if (op->cls == SC_ALU)     // add・sub・neg は 2、and・orr・eor・mvn・mov は 1
+      in->lat = s[0] == 'a' ? (s[1] == 'd' ? 2 : 1) : s[0] == 's' || s[0] == 'n' ? 2 : 1;
+    return op->cls == SC_MUL || op->cls == SC_ALU || op->cls == SC_FP || op->cls == SC_VMLA || op->cls == SC_VEC;
+  }
+  if (op->cls == SC_VMLA || op->cls == SC_VEC)
+    return false;
   if (op->cls == SC_CMP || op->cls == SC_ALU || op->cls == SC_ALUSH)
     return true;
   bool known = nops >= 1 && ops[0].kind == SO_REG;
@@ -547,6 +574,8 @@ static bool sch_set_timing(SchIns *in, const SchOp *op, const SchOpnd *ops, int 
 
 // i 番目のオペランドを、ふつうより 1 サイクル早く読むか
 static bool sch_reads_early(const SchOp *op, const SchOpnd *ops, int nops, int i) {
+  if (ops[0].rc == 'v')
+    return false;
   switch (op->cls) {
   case SC_MUL:   return i != 3;  // madd・msub の足す側はふつう
   case SC_MULH:
@@ -559,8 +588,10 @@ static bool sch_reads_early(const SchOp *op, const SchOpnd *ops, int nops, int i
 
 // ロード・ストアでない命令の、書くレジスタと読むレジスタ。模型にのらなければ false
 static bool sch_parse_regs(SchIns *in, const SchOp *op, const SchOpnd *ops, int nops) {
-  if (op->cls == SC_MOVK || op->cls == SC_BFI)
+  if (op->cls == SC_MOVK || op->cls == SC_BFI || op->cls == SC_VMLA)
     sch_add(&in->uses, ops[0].reg);   // 書くレジスタの、残りの部分も読む
+  if (op->cls == SC_VMLA)
+    sch_add(&in->acc, ops[0].reg);
   int first_src = op->cls == SC_CMP ? 0 : 1;
   for (int i = 0; i < nops; i++) {
     const SchOpnd *o = &ops[i];
@@ -568,7 +599,7 @@ static bool sch_parse_regs(SchIns *in, const SchOp *op, const SchOpnd *ops, int 
       return false;
     if (o->kind != SO_REG || o->reg == SCH_ZERO)
       continue;
-    if (o->reg >= 32 && o->rc != 'b' && o->rc != 'h' && o->rc != 's' && o->rc != 'd' && o->rc != 'q')
+    if (o->reg >= 32 && o->rc != 'b' && o->rc != 'h' && o->rc != 's' && o->rc != 'd' && o->rc != 'q' && o->rc != 'v')
       return false;
     if (i < first_src) {
       sch_add(&in->defs, o->reg);

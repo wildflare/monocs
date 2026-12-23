@@ -81,6 +81,8 @@ bool add_flag(Flags *f, const char *a)
         f->opt.no_schedule = a[2] == 'n';   // 命令の並べ替え（cc/sched_*.c。既定でする）
     else if (!strcmp(a, "-fno-unroll-loops") || !strcmp(a, "-funroll-loops"))
         f->opt.no_unroll = a[2] == 'n';     // ループの展開（cc/ir_*.c。既定でする）
+    else if (!strcmp(a, "-fno-tree-vectorize") || !strcmp(a, "-ftree-vectorize"))
+        f->opt.no_vectorize = a[2] == 'n';  // ループのベクトル化（cc/ir_vec.c。既定でする）
     else if (!strcmp(a, "-fno-strict-aliasing") || !strcmp(a, "-fstrict-aliasing"))
         f->opt.no_strict_aliasing = a[2] == 'n';  // 型による別名の判定（cc/ir_*.c。既定でする）
     else if (!strncmp(a, "-I", 2) && a[2]) {
