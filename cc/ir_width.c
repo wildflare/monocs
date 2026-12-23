@@ -112,6 +112,26 @@ void ir_mark_low32(void) {
       }
     }
   }
+  // 来る値がどれも 64 ビットまで広げてある phi は、広げた値のまま（印を外しても命令は増えない）。印が残っていると、その値の
+  // 計算の結果を広げるときに x の add 1 つで済まず、add w と sxtw になる（反転したループの while (a[i] < p) i++; など。2026-12-23）
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (int b = 0; b < ir_nblocks; b++) {
+      if (!ir_blocks[b]->reachable)
+        continue;
+      for (IrInst *in = ir_blocks[b]->first; in; in = in->next) {
+        if (in->op != IR_PHI || !in->low32)
+          continue;
+        bool full = true;
+        for (int k = 0; k < in->nargs && full; k++)
+          full = in->args[k] == in || !in->args[k]->low32;
+        if (full) {
+          in->low32 = false;
+          changed = true;
+        }
+      }
+    }
+  }
 }
 
 // ロード・ストアのアドレスを、アドレッシングモードに畳み込む:

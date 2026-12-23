@@ -55,7 +55,7 @@ static void ir_ifcvt_hoist(IrBlock *arm, IrInst *pos) {
   }
 }
 
-bool ir_if_convert(void) {
+static bool ir_if_convert1(void) {
   bool changed = false;
   for (int bi = 0; bi < ir_nblocks; bi++) {
     IrBlock *b = ir_blocks[bi];
@@ -154,6 +154,132 @@ bool ir_if_convert(void) {
   if (changed)
     ir_fixup();
   return changed;
+}
+
+// 入れ子の if（2026-12-23）: 腕 X が、上の変換で「安い計算、比べ c2、csel」だけになり、選ぶ値の片方が、X を通らないときの値と
+// 同じ（if (a) if (b) n = w; の形）なら、B の条件と c2 を ccmp でつないで 1 つの csel にする:
+//   B: CBR(c1) → X か J;  X: s = c2 ? w : v0; → J;  J: phi(v0, s)   →   B: c1; c2（ccmp）; s = 両方なら w、ほかは v0; → J
+static bool ir_ifcvt_nested1(IrBlock *b) {
+  IrInst *br = b->last;
+  if (!b->reachable || !br || br->op != IR_CBR || br->a->fp || b->nsucc != 2 || b->succ[0] == b->succ[1])
+    return false;
+  // もう一方の道は、J そのものか、J へ飛ぶだけの空のブロック e
+  int xi = -1;
+  IrBlock *j = NULL, *e = NULL;
+  for (int i = 0; i < 2 && xi < 0; i++) {
+    IrBlock *t = b->succ[i], *o = b->succ[1 - i];
+    if (t->nsucc != 1 || !t->last || t->first == t->last)
+      continue;
+    if (t->succ[0] == o)
+      xi = i, j = o;
+    else if (o->nsucc == 1 && o->succ[0] == t->succ[0] && o->npreds == 1 && o->first == o->last && o->last->op == IR_BR)
+      xi = i, j = t->succ[0], e = o;
+  }
+  if (xi < 0)
+    return false;
+  IrBlock *x = b->succ[xi];
+  if (x == b || j == b || e == b || x == j || x->npreds != 1 || x->nsucc != 1 || x->succ[0] != j || x->last->op != IR_BR)
+    return false;
+  IrInst *s = x->last->prev;
+  if (!s || s->op != IR_SELECT || s->fp || s->uses != 1 || s->a->fp)
+    return false;
+  // c2 は、s のすぐ前の比べ。条件が比べでない値（if (!in) など）なら、0 と比べるものを後で作る（NULL）
+  IrInst *c2 = s->prev;
+  if (!c2 || c2 != s->a || c2->op != IR_CMP || c2->fp || c2->c || c2->uses != 1)
+    c2 = NULL;
+  int n = 0;
+  for (IrInst *in = x->first; in != (c2 ? c2 : s); in = in->next)
+    if (!ir_ifcvt_ok(in) || in->op == IR_CMP || (in->op != IR_CONST && ++n > IR_IFCVT_OPS))
+      return false;
+  int pb = -1, px = -1;
+  for (int i = 0; i < j->npreds; i++) {
+    if (j->preds[i] == (e ? e : b))
+      pb = i;
+    if (j->preds[i] == x)
+      px = i;
+  }
+  if (pb < 0 || px < 0)
+    return false;
+  IrInst *phi = NULL;
+  for (IrInst *in = j->first; in; in = in->next)
+    if (in->op == IR_PHI && !in->repl && ir_resolve(in->args[pb]) != ir_resolve(in->args[px])) {
+      if (phi)
+        return false;
+      phi = in;
+    }
+  if (!phi || ir_resolve(phi->args[px]) != s)
+    return false;
+  IrInst *v0 = ir_resolve(phi->args[pb]), *sb = ir_resolve(s->b), *sc = ir_resolve(s->c);
+  if (v0 == s || (sb == v0) == (sc == v0))
+    return false;
+
+  if (!c2) {
+    c2 = ir_new(IR_CMP);
+    c2->a = s->a;
+    c2->b = ir_const_before(s, 0);
+    c2->cond = CC_NE;
+    ir_insert_before(s, c2);
+    s->a = c2;
+  }
+  IrInst *c1 = br->a;
+  if (c1->op != IR_CMP || c1->next != br || c1->uses != 1) {
+    c1 = ir_new(IR_CMP);
+    c1->a = br->a;
+    c1->b = ir_const_before(br, 0);
+    c1->cond = CC_NE;
+    ir_insert_before(br, c1);
+  }
+  IrInst *head = c1;
+  while (head->c && head->c == head->prev)
+    head = head->c;
+  ir_ifcvt_hoist(x, head);      // c2・s も動くので、下で置き直す
+  ir_remove(c2);
+  ir_remove(s);
+  c2->ccond = xi == 0 ? c1->cond : cc_inverse[c1->cond];
+  c2->c = c1;
+  if (sc != v0)
+    c2->cond = cc_inverse[c2->cond];
+  s->b = sc != v0 ? sc : sb;
+  s->c = v0;
+  ir_insert_before(br, c2);
+  ir_insert_before(br, s);
+  phi->args[pb] = s;
+  br->op = IR_BR;
+  br->a = NULL;
+  b->succ[0] = j;
+  b->nsucc = 1;
+  j->preds[pb] = b;
+  if (e) {
+    e->reachable = false;
+    e->npreds = 0;
+  }
+  ir_remove_edge(x, j);
+  x->reachable = false;
+  x->npreds = 0;
+  if (j->npreds == 1)
+    for (IrInst *in = j->first; in; in = in->next)
+      if (in->op == IR_PHI && !in->repl) {
+        in->repl = ir_resolve(in->args[0]);
+        ir_repl_pending = true;
+      }
+  return true;
+}
+
+bool ir_if_convert(void) {
+  if (!ir_if_convert1())
+    return false;
+  // 内側を変えた後の、外側（3 段まで）
+  for (int round = 0; round < 3; round++) {
+    bool changed = false;
+    ir_count_uses();
+    for (int i = 0; i < ir_nblocks; i++)
+      changed |= ir_ifcvt_nested1(ir_blocks[i]);
+    if (ir_repl_pending)
+      ir_fixup();
+    if (!changed)
+      break;
+  }
+  return true;
 }
 
 //

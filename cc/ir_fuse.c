@@ -109,10 +109,51 @@ static void ir_logic_w(IrInst *in) {
     in->wform = true;
 }
 
+// 選ぶ値の片方が、x + 1・~x・-x なら、選ぶ命令の中で計算する（csinc・csinv・csneg。2026-12-23）: cond ? y : x + 1 など。
+// if (c) n++; は cinc、x < 0 ? -x : x は cneg の 1 命令になる。計算するほうは c の側に置く（条件は ir_emit_select が逆にする）
+static void ir_fold_select(IrInst *in) {
+  if (in->b->op == IR_CONST && in->c->op == IR_CONST)
+    return;       // cset・csetm・定数の csel
+  for (int side = 0; side < 2; side++) {
+    IrInst *v = side ? in->b : in->c, *o = side ? in->c : in->b;
+    if (v->uses != 1 || v->fp || v->bshift || v == o)
+      continue;
+    int k = v->op == IR_ADD && v->b->op == IR_CONST && v->b->imm == 1 ? 1 : v->op == IR_NOT ? 2 : v->op == IR_NEG ? 3 : 0;
+    // w の形（符号なしの 32 ビット）で計算するなら、もう一方の値も 32 ビットに収まっていること
+    if (!k || (v->wform && !ir_fits(o, 32, false)))
+      continue;
+    // int の足し算の入力の上位 32 ビットが決まっていない（low32）なら、結果もそれでよいときだけ
+    if (!v->wform && v->a->low32 && !in->low32)
+      continue;
+    in->bshift = (uint8_t)(k | side << 2);
+    in->wform = v->wform;
+    in->b = o;
+    in->c = v->a;
+    v->uses = 0;
+    if (v->b)
+      v->b->uses--;
+    ir_remove(v);
+    return;
+  }
+}
+
 void ir_fold_shifted(void) {
   ir_count_uses();
   for (int bi = 0; bi < ir_nblocks; bi++)
     for (IrInst *in = ir_blocks[bi]->first; in; in = in->next) {
+      if (in->op == IR_SELECT && !in->fp && !in->bshift) {
+        ir_fold_select(in);
+        continue;
+      }
+      if (in->op == IR_CMP && in->cond == CC_EQ && !in->c && !in->a->fp && in->b->op == IR_CONST && in->b->imm == 0 &&
+          !(in->next && (in->next->a == in || in->next->c == in)) && ir_fits(in->a, 1, false)) {
+        in->op = IR_XOR;        // !x（x は 0 か 1）を値として使う: cmp・cset でなく eor 1 つ（2026-12-23）
+        in->b->uses--;
+        in->b = ir_const_before(in, 1);
+        in->b->uses = 1;
+        in->w32 = in->low32 = false;
+        continue;
+      }
       if (in->fp || in->bshift || !in->b)
         continue;
       if (ir_fold_bfx(in))

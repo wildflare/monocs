@@ -195,6 +195,8 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
     // 符号拡張された値の算術右シフト
     return sign && ir_fits_r(v->a, bits, true, depth + 1);
   case IR_SELECT:
+    if (v->bshift)      // 片方に計算が入っている（wform は上で見た）
+      return false;
     return !v->fp && ir_fits_r(ir_resolve(v->b), bits, sign, depth + 1) &&
            ir_fits_r(ir_resolve(v->c), bits, sign, depth + 1);
   case IR_PHI: {

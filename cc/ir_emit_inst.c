@@ -476,6 +476,15 @@ static void ir_emit_select(IrInst *in) {
   }
   AOp t = ir_srcA(in->b, aX(16));
   AOp f = ir_srcA(in->c, aX(17));
+  if (in->bshift) {     // ir_fold_select: c に 1 を足す・反転する・符号を変える。4 が立っていれば、a が真のときに c のほう
+    static const char *const names[] = {"csel", "csinc", "csinv", "csneg"};
+    if (in->bshift & 4)
+      cond = cc_inverse[cond];
+    AOp d = ir_dstA(in);
+    E4(names[in->bshift & 3], in->wform ? aWof(d) : d, in->wform ? aWof(t) : t, in->wform ? aWof(f) : f, aCond(cond));
+    ir_finish_dstA(in);
+    return;
+  }
   E4("csel", ir_dstA(in), t, f, aCond(cond));
   ir_finish_dstA(in);
 }

@@ -524,6 +524,9 @@ uint64_t ir_fingerprint(void);
 // ir_mem2reg.c
 bool ir_mem2reg(void);
 
+// ir_rotate.c
+bool ir_rotate_mem_loops(void);
+
 // ir_literal.c
 bool ir_sink_literals(void);
 
