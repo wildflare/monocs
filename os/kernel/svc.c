@@ -133,6 +133,7 @@ bool svc_redirect(uint64_t *elr, int why)
         return false;   // ロックを待っている・持っている間は止めない（知らせが届く前に取りに行ったとき）
     guard_why = why;
     guard_pc = *elr;
+    guard_on = false;   // 続けて届いた 2 つ目の合図で、止めた場所を書き直さない（2026-12-23。混んだ QEMU で見つけた）
     *elr = (uint64_t)svc_abort_return;
     return true;
 }

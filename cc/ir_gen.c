@@ -373,6 +373,33 @@ static void ir_drop_imm_uses(void) {
             in->args[k]->uses--;
 }
 
+// インラインアセンブリのある関数を、ほかの関数の中に展開してよいか（2026-12-23。システムレジスタの読み書きなどの、1〜2 命令の
+// static の関数。前はいつも呼び出していて、ロックの出し入れの時間の約 1/3 が呼び出しだった）。フレームの形・戻り番地に
+// 頼るもの、ラベルやディレクティブのあるもの（2 か所に出せない）は展開しない
+#define IR_ASM_INLINE_MAX 2     // 命令の数
+static bool ir_asm_inlinable(Obj *fn) {
+  if (!fn->is_static)
+    return false;
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next) {
+      if (in->op != IR_ASM)
+        continue;
+      const char *s = in->asm_node->gasm.str_tok->str;
+      int n = 1;
+      for (const char *p = s; *p; p++)
+        n += (*p == '\n' || *p == ';') && p[1];
+      static const char *const bad[] = {"sp", "x29", "x30", "w29", "w30", "lr", "fp", "x19", "x20", "%=", ":", "\"", "ret", "eret"};
+      for (int k = 0; k < (int)(sizeof(bad) / sizeof(*bad)); k++)
+        if (strstr(s, bad[k]))
+          return false;
+      while (*s == ' ' || *s == '\t')
+        s++;
+      if (*s == '.' || strstr(s, "\n.") || strstr(s, "\t.") || strstr(s, " .") || n > IR_ASM_INLINE_MAX)
+        return false;
+    }
+  return true;
+}
+
 // ほかの関数の中に展開してよいか、大きさを覚える
 static void ir_set_inline_info(Obj *fn) {
   // インライン展開してよいか、大きさ（最適化した後の命令の数。ループの反転・展開で 2 か所目以降に出した
@@ -394,7 +421,7 @@ static void ir_set_inline_info(Obj *fn) {
   fn->ir_size = size = MAX(size - ir_div_extra, 0);   // 定数の割り算は 1 つと数える（前と同じ関数を展開する）
   // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は
   // 写して展開する（2026-11-21。QuickJS の JSValue を受け渡しする JS_DupValue など）
-  bool inl = !ir_has_asm && !ir_has_alloca && !ir_has_labelval && !ir_rtn_ptr;
+  bool inl = (!ir_has_asm || ir_asm_inlinable(fn)) && !ir_has_alloca && !ir_has_labelval && !ir_rtn_ptr;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next)
     if (!ir_value_ty(p->ty) && !ir_struct_ty(p->ty))
       inl = false;

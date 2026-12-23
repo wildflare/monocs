@@ -189,18 +189,50 @@ static void remove_free(heap_t *h, block_t *b)
     list_remove(h, b, fl, sl);
 }
 
+// 解放の近道（2026-12-23。make_free から）: 隣の片方だけが空きのとき、つなげても同じ区分のまま、しかもその空きがリストの頭にあるなら、
+// リストから外して入れ直さずに、その場で広げる（続けて解放するとき、ほとんどがこれ）。できあがるリストは同じ。n は b の次、
+// size は b の大きさ、prev は空いているのが前か
+static bool merge(heap_t *h, block_t *b, block_t *n, size_t size, bool prev)
+{
+    block_t *f = prev ? prev_phys(b) : n;   // 空いている隣
+    size_t old = bsize(f), total = old + size;
+    if (f->prev_free || old < SMALL_BLOCK)
+        return false;
+    int k = fls_size(old) - SL_LOG2;
+    if (old >> k != total >> k)
+        return false;                       // 区分が変わる
+    if (prev) {
+        f->size = total | F_FREE;           // 空きのすぐ前は使用中（空きは続かない）
+        n->size |= F_PREV_FREE;
+        n->prev_size = total;
+        return true;
+    }
+    block_t *next = f->next_free;           // 頭を b に替える
+    b->size = total | F_FREE;
+    b->prev_free = nullptr;
+    b->next_free = next;
+    if (next)
+        next->prev_free = b;
+    h->heads[(fls_size(old) - FL_SHIFT) + 1][(old >> k) ^ SL_COUNT] = b;
+    next_phys(b)->prev_size = total;        // F_PREV_FREE は付いたまま
+    return true;
+}
+
 // b を空きにする（隣の空きとつなげてから、リストに入れる）
 static void make_free(heap_t *h, block_t *b)
 {
     size_t size = bsize(b);
-    if (b->size & F_PREV_FREE) {
+    block_t *n = (block_t *)((char *)b + size);
+    bool prev = b->size & F_PREV_FREE, next = n->size & F_FREE;
+    if (prev != next && merge(h, b, n, size, prev))
+        return;
+    if (prev) {
         block_t *p = prev_phys(b);
         remove_free(h, p);
         size += bsize(p);
         b = p;
     }
-    block_t *n = (block_t *)((char *)b + size);
-    if (n->size & F_FREE) {
+    if (next) {
         remove_free(h, n);
         size += bsize(n);
     }

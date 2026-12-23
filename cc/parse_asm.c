@@ -60,6 +60,7 @@ static AsmParam *asm_labels(Token **rest, Token *tok) {
 
 Node *asm_stmt(Token **rest, Token *tok) {
   Node *node = new_node(ND_ASM, tok);
+  Token *start = tok;
   tok = tok->next;
   bool is_asm_goto = false;
 
@@ -96,5 +97,9 @@ Node *asm_stmt(Token **rest, Token *tok) {
     break;
   }
   *rest = skip_tk(tok, TK_RPAREN);
+  // 本文・制約・clobber の字句は、この関数をほかの関数に展開するときにも読む（ir_asm_inlinable）ので残す
+  for (Token *t = start; t && t != *rest; t = t->next)
+    t->is_live = true;
+  node->gasm.str_tok->is_live = true;
   return node;
 }
