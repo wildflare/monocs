@@ -74,10 +74,62 @@ typedef struct {
   IrAvail buf[IR_AVAIL_MAX * 4];
 } IrAvailSet;
 
+// ブロック p の終わりの条件分岐で bb へ来たなら、y（整数）は 1 以上か
+static bool ir_edge_positive(IrInst *y, IrBlock *p, IrBlock *bb) {
+  IrInst *c = p->last->op == IR_CBR ? ir_resolve(p->last->a) : NULL;
+  if (!c || c->op != IR_CMP || c->c || p->succ[0] == p->succ[1])
+    return false;
+  static const uint8_t swap[] = {[CC_EQ] = CC_EQ, [CC_NE] = CC_NE, [CC_LT] = CC_GT, [CC_LE] = CC_GE, [CC_GT] = CC_LT,
+                                 [CC_GE] = CC_LE, [CC_LO] = CC_HI, [CC_LS] = CC_HS, [CC_HI] = CC_LO, [CC_HS] = CC_LS};
+  static const uint8_t inv[] = {[CC_EQ] = CC_NE, [CC_NE] = CC_EQ, [CC_LT] = CC_GE, [CC_LE] = CC_GT, [CC_GT] = CC_LE,
+                                [CC_GE] = CC_LT, [CC_LO] = CC_HS, [CC_LS] = CC_HI, [CC_HI] = CC_LS, [CC_HS] = CC_LO};
+  if (c->cond > CC_HS)
+    return false;
+  int cc = p->succ[0] == bb ? c->cond : inv[c->cond];
+  IrInst *a = ir_resolve(c->a), *b = ir_resolve(c->b);
+  if (b == y) {
+    b = a;
+    a = y;
+    cc = swap[cc];
+  }
+  return a == y && cc == CC_GT && ir_nonneg(b);     // y > b、b は 0 以上
+}
+
+// ブロック bb では y が必ず 1 以上か。来る道のどれもが、そうとわかる条件分岐を通るとき（for (k = 0; k < y; k++) の中など）。
+// y は bb より前で決まっていて、さかのぼる間も同じ値のもの
+static bool ir_positive_in(IrInst *y, IrBlock *bb, int depth) {
+  if (depth > 4 || bb->npreds == 0 || bb->jmp_id || y->bb == bb || !ir_dominates(y->bb, bb))
+    return false;
+  for (int i = 0; i < bb->npreds; i++) {
+    IrBlock *p = bb->preds[i];
+    if (!ir_dominates(y->bb, p) || (!ir_edge_positive(y, p, bb) && !ir_positive_in(y, p, depth + 1)))
+      return false;
+  }
+  return true;
+}
+
+// 同じ配列の添字 X と X + Y で、Y が 1 以上とわかるもの（FFT の re[i + k] と re[i + k + half] など。2026-12-23）。
+// st は今いるブロックの書き込み
+static bool ir_step_apart(IrInst *x, IrInst *st) {
+  if (x->vol || st->vol || x->fp_base || st->fp_base || x->a != st->a || x->shift != st->shift || !x->c || !st->c)
+    return false;
+  for (int i = 0; i < 2; i++) {
+    IrInst *lo = i ? st : x, *hi = i ? x : st, *add = ir_resolve(hi->c), *base = ir_resolve(lo->c);
+    if (add->op != IR_ADD || add->fp || add->wform)
+      continue;
+    IrInst *p = ir_resolve(add->a), *q = ir_resolve(add->b);
+    IrInst *y = p == base ? q : q == base ? p : NULL;
+    if (y && !y->fp && y->op != IR_CONST && (1LL << lo->shift) + hi->imm - lo->imm >= lo->size && hi->imm >= lo->imm &&
+        ir_positive_in(y, st->bb, 0))
+      return true;
+  }
+  return false;
+}
+
 static void ir_avail_kill(IrAvailSet *s, IrInst *st) {
   int k = 0;
   for (int i = 0; i < s->n; i++)
-    if (!ir_may_alias(s->e[i].mem, st))
+    if (!ir_may_alias(s->e[i].mem, st) || ir_step_apart(s->e[i].mem, st))
       s->e[k++] = s->e[i];
   s->n = k;
 }

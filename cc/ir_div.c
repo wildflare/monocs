@@ -190,6 +190,9 @@ static IrLo ir_lo(IrInst *v, int depth, int nphi) {
   return ir_fits(v, 31, false) ? (IrLo){0, false} : IR_LO_NONE;
 }
 
+// int の値が負にならないか
+bool ir_nonneg(IrInst *v) { return ir_lo(v, 0, 0).lo >= 0; }
+
 // 割り算・余り in を置き換える値（置き換えないなら NULL）
 static IrInst *ir_div_expand(IrInst *in) {
   bool sign = in->op == IR_SDIV || in->op == IR_SREM, rem = in->op == IR_SREM || in->op == IR_UREM;

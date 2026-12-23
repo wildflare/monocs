@@ -529,6 +529,7 @@ bool ir_fold_branches(void);
 
 // ir_loadelim.c
 bool ir_may_alias(IrInst *x, IrInst *y);
+bool ir_nonneg(IrInst *v);
 void ir_load_elim(void);
 void ir_mark_sqrt(void);
 void ir_div_const(void);
