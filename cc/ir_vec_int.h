@@ -33,7 +33,9 @@ typedef struct {
 
 typedef enum { VC_NONE, VC_I32, VC_F32, VC_F64 } VecClass;
 
-typedef enum { VN_LOAD, VN_INV, VN_OP } VecNodeKind;
+typedef enum { VN_LOAD, VN_INV, VN_OP, VN_IV } VecNodeKind;   // VN_IV: V の値（32 ビット）
+
+#define VEC_MAX_REDS 4
 
 // 計算の節（番号の順に計算する）
 typedef struct {
@@ -60,10 +62,18 @@ typedef struct {
   Node *lv;
 } VecGroup;
 
-// 出す順: 節の計算（store < 0）か、書き込み
+// 1 回ごとにまとめていく変数（合計・最大・最小。整数だけ: 足す順番が変わっても答えが同じ）
+typedef struct {
+  Obj *var;
+  int op;           // VO_ADD か VO_SMAX など
+} VecRed;
+
+// 出す順: 節の計算（ref も red も -1）、書き込み、まとめ
 typedef struct {
   int node;         // 計算する節・書く値
-  int ref;          // 書き込み先（計算なら -1）
+  int ref;          // 書き込み先（なければ -1）
+  int red;          // まとめる先（なければ -1）
+  bool sub;         // 足す代わりに引く
 } VecStep;
 
 typedef struct {
@@ -82,12 +92,16 @@ typedef struct {
   int ngroups;
   VecStep steps[VEC_MAX_NODES + VEC_MAX_STMTS];
   int nsteps;
+  VecRed reds[VEC_MAX_REDS];
+  int nreds;
+  bool uses_iv;     // VN_IV がある
   int cur;          // ND_NULL_EXPR（複合代入の左辺の今の値）の節
 } VecPlan;
 
 // ir_vec_addr.c
 bool ir_vec_invariant(VecPlan *P, Node *e, int depth);
 bool ir_vec_lin_addr(VecPlan *P, Node *lv, VecLin *l);
+bool ir_vec_same_expr(Node *x, Node *y);
 bool ir_vec_same_terms(const VecLin *x, const VecLin *y);
 bool ir_vec_distinct(const VecLin *x, const VecLin *y);
 

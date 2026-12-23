@@ -534,7 +534,6 @@ void ir_fixup(void) {
         continue;
       }
       ir_resolve_operands(in);
-      in->c = ir_resolve(in->c);
     }
   }
 }

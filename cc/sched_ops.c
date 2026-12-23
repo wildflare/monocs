@@ -201,6 +201,8 @@ static const SchOp sch_ops[] = {
   {"scvtf", SC_SCVTF, 0, 0, 5},
   {"sdiv", SC_DIV, 0, 0, 11},
   {"smaddl", SC_MUL, 0, 0, 2},
+  {"smax", SC_VEC, 0, 0, 2},
+  {"smin", SC_VEC, 0, 0, 2},
   {"smsubl", SC_MUL, 0, 0, 2},
   {"smulh", SC_MULH, 0, 0, 5},
   {"smull", SC_MUL, 0, 0, 2},
@@ -224,6 +226,8 @@ static const SchOp sch_ops[] = {
   {"ucvtf", SC_SCVTF, 0, 0, 5},
   {"udiv", SC_DIV, 0, 0, 11},
   {"umaddl", SC_MUL, 0, 0, 2},
+  {"umax", SC_VEC, 0, 0, 2},
+  {"umin", SC_VEC, 0, 0, 2},
   {"umsubl", SC_MUL, 0, 0, 2},
   {"umulh", SC_MULH, 0, 0, 5},
   {"umull", SC_MUL, 0, 0, 2},
@@ -525,11 +529,11 @@ static bool sch_parse_mem(SchIns *in, const SchOp *op, SchOpnd *ops, int nops) {
 static bool sch_set_timing(SchIns *in, const SchOp *op, const SchOpnd *ops, int nops, const char *s) {
   if (nops >= 2 && ops[0].kind == SO_REG && ops[0].rc == 'v') {
     in->pipe = SP_FMA;
-    if (op->cls == SC_MUL)
+    if (op->cls == SC_MUL || op->cls == SC_SCVTF || op->cls == SC_FCVTZ)
       in->lat = 4;
     else if (op->cls == SC_ALU)     // add・sub・neg は 2、and・orr・eor・mvn・mov は 1
       in->lat = s[0] == 'a' ? (s[1] == 'd' ? 2 : 1) : s[0] == 's' || s[0] == 'n' ? 2 : 1;
-    return op->cls == SC_MUL || op->cls == SC_ALU || op->cls == SC_FP || op->cls == SC_VMLA || op->cls == SC_VEC;
+    return op->cls == SC_MUL || op->cls == SC_SCVTF || op->cls == SC_FCVTZ || op->cls == SC_ALU || op->cls == SC_FP || op->cls == SC_VMLA || op->cls == SC_VEC;
   }
   if (op->cls == SC_VMLA || op->cls == SC_VEC)
     return false;

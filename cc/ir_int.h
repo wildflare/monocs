@@ -122,6 +122,11 @@ typedef enum {
   VO_FADD, VO_FSUB, VO_FMUL,
   VO_FMLA, VO_FMLS,               // c + a*b、c - a*b（丸めは 1 回）
   VO_FNEG,
+  VO_SMAX, VO_SMIN, VO_UMAX, VO_UMIN,
+  VO_SCVTF, VO_UCVTF, VO_FCVTZS, VO_FCVTZU,   // 32 ビットの整数と float の変換
+  VO_ZERO,
+  VO_PAIR,                        // 64 ビットの整数 a・b を並べる
+  VO_ADDV, VO_SMAXV, VO_SMINV, VO_UMAXV, VO_UMINV,  // 要素をまとめて 1 つに（値は整数のレジスタ）
 } IrVecOp;
 
 #define VEC_FSZ 16    // ベクトルの値の fsz

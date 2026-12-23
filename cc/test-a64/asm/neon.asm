@@ -80,6 +80,21 @@ def_fn neon_test p2align=5
   neg v3.8b, v4.8b
   mvn v0.16b, v1.16b
   mvn v31.8b, v30.8b
+  smax v0.4s, v1.4s, v2.4s
+  smin v31.8h, v30.8h, v29.8h
+  scvtf v0.4s, v1.4s
+  scvtf v31.2d, v30.2d
+  ucvtf v0.4s, v1.4s
+  fcvtzs v0.4s, v1.4s
+  fcvtzs v31.2d, v30.2d
+  fcvtzu v0.4s, v1.4s
+  addv s0, v1.4s
+  addv h31, v30.8h
+  addv b3, v4.16b
+  smaxv s0, v1.4s
+  sminv s31, v30.4s
+  umaxv s0, v1.4s
+  uminv h31, v30.4h
   dup v0.2d, v1.d[0]
   dup v31.4s, v30.s[0]
   ccmp x0, x1, 0, eq

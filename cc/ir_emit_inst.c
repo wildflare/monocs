@@ -100,6 +100,16 @@ static void ir_emit_const(IrInst *in) {
   ir_finish_dstA(in);
 }
 
+// ベクトルのレジスタ v（IR_VEC の値）を、並びの名前（v16.4s など）で
+static AOp ir_varr(AOp r, const char *arr) {
+  char b[16];
+  int n = 0;
+  b[n++] = 'v';
+  n += ao_putd(b + n, r.r);
+  strcpy(b + n, arr);
+  return aText(b);
+}
+
 // 写し（SSA を抜けるときに入れたもの）
 static void ir_emit_copy(IrInst *in) {
   IrInst *dst = in->b ? in->b : in;
@@ -109,8 +119,12 @@ static void ir_emit_copy(IrInst *in) {
     AOp s = ir_fsrcA(in->a, 31);
     if (dst->reg) {
       AOp d = aF(dst->reg - 32, dst->fsz);
-      if (!ao_same(d, s))
-        E2("fmov", d, s);
+      if (!ao_same(d, s)) {
+        if (dst->fsz == VEC_FSZ)
+          E2("mov", ir_varr(d, ".16b"), ir_varr(s, ".16b"));
+        else
+          E2("fmov", d, s);
+      }
     } else {
       E2("str", s, ir_fmem(dst->spill, dst->fsz, aX(16)));
     }
@@ -167,27 +181,38 @@ static void ir_emit_fcmp(IrInst *in) {
   ir_finish_dstA(in);
 }
 
-// ベクトルのレジスタ v（IR_VEC の値）を、並びの名前（v16.4s など）で
-static AOp ir_varr(AOp r, const char *arr) {
-  char b[16];
-  int n = 0;
-  b[n++] = 'v';
-  n += ao_putd(b + n, r.r);
-  strcpy(b + n, arr);
-  return aText(b);
-}
-
 // ベクトルの計算
 static void ir_emit_vec(IrInst *in) {
   static const char *const names[] = {
     [VO_ADD] = "add", [VO_SUB] = "sub", [VO_MUL] = "mul", [VO_AND] = "and", [VO_OR] = "orr", [VO_XOR] = "eor",
     [VO_MLA] = "mla", [VO_MLS] = "mls", [VO_NEG] = "neg", [VO_NOT] = "mvn", [VO_FADD] = "fadd", [VO_FSUB] = "fsub",
-    [VO_FMUL] = "fmul", [VO_FMLA] = "fmla", [VO_FMLS] = "fmls", [VO_FNEG] = "fneg",
+    [VO_FMUL] = "fmul", [VO_FMLA] = "fmla", [VO_FMLS] = "fmls", [VO_FNEG] = "fneg", [VO_SMAX] = "smax",
+    [VO_SMIN] = "smin", [VO_UMAX] = "umax", [VO_UMIN] = "umin", [VO_SCVTF] = "scvtf", [VO_UCVTF] = "ucvtf",
+    [VO_FCVTZS] = "fcvtzs", [VO_FCVTZU] = "fcvtzu", [VO_ADDV] = "addv", [VO_SMAXV] = "smaxv", [VO_SMINV] = "sminv",
+    [VO_UMAXV] = "umaxv", [VO_UMINV] = "uminv",
   };
   int op = (int)in->imm;
   bool bits = op == VO_AND || op == VO_OR || op == VO_XOR || op == VO_NOT;
   const char *arr = bits ? ".16b" : in->size == 8 ? ".2d" : ".4s";
+  if (op >= VO_ADDV) {
+    AOp t = aF(30, 4), v = ir_fsrcA(in->a, 30);
+    E2(names[op], t, ir_varr(v, arr));
+    E2("fmov", aWof(ir_dstA(in)), t);
+    ir_finish_dstA(in);
+    return;
+  }
   AOp d = ir_fdstA(in);
+  if (op == VO_ZERO) {
+    E2("movi", ir_varr(d, ".2d"), aI(0));
+    ir_finish_fdstA(in);
+    return;
+  }
+  if (op == VO_PAIR) {
+    E2("fmov", aF(d.r, 8), ir_srcA(in->a, aX(16)));
+    E2("mov", ir_varr(d, ".d[1]"), ir_srcA(in->b, aX(16)));
+    ir_finish_fdstA(in);
+    return;
+  }
   if (op == VO_DUP) {
     if (in->a->fp)
       E2("dup", ir_varr(d, arr), ir_varr(ir_fsrcA(in->a, 31), in->size == 8 ? ".d[0]" : ".s[0]"));

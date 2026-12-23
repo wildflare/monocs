@@ -221,6 +221,7 @@ static inline void ir_mark_reachable(IrBlock *bb) {
 static inline void ir_resolve_operands(IrInst *in) {
   in->a = ir_resolve(in->a);
   in->b = ir_resolve(in->b);
+  in->c = ir_resolve(in->c);    // 積和の足す側（作る間に、自明な合流が置き換わる。2026-12-23）
   for (int i = 0; i < in->nargs; i++)
     in->args[i] = ir_resolve(in->args[i]);
 }

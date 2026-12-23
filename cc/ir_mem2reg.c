@@ -232,7 +232,6 @@ static void ir_m2r_rewrite(IrM2r *M) {
         continue;
       }
       ir_resolve_operands(in);
-      in->c = ir_resolve(in->c);
     }
 }
 

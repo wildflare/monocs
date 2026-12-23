@@ -30,8 +30,8 @@ bool ir_vec_invariant(VecPlan *P, Node *e, int depth) {
   }
 }
 
-// 変わらない式どうしが同じ形か
-static bool ir_vec_same_expr(Node *x, Node *y) {
+// 副作用のない式どうしが同じ形か（同じ文の中で 2 回書いた x[i] も）
+bool ir_vec_same_expr(Node *x, Node *y) {
   if (x->kind != y->kind || x->ty->kind != y->ty->kind || x->ty->size != y->ty->size ||
       x->ty->is_unsigned != y->ty->is_unsigned)
     return false;
@@ -40,10 +40,19 @@ static bool ir_vec_same_expr(Node *x, Node *y) {
     return is_integer(x->ty) && x->num.val == y->num.val;
   case ND_VAR:
     return x->m.var == y->m.var;
-  case ND_CAST: case ND_POS: case ND_NEG: case ND_BITNOT:
+  case ND_MEMBER:
+    return x->m.member == y->m.member && ir_vec_same_expr(x->m.lhs, y->m.lhs);
+  case ND_DEREF:
+    if (x->ty->qual & (Q_VOLATILE | Q_ATOMIC))
+      return false;
+    // fallthrough
+  case ND_CAST: case ND_POS: case ND_NEG: case ND_BITNOT: case ND_ADDR:
     return ir_vec_same_expr(x->m.lhs, y->m.lhs);
-  default:
+  case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_REM:
+  case ND_BITAND: case ND_BITOR: case ND_BITXOR: case ND_SHL: case ND_SHR: case ND_SAR:
     return ir_vec_same_expr(x->m.lhs, y->m.lhs) && ir_vec_same_expr(x->m.rhs, y->m.rhs);
+  default:
+    return false;
   }
 }
 

@@ -18,14 +18,16 @@ VecClass ir_vec_class(Type *ty) {
 static int ir_vec_esz(VecClass c) { return c == VC_F64 ? 8 : 4; }
 
 static int ir_vec_new_node(VecPlan *P, VecNode n) {
-  if (P->nnodes == VEC_MAX_NODES || P->nsteps == VEC_MAX_NODES + VEC_MAX_STMTS)
+  if (!P->esz)
+    P->esz = ir_vec_esz(n.cls);     // 要素の大きさは、ループの中で 1 つだけ
+  if (P->esz != ir_vec_esz(n.cls) || P->nnodes == VEC_MAX_NODES || P->nsteps == VEC_MAX_NODES + VEC_MAX_STMTS)
     return -1;
   int *in[3] = {&n.a, &n.b, &n.c};
   for (int i = 0; i < 3 && n.kind == VN_OP; i++)
     if (*in[i] >= 0)
       P->nodes[*in[i]].uses++;
   P->nodes[P->nnodes] = n;
-  P->steps[P->nsteps++] = (VecStep){P->nnodes, -1};
+  P->steps[P->nsteps++] = (VecStep){P->nnodes, -1, -1, false};
   return P->nnodes++;
 }
 
@@ -86,6 +88,33 @@ static int ir_vec_contract(VecPlan *P, Node *e, VecClass cls, bool *matched, int
   return ir_vec_op(P, cls, op == IR_FMSUB ? VO_FMLS : VO_FMLA, a, b, c);
 }
 
+static Node *ir_vec_strip32(Node *n) {
+  while (n->kind == ND_CAST && ir_vec_class(n->ty) == VC_I32 && ir_vec_class(n->m.lhs->ty) == VC_I32)
+    n = n->m.lhs;
+  return n;
+}
+
+// (L op R) ? t : f が整数の最大・最小なら、その計算と 2 つの入力
+static bool ir_vec_minmax(Node *cond, Node *t, Node *f, int *op, Node **l, Node **r) {
+  int k = cond->kind;
+  if (k != ND_LT && k != ND_LE && k != ND_GT && k != ND_GE)
+    return false;
+  if (ir_vec_class(cond->m.lhs->ty) != VC_I32 || ir_vec_class(cond->m.rhs->ty) != VC_I32 ||
+      ir_vec_class(t->ty) != VC_I32 || ir_vec_class(f->ty) != VC_I32)
+    return false;
+  bool sign = ir_is_signed(cond->m.lhs->ty), max = k == ND_GT || k == ND_GE;
+  *l = ir_vec_strip32(cond->m.lhs);
+  *r = ir_vec_strip32(cond->m.rhs);
+  t = ir_vec_strip32(t);
+  f = ir_vec_strip32(f);
+  if (ir_vec_same_expr(t, *r) && ir_vec_same_expr(f, *l))
+    max = !max;
+  else if (!ir_vec_same_expr(t, *l) || !ir_vec_same_expr(f, *r))
+    return false;
+  *op = max ? (sign ? VO_SMAX : VO_UMAX) : sign ? VO_SMIN : VO_UMIN;
+  return true;
+}
+
 static int ir_vec_binary(VecPlan *P, Node *e, VecClass cls, int depth) {
   bool matched = false;
   if (cls != VC_I32) {
@@ -119,6 +148,11 @@ static int ir_vec_binary(VecPlan *P, Node *e, VecClass cls, int depth) {
   return ir_vec_op(P, cls, op, a, b, -1);
 }
 
+static int ir_vec_iv(VecPlan *P) {
+  P->uses_iv = true;
+  return ir_vec_new_node(P, (VecNode){.kind = VN_IV, .cls = VC_I32, .a = -1, .b = -1, .c = -1});
+}
+
 // 式を節にする。扱えなければ -1
 static int ir_vec_expr(VecPlan *P, Node *e, int depth) {
   if (!e || depth > 16 || e->dfr_from || e->dfr_dest)
@@ -136,18 +170,39 @@ static int ir_vec_expr(VecPlan *P, Node *e, int depth) {
       for (int i = 0; i < P->ntmp; i++)
         if (P->tmp[i] == e->m.var)
           return P->tmpval[i];
-      return -1;    // V そのもの、前の回の値を使う変数（合計など）
+      if (e->m.var == P->var)
+        return ir_vec_iv(P);
+      return -1;    // 前の回の値を使う変数
     }
     return -1;
+  case ND_COND: {
+    int op;
+    Node *l, *r;
+    if (!ir_vec_minmax(e->ctrl.cond, e->ctrl.then, e->ctrl.els, &op, &l, &r))
+      return -1;
+    int a = ir_vec_expr(P, l, depth + 1);
+    int b = a < 0 ? -1 : ir_vec_expr(P, r, depth + 1);
+    return b < 0 ? -1 : ir_vec_op(P, cls, op, a, b, -1);
+  }
   case ND_DEREF:
   case ND_MEMBER:
     return ir_vec_load(P, e);
   case ND_POS:
     return ir_vec_expr(P, e->m.lhs, depth + 1);
-  case ND_CAST:     // 同じ種類の中（int と unsigned など）だけ
-    if (ir_vec_class(e->m.lhs->ty) != cls)
+  case ND_CAST: {   // 同じ種類の中（int と unsigned など）と、32 ビットの整数と float の間
+    Node *x = e->m.lhs;
+    VecClass from = ir_vec_class(x->ty);
+    if (cls == VC_I32 && x->kind == ND_VAR && x->m.var == P->var)
+      return ir_vec_iv(P);      // (int)V: 下位 32 ビット
+    if (from != cls && !(from == VC_I32 && cls == VC_F32) && !(from == VC_F32 && cls == VC_I32))
       return -1;
-    return ir_vec_expr(P, e->m.lhs, depth + 1);
+    int a = ir_vec_expr(P, x, depth + 1);
+    if (a < 0 || from == cls)
+      return a;
+    if (cls == VC_F32)
+      return ir_vec_op(P, cls, ir_is_signed(x->ty) ? VO_SCVTF : VO_UCVTF, a, -1, -1);
+    return ir_vec_op(P, cls, ir_is_signed(e->ty) ? VO_FCVTZS : VO_FCVTZU, a, -1, -1);
+  }
   case ND_NEG:
   case ND_BITNOT: {
     int a = ir_vec_expr(P, e->m.lhs, depth + 1);
@@ -160,11 +215,61 @@ static int ir_vec_expr(VecPlan *P, Node *e, int depth) {
   }
 }
 
+static bool ir_vec_is_red(VecPlan *P, Obj *var) {
+  for (int i = 0; i < P->nreds; i++)
+    if (P->reds[i].var == var)
+      return true;
+  return false;
+}
+
+// lv が、この回ではまだ代入していない 32 ビットの整数の変数か（まとめる先になりうる。ほかで読めば ir_vec_expr が断る）
+static bool ir_vec_red_var(VecPlan *P, Node *lv) {
+  if (lv->kind != ND_VAR || !ir_is_ssa_node(lv) || lv->m.var == P->var || ir_vec_class(lv->ty) != VC_I32)
+    return false;
+  for (int i = 0; i < P->ntmp; i++)
+    if (P->tmp[i] == lv->m.var)
+      return false;
+  return true;
+}
+
+// var に値 v をまとめる
+static bool ir_vec_reduce(VecPlan *P, Obj *var, int op, int v, bool sub) {
+  if (v < 0 || P->nsteps == VEC_MAX_NODES + VEC_MAX_STMTS || (P->esz && P->esz != 4))
+    return false;
+  int i = 0;
+  while (i < P->nreds && P->reds[i].var != var)
+    i++;
+  if (i == P->nreds) {
+    if (i == VEC_MAX_REDS)
+      return false;
+    P->reds[P->nreds++] = (VecRed){var, op};
+  } else if (P->reds[i].op != op) {
+    return false;
+  }
+  P->steps[P->nsteps++] = (VecStep){v, -1, i, sub};
+  return true;
+}
+
+// m = (x > m) ? x : m などの形なら x をまとめる
+static bool ir_vec_reduce_minmax(VecPlan *P, Node *lv, Node *cond, Node *t, Node *f) {
+  int op;
+  Node *l, *r;
+  if (!ir_vec_minmax(cond, t, f, &op, &l, &r))
+    return false;
+  Node *x = l->kind == ND_VAR && l->m.var == lv->m.var ? r : l;
+  Node *m = x == l ? r : l;
+  if (m->kind != ND_VAR || m->m.var != lv->m.var)
+    return false;
+  return ir_vec_reduce(P, lv->m.var, op, ir_vec_expr(P, x, 0), false);
+}
+
 // 値を左辺に入れる
 static bool ir_vec_assign(VecPlan *P, Node *lv, int v) {
   if (v < 0)
     return false;
   if (lv->kind == ND_VAR && ir_is_ssa_node(lv)) {
+    if (ir_vec_is_red(P, lv->m.var))
+      return false;
     int i = 0;
     while (i < P->ntmp && P->tmp[i] != lv->m.var)
       i++;
@@ -181,7 +286,7 @@ static bool ir_vec_assign(VecPlan *P, Node *lv, int v) {
   int r = ir_vec_new_ref(P, lv, true);
   if (r < 0 || P->nsteps == VEC_MAX_NODES + VEC_MAX_STMTS)
     return false;
-  P->steps[P->nsteps++] = (VecStep){v, r};
+  P->steps[P->nsteps++] = (VecStep){v, r, -1, false};
   return true;
 }
 
@@ -200,12 +305,29 @@ static bool ir_vec_effect(VecPlan *P, Node *e) {
     VecClass cls = ir_vec_class(e->m.lhs->ty);
     if (!cls || cls != ir_vec_class(e->m.rhs->ty))
       return false;
+    if (ir_vec_red_var(P, e->m.lhs)) {      // s = s + x、s = x + s、m = (x > m) ? x : m
+      Node *lv = e->m.lhs, *r = ir_vec_strip32(e->m.rhs);
+      if (r->kind == ND_COND && ir_vec_reduce_minmax(P, lv, r->ctrl.cond, r->ctrl.then, r->ctrl.els))
+        return true;
+      if (r->kind == ND_ADD || r->kind == ND_SUB) {
+        Node *a = ir_vec_strip32(r->m.lhs), *b = ir_vec_strip32(r->m.rhs);
+        if (a->kind == ND_VAR && a->m.var == lv->m.var)
+          return ir_vec_reduce(P, lv->m.var, VO_ADD, ir_vec_expr(P, r->m.rhs, 0), r->kind == ND_SUB);
+        if (r->kind == ND_ADD && b->kind == ND_VAR && b->m.var == lv->m.var)
+          return ir_vec_reduce(P, lv->m.var, VO_ADD, ir_vec_expr(P, r->m.lhs, 0), false);
+      }
+    }
     return ir_vec_assign(P, e->m.lhs, ir_vec_expr(P, e->m.rhs, 0));
   }
   case ND_ARITH_ASSIGN: {
     Node *lv = e->m.lhs;
     if (!ir_vec_class(lv->ty))
       return false;
+    if (ir_vec_red_var(P, lv)) {            // s += x、s -= x
+      if ((e->arith_kind != ND_ADD && e->arith_kind != ND_SUB) || ir_vec_class(e->m.rhs->ty) != VC_I32)
+        return false;
+      return ir_vec_reduce(P, lv->m.var, VO_ADD, ir_vec_expr(P, e->m.rhs, 0), e->arith_kind == ND_SUB);
+    }
     int cur = ir_vec_expr(P, lv, 0);
     if (cur < 0)
       return false;
@@ -224,6 +346,21 @@ static bool ir_vec_effect(VecPlan *P, Node *e) {
   }
 }
 
+// else のない if の中身が代入 1 つなら、それ
+static Node *ir_vec_one_assign(Node *s) {
+  Node *t = s->ctrl.then;
+  if (!t || s->ctrl.els)
+    return NULL;
+  while (t->kind == ND_BLOCK && t->blk.body && !t->blk.body->next && !t->blk.local_labels && !t->dfr_from)
+    t = t->blk.body;
+  if (t->kind != ND_EXPR_STMT || t->dfr_from || t->dfr_dest)
+    return NULL;
+  t = t->m.lhs;
+  while (t && t->kind == ND_CAST && t->ty->kind == TY_VOID)
+    t = t->m.lhs;
+  return t && t->kind == ND_ASSIGN && !t->dfr_from && !t->dfr_dest ? t : NULL;
+}
+
 static bool ir_vec_stmt(VecPlan *P, Node *s) {
   if (s->dfr_from || s->dfr_dest)
     return false;
@@ -239,6 +376,11 @@ static bool ir_vec_stmt(VecPlan *P, Node *s) {
     return true;
   case ND_EXPR_STMT:
     return ir_vec_effect(P, s->m.lhs);
+  case ND_IF: {     // if (x > m) m = x;
+    Node *as = ir_vec_one_assign(s);
+    return as && ir_vec_red_var(P, as->m.lhs) &&
+           ir_vec_reduce_minmax(P, as->m.lhs, s->ctrl.cond, as->m.rhs, as->m.lhs);
+  }
   default:
     return false;
   }
@@ -260,6 +402,10 @@ static bool ir_vec_find_written(VecPlan *P, Node *n, int depth) {
     return true;
   case ND_EXPR_STMT:
     return ir_vec_find_written(P, n->m.lhs, depth + 1);
+  case ND_IF: {
+    Node *as = ir_vec_one_assign(n);
+    return as && as->m.lhs->kind == ND_VAR && ir_vec_find_written(P, as, depth + 1);
+  }
   case ND_COMMA: case ND_CHAIN:
     return ir_vec_find_written(P, n->m.lhs, depth + 1) && ir_vec_find_written(P, n->m.rhs, depth + 1);
   case ND_ASSIGN: case ND_ARITH_ASSIGN: {
@@ -280,7 +426,7 @@ bool ir_vec_plan(VecPlan *P, Node *body) {
   P->cur = -1;
   if (!body || !ir_vec_find_written(P, body, 0) || !ir_vec_stmt(P, body))
     return false;
-  bool store = false;
+  bool store = P->nreds > 0 && P->ngroups > 0;
   for (int i = 0; i < P->nrefs; i++)
     store |= P->refs[i].store;
   return store;

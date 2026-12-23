@@ -51,7 +51,66 @@ def index(iv, ivty):
     return f"m * 3 + {iv} + 1" if ivty != "unsigned" else iv
 
 
+def ileaf(iv, ivty):
+    return r.choice([f"x[{index(iv, ivty)}]", f"x[{iv}]", f"y[{index(iv, ivty)}]", "a", f"(int){iv}", "5"])
+
+
+def gen_red(k):
+    """整数の合計・最大・最小、int と float の変換、ループの変数の値"""
+    ivty = r.choice(["int", "int", "long", "unsigned", "unsigned long"])
+    sty = r.choice(["int", "unsigned"])
+    u = r.random() < 0.3        # x・y の要素を unsigned に
+    ety = "unsigned" if u else "int"
+    body, res = [], []
+    decl = []
+    for s in range(r.randint(1, 3)):
+        v = f"s{s}"
+        z = r.random()
+        l = [ileaf("i", ivty) for _ in range(3)]
+        if z < 0.45:
+            e = r.choice([f"(unsigned){l[0]}", f"(unsigned){l[0]} * (unsigned){l[1]}", f"(unsigned){l[0]} * {l[1]} + {l[2]}",
+                          f"((unsigned){l[0]} ^ {l[1]})", f"(unsigned)(x[i] > y[i] ? x[i] : y[i])",
+                          f"(unsigned)(x[i] <= a ? x[i] : a)"])
+            ty = "unsigned"
+            decl.append(f"unsigned {v} = {r.randint(0, 99)}u;")
+            body.append(r.choice([f"{v} += {e};", f"{v} -= {e};", f"{v} = {v} + ({e});", f"{v} = ({e}) + {v};",
+                                  f"{v} = {v} - ({e});"]))
+            if r.random() < 0.2:
+                body.append(f"{v} += (unsigned){l[2]};")
+        elif z < 0.8:
+            x = r.choice([f"x[{index('i', ivty)}]", "y[i]", "(x[i] ^ y[i])", "(x[i] & y[i])"])
+            op = r.choice(["<", ">", "<=", ">="])
+            decl.append(f"{ety} {v} = {r.choice(['x[0]', '0', 'a', '1000'])};")
+            body.append(r.choice([f"if ({x} {op} {v}) {v} = {x};", f"if ({v} {op} {x}) {{ {v} = {x}; }}",
+                                  f"{v} = {x} {op} {v} ? {x} : {v};", f"{v} = {x} {op} {v} ? {v} : {x};"]))
+        else:
+            decl.append(f"int {v} = 0;")
+            body.append(r.choice([f"f[i] = x[i] * 0.25f + g[i];", f"f[{index('i', ivty)}] = (float)(int)i * g[i] - (float)y[i];",
+                                  f"x[i] = (int)(G_float_q[i] * 3.0f);", f"y[i] = (unsigned)(G_float_q[i] * G_float_s[i] * G_float_s[i] * G_float_q[i]) + 1;",
+                                  f"x[i] = (int)i * 3 + a;", f"y[i] = x[i] > y[i] ? x[i] : y[i];",
+                                  f"f[i] = (float)(unsigned)x[i];"]))
+        res.append(v)
+    cond = r.choice(["i < n", "n > i"] + ([] if ivty.startswith("unsigned") else ["i <= n - 1"]))
+    out.append(f"__attribute__((noinline)) unsigned f{k}({ety} *x, {ety} *y, float *f, float *g, {ivty} lo, {ivty} n, int m, "
+               f"{ety} a) {{\n  {' '.join(decl)}\n  for ({ivty} i = lo; {cond}; i++) {{ {' '.join(body)} }}\n"
+               f"  return {' * 31u + '.join(f'(unsigned){v}' for v in res)};\n}}")
+    c = [f"static void c{k}(void) {{", "  static const signed char of[][4] = {"]
+    for _ in range(12):
+        o = [r.choice([0, 0, 1, 2, 3, 4, 5, 7, 8, 9, 60, 100]) for _ in range(4)]
+        c.append("    {" + ", ".join(map(str, o)) + "},")
+    c.append("  };\n  static const unsigned char cnt[] = {0, 1, 3, 7, 8, 9, 15, 16, 17, 23, 33, 40};")
+    A = f"A_{ety}"
+    c.append(f"  for (int j = 0; j < 12; j++) for (int c = 0; c < 12; c++) {{ fill(j + c); h = h * 33 + f{k}({A} + 8 + of[j][0], "
+             f"{A} + 8 + of[j][1], A_float + 8 + of[j][2], A_float + 8 + of[j][3], j % 3, cnt[c] + j % 2, j & 1, "
+             f"({ety})(j * 77 - 300)); sum(); }}")
+    c.append(f'  printf("f{k} %016lx\\n", h); }}')
+    out.append("\n".join(c))
+
+
 def gen(k):
+    if r.random() < 0.4:
+        gen_red(k)
+        return
     ty = r.choice(["int", "unsigned", "float", "float", "double"])
     ivty = r.choice(["int", "int", "long", "unsigned long", "unsigned"])
     bty = ivty if r.random() < 0.8 or ivty.startswith("unsigned") else r.choice(["int", "long"])

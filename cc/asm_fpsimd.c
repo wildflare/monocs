@@ -346,8 +346,10 @@ bool assemble_neon(const char *mn, char **ops, int n) {
     {"fadd", 0x0E20D400, 3, 1}, {"fsub", 0x0EA0D400, 3, 1}, {"fmul", 0x2E20DC00, 3, 1}, {"fdiv", 0x2E20FC00, 3, 1},
     {"fmla", 0x0E20CC00, 3, 1}, {"fmls", 0x0EA0CC00, 3, 1}, {"fneg", 0x2EA0F800, 2, 1}, {"mul", 0x0E209C00, 3, 2},
     {"mla", 0x0E209400, 3, 2},  {"mls", 0x2E209400, 3, 2},  {"neg", 0x2E20B800, 2, 3},  {"mvn", 0x2E205800, 2, 4},
+    {"smax", 0x0E206400, 3, 2}, {"smin", 0x0E206C00, 3, 2}, {"scvtf", 0x0E21D800, 2, 1}, {"ucvtf", 0x2E21D800, 2, 1},
+    {"fcvtzs", 0x0EA1B800, 2, 1}, {"fcvtzu", 0x2EA1B800, 2, 1},
   };
-  if (mn[0] == 'f' || mn[0] == 'm' || mn[0] == 'n')
+  if (mn[0] == 'f' || mn[0] == 'm' || mn[0] == 'n' || mn[0] == 's' || mn[0] == 'u')
     for (size_t i = 0; i < sizeof(vec) / sizeof(*vec); i++) {
       if (strcmp(mn, vec[i].name) || !VEC0())
         continue;
@@ -364,6 +366,23 @@ bool assemble_neon(const char *mn, char **ops, int n) {
       if (vec[i].el == 1)
         sz &= 1;
       emit32(vec[i].base | (q << 30) | (sz << 22) | (rm.num << 16) | (rn.num << 5) | r0.num);
+      return true;
+    }
+
+  // 要素をまとめて 1 つに（addv s0, v1.4s など）
+  static const struct {
+    const char *name;
+    uint32_t base;
+  } across[] = {{"addv", 0x0E31B800}, {"smaxv", 0x0E30A800}, {"sminv", 0x0E31A800}, {"umaxv", 0x2E30A800}, {"uminv", 0x2E31A800}};
+  if (mn[strlen(mn) - 1] == 'v' && n == 2)
+    for (size_t i = 0; i < sizeof(across) / sizeof(*across); i++) {
+      if (strcmp(mn, across[i].name))
+        continue;
+      Reg rn = need_vec(ops[1]);
+      uint32_t sz = vec_size(&rn), q = vec_q(&rn);
+      if (!parse_reg(ops[0], &r0) || r0.kind != (sz == 0 ? RK_B : sz == 1 ? RK_H : RK_S) || sz == 3 || (sz == 2 && !q))
+        asm_error("bad operands for '%s'", mn);
+      emit32(across[i].base | (q << 30) | (sz << 22) | (rn.num << 5) | r0.num);
       return true;
     }
 

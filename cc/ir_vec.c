@@ -144,20 +144,53 @@ static void ir_vec_check_overlap(VecPlan *P, IrInst **base, IrBlock *no) {
     }
 }
 
-// ベクトルのループの 1 回分。ptr は仲間ごとの今の番地
-static void ir_vec_body(VecPlan *P, IrInst **ptr, IrInst **inv) {
+// ループをまたぐベクトルの変数の型（ir_read_var が作る合流が fsz 16 の値になる）
+static Type *ir_vec_ty(void) {
+  Type *ty = ir_alloc(sizeof(Type));
+  *ty = *ty_float;
+  ty->size = ty->align = VEC_BYTES;
+  return ty;
+}
+
+// 合計の 1 回分: まとめる値が掛け算なら積和に
+static IrInst *ir_vec_accum(int op, bool sub, IrInst *acc, IrInst *v) {
+  if (op != VO_ADD)
+    return ir_vec_value(op, 4, acc, v, NULL);
+  if (v->op == IR_VEC && v->imm == VO_MUL)
+    return ir_vec_value(sub ? VO_MLS : VO_MLA, 4, v->a, v->b, acc);
+  return ir_vec_value(sub ? VO_SUB : VO_ADD, 4, acc, v, NULL);
+}
+
+// 要素をまとめて、変数の型の値に
+static IrInst *ir_vec_across(int op, IrInst *v, Type *ty) {
+  static const int across[] = {[VO_ADD] = VO_ADDV, [VO_SMAX] = VO_SMAXV, [VO_SMIN] = VO_SMINV,
+                               [VO_UMAX] = VO_UMAXV, [VO_UMIN] = VO_UMINV};
+  IrInst *in = ir_new(IR_VEC);
+  in->imm = across[op];
+  in->size = 4;
+  in->a = v;
+  return ir_normalize(ir_emit(in), ty);
+}
+
+// ベクトルのループの 1 回分。ptr は仲間ごとの今の番地、iv は V の値、red はまとめる変数
+static void ir_vec_body(VecPlan *P, IrInst **ptr, IrInst **inv, IrInst **iv, Obj *red) {
   IrInst *val[VEC_MAX_NODES][VEC_IL];
   for (int s = 0; s < P->nsteps; s++) {
     VecStep *st = &P->steps[s];
     VecNode *n = &P->nodes[st->node];
     for (int k = 0; k < VEC_IL; k++) {
-      if (st->ref >= 0) {
+      if (st->red >= 0) {
+        Obj *o = &red[st->red * VEC_IL + k];
+        ir_write_var(o, ir_cur, ir_vec_accum(P->reds[st->red].op, st->sub, ir_read_var(o, ir_cur), val[st->node][k]));
+      } else if (st->ref >= 0) {
         VecRef *r = &P->refs[st->ref];
         IrInst *in = ir_store(ir_vec_offset(ptr[r->group], r->off + k * VEC_BYTES), val[st->node][k],
                               ir_vec_elem_ty(r->cls));
         in->size = VEC_BYTES;
       } else if (n->kind == VN_INV) {
         val[st->node][k] = inv[st->node];
+      } else if (n->kind == VN_IV) {
+        val[st->node][k] = iv[k];
       } else if (n->kind == VN_LOAD) {
         VecRef *r = &P->refs[n->ref];
         val[st->node][k] = ir_vec_load(ir_vec_offset(ptr[r->group], r->off + k * VEC_BYTES), r->cls);
@@ -229,13 +262,39 @@ bool ir_vectorize(Node *node) {
     pv[g].ty = ty_ulong;
     ir_write_var(&pv[g], ir_cur, base[g]);
   }
+  Type *vty = ir_vec_ty();
+  Obj *red = ir_alloc(sizeof(Obj) * (P->nreds * VEC_IL + 1));
+  for (int i = 0; i < P->nreds * VEC_IL; i++) {
+    VecRed *r = &P->reds[i / VEC_IL];
+    red[i].ty = vty;
+    ir_write_var(&red[i], ir_cur, r->op == VO_ADD ? ir_vec_value(VO_ZERO, 4, NULL, NULL, NULL)
+                                                  : ir_vec_value(VO_DUP, 4, ir_read_var(r->var, ir_cur), NULL, NULL));
+  }
+  // V の値: {V, V+1, V+2, V+3} から、1 回ごとに block を足す
+  Obj *ivo = ir_alloc(sizeof(Obj) * VEC_IL);
+  IrInst *four = NULL, *stepv = NULL;
+  if (P->uses_iv) {
+    four = ir_vec_value(VO_DUP, 4, ir_const(4), NULL, NULL);
+    stepv = ir_vec_value(VO_DUP, 4, ir_const(block), NULL, NULL);
+    IrInst *x = ir_vec_value(VO_ADD, 4, ir_vec_value(VO_DUP, 4, vv, NULL, NULL),
+                             ir_vec_value(VO_PAIR, 8, ir_const(1LL << 32), ir_const(3LL << 32 | 2), NULL), NULL);
+    ivo[0].ty = vty;
+    ir_write_var(&ivo[0], ir_cur, x);
+  }
   IrBlock *loop = ir_new_block(), *out = ir_new_block();
   ir_jump(loop);
   ir_cur = loop;
   IrInst *ptr[VEC_MAX_GROUPS];
   for (int g = 0; g < P->ngroups; g++)
     ptr[g] = ir_read_var(&pv[g], ir_cur);
-  ir_vec_body(P, ptr, inv);
+  IrInst *iv[VEC_IL] = {0};
+  if (P->uses_iv) {
+    iv[0] = ir_read_var(&ivo[0], ir_cur);
+    for (int k = 1; k < VEC_IL; k++)
+      iv[k] = ir_vec_value(VO_ADD, 4, iv[k - 1], four, NULL);
+    ir_write_var(&ivo[0], ir_cur, ir_vec_value(VO_ADD, 4, iv[0], stepv, NULL));
+  }
+  ir_vec_body(P, ptr, inv, iv, red);
   for (int g = 0; g < P->ngroups; g++)
     ir_write_var(&pv[g], ir_cur, ir_bin(IR_ADD, ptr[g], ir_const(VEC_BYTES * VEC_IL)));
   c = ir_bin(IR_CMP, ir_read_var(&pv[0], ir_cur), end);
@@ -244,6 +303,16 @@ bool ir_vectorize(Node *node) {
   ir_seal(loop);
   ir_seal(out);
   ir_cur = out;
+  for (int i = 0; i < P->nreds; i++) {
+    VecRed *r = &P->reds[i];
+    IrInst *x = ir_read_var(&red[i * VEC_IL], ir_cur);
+    for (int k = 1; k < VEC_IL; k++)
+      x = ir_vec_value(r->op, 4, x, ir_read_var(&red[i * VEC_IL + k], ir_cur), NULL);
+    x = ir_vec_across(r->op, x, r->var->ty);
+    if (r->op == VO_ADD)    // 最大・最小は、始めの値も入れてある
+      x = ir_normalize(ir_bin(IR_ADD, ir_read_var(r->var, ir_cur), x), r->var->ty);
+    ir_write_var(r->var, ir_cur, x);
+  }
   ir_write_var(var, ir_cur, ir_cast(ir_bin(IR_ADD, vv, done), ty_long, var->ty));
   ir_jump(scalar);
   ir_seal(scalar);
