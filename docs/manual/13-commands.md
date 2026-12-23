@@ -48,7 +48,7 @@
 | `mem [-r]` | メモリ、ファイルのキャッシュ、SD カードの読み書き |
 | `clock` | CPU のクロック、温度、電圧 |
 | `uptime` | 起動からの時間、コア 0 が眠っていた割合、要因のなかった割り込みの数 |
-| `date [-s @秒\|-s 年-月-日 時:分[:秒]] [-z +0900]` | 日時・タイムゾーン |
+| `date [-s @秒\|-s 年-月-日 時:分[:秒]] [-z +0900] [+書式]` | 日時・タイムゾーン。書式は GNU の date と同じ（`date +%s`、`date "+%Y-%m-%d %H:%M"`） |
 | `usb` | USB とネットワークの様子 |
 | `wifi [start\|scan\|connect [SSID PASS]\|disconnect\|status\|log\|events\|pm [0\|1\|2]]` | 内蔵 Wi-Fi（pm: 省電力） |
 | `sync` | 書き込みをすぐ SD カードへ |

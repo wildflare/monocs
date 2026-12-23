@@ -85,7 +85,7 @@ const KCmd kcmd_table[] = {
     { "usb",      cmd_usb,      H_SYS, "usb", "USB のシリアルとネットワークの状態", nullptr },
     { "wifi",     cmd_wifi,     H_SYS, "wifi [start|scan|connect|disconnect|status]", "内蔵 Wi-Fi",
       "connect は /etc/wpa_supplicant.conf か SSID PASS。ほかに pm・perf・events など" },
-    { "date",     cmd_date,     H_SYS, "date [-s @秒] [-z +0900]", "日時（-s で決める）", nullptr },
+    { "date",     cmd_date,     H_SYS, "date [-s @秒] [-z +0900] [+書式]", "日時（-s で決める）", nullptr },
     { "uptime",   cmd_uptime,   H_SYS, "uptime", "起動からの時間", nullptr },
     { "dmesg",    cmd_dmesg,    H_SYS, "dmesg [-c|-C]", "カーネルの記録",
       "起動の表示・例外・Wi-Fi・USB・サービスのできごと。-c は出して消す、-C は消すだけ" },

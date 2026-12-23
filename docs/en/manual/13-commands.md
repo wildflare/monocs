@@ -48,7 +48,7 @@ the kernel (the "Programs" and "Kernel and machine" tables) are kernel commands 
 | `mem [-r]` | Memory, the file cache, SD card reads and writes |
 | `clock` | CPU clock, temperature, voltage |
 | `uptime` | Time since boot, how much core 0 was asleep, the number of interrupts with no source |
-| `date [-s @SECS\|-s YYYY-MM-DD HH:MM[:SS]] [-z +0900]` | Date, time and time zone |
+| `date [-s @SECS\|-s YYYY-MM-DD HH:MM[:SS]] [-z +0900] [+FORMAT]` | Date, time and time zone. The format is that of GNU date (`date +%s`, `date "+%Y-%m-%d %H:%M"`) |
 | `usb` | The state of USB and the network |
 | `wifi [start\|scan\|connect [SSID PASS]\|disconnect\|status\|log\|events\|pm [0\|1\|2]]` | Built-in Wi-Fi (pm: power saving) |
 | `sync` | Write pending data to the SD card now |
