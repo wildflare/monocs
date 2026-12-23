@@ -18,6 +18,7 @@ done
 echo "basic: $n programs, $bad differ, $unused not compiled, done"
 S
 if [ "$K" = hw ]; then
+    python3 "$R/tools/uart/nos.py" cmd ' rm -rf /tmp/basicprogs' > /dev/null       # 前の回のプログラムを残さない
     python3 "$R/tools/uart/nos.py" pushdir "$T/progs" /tmp/basicprogs > /dev/null
     python3 "$R/tools/uart/nos.py" cmd ' sh /tmp/basicprogs/run.sh /tmp/basicprogs' > "$T/log" 2>&1
 else

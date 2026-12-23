@@ -93,6 +93,7 @@ Make loop variables integers with `DEFINT I` and the like. Use `#` for large num
 A program starts in the interpreter. Once it has kept running for a while (about 20,000 statements), `basic` translates it to C, compiles it with slimcc and continues in machine code. There is nothing to do beyond the usual `RUN`, and results and errors are the same as in the interpreter.
 
 - Arithmetic, arrays, `IF`, `FOR`, `GOSUB` and string expressions become faster. Statements such as `PRINT`, `LINE` and `INPUT` are still carried out by the interpreter's own code, so they change little.
+- Examples on the Zero 2 W, compile time included: sorting 2,000 numbers takes 0.13 s instead of 3.6 s, and the calculation in `mandel` (without drawing) 0.23 s instead of 5.1 s.
 - To gain more, make loop variables and array subscripts integers, for example with `DEFINT I-N`.
 - After you edit a line, the program is compiled again the next time it runs.
 - Set the environment variable `BASIC_COMPILE` to `0` to always interpret, or to `1` to compile from the start. `BASIC_DUMP=FILE` writes out the generated C.
