@@ -184,6 +184,8 @@ static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
         free_until[ir_low_reg(k)] = 0;
   if (ir_has_alloca && !cur->fp)
     free_until[28] = 0;   // フレームの土台（ir_fmem。alloca で sp が動くので）
+  if (ir_has_ld4 && cur->fp)
+    free_until[32 + 28] = 0;   // ld4・st4 の作業用（ir_vlist）
   for (int j = 0; j < s->nactive; j++)
     free_until[s->active[j]->reg] = 0;
   for (int j = 0; j < s->ninactive; j++) {

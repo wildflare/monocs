@@ -132,6 +132,7 @@ bool ir_is_pure(IrInst *in) {
     return in->sqrt_nonneg;
   case IR_MEMZERO:
   case IR_MEMCPY:
+  case IR_VST:
   case IR_PARAM_STRUCT:
   case IR_ASM:
   case IR_CAS:

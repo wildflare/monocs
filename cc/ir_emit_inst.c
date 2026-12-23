@@ -281,6 +281,42 @@ static void ir_emit_vec(IrInst *in) {
   ir_finish_fdstA(in);
 }
 
+// ld2〜ld4・st2〜st4 のレジスタの並び（続いた番号が要るので、作業用の v29〜v31 の終わりの m 個。4 個のときは v28 も。
+// ir_regalloc.c は、4 個のものがある関数で v28 を割り当てない）
+static AOp ir_vlist(int m, int size, char *buf, int cap) {
+  static const char *const arr[] = {[1] = ".16b", [2] = ".8h", [4] = ".4s", [8] = ".2d"};
+  snprintf(buf, cap, "{v%d%s-v31%s}", 32 - m, arr[size], arr[size]);
+  return aText(buf);
+}
+
+static void ir_emit_vld(IrInst *in) {
+  IrInst *ld = in->op == IR_VLD ? in : in->a;
+  int m = (int)ld->imm, r = 32 - m + (in == ld ? 0 : (int)in->imm);
+  char buf[32];
+  if (in == ld) {
+    static const char *const names[] = {[2] = "ld2", [3] = "ld3", [4] = "ld4"};
+    AOp list = ir_vlist(m, in->size, buf, sizeof buf);
+    E2(names[m], list, aMem(ir_srcA(in->a, aX(16)), 0));
+  }
+  if (in->reg)      // 逃がした値なら、作業用のレジスタを通さずにそのまま書く（残りの順の値を壊さない）
+    E2("mov", ir_varr(aF(in->reg - 32, VEC_FSZ), ".16b"), ir_varr(aF(r, VEC_FSZ), ".16b"));
+  else if (in->spill)
+    E2("str", aF(r, VEC_FSZ), ir_fmem(in->spill, VEC_FSZ, aX(16)));
+}
+
+static void ir_emit_vst(IrInst *in) {
+  static const char *const names[] = {[2] = "st2", [3] = "st3", [4] = "st4"};
+  int m = in->nargs;
+  char buf[32];
+  for (int i = 0; i < m; i++) {
+    AOp d = aF(32 - m + i, VEC_FSZ), v = ir_fsrcA(in->args[i], 32 - m + i);
+    if (!ao_same(d, v))
+      E2("mov", ir_varr(d, ".16b"), ir_varr(v, ".16b"));
+  }
+  AOp list = ir_vlist(m, in->size, buf, sizeof buf);
+  E2(names[m], list, aMem(ir_srcA(in->a, aX(16)), 0));
+}
+
 // 整数の二項演算（余りを除く）
 static void ir_emit_binary(IrInst *in) {
   static const char *const names[] = {
@@ -582,6 +618,13 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     return;
   case IR_FCMP:
     ir_emit_fcmp(in);
+    return;
+  case IR_VLD:
+  case IR_VGET:
+    ir_emit_vld(in);
+    return;
+  case IR_VST:
+    ir_emit_vst(in);
     return;
   case IR_VEC:
     ir_emit_vec(in);

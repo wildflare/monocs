@@ -34,7 +34,7 @@ static bool ir_vec_reduce(VecPlan *P, Obj *var, int op, int v, int w, bool sub, 
   } else if (P->reds[i].op != op || P->reds[i].w != w || P->reds[i].cmp_signed != cmp_signed) {
     return false;
   }
-  P->steps[P->nsteps++] = (VecStep){v, -1, i, sub};
+  P->steps[P->nsteps++] = (VecStep){VS_CALC, v, -1, i, sub};
   return true;
 }
 
@@ -114,7 +114,7 @@ static bool ir_vec_assign(VecPlan *P, Node *lv, VecVal v) {
   int r = ir_vec_new_ref(P, lv, true);
   if (r < 0 || P->nsteps == VEC_MAX_NODES + VEC_MAX_STMTS)
     return false;
-  P->steps[P->nsteps++] = (VecStep){v.node, r, -1, false};
+  P->steps[P->nsteps++] = (VecStep){VS_CALC, v.node, r, -1, false};
   return true;
 }
 
@@ -132,7 +132,7 @@ static VecVal ir_vec_rhs(VecPlan *P, Node *lv, Node *e) {
 }
 
 // 値を使わない式から、void への変換と、後置の増減を「足してから戻す」にした外側（parse_expr.c の new_inc_dec）を外す
-static Node *ir_vec_strip_void(Node *e) {
+Node *ir_vec_strip_void(Node *e) {
   for (;;) {
     while (e && e->kind == ND_CAST && !e->dfr_from && !e->dfr_dest)
       e = e->m.lhs;
@@ -214,8 +214,6 @@ static Node *ir_vec_one_assign(Node *t) {
   return t && t->kind == ND_ASSIGN && !t->dfr_from && !t->dfr_dest ? t : NULL;
 }
 
-static bool ir_vec_stmt(VecPlan *P, Node *s);
-
 static bool ir_vec_if(VecPlan *P, Node *s) {
   Node *c = s->ctrl.cond, *t = ir_vec_one_assign(s->ctrl.then), *f = ir_vec_one_assign(s->ctrl.els);
   // if (x > m) m = x;
@@ -255,7 +253,7 @@ static bool ir_vec_if(VecPlan *P, Node *s) {
   return ok;
 }
 
-static bool ir_vec_stmt(VecPlan *P, Node *s) {
+bool ir_vec_stmt(VecPlan *P, Node *s) {
   if (s->dfr_from || s->dfr_dest)
     return false;
   switch (s->kind) {
@@ -272,13 +270,15 @@ static bool ir_vec_stmt(VecPlan *P, Node *s) {
     return ir_vec_effect(P, s->m.lhs);
   case ND_IF:
     return ir_vec_if(P, s);
+  case ND_FOR:
+    return ir_vec_inner_loop(P, s);
   default:
     return false;
   }
 }
 
 // 本体が書き換える変数を集める。扱わない形があれば false（たいていのループはここで終わる）
-static bool ir_vec_find_written(VecPlan *P, Node *n, int depth) {
+bool ir_vec_find_written(VecPlan *P, Node *n, int depth) {
   n = ir_vec_strip_void(n);
   if (!n || depth > 16)
     return false;
@@ -295,6 +295,8 @@ static bool ir_vec_find_written(VecPlan *P, Node *n, int depth) {
   case ND_IF:
     return ir_vec_find_written(P, n->ctrl.then, depth + 1) &&
            (!n->ctrl.els || ir_vec_find_written(P, n->ctrl.els, depth + 1));
+  case ND_FOR:      // 内側のループ（数える変数は ir_vec_inner_loop が調べる）
+    return !P->kfree && n->ctrl.then && ir_vec_find_written(P, n->ctrl.then, depth + 1);
   case ND_COMMA: case ND_CHAIN:
     return ir_vec_find_written(P, n->m.lhs, depth + 1) && ir_vec_find_written(P, n->m.rhs, depth + 1);
   case ND_ASSIGN: case ND_ARITH_ASSIGN: {
@@ -311,6 +313,42 @@ static bool ir_vec_find_written(VecPlan *P, Node *n, int depth) {
   }
 }
 
+// 1 回に要素 2〜4 個分進む仲間を調べる（VecGroup）。どれも m 個の並びの中にあり、書くならすべてに 1 回ずつ、書いた後では
+// 読まない（読むのは最初の読み出しの所、書くのは最後の書き込みの所にまとめるため）
+static bool ir_vec_check_strided(VecPlan *P, int g) {
+  VecGroup *G = &P->groups[g];
+  int64_t lo = INT64_MAX, hi = INT64_MIN;
+  int used = 0, stored = 0;
+  for (int i = 0; i < P->nrefs; i++)
+    if (P->refs[i].group == g) {
+      lo = MIN(lo, P->refs[i].off);
+      hi = MAX(hi, P->refs[i].off);
+    }
+  if (hi - lo + G->size > G->lin.c)
+    return false;
+  for (int i = 0; i < P->nrefs; i++) {
+    VecRef *r = &P->refs[i];
+    if (r->group != g)
+      continue;
+    if ((r->off - lo) % G->size)
+      return false;
+    int bit = 1 << (r->off - lo) / G->size;
+    if (stored & bit)
+      return false;
+    used |= bit;
+    if (r->store) {
+      stored |= bit;
+      G->nstore++;
+    }
+  }
+  if (stored && G->nstore != G->m)
+    return false;
+  G->lo = lo;
+  if (!(used >> (G->m - 1)))
+    P->tail = 1;
+  return true;
+}
+
 bool ir_vec_plan(VecPlan *P, Node *body) {
   P->cur.node = P->mask = -1;
   if (!body || !ir_vec_find_written(P, body, 0) || !ir_vec_stmt(P, body) || !P->ngroups)
@@ -323,6 +361,13 @@ bool ir_vec_plan(VecPlan *P, Node *body) {
     if (!ok)
       return false;
   }
+  // 本体の外で宣言された変数の終わった後の値は、スカラーのループの最後の 1 回が決める
+  for (int i = 0; i < P->nwritten; i++)
+    if (!ir_vec_is_red(P, P->written[i]) && (!P->written[i]->loop || (P->written[i]->loop != P->outer && P->written[i]->loop != P->inner)))
+      P->tail = 1;
+  for (int g = 0; g < P->ngroups; g++)
+    if (P->groups[g].m > 1 && !ir_vec_check_strided(P, g))
+      return false;
   bool out = P->nreds > 0;
   for (int i = 0; i < P->nrefs; i++)
     out |= P->refs[i].store;

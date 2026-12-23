@@ -110,6 +110,10 @@ typedef enum {
   IR_SWTAB,
   IR_LABELADDR,         // ラベルの番地（adr。imm は .L.jmp の番号）
   IR_SELECT,            // a が 0 でなければ b、0 なら c（整数。csel。分岐をなくす if 変換 ir_if_convert。2026-11-26）,
+  IR_VLD,               // [a] から、size バイトの要素が imm 個（2〜4）ずつ並んだものを、順ごとのベクトルに分けて読む（ld2〜ld4）。
+                        // 値は 0 番目。ほかは、すぐ後ろの IR_VGET（a がこれ、imm が番号）
+  IR_VGET,
+  IR_VST,               // args の nargs 個のベクトルを、要素ごとに並べて [a] に書く（st2〜st4）
   IR_VEC,               // ベクトルの計算（imm は IrVecOp、size は要素の大きさ。fp で fsz 16 の値。ir_vec.c。2026-12-23）
 } IrOp;
 
@@ -376,6 +380,7 @@ extern TLS int ir_nlabels, ir_caplabels;
 extern TLS IrSlot *ir_slots;
 extern TLS int ir_nslots, ir_capslots;
 extern TLS int ir_frame;  // 局所変数と逃がした値に使った量（x29 から下）
+extern TLS bool ir_has_ld4;
 extern TLS bool ir_has_alloca;  // __builtin_alloca を使う（インライン展開しない）
 extern TLS bool ir_stk_params;  // スタックで渡された引数がある（フレームを省かない。[x29 + 16] から読む）
 extern TLS IrSet ir_ssa_vars;  // SSA にする変数

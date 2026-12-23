@@ -20,7 +20,7 @@ static int ir_vec_new_node(VecPlan *P, VecNode n) {
   if (n.kind == VN_OP)
     n.pair = P->nodes[n.a].pair + (n.op == VO_UADDLP || n.op == VO_SADDLP);
   P->nodes[P->nnodes] = n;
-  P->steps[P->nsteps++] = (VecStep){P->nnodes, -1, -1, false};
+  P->steps[P->nsteps++] = (VecStep){VS_CALC, P->nnodes, -1, -1, false};
   return P->nnodes++;
 }
 
@@ -37,7 +37,7 @@ static int ir_vec_shift(VecPlan *P, int w, int op, int a, int sh) {
   return v;
 }
 
-static int ir_vec_leaf(VecPlan *P, VecNodeKind kind, VecClass cls, int w) {
+int ir_vec_leaf(VecPlan *P, VecNodeKind kind, VecClass cls, int w) {
   return ir_vec_new_node(P, (VecNode){.kind = kind, .cls = cls, .w = w, .a = -1, .b = -1, .c = -1});
 }
 
@@ -61,7 +61,14 @@ int ir_vec_new_ref(VecPlan *P, Node *lv, bool store) {
   if (!cls || P->nrefs == VEC_MAX_REFS || ir_is_bitfield(lv))
     return -1;
   VecLin l;
-  if (!ir_vec_lin_addr(P, lv, &l) || l.c != lv->ty->size)
+  if (!ir_vec_lin_addr(P, lv, &l))
+    return -1;
+  l.c *= P->step;
+  int size = lv->ty->size, m = l.c > 0 && l.c <= 4 * size && l.c % size == 0 ? (int)(l.c / size) : 0;
+  if (!m)
+    return -1;
+  bool inner = P->kfree && ir_vec_uses_k(P, lv);
+  if (inner ? store || m > 1 || !ir_vec_affine(P, lv, 0) : P->kfree && store && m > 1)
     return -1;
   int g = 0;
   while (g < P->ngroups && !ir_vec_same_terms(&P->groups[g].lin, &l))
@@ -69,8 +76,10 @@ int ir_vec_new_ref(VecPlan *P, Node *lv, bool store) {
   if (g == P->ngroups) {
     if (g == VEC_MAX_GROUPS)
       return -1;
-    P->groups[P->ngroups++] = (VecGroup){l, lv};
+    P->groups[P->ngroups++] = (VecGroup){.lin = l, .lv = lv, .m = m, .size = size, .inner = inner};
   }
+  if (P->groups[g].size != size)
+    return -1;      // 大きさの違うメンバーの混ざった構造体
   int64_t off = l.k - P->groups[g].lin.k;
   if (off > 4096 || off < -4096)
     return -1;
@@ -90,7 +99,7 @@ static int ir_vec_load(VecPlan *P, Node *lv) {
 }
 
 static int ir_vec_inv(VecPlan *P, Node *e, VecClass cls, int w) {
-  int v = ir_vec_leaf(P, VN_INV, cls, w);
+  int v = ir_vec_leaf(P, P->kfree && ir_vec_uses_k(P, e) ? VN_UNI : VN_INV, cls, w);
   if (v >= 0)
     P->nodes[v].inv = e;
   return v;
@@ -279,7 +288,14 @@ static int ir_vec_int_shr(VecPlan *P, Node *e, int k, int w, int depth) {
       return v < 0 ? -1 : ir_vec_op(P, VC_INT, w, round ? VO_URHADD : VO_UHADD, u, v, -1);
     }
   }
-  int xw = ir_vec_exact(r, w, ir_is_signed(x->ty), &sign);
+  int xw = ir_vec_exact(r, w, ir_is_signed(x->ty), &sign), lw = w;
+  // 結果の下 w バイトは、入力の下 k + 8w ビットで決まる（(x * a + y * (255 - a)) >> 8 を u8 に: 2 バイトで計算する）
+  while (lw < 4 && k + w * 8 > lw * 8)
+    lw *= 2;
+  if (lw < xw && k + w * 8 <= lw * 8) {
+    int a = ir_vec_int(P, x, lw, depth + 1);
+    return ir_vec_conv(P, k ? ir_vec_shift(P, lw, VO_USHR, a, k) : a, w, false);
+  }
   int a = ir_vec_int(P, x, xw, depth + 1);
   if (a < 0)
     return -1;

@@ -478,6 +478,7 @@ static inline Obj *new_lvar2(Type *ty, Scope *sc) {
   Obj *var = alloc_ast_var(ty);
   var->kind = OBJ_LOCAL;
   var->next = sc->locals;
+  var->loop = jump_ctx ? jump_ctx->node : NULL;
   sc->locals = var;
   return var;
 }

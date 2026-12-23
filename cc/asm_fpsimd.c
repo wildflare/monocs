@@ -287,8 +287,8 @@ static int parse_vec_list(char **ops, int n, int *i, Reg *first) {
   return count;
 }
 
-// ld1・st1（multiple structures）
-static void enc_ldst1(bool is_load, char **ops, int n) {
+// ld1〜ld4・st1〜st4（multiple structures）。st は、1 つおき・2 つおきに並べて読み書きする数（ld1 は 1）
+static void enc_ldst1(bool is_load, int st, char **ops, int n) {
   int i = 0;
   Reg rt;
   int count = parse_vec_list(ops, n, &i, &rt);
@@ -298,9 +298,11 @@ static void enc_ldst1(bool is_load, char **ops, int n) {
   if (!parse_mem(ops[i], &m) || m.mode != AM_OFFSET || m.imm)
     asm_error("bad address: '%s'", ops[i]);
   i++;
-  static const uint32_t opcodes[] = {0, 7, 10, 6, 2};
+  static const uint32_t opcodes[] = {0, 7, 10, 6, 2}, opst[] = {0, 0, 8, 4, 0};
+  if (st > 1 && count != st)
+    asm_error("bad register list");
   uint32_t q = vec_q(&rt);
-  uint32_t insn = (is_load ? 0x0C400000 : 0x0C000000) | (q << 30) | (opcodes[count] << 12) |
+  uint32_t insn = (is_load ? 0x0C400000 : 0x0C000000) | (q << 30) | ((st > 1 ? opst[st] : opcodes[count]) << 12) |
                   (vec_size(&rt) << 10) | (m.base.num << 5) | rt.num;
   if (i < n) {
     // 後置インデックス（即値は転送する大きさと同じ、またはレジスタ）
@@ -486,8 +488,8 @@ bool assemble_neon(const char *mn, char **ops, int n) {
     return true;
   }
 
-  if (MN_IS("ld1") || MN_IS("st1")) {
-    enc_ldst1(mn[0] == 'l', ops, n);
+  if ((!strncmp(mn, "ld", 2) || !strncmp(mn, "st", 2)) && mn[2] >= '1' && mn[2] <= '4' && !mn[3]) {
+    enc_ldst1(mn[0] == 'l', mn[2] - '0', ops, n);
     return true;
   }
 #undef VEC0

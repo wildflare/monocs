@@ -20,3 +20,8 @@ void PRE(thresh)(unsigned char *y, const unsigned char *x, int t, int n) { for (
 void PRE(relu)(float *y, const float *x, int n) { for (int i = 0; i < n; i++) y[i] = x[i] < 0 ? 0 : x[i]; }
 int PRE(sumpos)(const int *x, int n) { int s = 0; for (int i = 0; i < n; i++) if (x[i] > 0) s += x[i]; return s; }
 void PRE(mm)(float *c, const float *a, const float *b, int n) { for (int i = 0; i < n; i++) for (int k = 0; k < n; k++) for (int j = 0; j < n; j++) c[i * n + j] += a[i * n + k] * b[k * n + j]; }
+void PRE(gray)(unsigned char *d, const unsigned char *s, int n) { for (int i = 0; i < n; i++) d[i] = (s[i * 3] * 77 + s[i * 3 + 1] * 150 + s[i * 3 + 2] * 29) >> 8; }
+void PRE(bgr)(unsigned char *d, const unsigned char *s, int n) { for (int i = 0; i < n * 3; i += 3) { d[i] = s[i + 2]; d[i + 1] = s[i + 1]; d[i + 2] = s[i]; } }
+void PRE(v2add)(float *a, const float *b, float k, int n) { for (int i = 0; i < n; i++) { a[2 * i] += b[2 * i] * k; a[2 * i + 1] += b[2 * i + 1] * k; } }
+void PRE(ijk)(float *restrict c, const float *a, const float *b, int n) { for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) { float s = 0; for (int k = 0; k < n; k++) s += a[i * n + k] * b[k * n + j]; c[i * n + j] = s; } }
+void PRE(fir)(float *restrict d, const float *s, const float *h, int n) { for (int i = 0; i < n; i++) { float t = 0; for (int k = 0; k < 16; k++) t += s[i + k] * h[k]; d[i] = t; } }

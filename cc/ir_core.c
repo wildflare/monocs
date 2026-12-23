@@ -68,6 +68,7 @@ TLS int ir_nlabels, ir_caplabels;
 TLS IrSlot *ir_slots;
 TLS int ir_nslots, ir_capslots;
 TLS int ir_frame;           // 局所変数と逃がした値に使った量（x29 から下）
+TLS bool ir_has_ld4;        // ld4・st4 がある（v28 も作業用。ir_emit_inst.c の ir_vlist）
 TLS bool ir_has_alloca;     // __builtin_alloca を使う（インライン展開しない）
 TLS bool ir_stk_params;     // スタックで渡された引数がある（フレームを省かない。[x29 + 16] から読む）
 TLS IrSet ir_ssa_vars;      // SSA にする変数

@@ -114,7 +114,7 @@ static void ir_place_params(Obj *fn) {
 static void ir_scan_fn(Obj *fn) {
   IrSet pinned = {0};
   ir_has_asm = false;
-  ir_has_alloca = false;
+  ir_has_alloca = ir_has_ld4 = false;
   ir_has_labelval = false;
   ir_dispatch = NULL;
   ir_lbl_lists = NULL;

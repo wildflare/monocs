@@ -187,7 +187,7 @@ void ir_load_elim(void) {
         cur.n = k;
         break;
       }
-      case IR_CALL: case IR_MEMZERO: case IR_MEMCPY: case IR_ASM: case IR_ASMOUT:
+      case IR_CALL: case IR_MEMZERO: case IR_MEMCPY: case IR_VST: case IR_ASM: case IR_ASMOUT:
       case IR_PARAM_STRUCT: case IR_CAS: case IR_XCHG:
         cur.n = 0;
         break;
@@ -355,7 +355,7 @@ static IrInst *ir_pre_avail(IrInst *L, IrBlock *j, int k, IrInst *from, IrInst *
         if (in->vol || !((in->tbaa && L->tbaa && in->tbaa != L->tbaa) || ir_distinct_vars(in, L)))
           return NULL;
         break;
-      case IR_CALL: case IR_MEMCPY: case IR_MEMZERO: case IR_ASM: case IR_ASMOUT: case IR_CAS: case IR_XCHG:
+      case IR_CALL: case IR_MEMCPY: case IR_MEMZERO: case IR_VST: case IR_ASM: case IR_ASMOUT: case IR_CAS: case IR_XCHG:
       case IR_PARAM_STRUCT: case IR_ALLOCA:
         return NULL;
       default:

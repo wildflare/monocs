@@ -191,7 +191,7 @@ static void ir_scan_loop_mem(IrLoopInfo *L, IrLoopMem *m) {
       if (in->op == IR_STORE) {
         m->stores = ir_grow(m->stores, &capst, m->nst + 1, sizeof(IrInst *));
         m->stores[m->nst++] = in;
-      } else if (in->op == IR_CAS || in->op == IR_XCHG || in->op == IR_ASMOUT ||
+      } else if (in->op == IR_CAS || in->op == IR_XCHG || in->op == IR_ASMOUT || in->op == IR_VST ||
                  (in->op == IR_FSQRT && !in->sqrt_nonneg)) {
         m->loads_ok = false;
       }

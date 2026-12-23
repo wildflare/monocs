@@ -28,6 +28,7 @@ struct Obj {
   int ir_ofs;
 
   // Local variable
+  Node *loop;       // 本体の中で宣言されたループ（いちばん内側。なければ NULL。ir_vec_plan.c）
   int ofs;
   const char *ptr;
   Obj *param_next;

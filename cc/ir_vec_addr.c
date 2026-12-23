@@ -3,7 +3,7 @@
 #include "ir_vec_int.h"
 
 static bool ir_vec_is_written(VecPlan *P, Obj *var) {
-  if (var == P->var)
+  if (var == P->var || (var == P->k && !P->kfree))
     return true;
   for (int i = 0; i < P->nwritten; i++)
     if (P->written[i] == var)
@@ -32,13 +32,16 @@ static bool ir_vec_inv_place(VecPlan *P, Node *lv, int depth) {
 static bool ir_vec_inv_load(VecPlan *P, Node *e, int depth) {
   if (e->ty->size > 8 || !ir_vec_inv_place(P, e, depth))
     return false;
-  for (int i = 0; i < P->ninvload; i++)
-    if (ir_vec_same_expr(P->invload[i], e))
+  bool k = P->kfree && ir_vec_uses_k(P, e);
+  Node **list = k ? P->uniload : P->invload;
+  int *n = k ? &P->nuniload : &P->ninvload;
+  for (int i = 0; i < *n; i++)
+    if (ir_vec_same_expr(list[i], e))
       return true;
   // 条件が成り立つときだけの読み出しは、先にしてはいけない（同じものを必ず読む所がほかにあれば、上で見つかる）
-  if (P->incond || P->mask >= 0 || P->ninvload == VEC_MAX_INVLOADS)
+  if (P->incond || P->mask >= 0 || *n == VEC_MAX_INVLOADS || (k && !ir_vec_affine(P, e, 0)))
     return false;
-  P->invload[P->ninvload++] = e;
+  list[(*n)++] = e;
   return true;
 }
 

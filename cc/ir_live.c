@@ -17,6 +17,7 @@ static bool ir_defines(IrInst *in) {
   case IR_PHI:
   case IR_MEMZERO:
   case IR_MEMCPY:
+  case IR_VST:
   case IR_PARAM_STRUCT:
   case IR_ASM:
     return false;
