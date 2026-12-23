@@ -9,7 +9,7 @@
 #include "ir_int.h"
 
 #define FULL_TRIPS 8          // 開く回数
-#define FULL_SIZE_LOOP 500    // 全部開いた後の節点の数（ほかのループの中）
+#define FULL_SIZE_LOOP 600    // 全部開いた後の節点の数（ほかのループの中）
 #define FULL_SIZE 150         // 同（ループの外: 1 回しか通らないなら、開いても得は小さい）
 
 // 初期化の文 n が、変数 var に定数を入れるだけなら、その値

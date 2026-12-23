@@ -320,7 +320,8 @@ bool ir_emits_nothing(IrInst *in) {
 
 // 中身が分岐だけのブロック（何も出さない命令はあってよい）をたどった先（輪でも 8 回で止める）
 IrBlock *ir_thread(IrBlock *b) {
-  for (int i = 0; i < 8 && b->last && b->last->op == IR_BR; i++) {
+  // 途中でやめない（やめた先が、並びから外したブロックかもしれない。ir_drop_empty_blocks）。輪になっていれば、数で止まる
+  for (int i = 0; i <= ir_nblocks && b->last && b->last->op == IR_BR; i++) {
     IrInst *in = b->first;
     while (in != b->last && ir_emits_nothing(in))
       in = in->next;

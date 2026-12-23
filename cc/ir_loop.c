@@ -52,6 +52,23 @@ static bool ir_writes_var(Node *lhs, Obj *var) {
 // 本体を 2 か所に出してよいか（V・E を書き換えない、ラベル・switch・asm・ループなどがない）。*count は
 // 節点の数。中にループがあるもの（いちばん内側でないループ）は展開しない（本体ごと 3 つになってコードが
 // 膨れ、外側の分岐が減るだけ）
+//
+// 全部開くときに、関数の呼び出しを何個の節点と数えるか: 命令になる数学の関数・その場に展開する小さな関数は、その大きさ。
+// ほかは、開く得が小さい（呼び出しの時間のほうが大きい）ので大きく
+static int ir_full_call_size(Node *n) {
+  Node *f = n->call.expr;
+  while (f && (f->kind == ND_CAST || f->kind == ND_ADDR || f->kind == ND_DEREF))
+    f = f->m.lhs;
+  Obj *fn = f && f->kind == ND_VAR ? f->m.var : NULL;
+  if (!fn || !fn->name)
+    return 30;
+  if (!strcmp(fn->name, "sqrtf") || !strcmp(fn->name, "sqrt") || !strcmp(fn->name, "fabsf") || !strcmp(fn->name, "fabs"))
+    return 2;
+  if (!fn->is_static || !fn->ir_leaf || fn->ir_size <= 0)
+    return 30;
+  return fn->ir_size <= 12 ? fn->ir_size : 1000;    // 大きな関数の展開は最初の 1 か所だけ（ir_once）なので、並べない
+}
+
 bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   if (!n)
     return true;
@@ -96,7 +113,7 @@ bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
     if (n->call.alloca_args || !ir_unroll_body_ok(n->call.expr, u, count))
       return false;
     if (u->full)
-      *count += 30;   // 全部開く得が小さく（呼び出しの時間のほうが大きい）、展開すれば大きくなる
+      *count += ir_full_call_size(n);
     for (Obj *a = n->call.args; a; a = a->param_next)
       if (!ir_unroll_body_ok(a->arg_expr, u, count))
         return false;

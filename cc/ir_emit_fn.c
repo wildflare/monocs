@@ -172,7 +172,7 @@ static void ir_emit_blocks(void) {
     if (i > 0 && !falls && !ref[bb->id])
       continue;
     falls = ir_falls_into_next(i);
-    ir_mark_hot(hot && hot[i]);
+    ir_mark_hot((hot && hot[i]) || (opt_sched && ir_fp_block(bb)));
     if (ir_sched_on && !ref[bb->id])
       Printstn(SCH_FREE_LABEL);
     ir_emit_label(bb);

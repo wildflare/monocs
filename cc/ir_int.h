@@ -505,6 +505,7 @@ extern TLS IrBlock **ir_rpo;
 extern TLS int ir_nrpo;
 void ir_remove(IrInst *in);
 void ir_cleanup(void);
+bool ir_merge_blocks(void);
 void ir_count_uses(void);
 bool ir_fits(IrInst *v, int bits, bool sign);
 int ir_log2(int64_t v);
@@ -558,6 +559,7 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre);
 void ir_out_of_ssa(void);
 void ir_hoist_edge_copies(void);
 void ir_place_edge_copies(void);
+void ir_drop_empty_blocks(void);
 
 // ir_live.c
 extern TLS IrInst **ir_vals;  // 番号 → 値
@@ -579,6 +581,8 @@ bool *ir_hot_blocks(void);
 
 // ir_presched.c
 void ir_presched(void);
+bool ir_fp_block(IrBlock *bb);
+void ir_hoist_joins(void);
 
 
 // ir_gen.c

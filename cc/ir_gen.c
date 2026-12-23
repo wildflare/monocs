@@ -366,7 +366,12 @@ static bool ir_gen_fn_body(Obj *fn) {
   }
 
   ir_cleanup();
+  ir_merge_blocks();
   ir_optimize();
+  if (ir_merge_blocks())
+    ir_dominators();
+  if (opt_sched)
+    ir_hoist_joins();
   ir_mark_low32();
   ir_fold_shifted();
   ir_out_of_ssa();
@@ -384,6 +389,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_keep_fp_args();
   ir_hoist_edge_copies();
   ir_place_edge_copies();
+  ir_drop_empty_blocks();
   ir_set_inline_info(fn);
 
   ir_label_base = count();

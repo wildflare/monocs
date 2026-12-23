@@ -325,13 +325,16 @@ void ir_linear_scan(void) {
 bool *ir_hot_blocks(void) {
   int *pos = ir_alloc(sizeof(int) * ir_nblocks);
   for (int i = 0; i < ir_norder; i++)
-    pos[ir_order[i]->id] = i;
+    pos[ir_order[i]->id] = i + 1;
   int *diff = ir_alloc(sizeof(int) * (ir_norder + 1));
   bool any = false;
   for (int i = 0; i < ir_norder; i++) {
     IrBlock *bb = ir_order[i];
     for (int k = 0; k < bb->nsucc; k++) {
-      int j = pos[bb->succ[k]->id];
+      IrBlock *s = bb->succ[k];
+      while (!pos[s->id])     // 並びから外した、先へ飛ぶだけのブロック（ir_drop_empty_blocks）
+        s = s->succ[0];
+      int j = pos[s->id] - 1;
       if (j <= i) {
         diff[j]++;
         diff[i + 1]--;

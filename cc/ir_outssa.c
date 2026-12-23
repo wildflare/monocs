@@ -188,3 +188,25 @@ void ir_place_edge_copies(void) {
       ir_order[j]->order = j;
   }
 }
+
+static bool ir_only_branch(IrBlock *b) {
+  if (!b->last || b->last->op != IR_BR || b->jmp_id || b->succ[0] == b)
+    return false;
+  IrInst *in = b->first;
+  while (in != b->last && ir_emits_nothing(in))
+    in = in->next;
+  return in == b->last;
+}
+
+// 何も出さずに先へ飛ぶだけのブロックを、並びから外す（2026-12-23）。飛んでくる側は、もうその先へ直接飛ぶ（ir_thread）。並びに
+// 残っていると、前のブロックが後ろのブロックへ落ちて進めず、b が 1 つ余る。先もそうしたブロックのものは残す（中身の
+// ない無限ループの輪で、たどり着く所をなくさない）
+void ir_drop_empty_blocks(void) {
+  int k = 1;
+  for (int i = 1; i < ir_norder; i++)
+    if (!ir_only_branch(ir_order[i]) || ir_only_branch(ir_order[i]->succ[0]))
+      ir_order[k++] = ir_order[i];
+  ir_norder = k;
+  for (int i = 0; i < k; i++)
+    ir_order[i]->order = i;
+}

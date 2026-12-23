@@ -18,6 +18,50 @@ void ir_remove(IrInst *in) {
     bb->last = in->prev;
 }
 
+// まっすぐ続くブロック（前任が 1 つだけで、その前任の行き先も 1 つだけ）を、前任につなぐ（2026-12-23）。関数をその場に展開した
+// 続き・ループの本体の後ろ（continue の行き先）などが細かく分かれたままで、ブロックの中だけを見る段（命令の並べ替え・
+// 番地のまとめなど）が、短い並びごとにしか働いていなかった。つないだら true（支配木は作り直す）
+bool ir_merge_blocks(void) {
+  bool any = false;
+  for (int b = 0; b < ir_nblocks; b++) {
+    IrBlock *bb = ir_blocks[b];
+    while (bb->reachable && bb->last && bb->last->op == IR_BR) {
+      IrBlock *s = bb->succ[0];
+      if (s == bb || s == ir_blocks[0] || s->npreds != 1 || s->jmp_id || !s->first || s->first->op == IR_PHI)
+        break;
+      ir_remove(bb->last);
+      for (IrInst *in = s->first; in; in = in->next)
+        in->bb = bb;
+      s->first->prev = bb->last;
+      if (bb->last)
+        bb->last->next = s->first;
+      else
+        bb->first = s->first;
+      bb->last = s->last;
+      bb->nsucc = s->nsucc;
+      if (s->succ == s->succ_buf) {
+        bb->succ = bb->succ_buf;
+        memcpy(bb->succ_buf, s->succ_buf, sizeof s->succ_buf);
+        bb->capsucc = s->capsucc;
+      } else {
+        bb->succ = s->succ;
+        bb->capsucc = s->capsucc;
+      }
+      for (int k = 0; k < bb->nsucc; k++) {
+        IrBlock *t = bb->succ[k];
+        for (int p = 0; p < t->npreds; p++)
+          if (t->preds[p] == s)
+            t->preds[p] = bb;
+      }
+      s->reachable = false;
+      s->first = s->last = NULL;
+      s->npreds = s->nsucc = 0;
+      any = true;
+    }
+  }
+  return any;
+}
+
 void ir_cleanup(void) {
   ir_mark_reachable(ir_blocks[0]);
   // 到達しない前任を、phi の引数と一緒に除く
