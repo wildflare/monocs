@@ -5,6 +5,8 @@
 #define IR_INLINE_SIZE 12         // 展開する関数の大きさ（最適化した後の命令の数。30 では .text が 2 割増えて速さは変わらなかった）
 #define IR_INLINE_SIZE_LOOP 40    // ループの中から呼ぶ、呼び出しもループも持たない関数（.text は 0.24% 増）
 
+#define IR_INLINE_SIZE_ONCE 80    // ループの中から呼ぶ、呼び出しを持たない static の関数の、最初の 1 か所だけ（ループを持っていてもよい）
+
 // sqrt・sqrtf・fabs・fabsf（この翻訳単位で定義していないもの）は命令にする
 static IrInst *ir_math_builtin(Node *node) {
   Node *fexpr = node->call.expr;
@@ -44,7 +46,13 @@ static bool ir_in_loop(void) {
 static int ir_inline_limit(Obj *fn) {
   if (fn->is_always_inline)
     return IR_INLINE_SIZE_ALWAYS;
-  return fn->ir_simple && ir_in_loop() ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE;
+  if (!ir_in_loop())
+    return IR_INLINE_SIZE;
+  // 1 か所からしか呼ばれない static の関数は、展開してもコードが増えない（元の関数は出さない。GCC の
+  // -finline-functions-called-once）。後で呼ばれるかはまだわからないので、最初の 1 か所だけにする（増えても 1 つ分。2026-12-23）
+  if (fn->is_static && fn->ir_leaf && !fn->ir_once)
+    return IR_INLINE_SIZE_ONCE;
+  return fn->ir_simple ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE;
 }
 
 static bool ir_can_inline(Node *node) {
@@ -69,6 +77,8 @@ static bool ir_can_inline(Node *node) {
 
 static IrInst *ir_inline_call(Node *node) {
   Obj *fn = node->call.expr->m.var;
+  if (fn->ir_size > (fn->ir_simple ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE))
+    fn->ir_once = true;
   // 引数は呼び出し側で評価する
   int n = 0;
   for (Obj *a = node->call.args; a; a = a->param_next)

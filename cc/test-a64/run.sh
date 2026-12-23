@@ -318,6 +318,15 @@ for s in 1 2 3 4; do
     if [ -f "$TMP/full$s/ok" ]; then ok "種 $s: 100 個の関数"; else ng "種 $s"; fi
 done
 
+echo "8t. ループの外に出す浮動小数点の計算・1.0 の掛け算・1 か所だけの展開（test-a64/licm_fp.c）: GCC と同じ（例外の印・丸めモードも）"
+f="-w -ffp-contract=off"
+if gcc -O0 -frounding-math $f -o "$TMP/lf_g" test-a64/licm_fp.c -lm && "$TMP/lf_g" > "$TMP/lf_g.out" &&
+   $CC $f -o "$TMP/lf_s" test-a64/licm_fp.c -lm && "$TMP/lf_s" > "$TMP/lf_s.out" && cmp -s "$TMP/lf_g.out" "$TMP/lf_s.out"; then
+    ok "licm_fp"
+else
+    ng "licm_fp"
+fi
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

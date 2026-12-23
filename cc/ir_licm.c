@@ -34,6 +34,23 @@ static bool ir_licm_op(IrInst *in) {
 // うる書き込みがなく、外で読んでも止まらない（必ず読める番地: 局所変数・大域変数・TLS、またはループを出る
 // までに必ず通るブロックの読み出し）。前は読み出しを動かさず、ループの中で大域変数・ポインタのメンバーを
 // 毎回読み直していた
+// 浮動小数点の計算も、ループに入れば必ず通るブロックのものなら動かしてよい（2026-12-23。横 1 行の中で変わらない y / 160 など）:
+// 呼び出しのあるループは扱わないので丸めモードは変わらず、例外の印も、しないはずの計算で立つことはない
+#define IR_LICM_FOPS 4
+
+static bool ir_licm_fp_op(IrInst *in) {
+  return in->fp && (in->op == IR_FADD || in->op == IR_FSUB || in->op == IR_FMUL || in->op == IR_FDIV || in->op == IR_I2F ||
+                    in->op == IR_F2F);
+}
+
+// ブロック bb は、ループを出るまでに必ず通るか
+static bool ir_licm_always(IrBlock *bb, IrBlock **exits, int nexit) {
+  bool always = nexit > 0;
+  for (int i = 0; i < nexit && always; i++)
+    always = ir_dominates(bb, exits[i]);
+  return always;
+}
+
 static bool ir_licm_load(IrInst *ld, IrLoopInfo *L, IrBlock *bb, IrInst **stores, int nst,
                          IrBlock **exits, int nexit) {
   if (ld->vol || ld->acq || !ir_licm_outside(ld->a, L->in) || !ir_licm_outside(ld->c, L->in))
@@ -46,10 +63,7 @@ static bool ir_licm_load(IrInst *ld, IrLoopInfo *L, IrBlock *bb, IrInst **stores
   IrInst *a = ld->a;
   if (!ld->c && a && (a->op == IR_LADDR || a->op == IR_TLSADDR || (a->op == IR_GADDR && !a->sym->is_weak)))
     return true;
-  bool always = nexit > 0;
-  for (int i = 0; i < nexit && always; i++)
-    always = ir_dominates(bb, exits[i]);
-  if (always)
+  if (ir_licm_always(bb, exits, nexit))
     return true;
   // ループに来る前に必ず同じ場所を読み書きしていれば、外で読んでも止まらない（2026-12-22。while の条件の後の m->cap など）
   IrBlock *d = L->head->idom;
@@ -250,7 +264,7 @@ static void ir_hoist_loop(IrLoopInfo *L, IrBlock *pre) {
   IrLoopMem mem;
   ir_scan_loop_mem(L, &mem);
   IrHoisted hs = {0};
-  int moved = 0, floads = 0;
+  int moved = 0, floads = 0, fops = 0;
   for (int i = 0; i < ir_nrpo && moved < IR_LICM_MAX; i++) {
     IrBlock *bb = ir_rpo[i];
     if (!L->in[bb->id])
@@ -262,11 +276,15 @@ static void ir_hoist_loop(IrLoopInfo *L, IrBlock *pre) {
       if (in->op == IR_LOAD) {
         if (!mem.loads_ok || (in->fp && floads == IR_LICM_FLOADS) || !ir_licm_load(in, L, bb, mem.stores, mem.nst, mem.exits, mem.nexit))
           continue;
+      } else if (ir_licm_fp_op(in)) {
+        if (fops == IR_LICM_FOPS || !ir_licm_outside(in->a, L->in) || !ir_licm_outside(in->b, L->in) ||
+            !ir_licm_always(bb, mem.exits, mem.nexit))
+          continue;
       } else if (!ir_licm_op(in) || !ir_licm_outside(in->a, L->in) || !ir_licm_outside(in->b, L->in)) {
         continue;
       }
       if (ir_hoist(in, pre, &hs) && in->op != IR_CONST)
-        *(in->op == IR_LOAD && in->fp ? &floads : &moved) += 1;
+        *(ir_licm_fp_op(in) ? &fops : in->op == IR_LOAD && in->fp ? &floads : &moved) += 1;
     }
   }
 }

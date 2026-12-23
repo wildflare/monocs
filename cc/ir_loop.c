@@ -95,6 +95,8 @@ bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   case ND_FUNCALL:
     if (n->call.alloca_args || !ir_unroll_body_ok(n->call.expr, u, count))
       return false;
+    if (u->full)
+      *count += 30;   // 全部開く得が小さく（呼び出しの時間のほうが大きい）、展開すれば大きくなる
     for (Obj *a = n->call.args; a; a = a->param_next)
       if (!ir_unroll_body_ok(a->arg_expr, u, count))
         return false;

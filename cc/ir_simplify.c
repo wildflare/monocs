@@ -303,6 +303,39 @@ static IrInst *ir_simplify_i2f(IrInst *in) {
   return NULL;
 }
 
+// 1.0 を掛ける計算と、float の定数どうしの積で、正確に表せるもの（2026-12-23。展開した関数に渡した定数など）。丸めがないので、
+// 丸めモードにも例外の印にもよらない
+static IrInst *ir_simplify_fmul(IrInst *in) {
+  IrInst *a = in->a, *b = in->b;
+  if (in->fsz != 4 && in->fsz != 8)
+    return NULL;
+  int64_t one = in->fsz == 8 ? 0x3ff0000000000000 : 0x3f800000;
+  if (a->op == IR_FCONST && b->op == IR_FCONST && in->fsz == 4) {
+    float x, y;
+    uint32_t u = (uint32_t)a->imm, v = (uint32_t)b->imm;
+    memcpy(&x, &u, 4);
+    memcpy(&y, &v, 4);
+    double p = (double)x * (double)y;     // 24 ビットどうしの積は double で正確
+    double m = p < 0 ? -p : p;
+    if (m >= 0x1p-100 && m <= 0x1p100 && (double)(float)p == p) {
+      float f = (float)p;
+      memcpy(&u, &f, 4);
+      IrInst *k = ir_new(IR_FCONST);
+      k->fp = true;
+      k->fsz = 4;
+      k->imm = u;
+      ir_insert_before(in, k);
+      return k;
+    }
+  }
+  // 相手が積なら、ほかの式の積と積和にまとめる形になりうるので、そのまま
+  if (b->op == IR_FCONST && b->imm == one && a->op != IR_FMUL)
+    return a;
+  if (a->op == IR_FCONST && a->imm == one && b->op != IR_FMUL)
+    return b;
+  return NULL;
+}
+
 // 右が定数の二項演算
 static IrInst *ir_simplify_const(IrInst *in) {
   IrInst *a = in->a, *b = in->b;
@@ -513,6 +546,8 @@ static IrInst *ir_simplify(IrInst *in) {
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:
   case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR: case IR_CMP:
     return ir_simplify_bin(in);
+  case IR_FMUL:
+    return ir_simplify_fmul(in);
   case IR_PHI:
     return ir_simplify_phi(in);
   case IR_CBR:

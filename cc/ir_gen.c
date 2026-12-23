@@ -319,14 +319,14 @@ static void ir_set_inline_info(Obj *fn) {
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->op != IR_PHI && in->op != IR_PARAM && in->op != IR_COPY && !ir_is_dup(in->id))
         size++;
-  fn->ir_simple = true;
-  for (int i = 0; i < ir_norder && fn->ir_simple; i++) {
+  fn->ir_simple = fn->ir_leaf = true;
+  for (int i = 0; i < ir_norder && fn->ir_leaf; i++) {
     for (int k = 0; k < ir_order[i]->nsucc; k++)
       if (ir_order[i]->succ[k]->rpo <= ir_order[i]->rpo)
         fn->ir_simple = false;      // 戻りの辺
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       if (in->op == IR_CALL)
-        fn->ir_simple = false;
+        fn->ir_simple = fn->ir_leaf = false;
   }
   fn->ir_size = size = MAX(size - ir_div_extra, 0);   // 定数の割り算は 1 つと数える（前と同じ関数を展開する）
   // alloca は呼び出し元に残るので展開しない。構造体の引数・戻り値（16 バイトまでのレジスタで返すもの）は

@@ -83,6 +83,8 @@ struct Obj {
   FuncObj *output; // backend defined output object
   // 中間表現のコード生成（ir_*.c）: 生成できた関数の大きさ（命令の数）と、インライン展開してよいか
   bool ir_inlinable;
+  bool ir_leaf;       // 呼び出しはない（ループはあってもよい）
+  bool ir_once;       // 1 回だけの大きめの展開（IR_INLINE_SIZE_ONCE）を、もうした
   bool ir_simple;     // 中間表現に関数の呼び出しもループもない（ir_inline_limit）
   int ir_size;
 };

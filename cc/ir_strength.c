@@ -17,11 +17,13 @@ static bool ir_sr_add_ok(IrInst *v) {
 // m が T * K（T は P か P + c、P はループの頭の、1 回ごとに定数を足す phi）か。足す命令 *inc、c、K を返す
 static bool ir_sr_match(IrInst *m, IrLoopInfo *L, int il, IrInst **phi_out, int64_t *c_out, IrInst **k_out,
                         IrInst **inc_out) {
-  if (m->op != IR_MUL || m->fp || m->wform || m->repl || !L->in[m->bb->id])
+  // 2 のべき乗を掛けたもの（構造体の配列の番地など）は、ずらす命令になっている（2026-12-23）
+  bool shl = m->op == IR_SHL && m->b->op == IR_CONST && m->b->imm > 0 && m->b->imm < 32;
+  if ((m->op != IR_MUL && !shl) || m->fp || m->wform || m->repl || !L->in[m->bb->id])
     return false;
   for (int side = 0; side < 2; side++) {
     IrInst *t = side ? m->b : m->a, *k = side ? m->a : m->b;
-    if (!ir_licm_outside(k, L->in))
+    if (shl ? side == 1 : !ir_licm_outside(k, L->in))
       continue;
     IrInst *phi = t;
     int64_t c = 0;
@@ -39,7 +41,7 @@ static bool ir_sr_match(IrInst *m, IrLoopInfo *L, int il, IrInst **phi_out, int6
       continue;
     *phi_out = phi;
     *c_out = c;
-    *k_out = k;
+    *k_out = shl ? ir_const_before(m, 1LL << k->imm) : k;
     *inc_out = inc;
     return true;
   }
@@ -259,7 +261,7 @@ static bool ir_sr_mul(IrSr *S, IrInst *m) {
   IrInst *inc;
   int64_t c;
   // ループの中で使われていなければ（読み書きの番地を 1. で置き換え、番地の足し算も使われなくなった）、何もしない
-  if (!ir_sr_match(m, S->L, S->il, &iv.phi, &c, &iv.k, &inc) || !ir_sr_used_in_loop(m, S->L, 1))
+  if (m->op != IR_MUL || !ir_sr_match(m, S->L, S->il, &iv.phi, &c, &iv.k, &inc) || !ir_sr_used_in_loop(m, S->L, 1))
     return true;
   IrInst *q = ir_sr_find(S->muls, S->nmuls, &iv);
   if (!q) {
