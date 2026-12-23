@@ -1,5 +1,5 @@
 #!/bin/sh
-# 配列のループ 12 種類を実機で測る: slimcc、GCC（ベクトル化なし）、GCC（ベクトル化あり）。1 要素あたりのサイクル（1000MHz）
+# 配列のループ 15 種類を実機で測る: slimcc、GCC（ベクトル化なし）、GCC（ベクトル化あり）。1 要素あたりのサイクル（1000MHz）
 #   NOS_HOST=… sh tools/slimcc/vecbench/run.sh
 # GCC のコードは Pi 5 で作り、機械語（.inst）のまま C の __asm__ に包んで送る（wrap.py。内蔵アセンブラが知らない命令があるため）
 set -eu

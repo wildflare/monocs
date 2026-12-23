@@ -173,7 +173,7 @@ static inline AOp ir_labelA(IrBlock *bb) {
 // しても w でずらしても同じ）か、w の形でずらす lsr・asr（32 未満）。まとめても使う命令の形（w か x）が変わらないとき
 // だけ。ir_mark_low32 の後（下位 32 ビットの印はまとめる前の形で付けた）、SSA を抜ける前に
 static inline bool ir_shift_x_form(IrInst *s) {
-  return !s->wform && !ir_nsw_w(s) && !(s->op == IR_SAR && s->low32 && ir_sar_w_ok(s));
+  return !s->wform && !ir_nsw_w(s) && !(s->op == IR_SAR && s->low32 && s->w32);
 }
 
 static inline bool sch_has(const SchSet *s, int r) {

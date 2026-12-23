@@ -10,7 +10,7 @@ static bool ir_is_nsw32(IrInst *v) {
 // int の値 >> 定数（0〜31）で、結果の下位 32 ビットだけが使われるなら、w レジスタの asr にできる（入力の上位を
 // 広げなくてよい。2026-12-11。前は入力を sxtw で広げてから x の asr だった）。入力は、広げた形が 32 ビットの
 // 符号つきの値そのもの（あふれない int の計算・4 バイトの符号つきの読み出し・4 バイトへの符号つきの拡張）のとき
-bool ir_sar_w_ok(IrInst *in) {
+static bool ir_sar_w_ok(IrInst *in) {
   if (in->op != IR_SAR || in->wform || in->fp || in->b->op != IR_CONST || in->b->imm < 0 || in->b->imm > 31)
     return false;
   IrInst *a = in->a;
@@ -21,7 +21,7 @@ bool ir_sar_w_ok(IrInst *in) {
 static bool ir_use_low32(IrInst *in, IrInst *v) {
   switch (in->op) {
   case IR_SAR:
-    return v == in->a && v != in->b && in->low32 && ir_sar_w_ok(in);
+    return v == in->a && v != in->b && in->low32 && in->w32;
   case IR_STORE:
     return in->b == v && in->a != v && in->c != v && !in->b->fp && in->size <= 4;
   case IR_EXT:
@@ -44,16 +44,28 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
     return o != v && !o->low32 && ir_fits(o, 32, false);
   }
   case IR_CMP:
-    return ir_cmp_w(in);
   case IR_BOOL:
   case IR_CBR:
-    return ir_fits(v, 32, true) || ir_fits(v, 32, false);
+    return in->w32;
   case IR_PHI:
     return in->low32;
   case IR_SELECT:     // 選ぶ値（b・c）は phi と同じ。条件（a）は IR_CBR と同じ
     if (v == in->a && v != in->b && v != in->c)
-      return ir_fits(v, 32, true) || ir_fits(v, 32, false);
+      return in->w32;
     return in->low32 && v != in->a;
+  default:
+    return false;
+  }
+}
+
+static bool ir_reads_w(IrInst *in) {
+  switch (in->op) {
+  case IR_SAR:
+    return ir_sar_w_ok(in);
+  case IR_CMP:
+    return ir_cmp_w(in);
+  case IR_BOOL: case IR_CBR: case IR_SELECT:
+    return ir_fits(in->a, 32, true) || ir_fits(in->a, 32, false);
   default:
     return false;
   }
@@ -71,12 +83,14 @@ void ir_mark_low32(void) {
   for (int b = 0; b < ir_nblocks; b++) {
     IrBlock *bb = ir_blocks[b];
     if (bb->reachable)
-      for (IrInst *in = bb->first; in; in = in->next)
-        in->low32 = ir_is_nsw32(in) || ((in->op == IR_PHI || in->op == IR_SELECT) && !in->fp) || ir_sar_w_ok(in) ||
+      for (IrInst *in = bb->first; in; in = in->next) {
+        in->w32 = ir_reads_w(in);
+        in->low32 = ir_is_nsw32(in) || ((in->op == IR_PHI || in->op == IR_SELECT) && !in->fp) || (in->op == IR_SAR && in->w32) ||
                     (in->op == IR_EXT && in->size == 4) ||
                     // 4 バイトの読み出し・戻り値（下位 32 ビットだけを使うなら符号拡張しない。2026-11-27）
                     (in->op == IR_LOAD && in->size == 4 && !in->fp) ||
                     (in->op == IR_CALL && in->size == 4 && !in->fp && !in->ty);
+      }
   }
   // 印が外れるのは使う側から使われる側へなので、後ろから（ブロックも後ろから）たどる（2026-11-27。ir_dce と同じく
   // 少ない回数で変わらなくなる。行き着く印は同じ）

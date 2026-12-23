@@ -95,6 +95,30 @@ def_fn neon_test p2align=5
   sminv s31, v30.4s
   umaxv s0, v1.4s
   uminv h31, v30.4h
+  uzp1 v0.16b, v1.16b, v2.16b
+  uzp2 v31.8h, v30.8h, v29.8h
+  uhadd v0.16b, v1.16b, v2.16b
+  urhadd v31.8h, v30.8h, v29.8h
+  ushr v0.16b, v1.16b, #1
+  ushr v31.8h, v30.8h, #16
+  ushr v0.4s, v1.4s, #31
+  sshr v0.8h, v1.8h, #3
+  sshr v31.2d, v30.2d, #64
+  shl v0.16b, v1.16b, #7
+  shl v0.4s, v1.4s, #0
+  shl v31.2d, v30.2d, #63
+  ushll v0.8h, v1.8b, #0
+  ushll2 v31.8h, v30.16b, #0
+  sshll v0.4s, v1.4h, #0
+  sshll2 v0.4s, v1.8h, #5
+  ushll2 v0.2d, v1.4s, #0
+  uaddlp v0.8h, v1.16b
+  saddlp v31.4s, v30.8h
+  uaddlp v0.4h, v1.8b
+  uadalp v0.4s, v1.8h
+  sadalp v31.8h, v30.16b
+  shrn v0.4h, v1.4s, #1
+  shrn2 v31.8h, v30.4s, #15
   dup v0.2d, v1.d[0]
   dup v31.4s, v30.s[0]
   ccmp x0, x1, 0, eq

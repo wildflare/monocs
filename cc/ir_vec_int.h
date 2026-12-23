@@ -8,9 +8,10 @@
 #include "ir_int.h"
 
 #define VEC_BYTES 16      // 1 つのベクトル
-#define VEC_IL 2          // 1 回に並べて計算するベクトルの数（A53 の浮動小数点の待ちを埋める）
+#define VEC_MAX_VEC 4     // 1 つの節が、1 回に使うベクトルの数（要素の数 × レーンの幅 ÷ 16）
+#define VEC_ACC 2         // まとめる変数 1 つに使うベクトルの数
 #define VEC_MAX_TERMS 8
-#define VEC_MAX_NODES 64
+#define VEC_MAX_NODES 96
 #define VEC_MAX_REFS 16
 #define VEC_MAX_GROUPS 6
 #define VEC_MAX_WRITTEN 16
@@ -31,7 +32,11 @@ typedef struct {
   int n;
 } VecLin;
 
-typedef enum { VC_NONE, VC_I32, VC_F32, VC_F64 } VecClass;
+typedef enum { VC_NONE, VC_INT, VC_F32, VC_F64 } VecClass;   // VC_INT は 1・2・4 バイトの整数
+
+typedef struct {
+  int64_t lo, hi;
+} VecRange;
 
 typedef enum { VN_LOAD, VN_INV, VN_OP, VN_IV } VecNodeKind;   // VN_IV: V の値（32 ビット）
 
@@ -41,18 +46,27 @@ typedef enum { VN_LOAD, VN_INV, VN_OP, VN_IV } VecNodeKind;   // VN_IV: V の値
 typedef struct {
   VecNodeKind kind;
   VecClass cls;
+  int w;            // レーンの幅（バイト）
   int op;           // VN_OP: VO_*
+  int sh;           // ずらす量
   int a, b, c;      // 入力の節（-1 はなし）
   int ref;          // VN_LOAD
   Node *inv;        // VN_INV: ループの中で変わらない式
   int uses;
+  int pair;         // 隣どうしを足した回数（要素の数が 2^pair 分の 1）
 } VecNode;
+
+// 計算した値（整数なら、レーンが r の範囲の値そのものを表す）
+typedef struct {
+  int node;
+  VecRange r;
+} VecVal;
 
 // 読み書き（本体に出てくる順）
 typedef struct {
   Node *lv;         // 左辺値
   bool store;
-  VecClass cls;
+  Type *ty;         // 要素の型
   int group;        // 番地の差が定数だとわかっている仲間
   int64_t off;      // 仲間の最初のものからの位置
 } VecRef;
@@ -66,6 +80,8 @@ typedef struct {
 typedef struct {
   Obj *var;
   int op;           // VO_ADD か VO_SMAX など
+  int w;            // レーンの幅（合計は 4）
+  bool cmp_signed;  // 最大・最小: 変数と比べる型が符号つきか
 } VecRed;
 
 // 出す順: 節の計算（ref も red も -1）、書き込み、まとめ
@@ -78,11 +94,13 @@ typedef struct {
 
 typedef struct {
   Obj *var;         // ループの変数 V（1 ずつ増える）
-  int esz;          // 要素の大きさ（4 か 8）
+  int block;        // 1 回に進む要素の数
   Obj *written[VEC_MAX_WRITTEN];  // 本体で書き換える変数
   int nwritten;
-  Obj *tmp[VEC_MAX_WRITTEN];      // 本体の中で先に代入してから使う変数と、今の値の節
-  int tmpval[VEC_MAX_WRITTEN];
+  struct {
+    Obj *var;
+    VecVal v;
+  } tmp[VEC_MAX_WRITTEN];         // 本体の中で先に代入してから使う変数と、今の値
   int ntmp;
   VecNode nodes[VEC_MAX_NODES];
   int nnodes;
@@ -95,7 +113,7 @@ typedef struct {
   VecRed reds[VEC_MAX_REDS];
   int nreds;
   bool uses_iv;     // VN_IV がある
-  int cur;          // ND_NULL_EXPR（複合代入の左辺の今の値）の節
+  VecVal cur;       // ND_NULL_EXPR（複合代入の左辺の今の値）
 } VecPlan;
 
 // ir_vec_addr.c

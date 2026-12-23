@@ -328,7 +328,8 @@ bool assemble_neon(const char *mn, char **ops, int n) {
     {"cmhi", 0x2E203400, true},  {"cmgt", 0x0E203400, true},  {"cmge", 0x0E203C00, true},
     {"umaxp", 0x2E20A400, true}, {"uminp", 0x2E20AC00, true}, {"umax", 0x2E206400, true},
     {"umin", 0x2E206C00, true},  {"bsl", 0x2E601C00, false},  {"bit", 0x2EA01C00, false},
-    {"bif", 0x2EE01C00, false},
+    {"bif", 0x2EE01C00, false},  {"uzp1", 0x0E001800, true},  {"uzp2", 0x0E005800, true},
+    {"uhadd", 0x2E200400, true}, {"urhadd", 0x2E201400, true},
   };
 
   // 最初のオペランドがベクトル（v0.16b など）か。名前が合ったときだけ読み解く（どの命令もここを通るので、
@@ -383,6 +384,50 @@ bool assemble_neon(const char *mn, char **ops, int n) {
       if (!parse_reg(ops[0], &r0) || r0.kind != (sz == 0 ? RK_B : sz == 1 ? RK_H : RK_S) || sz == 3 || (sz == 2 && !q))
         asm_error("bad operands for '%s'", mn);
       emit32(across[i].base | (q << 30) | (sz << 22) | (rn.num << 5) | r0.num);
+      return true;
+    }
+
+  // ずらす量が即値のもの（ushll・sshll は倍の幅に広げてから左へ。2 の付いたものは上の半分から）
+  static const struct {
+    const char *name;
+    uint32_t base;
+    uint8_t kind;     // 0: 右、1: 左、2: 広げて左
+  } sh[] = {{"ushr", 0x2F000400, 0}, {"sshr", 0x0F000400, 0}, {"shl", 0x0F005400, 1}, {"ushll", 0x2F00A400, 2},
+            {"sshll", 0x0F00A400, 2}, {"ushll2", 0x2F00A400, 2}, {"sshll2", 0x0F00A400, 2}};
+  if ((mn[0] == 'u' || mn[0] == 's') && mn[1] != 'x')
+    for (size_t i = 0; i < sizeof(sh) / sizeof(*sh); i++) {
+      if (strcmp(mn, sh[i].name) || !VEC0())
+        continue;
+      if (n != 3)
+        asm_error("'%s' needs 3 operands", mn);
+      Reg rn = need_vec(ops[1]);
+      uint32_t sz = vec_size(&rn), q = vec_q(&rn);
+      int esize = 8 << sz;
+      int64_t k = parse_imm(ops[2]);
+      if (sh[i].kind == 2 ? sz == 3 || vec_size(&r0) != sz + 1 || !vec_q(&r0) || q != (mn[5] == '2') : strcmp(rn.arr, r0.arr))
+        asm_error("bad arrangement for '%s'", mn);
+      if (sh[i].kind ? k < 0 || k >= esize : k < 1 || k > esize)
+        asm_error("shift amount out of range");
+      uint32_t immhb = sh[i].kind ? esize + (uint32_t)k : 2 * esize - (uint32_t)k;
+      emit32(sh[i].base | (q << 30) | (immhb << 16) | (rn.num << 5) | r0.num);
+      return true;
+    }
+  // 隣どうしを足して倍の幅に
+  static const struct {
+    const char *name;
+    uint32_t base;
+  } pair[] = {{"uaddlp", 0x2E202800}, {"saddlp", 0x0E202800}, {"uadalp", 0x2E206800}, {"sadalp", 0x0E206800}};
+  if (mn[1] == 'a')
+    for (size_t i = 0; i < sizeof(pair) / sizeof(*pair); i++) {
+      if (strcmp(mn, pair[i].name))
+        continue;
+      if (n != 2 || !VEC0())
+        asm_error("'%s' needs 2 vector operands", mn);
+      Reg rn = need_vec(ops[1]);
+      uint32_t sz = vec_size(&rn), q = vec_q(&rn);
+      if (sz == 3 || vec_size(&r0) != sz + 1 || (sz < 2 && vec_q(&r0) != q))
+        asm_error("bad arrangement for '%s'", mn);
+      emit32(pair[i].base | (q << 30) | (sz << 22) | (rn.num << 5) | r0.num);
       return true;
     }
 

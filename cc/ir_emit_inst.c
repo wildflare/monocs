@@ -189,15 +189,22 @@ static void ir_emit_vec(IrInst *in) {
     [VO_FMUL] = "fmul", [VO_FMLA] = "fmla", [VO_FMLS] = "fmls", [VO_FNEG] = "fneg", [VO_SMAX] = "smax",
     [VO_SMIN] = "smin", [VO_UMAX] = "umax", [VO_UMIN] = "umin", [VO_SCVTF] = "scvtf", [VO_UCVTF] = "ucvtf",
     [VO_FCVTZS] = "fcvtzs", [VO_FCVTZU] = "fcvtzu", [VO_ADDV] = "addv", [VO_SMAXV] = "smaxv", [VO_SMINV] = "sminv",
-    [VO_UMAXV] = "umaxv", [VO_UMINV] = "uminv",
+    [VO_UMAXV] = "umaxv", [VO_UMINV] = "uminv", [VO_UXTL] = "ushll", [VO_SXTL] = "sshll", [VO_UXTL2] = "ushll2",
+    [VO_SXTL2] = "sshll2", [VO_XTN] = "uzp1", [VO_XTN_HI] = "uzp2", [VO_SHRN] = "shrn", [VO_SHRN2] = "shrn2",
+    [VO_USHR] = "ushr", [VO_SSHR] = "sshr", [VO_SHL] = "shl", [VO_UHADD] = "uhadd", [VO_URHADD] = "urhadd",
+    [VO_UADDLP] = "uaddlp", [VO_SADDLP] = "saddlp", [VO_UADALP] = "uadalp", [VO_SADALP] = "sadalp",
   };
   int op = (int)in->imm;
   bool bits = op == VO_AND || op == VO_OR || op == VO_XOR || op == VO_NOT;
-  const char *arr = bits ? ".16b" : in->size == 8 ? ".2d" : ".4s";
+  // レーンの並び（幅で引く）: ふつう、下の半分だけ
+  static const char *const full[] = {[1] = ".16b", [2] = ".8h", [4] = ".4s", [8] = ".2d"};
+  static const char *const half[] = {[1] = ".8b", [2] = ".4h", [4] = ".2s"};
+  const char *arr = bits ? ".16b" : full[in->size];
   if (op >= VO_ADDV) {
-    AOp t = aF(30, 4), v = ir_fsrcA(in->a, 30);
-    E2(names[op], t, ir_varr(v, arr));
-    E2("fmov", aWof(ir_dstA(in)), t);
+    AOp v = ir_fsrcA(in->a, 30);
+    char t[8] = {in->size == 1 ? 'b' : in->size == 2 ? 'h' : 's', '3', '0'};
+    E2(names[op], aText(t), ir_varr(v, arr));
+    E2("fmov", aWof(ir_dstA(in)), aF(30, 4));     // 上は 0
     ir_finish_dstA(in);
     return;
   }
@@ -222,12 +229,35 @@ static void ir_emit_vec(IrInst *in) {
     return;
   }
   AOp a = ir_fsrcA(in->a, 30);
-  if (!in->b) {
+  // 入力と結果のレーンの幅が違うもの、ずらす量のあるもの
+  switch (op) {
+  case VO_UXTL: case VO_SXTL:
+    E3(names[op], ir_varr(d, arr), ir_varr(a, half[in->size / 2]), aI(0));
+    ir_finish_fdstA(in);
+    return;
+  case VO_UXTL2: case VO_SXTL2:
+    E3(names[op], ir_varr(d, arr), ir_varr(a, full[in->size / 2]), aI(0));
+    ir_finish_fdstA(in);
+    return;
+  case VO_UADDLP: case VO_SADDLP:
+    E2(names[op], ir_varr(d, arr), ir_varr(a, full[in->size / 2]));
+    ir_finish_fdstA(in);
+    return;
+  case VO_USHR: case VO_SSHR: case VO_SHL:
+    E3(names[op], ir_varr(d, arr), ir_varr(a, arr), aI(in->shift));
+    ir_finish_fdstA(in);
+    return;
+  case VO_SHRN:
+    E3(names[op], ir_varr(d, half[in->size]), ir_varr(a, full[in->size * 2]), aI(in->shift));
+    ir_finish_fdstA(in);
+    return;
+  }
+  if (!in->b && !in->c) {
     E2(names[op], ir_varr(d, arr), ir_varr(a, arr));
     ir_finish_fdstA(in);
     return;
   }
-  AOp b = ir_fsrcA(in->b, 31);
+  AOp b = in->b ? ir_fsrcA(in->b, 31) : a;
   if (!in->c) {
     E3(names[op], ir_varr(d, arr), ir_varr(a, arr), ir_varr(b, arr));
     ir_finish_fdstA(in);
@@ -238,7 +268,12 @@ static void ir_emit_vec(IrInst *in) {
   AOp t = !ao_same(d, c) && (ao_same(d, a) || ao_same(d, b)) ? aF(29, VEC_FSZ) : d;
   if (!ao_same(t, c))
     E2("mov", ir_varr(t, ".16b"), ir_varr(c, ".16b"));
-  E3(names[op], ir_varr(t, arr), ir_varr(a, arr), ir_varr(b, arr));
+  if (op == VO_SHRN2)
+    E3(names[op], ir_varr(t, arr), ir_varr(a, full[in->size * 2]), aI(in->shift));
+  else if (op == VO_UADALP || op == VO_SADALP)
+    E2(names[op], ir_varr(t, arr), ir_varr(a, full[in->size / 2]));
+  else
+    E3(names[op], ir_varr(t, arr), ir_varr(a, arr), ir_varr(b, arr));
   if (!ao_same(t, d))
     E2("mov", ir_varr(d, ".16b"), ir_varr(t, ".16b"));
   ir_finish_fdstA(in);
@@ -257,7 +292,7 @@ static void ir_emit_binary(IrInst *in) {
   bool imm_b = ir_imm_operand(in, in->b);  // 定数がレジスタを持っていても即値で（2026-11-21）
   AOp a = imm_b && (in->op == IR_ADD || in->op == IR_SUB) ? ir_base_srcA(in->a, aX(16)) : ir_srcA(in->a, aX(16));
   AOp d = ir_dstA(in);
-  bool w = in->wform || ir_nsw_w(in) || (in->op == IR_SAR && in->low32 && ir_sar_w_ok(in));
+  bool w = in->wform || ir_nsw_w(in) || (in->op == IR_SAR && in->low32 && in->w32);
   if (w) {
     a = aWof(a);
     d = aWof(d);
@@ -352,7 +387,7 @@ static void ir_emit_ext(IrInst *in) {
 static void ir_emit_cmp(IrInst *in) {
   bool imm_b = ir_imm_operand(in, in->b);  // 定数がレジスタを持っていても即値で（2026-11-21）
   AOp a = imm_b ? ir_base_srcA(in->a, aX(16)) : ir_srcA(in->a, aX(16));    // 即値の形では 31 は sp
-  bool w = ir_cmp_w(in);
+  bool w = in->w32;
   if (in->c) {
     // ccmp a, b|#imm5, #nzcv, ccond: ccond が成り立たなければ、cond が偽になるフラグ（ir_ccmp_chain）
     static const int8_t nzcv_false[] = {
@@ -389,7 +424,7 @@ static void ir_emit_select(IrInst *in) {
   int cond = CC_NE;
   if (ir_fused[in->a->id]) {
     cond = in->a->cond;
-  } else if (ir_fits(in->a, 32, true) || ir_fits(in->a, 32, false)) {
+  } else if (in->w32) {
     E2("cmp", aWof(ir_base_srcA(in->a, aX(16))), aI(0));    // cmp の即値の形も 31 は sp
   } else {
     E2("cmp", ir_base_srcA(in->a, aX(16)), aI(0));
@@ -484,7 +519,7 @@ static void ir_emit_cbr(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     return;
   }
   AOp a = ir_srcA(in->a, aX(16));
-  if (ir_fits(in->a, 32, true) || ir_fits(in->a, 32, false))
+  if (in->w32)
     a = aWof(a);
   if (t == next_bb) {
     E2("cbz", a, ir_labelA(f));
@@ -624,7 +659,7 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_emit_ext(in);
     return;
   case IR_BOOL:
-    if (ir_fits(in->a, 32, true) || ir_fits(in->a, 32, false))
+    if (in->w32)
       E2("cmp", aWof(ir_base_srcA(in->a, aX(16))), aI(0));    // cmp の即値の形も 31 は sp
     else
       E2("cmp", ir_base_srcA(in->a, aX(16)), aI(0));

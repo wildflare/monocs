@@ -113,7 +113,7 @@ typedef enum {
   IR_VEC,               // ベクトルの計算（imm は IrVecOp、size は要素の大きさ。fp で fsz 16 の値。ir_vec.c。2026-12-23）
 } IrOp;
 
-// IR_VEC の計算。整数は 32 ビットの要素
+// IR_VEC の計算。size がレーンの幅（バイト）
 typedef enum {
   VO_DUP,                         // a（スカラー）をすべての要素に
   VO_ADD, VO_SUB, VO_MUL, VO_AND, VO_OR, VO_XOR,
@@ -124,6 +124,13 @@ typedef enum {
   VO_FNEG,
   VO_SMAX, VO_SMIN, VO_UMAX, VO_UMIN,
   VO_SCVTF, VO_UCVTF, VO_FCVTZS, VO_FCVTZU,   // 32 ビットの整数と float の変換
+  VO_UXTL, VO_SXTL, VO_UXTL2, VO_SXTL2,       // a の下・上の半分のレーンを、倍の幅（size）に広げる
+  VO_XTN, VO_XTN_HI,              // a・b の並びのレーンの、下・上の半分（size の幅。uzp1・uzp2）
+  VO_SHRN, VO_SHRN2,              // a を shift だけ右にずらして半分の幅（size）に: 下の半分、上の半分（下は c のまま）
+  VO_USHR, VO_SSHR, VO_SHL,       // shift だけずらす
+  VO_UHADD, VO_URHADD,            // (a + b) >> 1、(a + b + 1) >> 1
+  VO_UADDLP, VO_SADDLP,           // 隣どうしを足して倍の幅（size）に
+  VO_UADALP, VO_SADALP,           // それを c に足す
   VO_ZERO,
   VO_PAIR,                        // 64 ビットの整数 a・b を並べる
   VO_ADDV, VO_SMAXV, VO_SMINV, VO_UMAXV, VO_UMINV,  // 要素をまとめて 1 つに（値は整数のレジスタ）
@@ -177,6 +184,9 @@ struct IrInst {
   // nsw なら符号つきのあふれがない（C では未定義動作）ので、結果は符号拡張した 32 ビットの値のまま
   bool wform;
   bool nsw;
+  // 入力を w レジスタで読んでよい（CMP・BOOL・CBR・SELECT の条件・SAR）。ir_mark_low32 が決める。後の段（積和・ずらした
+  // 入力をまとめる ir_fold_shifted）は入力を付け替えるので、出すときに ir_fits で判定し直してはいけない（2026-12-23）
+  bool w32;
   // 下位 32 ビットだけが使われる（ir_mark_low32）。low32 の nsw の演算は w レジスタの命令で計算し、
   // 符号拡張しない（上位 32 ビットは 0 になりうる。使う側は下位 32 ビットだけを読む）
   bool low32;
@@ -487,7 +497,6 @@ bool ir_is_pure(IrInst *in);
 void ir_dce(void);
 
 // ir_width.c
-bool ir_sar_w_ok(IrInst *in);
 void ir_mark_low32(void);
 void ir_fold_addresses(void);
 void ir_remove_edge(IrBlock *pred, IrBlock *bb);

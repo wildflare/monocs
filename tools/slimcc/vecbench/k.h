@@ -12,3 +12,6 @@ unsigned PRE(u8sum)(const unsigned char *x, int n) { unsigned s = 0; for (int i 
 void PRE(u8xor)(unsigned char *z, const unsigned char *x, int n) { for (int i = 0; i < n; i++) z[i] ^= x[i]; }
 void PRE(i2f)(float *z, const int *x, int n) { for (int i = 0; i < n; i++) z[i] = x[i] * 0.5f; }
 float PRE(fdot)(const float *x, const float *y, int n) { float s = 0; for (int i = 0; i < n; i++) s += x[i] * y[i]; return s; }
+void PRE(blend)(unsigned char *z, const unsigned char *x, const unsigned char *y, int k, int n) { for (int i = 0; i < n; i++) z[i] = (x[i] * k + y[i] * (255 - k)) >> 8; }
+void PRE(s16gain)(short *z, const short *x, int k, int n) { for (int i = 0; i < n; i++) z[i] = (x[i] * k) >> 15; }
+int PRE(u8max)(const unsigned char *x, int n) { int m = 0; for (int i = 0; i < n; i++) if (x[i] > m) m = x[i]; return m; }
