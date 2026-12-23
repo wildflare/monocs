@@ -263,6 +263,7 @@ Type *typeof_specifier(Token **rest, Token *tok, VarAttr *attr);
 
 // parse_decl.c
 Node *vla_size(Type *ty, Token *tok);
+Node *omp_vla_len(Obj *len, Token *tok);    // omp_outline.c
 Node *calc_vla(Type *ty, Token *tok);
 Node *cond_declaration(Token **rest, Token *tok, TokenKind stopper, int clause);
 Node *declaration(Token **rest, Token *tok);
@@ -559,7 +560,7 @@ static inline Node *vla_count(Type *ty, Token *tok) {
   if (!ty->vla_len_expr)
     return new_size_t(ty->array_len, tok);
   if (ty->vla_len_val)
-    return new_var_node(ty->vla_len_val, tok);
+    return omp_vla_len(ty->vla_len_val, tok);
   return ty->vla_len_expr;
 }
 

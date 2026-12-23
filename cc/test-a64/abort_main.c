@@ -1,0 +1,97 @@
+// コンパイラが途中で落ちた（例外で抜けた）後も、次のコンパイルが正しいか（libslimcc。2026-12-23）
+//   slimcc-abort [-g] [-n 回数] A.c B.c   （A.c のコンパイルを、いろいろな所で longjmp で抜けてから、B.c が最初と同じ結果か）
+// 抜ける所は、メモリの確保・アセンブリの出力・式のコード生成（ld の --wrap で数える）。コンパイル全体に均等に散らす。
+#define _GNU_SOURCE
+#include "../libslimcc.h"
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern _Thread_local char *argv0;
+static jmp_buf out;
+static long count, stop_at;     // 0 なら抜けない
+static bool debug_vars;
+
+static void tick(void)
+{
+    if (++count == stop_at)
+        longjmp(out, 1);
+}
+
+void *__real_zone_malloc(size_t n);
+void *__real_zone_calloc(size_t n, size_t sz);
+void *__real_zone_realloc(void *p, size_t n);
+int __real_slimcc_vformat(char *buf, size_t size, const char *fmt, va_list ap, bool *ok);
+void *__wrap_zone_malloc(size_t n) { tick(); return __real_zone_malloc(n); }
+void *__wrap_zone_calloc(size_t n, size_t sz) { tick(); return __real_zone_calloc(n, sz); }
+void *__wrap_zone_realloc(void *p, size_t n) { tick(); return __real_zone_realloc(p, n); }
+int __wrap_slimcc_vformat(char *buf, size_t size, const char *fmt, va_list ap, bool *ok)
+{
+    tick();
+    return __real_slimcc_vformat(buf, size, fmt, ap, ok);
+}
+
+// 今までのコード生成（下見の間は出力も確保もほとんどしないので、ここでも抜ける）
+void __real_gen_expr(void *node);
+void __real_gen_addr(void *node);
+void __wrap_gen_expr(void *node) { tick(); __real_gen_expr(node); }
+void __wrap_gen_addr(void *node) { tick(); __real_gen_addr(node); }
+
+static char *compile(const char *path, size_t *len)     // 結果の中身（slimcc_obj_save の形）
+{
+    static const char *const dirs[] = {"../os/api/include", NULL};
+    SlimccOptions opt = {.openmp = true, .debug_vars = debug_vars, .include_paths = dirs};
+    SlimccObj *obj = slimcc_compile(path, NULL, &opt);
+    if (!obj)
+        return NULL;
+    char *buf;
+    FILE *f = open_memstream(&buf, len);
+    slimcc_obj_save(obj, f);
+    fclose(f);
+    slimcc_free_obj(obj);
+    return buf;
+}
+
+int main(int argc, char **argv)
+{
+    argv0 = argv[0];
+    static int n = 400, i, nbad;             // static: longjmp の後も値が残る
+    for (; argc > 3; argc--, argv++) {
+        if (!strcmp(argv[1], "-g")) {       // 今までのコード生成だけで（下見の途中でも抜ける）
+            debug_vars = true;
+        } else if (!strcmp(argv[1], "-n")) {
+            n = atoi(argv[2]);
+            argc--, argv++;
+        }
+    }
+    if (argc != 3)
+        return 2;
+    static size_t want_len, len;
+    static char *want, *got;
+    static long total;
+    want = compile(argv[2], &want_len);
+    count = 0;
+    free(compile(argv[1], &len));
+    total = count;
+    if (!want || !total)
+        return 2;
+    for (i = 0; i < n; i++) {
+        long at = total * (2L * i + 1) / (2L * n) + 1;
+        count = 0;
+        stop_at = at;
+        if (!setjmp(out))
+            free(compile(argv[1], &len));
+        stop_at = 0;
+        got = compile(argv[2], &len);
+        if (!got || len != want_len || memcmp(got, want, len)) {
+            if (nbad++ < 5)
+                printf("stopped at %ld of %ld: the next compile %s\n", total * (2L * i + 1) / (2L * n) + 1, total,
+                       got ? "differs" : "fails");
+        }
+        free(got);
+    }
+    printf("%d of %d bad\n", nbad, n);
+    return nbad != 0;
+}

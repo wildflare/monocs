@@ -653,5 +653,17 @@ else
     head -8 "$TMP/leak" | sed 's/^/      /'
 fi
 
+echo "17. 途中で落ちた後のコンパイル（いろいろな所で longjmp で抜けてから、別のファイルが同じ結果か）"
+make -s -f Makefile CFLAGS="-O2" slimcc-abort > /dev/null 2>&1 || ng "slimcc-abort を作れない"
+O=../tools/test/openmp
+if for f in $O/omptest.c $O/vla.c $O/target.c test/builtin.c test/function.c test/vla.c test/asm.c test/switch.c; do
+       echo "$f $O/omptest.c"; echo "-g $f $O/omptest.c"
+   done | xargs -P4 -L1 ./slimcc-abort -n 40 > "$TMP/abort" 2>/dev/null; then
+    ok "$(awk '/ bad$/ { n += $3 } END { print n }' "$TMP/abort") 回"
+else
+    ng "落ちた後のコンパイルがおかしい"
+    grep -v "^0 of" "$TMP/abort" | head -8 | sed 's/^/      /'
+fi
+
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

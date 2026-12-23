@@ -194,6 +194,7 @@ target のループの中には if・ループ・break・continue・reduction、
 ```sh
 run -fopenmp /usr/share/samples/omp_mandel.c  # マンデルブロ集合（C と target。GPU と CPU の時間を比べる）
 run -lqpu /usr/share/samples/qpu_mandel.c     # マンデルブロ集合（QPU と ARM の時間を比べる）
+run -fopenmp /usr/share/samples/mandel.c      # マンデルブロ集合を本物の絵で見て回る（Sixel の出る端末で。矢印・+・-・1〜5）
 run -lqpu /usr/share/samples/qpu_vec.c        # float の配列の計算
 ```
 

@@ -194,6 +194,7 @@ Inside a target loop you can use if, loops, break, continue, reductions, float /
 ```sh
 run -fopenmp /usr/share/samples/omp_mandel.c  # Mandelbrot set (C with target; compares GPU and CPU times)
 run -lqpu /usr/share/samples/qpu_mandel.c     # Mandelbrot set (compares QPU and ARM times)
+run -fopenmp /usr/share/samples/mandel.c      # Explore the Mandelbrot set as a real picture (in a terminal with Sixel; arrows, +, -, 1-5)
 run -lqpu /usr/share/samples/qpu_vec.c        # computation on a float array
 ```
 

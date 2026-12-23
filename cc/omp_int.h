@@ -139,4 +139,6 @@ static inline char *omp_name(Token *t) {
 static inline void omp_reset(void) {
   omp_outline = NULL;
   omp_counter = 0;
+  omp_file = NULL;
+  omp_lb_done = NULL;
 }

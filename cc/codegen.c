@@ -216,6 +216,7 @@ void codegen_reset(void) {
   tmp_stack.data = NULL;
   tmp_stack.capacity = tmp_stack.depth = 0;
   codegen_fn = NULL;
+  reg_analysis = false;     // 下見（出力を捨てる回）の途中で落ちたとき。残ると、次からの出力が欠ける
   label_count = 1;
 }
 

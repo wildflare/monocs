@@ -4,16 +4,12 @@
 
 TLS OmpOutline *omp_outline;
 
-// 変数への参照（primary から）。切り出した関数の中から外の関数の局所変数を見つけたら、ポインタを通す
-Node *omp_ref(Obj *var, Token *tok, bool past_base) {
-  if (!omp_outline || !past_base || var->kind != OBJ_LOCAL)
-    return new_var_node(var, tok);
+// 外の関数の変数 var を、切り出した関数の中から指す式（受け取ったポインタを通す）。name は外での名前（なければ NULL）
+static Node *capture(Obj *var, Token *name, Token *tok) {
   OmpOutline *o = omp_outline;
   for (int i = 0; i < o->n; i++)
     if (o->vars[i] == var)
       return new_unary(ND_DEREF, new_var_node(o->ptrs[i], tok), tok);
-  if (var->ty->kind == TY_VLA)
-    error_tok(tok, "OpenMP: a variable length array declared outside the parallel region can't be used in it");
   if (o->n == o->cap) {
     o->cap = o->cap ? o->cap * 2 : 16;
     o->vars = realloc(o->vars, sizeof(Obj *) * o->cap);
@@ -23,9 +19,26 @@ Node *omp_ref(Obj *var, Token *tok, bool past_base) {
   Obj *p = new_lvar2(pointer_to(var->ty), o->base);
   o->vars[o->n] = var;
   o->ptrs[o->n] = p;
-  o->names[o->n] = tok;
+  o->names[o->n] = name;
   o->n++;
   return new_unary(ND_DEREF, new_var_node(p, tok), tok);
+}
+
+// 変数への参照（primary から）。切り出した関数の中から外の関数の局所変数を見つけたら、ポインタを通す
+Node *omp_ref(Obj *var, Token *tok, bool past_base) {
+  if (!omp_outline || !past_base || (var->kind != OBJ_LOCAL && var->kind != OBJ_INDIR))   // OBJ_INDIR は可変長配列
+    return new_var_node(var, tok);
+  return capture(var, tok, tok);
+}
+
+// 可変長配列の長さ（名前のない変数）への参照。外の関数のものなら、ふつうの変数と同じくポインタを通す
+Node *omp_vla_len(Obj *len, Token *tok) {
+  if (!omp_outline)
+    return new_var_node(len, tok);
+  for (Obj *v = omp_outline->base->locals; v; v = v->next)      // calc_vla は関数のいちばん外のスコープに作る
+    if (v == len)
+      return new_var_node(len, tok);
+  return capture(len, NULL, tok);
 }
 
 // body の字句（{ … } の形。終わりは TK_EOF）を、新しい関数として読んで出力する。呼び出しのコードを返す
@@ -83,8 +96,18 @@ Node *omp_outline_region(Token *body, Token *at, char *num_threads, char *if_exp
   OmpStr s = {0};
   int n = o.n ? o.n : 1;
   omp_addf(&s, "{ %s void *__omp_ctx%d[%d];", omp_decls, id, n);
-  for (int i = 0; i < o.n; i++)
-    omp_addf(&s, " __omp_ctx%d[%d] = (void *)&%.*s;", id, i, o.names[i]->len, o.names[i]->loc);
+  for (int i = 0; i < o.n; i++) {
+    if (o.names[i]) {
+      omp_addf(&s, " __omp_ctx%d[%d] = (void *)&%.*s;", id, i, o.names[i]->len, o.names[i]->loc);
+      continue;
+    }
+    // 可変長配列の長さ: 仮の名前を付けて渡す。ここも切り出しの中なら、もう受け取ったポインタをそのまま
+    Node *len = omp_vla_len(o.vars[i], at);
+    bool own = len->kind == ND_VAR;
+    char *tmp = arena_format(&cc1_arena, "__omp_len%d_%d", id, i);
+    push_var_name2(tmp, strlen(tmp), at, own ? len->m.var : len->m.lhs->m.var);
+    omp_addf(&s, " __omp_ctx%d[%d] = (void *)%s%s;", id, i, own ? "&" : "", tmp);
+  }
   omp_addf(&s, " __monocs_omp_parallel(%s, __omp_ctx%d, %s, %s); }", name, id, num_threads ? num_threads : "0",
            if_expr ? if_expr : "1");
   free(o.vars);
