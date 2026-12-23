@@ -244,15 +244,54 @@ static IrInst *ir_div_expand(IrInst *in) {
   return q;
 }
 
+// (y / c1) / c2 を y / (c1 * c2) に、(y / c1) % c2 を y / c1 - y / (c1 * c2) * c2 に（2026-12-23）。命令の数は変わらず、前の
+// 割り算の答えを待たずに始められる（2 桁ずつ取り出すループなど。ir_unroll_div）
+static void ir_div_chain(void) {
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next) {
+      if (in->op != IR_SDIV && in->op != IR_UDIV && in->op != IR_SREM && in->op != IR_UREM)
+        continue;
+      bool sign = in->op == IR_SDIV || in->op == IR_SREM, rem = in->op == IR_SREM || in->op == IR_UREM;
+      IrInst *x = in->a = ir_resolve(in->a), *k = in->b = ir_resolve(in->b);
+      if (x->op != (sign ? IR_SDIV : IR_UDIV) || (!rem && (x->nsw != in->nsw || x->wform != in->wform)))
+        continue;
+      IrInst *y = ir_resolve(x->a), *k1 = ir_resolve(x->b);
+      if (k->op != IR_CONST || k1->op != IR_CONST || k->imm < 2 || k1->imm < 2 || k->imm > INT32_MAX ||
+          k1->imm > INT32_MAX || k->imm * k1->imm > INT32_MAX || !(k->imm & (k->imm - 1)) || !(k1->imm & (k1->imm - 1)))
+        continue;
+      // 新しい割り算は、前の割り算 x と並べて始める（別のブロックなら、使わないことがあっても先に。待つ間にできる）
+      ir_div_pos = x;
+      IrInst *q = ir_d2(x->op, y, ir_const_before(x, k->imm * k1->imm));
+      q->nsw = x->nsw;
+      q->wform = x->wform;
+      q->size = x->size;
+      q->sign = x->sign;
+      ir_div_extra--;
+      ir_repl_pending = true;
+      if (!rem) {
+        in->repl = q;
+        continue;
+      }
+      ir_div_pos = in;
+      IrInst *p = ir_d2(IR_MUL, q, k), *r = ir_d2(IR_SUB, x, p);
+      p->nsw = r->nsw = in->nsw;
+      p->wform = r->wform = !sign && ir_fits(x, 32, false);
+      in->repl = r;
+    }
+}
+
 void ir_div_const(void) {
   if (!ir_has_div)
     return;
+  ir_div_chain();
   for (int b = 0; b < ir_nblocks; b++) {
     IrBlock *bb = ir_blocks[b];
     if (!bb->reachable)
       continue;
     for (IrInst *in = bb->first; in; in = in->next) {
       if (in->op != IR_SDIV && in->op != IR_UDIV && in->op != IR_SREM && in->op != IR_UREM)
+        continue;
+      if (in->repl)       // ir_div_chain がまとめた
         continue;
       in->a = ir_resolve(in->a);
       in->b = ir_resolve(in->b);

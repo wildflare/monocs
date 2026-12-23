@@ -160,6 +160,8 @@ static void ir_for1(Node *node) {
     ir_unroll_for(node, &un);
     return;
   }
+  if (opt_unroll && ir_unroll_div(node, true))
+    return;
   if (node->ctrl.cond && ir_dup_ok(node->ctrl.cond, &(int){0})) {
     ir_rotated_for(node);
     return;
@@ -197,6 +199,8 @@ static void ir_if(Node *node) {
 }
 
 static void ir_do(Node *node) {
+  if (opt_unroll && ir_unroll_div(node, false))
+    return;
   IrBlock *body = ir_new_block(), *cont = ir_new_block(), *brk = ir_new_block();
   ir_jump(body);
   ir_cur = body;

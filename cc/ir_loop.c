@@ -394,8 +394,106 @@ void ir_unroll_copy(Node *node, IrBlock *brk, IrBlock *next) {
   ir_jump(cont);
   ir_seal(cont);
   ir_cur = cont;
-  ir_expr(node->ctrl.for_inc);
+  if (node->ctrl.for_inc)
+    ir_expr(node->ctrl.for_inc);
   ir_jump(next);
+}
+
+// 文 n が V /= 定数 か V = V / 定数 なら、その V
+static Obj *ir_div_step(Node *n) {
+  while (n && (n->kind == ND_EXPR_STMT || (n->kind == ND_CAST && n->ty->kind == TY_VOID)))
+    n = n->m.lhs;
+  Node *lv = n && (n->kind == ND_ARITH_ASSIGN || n->kind == ND_ASSIGN) ? ir_strip_cast(n->m.lhs) : NULL;
+  int64_t c;
+  if (!lv || lv->kind != ND_VAR || !ir_is_ssa_var(lv->m.var) || !is_integer(lv->m.var->ty) ||
+      lv->m.var->ty->kind == TY_BITINT)
+    return NULL;
+  Node *r = n->m.rhs;
+  if (n->kind == ND_ASSIGN) {
+    r = ir_strip_cast(r);
+    Node *l = r && r->kind == ND_DIV ? ir_strip_cast(r->m.lhs) : NULL;
+    if (!l || l->kind != ND_VAR || l->m.var != lv->m.var)
+      return NULL;
+    r = r->m.rhs;
+  } else if (n->arith_kind != ND_DIV) {
+    return NULL;
+  }
+  return ir_const_node(r, &c) && c > 2 && c < 32768 && (c & (c - 1)) ? lv->m.var : NULL;
+}
+
+// 式 n が変数 var を使うか
+static bool ir_uses_var(Node *n, Obj *var) {
+  if (!n || n->kind == ND_NUM)
+    return false;
+  if (n->kind == ND_VAR)
+    return n->m.var == var;
+  if (n->kind == ND_COND)
+    return true;
+  return ir_uses_var(n->m.lhs, var) || ir_uses_var(n->m.rhs, var);
+}
+
+// while (v) { …; v /= 10; } の形（条件が v を見て、本体の文か増やす式が v を定数で割る）を、2 回分ずつ回す（2026-12-23）:
+//   while (条件) { 本体; if (!条件) break; 本体 }
+// 2 回目の割り算は (v / 10) / 10 = v / 100 になり（ir_div_chain）、1 回目の答えを待たずに始められる。関数を呼ぶ本体は
+// しない（呼び出しの時間のほうが大きい）。first なら条件を先に調べる（while・for）、そうでなければ do
+static bool ir_div_has_call(Node *n) {
+  if (!n)
+    return false;
+  switch (n->kind) {
+  case ND_FUNCALL: case ND_RETURN:
+    return true;
+  case ND_NUM: case ND_VAR: case ND_NULL_EXPR: case ND_NULL_STMT: case ND_BREAK: case ND_CONT:
+    return false;
+  case ND_COND: case ND_IF:
+    return ir_div_has_call(n->ctrl.cond) || ir_div_has_call(n->ctrl.then) || ir_div_has_call(n->ctrl.els);
+  case ND_BLOCK:
+    for (Node *c = n->blk.body; c; c = c->next)
+      if (ir_div_has_call(c))
+        return true;
+    return false;
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_MEMBER: case ND_ADDR: case ND_EXPR_STMT:
+    return ir_div_has_call(n->m.lhs);
+  default:
+    return ir_div_has_call(n->m.lhs) || ir_div_has_call(n->m.rhs);
+  }
+}
+
+bool ir_unroll_div(Node *node, bool first) {
+  Node *cond = node->ctrl.cond, *body = node->ctrl.then;
+  if (!cond || !body)
+    return false;
+  Obj *v = node->ctrl.for_inc ? ir_div_step(node->ctrl.for_inc) : NULL;
+  for (Node *c = body->kind == ND_BLOCK ? body->blk.body : body; c && !v; c = body->kind == ND_BLOCK ? c->next : NULL)
+    v = ir_div_step(c);
+  IrUnroll u = {0};
+  if (!v || !ir_dup_ok(cond, &(int){0}) || !ir_uses_var(cond, v) || !ir_unroll_body_ok(body, &u, &(int){0}) ||
+      (node->ctrl.for_inc && !ir_dup_ok(node->ctrl.for_inc, &(int){0})) || ir_div_has_call(body))
+    return false;
+  IrBlock *loop = ir_new_block(), *brk = ir_new_block();
+  if (first)
+    ir_cond(cond, loop, brk);
+  else
+    ir_jump(loop);
+  ir_cur = loop;
+  int from = 0;
+  for (int i = 0; i < 2; i++) {
+    IrBlock *next = ir_new_block(), *again = i ? loop : ir_new_block();
+    ir_unroll_copy(node, brk, next);
+    ir_seal(next);
+    ir_cur = next;
+    ir_cond(cond, again, brk);
+    if (i == 0) {
+      from = ir_nvals;
+      ir_seal(again);
+      ir_cur = again;
+    }
+  }
+  ir_dup_range(from, ir_nvals);
+  ir_seal(loop);
+  ir_seal(brk);
+  ir_cur = brk;
+  return true;
 }
 
 // （V + s）op E の値（V の値は変えない）

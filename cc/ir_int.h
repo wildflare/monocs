@@ -487,6 +487,7 @@ void ir_switch(Node *node);
 bool ir_dup_ok(Node *n, int *count);
 bool ir_loop_step(Node *inc, Obj **var, int64_t *step);
 bool ir_unroll_ok(Node *node, IrUnroll *u);
+bool ir_unroll_div(Node *node, bool first);
 bool ir_loop_idiom(Node *node);
 bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count);
 void ir_unroll_copy(Node *node, IrBlock *brk, IrBlock *next);
