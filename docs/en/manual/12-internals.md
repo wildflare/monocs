@@ -209,7 +209,8 @@ with sftp).
 ## 12.14 Protection and logging
 
 - Watchdog (`os/kernel/watchdog.c`): the timer interrupt on core 0 feeds it. If it stops, the board resets after about 16 s.
-- Trial boot (`os/kernel/tryboot.c`): if the command line contains `monocs.tryboot` and the boot is not confirmed within 90 s, the watchdog is no longer fed.
+- Trial boot (`os/kernel/tryboot.c`): if the command line contains `monocs.tryboot` and the boot is not confirmed within 90 s, the board resets and goes back to the previous kernel.
+- Before a reset (`sd_settle` in `os/board/rpi3/sdhost.c`): new reads and writes are refused, and the kernel waits until the SD card has finished writing. If only the SoC is reset while the card is still writing internally, the card may not answer and the next boot may fail.
 - Logging (`os/kernel/klog.c`, `klog_file.c`): a 64 KB ring at a fixed address, which survives reboots. It is also written to `/var/log` on the SD card.
 
 ## 12.15 The compiler slimcc-a64

@@ -112,7 +112,7 @@ void timer_handle_irq(void)
     write_sysreg(cntp_cval_el0, next);
     ticks++;
     led_tick();
-    tryboot_tick();     // 試しの起動の期限（過ぎたらウォッチドッグの餌をやめる）
+    tryboot_tick();     // 試しの起動の期限（過ぎたらリセットして前のカーネルに戻る）
     watchdog_tick();    // ウォッチドッグに餌をやる（os/kernel/watchdog.c）
     svc_tick();         // 長く戻らないサービスを見つける（os/kernel/svc.c）
 

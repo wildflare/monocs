@@ -83,6 +83,7 @@ To keep it stopped for investigation (with the UART or a debugger), use `watchdo
 |---|---|
 | Cannot connect after sending a new kernel over Wi-Fi | Wait about 2 minutes. If the trial boot fails, it boots the previous kernel again ([chapter 10](10-development.md)) |
 | Cannot connect at all | Connect the UART and watch the boot messages (`picocom -b 3000000 /dev/ttyAMA0`) |
+| After a reset it does not boot, and `lsusb` on the PC connected by USB shows `0a5c:2764` (BCM2710 Boot) | The SD card is not answering. Turn the power off and on (unplug the USB cable and plug it in again) |
 | The LED stays off or stays on | Put the SD card in a PC and restore `boot/kernel8.img` from your backup. Check `config.txt` too |
 | Fast blinking | The SD card cannot be read. Reinsert the card or try another one |
 | It stops at the same point in every boot (a bad service, for example) | Put the SD card in a PC and comment out that line of `etc/services.txt` with `#` |

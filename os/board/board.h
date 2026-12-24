@@ -33,7 +33,7 @@ bool board_watchdog_usable(void);   // 使えるか（QEMU は使わない）
 void board_watchdog_start(void);    // 約 16 秒で切れるように入れる
 void board_watchdog_feed(void);
 void board_watchdog_stop(void);
-// すぐ（数 µs 後に）リセットする。halt なら、ファームウェアが止まったまま待つ（電源を入れ直すまで起動しない）
+// すぐリセットする（先に SD カードの書き込みの終わりを待つ。ふつうは数 ms、長くて数秒）。halt なら、ファームウェアが止まったまま待つ（電源を入れ直すまで起動しない）
 void board_reset_soon(bool halt);
 
 // ---- 情報（os/board/rpi3/info.c）----

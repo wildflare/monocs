@@ -4,7 +4,7 @@
 //     固まると、餌が来ないので約 16 秒（20 ビットの最大）でリセットされる。
 //   - カーネルが止まるとき（例外など）は kernel_halt: 表示を送り切り、記録に終わり方を残して（os/kernel/klog.c。
 //     再起動をまたいで残る）、HALT_DELAY_S 秒後に再起動する。
-//   - 試しの起動（os/kernel/tryboot.c）の期限を過ぎたら餌をやめる（watchdog_starve）→ リセット → 前のカーネル。
+//   - 試しの起動（os/kernel/tryboot.c）の期限を過ぎたら、リセットして前のカーネルに戻る。そこで止まっても戻るよう、餌もやめる（watchdog_starve）。
 //   - シェルの `watchdog off` で止められる（固まった様子を UART・デバッガで見たいとき。次の起動でまた入る）。
 // ウォッチドッグのレジスタは基板の側（os/board/rpi3/power.c）。
 #include <stdatomic.h>

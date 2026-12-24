@@ -14,9 +14,12 @@
 // QEMU にはそのタグがないので、そのときは自分で計算する。データモードの 3 ビットの分周では足りないので、
 // SLOW_CARD でいつも 11 ビットの分周を使う（Linux と同じ）。
 
+#include <stdatomic.h>
 #include "../../kernel/klog.h"
 #include "sd.h"
 #include "bcm2837.h"
+#include "board.h"
+#include "cpu.h"
 #include "mailbox.h"
 #include "mmio.h"
 #include "timer.h"
@@ -111,6 +114,8 @@ static uint32_t error_hsts, error_edm, error_blc, error_card;
 static uint32_t error_block, error_words;
 static uint64_t error_us;
 static int pio_left;                    // pio_bytes が途中でやめたときの残りの語数
+static atomic_int busy_core;            // 読み書きの途中のコア + 1（0 = なし）
+static atomic_bool settled;             // リセットの前に落ち着かせた（もう読み書きしない。sd_settle）
 
 // 起動のときに High Speed（50MHz）にするか（2026-11-21。実機の sdtest hs 30 回で確かめて 1 に。読み出しが倍の速さ。
 // カードが対応していなければ 25MHz のまま。0 にすると前と同じ 25MHz）
@@ -471,7 +476,7 @@ static bool enable_high_speed(void)
     return true;
 }
 
-static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
+static bool transfer1(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
 {
     uint32_t index = write ? (count > 1 ? 25 : 24) : (count > 1 ? 18 : 17);
     uint32_t addr = high_capacity ? sector : sector * SD_SECTOR_SIZE;
@@ -539,6 +544,36 @@ error:
     return false;
 }
 
+static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+    // 印を立ててから settled を見る（sd_settle は逆の順）ので、どちらかが必ず相手に気づく
+    atomic_store(&busy_core, cpu_id() + 1);
+    bool ok = !atomic_load(&settled) && transfer1(write, sector, count, buf);
+    atomic_store(&busy_core, 0);
+    return ok;
+}
+
+// リセットの前に、カードを落ち着かせる（2026-12-24。power.c の board_reset_soon から。この後は読み書きできない）。
+// カードがデータを受けて中で書いている間（DAT0 が Low。中の整理で 0.1 秒を超えることがある）にリセットすると、
+// カードの電源は切れないので、SoC の ROM が bootcode.bin を読めず、USB からの起動を待ったまま起動しない
+// （実機で 5 回のうち 2 回。先に落ち着かせれば 5 回とも起動。tools/test/power/rststate.sh）。
+// 割り込みの中・例外の後・ほかのコアの読み書きの途中でも呼べる
+void sd_settle(void)
+{
+    if (!ready || atomic_exchange(&settled, true))
+        return;
+    int c;
+    uint64_t end = timer_now_us() + 1000000;    // ほかのコアの 1 回の転送が終わるのを待つ（次は始まらない）
+    while ((c = atomic_load(&busy_core)) && c != cpu_id() + 1 && timer_now_us() < end)
+        ;
+    mmio_write32(SDEDM, mmio_read32(SDEDM) | SDEDM_FORCE_DATA_MODE);    // 途中で止まった読み書きから出る
+    command(12, R_BUSY, 0, nullptr);            // 複数ブロックの途中なら止める（途中でなければ、カードは答えない）
+    end = timer_now_us() + TIMEOUT_BUSY_US;
+    while (board_watchdog_usable() && !(mmio_read32(GPLEV1) & (1U << (50 - 32))) && timer_now_us() < end)
+        ;                                       // DAT0（GPIO50）が High になるまで（QEMU はこのピンを真似ない）
+    command(0, R_NONE, 0, nullptr);
+}
+
 void sd_get_stats(struct sd_stats *st)
 {
     *st = stats;
@@ -557,6 +592,8 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
         stats.read_sectors += count;
     }
     while (count > 0) {
+        if (atomic_load(&settled))
+            return false;
         uint32_t n = count > MAX_BLOCKS_PER_CMD ? MAX_BLOCKS_PER_CMD : count;
         // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: まれに、データが来ないまま 0.5 秒（SDTOUT・
         // TIMEOUT_DATA_US）たつことがある（理由はわかっていない。ふだんの 1 回は 5ms 未満で、間の長さのものは見えていない）。前はすぐ誤りにしていて、アプリの read が EIO になった。
@@ -568,6 +605,8 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
             ok = transfer(write, sector, n, p);
             if (ok)
                 break;
+            if (atomic_load(&settled))
+                return false;
             if (write)
                 stats.write_errors++;
             else

@@ -48,7 +48,7 @@ void kernel_main(uint64_t boot_el)
     irq_init();
     uart_enable_irq();      // ここから、UART の送受信は割り込みとバッファを通す
     timer_init();
-    tryboot_init();         // 試しの起動か（os/kernel/tryboot.c。期限を過ぎたらウォッチドッグの餌をやめる）
+    tryboot_init();         // 試しの起動か（os/kernel/tryboot.c。期限を過ぎたらリセットして前のカーネルに戻る）
     watchdog_init();        // 固まったら約 16 秒で再起動（os/kernel/watchdog.c）
     // 動作中の目印として ACT LED を 1 秒周期で点滅させる（UART なしで実機の起動を確認できる）
     led_set_blink(TIMER_HZ / 2);

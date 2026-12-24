@@ -1,6 +1,6 @@
 #!/bin/sh
 # SD カードをいろいろな状態にしてリセットし、起動するかを数える（rststate.c）。Monocs の実機、USB でつないで。
-#   NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh 回数 状態 [状態…]     状態は idle・rcv・prg・data、"rcv quiet" など
+#   NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh 回数 状態 [状態…]     状態は idle・rcv・prg・data・long・reboot、"rcv quiet" など
 #   VBUS=1 を付けると、起動しなかったとき Pi 5 の USB の電源を切って入れ直す（sudo）。なければ、そこで止まる
 # 起動しないとき、Pi 5 には 0a5c:2764（SoC の ROM が USB からの起動を待っている）と見える
 set -u
@@ -22,10 +22,13 @@ for s in "$@"; do
     ok=0; ng=0
     for i in $(seq "$N"); do
         t=$(date +%s)
-        timeout 40 ssh $K monocs@$H " sync; run /root/rststate.c $s" 2>&1 | grep -E "could not|no free|usage|still busy 1"
+        # /tmp は起動のたびに空になる: 印が残っていれば、リセットされていない
+        timeout 40 ssh $K -o ServerAliveInterval=1 -o ServerAliveCountMax=3 monocs@$H " touch /tmp/rst.mark; sync; run /root/rststate.c $s" 2>&1 | grep -E "could not|no free|usage|still busy 1"
         sleep 3
         if up 60; then
+            if ssh $K monocs@$H ' test -e /tmp/rst.mark' 2>/dev/null; then echo "$s: $i 回目はリセットされていない"; exit 1; fi
             ok=$((ok + 1))
+            ssh $K monocs@$H ' cat /var/log/dmesg.crash' 2>/dev/null | grep -a 'rststate: ' | tail -1
         else
             ng=$((ng + 1))
             echo "$s: $i 回目に起動しない（$(lsusb | grep -o '0a5c:.*' || echo 'USB に見えない')）"

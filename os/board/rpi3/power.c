@@ -5,6 +5,7 @@
 #include "cpu.h"
 #include "bcm2837.h"
 #include "mmio.h"
+#include "sd.h"
 
 #define WDOG_TICKS      0xFFFFFU            // 1/65536 秒単位。20 ビットの最大 = 約 16 秒
 #define PM_RSTC_RESET   0x00000102U         // ウォッチドッグを止める（Linux の PM_RSTC_RESET）
@@ -40,6 +41,7 @@ void board_watchdog_stop(void)
 
 void board_reset_soon(bool halt)
 {
+    sd_settle();    // SD カードが書いている途中でリセットすると、次に起動しないことがある
     if (halt)
         mmio_write32(PM_RSTS, mmio_read32(PM_RSTS) | PM_PASSWORD | PM_RSTS_RASPBERRYPI_HALT);
     arm(10);    // 10 / 65536 秒後

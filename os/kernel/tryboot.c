@@ -45,9 +45,14 @@ void tryboot_tick(void)
 {
     if (!atomic_load(&active))
         return;
-    // 期限を過ぎたら餌をやめる: 約 16 秒でリセットされ、前のカーネルに戻る
-    if (timer_now_us() - start_us >= (uint64_t)TRYBOOT_LIMIT * 1000000)
+    // 期限を過ぎたらリセットして、前のカーネルに戻る。餌もやめるので、ここで止まっても約 16 秒でリセットされる
+    if (timer_now_us() - start_us >= (uint64_t)TRYBOOT_LIMIT * 1000000) {
         watchdog_starve();
+        klog_printf("tryboot: not confirmed; back to the previous kernel");
+        board_reset_soon(false);
+        for (;;)
+            ;
+    }
 }
 
 bool tryboot_active(void)

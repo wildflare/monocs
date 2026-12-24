@@ -23,5 +23,6 @@ struct sd_stats {
     uint64_t read_max_us;       // うまくいった読み出しの、いちばん長かった 1 回
 };
 void sd_get_stats(struct sd_stats *st);
+void sd_settle(void);               // リセットの前に、カードの書き込みの終わりを待つ（この後は読み書きできない）
 
 uint32_t sd_clock_hz(void);         // 今の SD のクロック（使えなければ 0）

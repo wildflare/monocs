@@ -63,6 +63,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/complex/run.sh [KERNEL\|hw]` | `_Complex`（演算・inf と NaN・変換・* / の結果の指紋・GCC との呼び合い・`<complex.h>`）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/event/run.sh` | libevent（`/usr/lib/event`）: `event/evtest.c` が Linux と同じ、evhttp のサーバーに Pi 5 から curl | 実機と Pi 5 |
 | `NOS_HOST=… sh tools/test/power/run.sh soft\|pull N` | 書いている途中に電源を切る（`soft` はウォッチドッグ、`pull` は人がケーブルを抜く）。起動したら fsck.fat と中身で調べる | 実機 |
+| `VBUS=1 NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh N 状態…` | SD カードを決まった状態（書き込みの途中・長く待たせている所など）にしてリセットし、次に起動するかを数える。起動しなければ、Pi 5 の USB の電源を入れ直す（`VBUS=1`）。書くのは空いている所だけ。状態は `rststate.c` の頭 |
 | `sh tools/slimcc/appbench.sh [-p N] [-b NAME,...] [KERNEL...]` | slimcc の出すコードの速さ（アプリの実行中のサイクル）。`-p N` でコードの置き場所を N 通りにずらして min/max | 実機 |
 | `sh tools/libc/test_fts.sh` | `<fts.h>`（os/libc/fts.c）を glibc と比べる（検査付き） | Linux |
 | `sh tools/libc/test_regex.sh [wild] [回数 [種]]` | regcomp・regexec（os/libc の regcomp.c など）を、乱数のパターンと文字列で glibc と比べる（検査付き）。`wild` は何でもありの書き方で、違いの数を見るだけ（glibc の不具合が混ざる） | Linux |
