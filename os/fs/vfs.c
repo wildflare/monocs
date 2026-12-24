@@ -1,5 +1,6 @@
-// ファイルの操作の入口（POSIX の open・read・write など）と、VFS のロック・始まり・SD カードを直接読み書きする口
-// 中身は vfs_file.c（FatFs のファイル）・vfs_path.c（パスの操作）・vfs_fd.c（番号と dup）・fcache.c（キャッシュ）
+// ファイルの操作の入口（POSIX の open・read・write など）と、VFS のロック・始まり
+// 中身は vfs_open.c（開く・閉じる）・vfs_file.c（読む・書く）・vfs_path.c（パスの操作）・vfs_attr.c（日時・属性）・
+// vfs_fd.c（番号と dup）・vfs_console.c（0〜2 の付け替え）・vfs_sync.c（書き出し）・fcache.c（キャッシュ）
 
 #include <errno.h>
 #include <fcntl.h>
@@ -12,7 +13,6 @@
 #include "../libc/pipe_os.h"
 #include "../kernel/lock.h"
 #include "writeback.h"
-#include "sd.h"
 #include "../kernel/svc.h"
 #include "vfs_int.h"
 
@@ -85,19 +85,6 @@ static void vfs_close_owner_unlocked(int owner)
     dirs_close_owner_unlocked(owner);
 }
 
-// ロックを取って呼ぶ（コア 1〜3 から呼ばれてもよいように）
-void vfs_sync(bool force)
-{
-    unsigned dirty;
-    uint64_t flushes, rewrites;
-    diskio_writeback_info(&dirty, &flushes, &rewrites, nullptr);
-    if (!dirty)
-        return;     // ロックを取らずに調べる（シェルの待ちの間に何度も呼ばれるため）
-    klock_acquire(&vfs_lock);
-    diskio_writeback(force);
-    vfs_unlock();
-}
-
 bool vfs_init(void)
 {
     klock_acquire(&vfs_lock);
@@ -107,7 +94,7 @@ bool vfs_init(void)
 }
 
 // ---- /dev/null（Linux と同じく、ファイルとして開ける: 書いたものを捨て、読むとすぐ終わり）。SD カードには
-// 何もなく、ファイルの表の枠だけを使う。シェルのリダイレクト（> /dev/null。os/libc/syscalls.c）は別の仕組み ----
+// 何もなく、ファイルの表の枠だけを使う。シェルのリダイレクト（> /dev/null。os/libc/console.c）は別の仕組み ----
 bool vfs_is_dev_null(const char *path)
 {
     return !strcmp(path, "/dev/null");
@@ -150,64 +137,6 @@ void null_stat(struct stat *st)
     st->st_mode = S_IFCHR | 0666;
     st->st_nlink = 1;
     st->st_blksize = 4096;
-}
-
-// アプリの open（OS の関数の表。os/api/api.def）: アプリが 0〜2 を閉じていれば、いちばん小さいそれを返す（Linux と
-// 同じく、空いているいちばん小さい番号。close(0); open("/dev/null", …) など）。中身は枠に置いたまま、枠の番号は
-// 隠す（dup と同じ）。カーネルの中の open（シェルのリダイレクトなど）は、いつも枠の番号（3〜）
-int app_open(const char *path, int flags, ...)
-{
-    bool remap = svc_owner() <= 0 && (vfs_fd_map[0] == FD_MAP_CLOSED || vfs_fd_map[1] == FD_MAP_CLOSED ||
-                                      vfs_fd_map[2] == FD_MAP_CLOSED);
-    vfs_alloc_high = remap;
-    int s = open(path, flags, 0);
-    vfs_alloc_high = false;
-    if (s < FD_CONSOLE_COUNT || !remap)
-        return s;
-    FC_LOCK();
-    int n = s;
-    for (int c = 0; c < FD_CONSOLE_COUNT && n == s; c++)
-        if (vfs_fd_map[c] == FD_MAP_CLOSED && slot_live_locked(s)) {
-            point_locked(c, s, (flags & O_CLOEXEC) != 0);
-            fd_hidden[s] = true;
-            n = c;
-        }
-    FC_UNLOCK();
-    return n;
-}
-
-// path を開いて 0〜2 の target に向ける（/usr/bin/sh のリダイレクト。monocs_fd_open）。中身の枠は表の上から取って
-// 番号を隠す（open して dup2・close すると、その番号が動かすプログラムの open に使われず、Linux とずれた）
-int vfs_open_console(int target, const char *path, int flags)
-{
-    if (target < 0 || target >= FD_CONSOLE_COUNT) {
-        errno = EBADF;
-        return -1;
-    }
-    vfs_alloc_high = true;
-    int s = open(path, flags, 0644);
-    vfs_alloc_high = false;
-    if (s < 0)
-        return -1;
-    console_fd_changing(target);
-    if (target != 1)
-        console_fd_changing(1);
-    FC_LOCK();
-    int obj = -1;
-    if (!slot_live_locked(s)) {
-        FC_UNLOCK();
-        errno = EBADF;
-        return -1;
-    }
-    int m = vfs_fd_map[target];
-    if (m > 0)
-        obj = unref_locked(m - 1);
-    point_locked(target, s, false);
-    fd_hidden[s] = true;
-    FC_UNLOCK();
-    if (obj >= 0)
-        vfs_close_object(obj);
-    return target;
 }
 
 int open(const char *path, int flags, ...)
@@ -271,7 +200,7 @@ int vfs_close_object(int fd)
 int close(int fd)
 {
     if (console_number(fd))
-        console_fd_changing(fd);    // まとめていた出力を先に書く（os/libc/syscalls.c）
+        console_fd_changing(fd);    // まとめていた出力を先に書く（os/libc/console.c）
     int obj, forget;
     FC_LOCK();
     int r = unbind_locked(fd, &obj, &forget);
@@ -462,67 +391,7 @@ int fstat(int fd, struct stat *st)
     return r;
 }
 
-int fsync(int fd)
-{
-    fd = vfs_fd_slot(fd);
-    if (socket_is_fd(fd)) {
-        errno = EINVAL;
-        return -1;
-    }
-    if (null_fd(fd))
-        return 0;
-    klock_acquire(&vfs_lock);
-    int r = fsync_unlocked(fd);
-    vfs_unlock();
-    return r;
-}
-
-int fdatasync(int fd)
-{
-    return fsync(fd);
-}
-
-// sync: 書き込みで開いているすべてのファイルを書き出し（f_sync）、SD カードの書き込みのまとめも書き出す
-// （POSIX・Linux と同じ。2026-12-04 まではなかった）。シェルの sync も同じ
-void sync(void)
-{
-    klock_acquire(&vfs_lock);
-    for (int fd = FD_CONSOLE_COUNT; fd < VFS_MAX_FILES; fd++) {
-        struct vfs_file *f = &vfs_files[fd];
-        if (f->used && !f->fc && !f->null && (f->fil.flag & FA_WRITE) && f_sync(&f->fil) == FR_OK)
-            mark_others_stale(fd);
-    }
-    diskio_writeback(true);
-    vfs_unlock();
-}
-
-// fsck.fat -a が FAT を直す間、ファイルシステムを独り占めする（2026-12-04）。書き込みで開いているファイルは
-// f_sync して、FatFs が使い始めたクラスタをフォルダからたどれるようにし（でないと「どのファイルにも属さない」と
-// 見えて空きに戻される）、遅らせている書き込みを書き出してから戻る。間は、このコアの monocs_disk_read・write だけ
-// を使う（ロックは同じコアなら重ねて取れる）。vfs_repair_end で、FatFs が覚えている FAT の窓・空きの数と、
-// 読み出しのキャッシュを捨ててから外す
-void vfs_repair_begin(void)
-{
-    klock_acquire(&vfs_lock);
-    for (int fd = FD_CONSOLE_COUNT; fd < VFS_MAX_FILES; fd++) {
-        struct vfs_file *f = &vfs_files[fd];
-        if (f->used && !f->fc && !f->null && (f->fil.flag & FA_WRITE) && f_sync(&f->fil) == FR_OK)
-            mark_others_stale(fd);
-    }
-    diskio_writeback(true);
-}
-
-void vfs_repair_end(void)
-{
-    diskio_writeback(true);
-    diskio_discard();
-    vfs_fatfs.winsect = (LBA_t)0 - 1;   // 窓の中身を読み直させる（汚れていない: begin で書き出した）
-    vfs_fatfs.wflag = 0;
-    vfs_fatfs.free_clst = 0xFFFFFFFF;   // 空きの数は数え直させる
-    klock_release(&vfs_lock);
-}
-
-// fd を、アプリ・サービスの終わりに閉じないものにする（シェルのリダイレクトのファイル。os/libc/syscalls.c）
+// fd を、アプリ・サービスの終わりに閉じないものにする（シェルのリダイレクトのファイル。os/libc/console.c）
 void vfs_keep_open(int fd)
 {
     FC_LOCK();
@@ -552,41 +421,5 @@ void vfs_close_owner(int owner)
     }
     klock_acquire(&vfs_lock);
     vfs_close_owner_unlocked(owner);
-    vfs_unlock();
-}
-
-// SD カードを直接読み書きする（サービスの HTTP サーバーの区画の取り出し・書き戻し）。FatFs と同じロックの中で
-static int vfs_raw(bool write, uint32_t sector, uint32_t count, void *buf)
-{
-    klock_acquire(&vfs_lock);
-    bool ok = write ? sd_write(sector, count, buf) : sd_read(sector, count, buf);
-    vfs_unlock();
-    return ok ? 0 : -1;
-}
-
-int vfs_raw_read(uint32_t sector, uint32_t count, void *buf)
-{
-    return vfs_raw(false, sector, count, buf);
-}
-
-int vfs_raw_write(uint32_t sector, uint32_t count, const void *buf)
-{
-    return vfs_raw(true, sector, count, (void *)buf);
-}
-
-// SD カードを独り占めして fn を呼ぶ（まだ書いていない分を書き出してから。シェルの sdtest）
-int vfs_exclusive(int (*fn)(void *), void *arg)
-{
-    klock_acquire(&vfs_lock);
-    diskio_writeback(true);
-    int r = fn(arg);
-    vfs_unlock();
-    return r;
-}
-
-void vfs_discard(void)
-{
-    klock_acquire(&vfs_lock);
-    diskio_discard();
     vfs_unlock();
 }

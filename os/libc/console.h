@@ -1,4 +1,4 @@
-// コンソール（stdin・stdout・stderr）とリダイレクト（os/libc/syscalls.c）
+// コンソール（stdin・stdout・stderr）とリダイレクト（os/libc/console.c）
 #pragma once
 
 #include <stdbool.h>
@@ -6,12 +6,9 @@
 
 // シェルのリダイレクト・パイプの間、stdout をファイルに向ける（append なら後ろに足す）。開けなければ false
 bool console_redirect_out(const char *path, bool append);
-// stderr をファイルに向ける（path が NULL なら stdout と同じところ: 2>&1）
 // どれも /dev/null なら、書いたものを捨て、読むとすぐ終わり
 // stdin をファイルから読む。開けなければ false
 bool console_redirect_in(const char *path);
-// 向け先を戻す（まとめて書いていた分を書き出して閉じる）
-void console_redirect_end(void);
 // 入れ子（アプリの中の system()）の前後: 今のリダイレクトを子に引き継ぐ土台にする・外側に戻す
 bool console_redirect_push(void);
 void console_redirect_rexec(void);     // ssh の exec の行の入出力（os/kernel/rexec.c）。この後で push して土台に

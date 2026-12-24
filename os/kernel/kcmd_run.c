@@ -146,7 +146,7 @@ int cmd_cache(int argc, char **argv)
 // （Linux の /root/apps が /usr/bin より先なのと同じ。ユーザーと合意、2026-11-07）。
 // 組み込みのコマンドがいちばん先（同じ名前のアプリは隠れる）。変えるには export PATH=...（/.profile に書けば残る）
 // PATH のディレクトリを順に（区切りは :）。fn が true を返したら止めて true
-bool kcmd_for_each_path(bool (*fn)(const char *dir, void *arg), void *arg)
+static bool for_each_path(bool (*fn)(const char *dir, void *arg), void *arg)
 {
     const char *path = getenv("PATH");
     if (!path)
@@ -221,5 +221,5 @@ bool kcmd_find_app(const char *name, char *path, size_t size)
     if (strchr(name, '/'))
         return find_path_app(name, path, size);
     FindApp f = {name, path, size};
-    return kcmd_for_each_path(find_in, &f);
+    return for_each_path(find_in, &f);
 }

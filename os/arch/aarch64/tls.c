@@ -20,7 +20,7 @@ extern char __tdata_start[], __tdata_end[], __tbss_start[], __tbss_end[];
 extern char __tls_align[], __tls_space[];
 
 // このコアの番号（初期値を持つ TLS の変数があれば .tdata が必ずできる）
-_Thread_local int tls_core = -1;
+static _Thread_local int tls_core = -1;
 
 static size_t tcb_size(void)
 {

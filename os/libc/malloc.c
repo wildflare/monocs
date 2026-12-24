@@ -26,97 +26,32 @@
 //   - サービス（コア 3）はいつもカーネル用（os/kernel/svc.c の runner が malloc_kernel_begin を呼ぶ）。
 //   - アプリを始めるとき、カーネル用の終わりの空きを sbrk で返す（trim_kernel）。途中の空きは返せないので、
 //     アプリ用が足りなくなったら、カーネル用の空きからも取る（alloc_any。この分は捨てられない）。
+// ここは確保と解放。アプリの始めと終わり・統計は malloc_app.c
 
-#include <errno.h>
-#include <malloc.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-#ifndef MALLOC_TEST     // tools/picolibc/test_malloc.c（Linux）では、ロックを自分で用意する
-#include <sys/lock.h>
-#endif
-#include <unistd.h>
+#include "malloc_int.h"
 
-void *sbrk(ptrdiff_t incr);    // os/kernel/memory.c
-#ifndef MALLOC_TEST
-#include "heap.h"
-#include "../kernel/memory.h"
-#include "../kernel/lock.h"
-#endif
-
-
-#define ALIGN           16
-#define HDR             16                  // 見出しの大きさ
-#define MIN_BLOCK       32                  // 見出しと、空きリストの前後
-#define F_FREE          1UL
-#define F_PREV_FREE     2UL
-#define F_APP           4UL                 // カーネル用のヒープにある、アプリのもの（alloc_any。アプリの終わりに解放）
-#define SIZE_MASK       (~(size_t)15)
-
-#define SL_LOG2         5                   // 第 2 段の区分は 32
-#define SL_COUNT        (1 << SL_LOG2)
-#define FL_SHIFT        (SL_LOG2 + 4)       // これより小さい（512 バイト未満）は第 1 段 0 で 16 バイトきざみ
-#define SMALL_BLOCK     (1UL << FL_SHIFT)
-#define FL_COUNT        26                  // 2^(26 + 8) まで（実際の上限は RAM の大きさ）
 #define GROW_MIN        (1024 * 1024)       // sbrk で一度に広げる最小の量
 
-typedef struct block {
-    size_t prev_size;
-    size_t size;
-    struct block *next_free, *prev_free;    // 空きのときだけ
-} block_t;
-
-typedef struct heap {
-    uint32_t fl_map;
-    uint32_t sl_map[FL_COUNT];
-    block_t *heads[FL_COUNT][SL_COUNT];
-    block_t *sentinel;                      // 今の領域の終わりの番兵（広げるときに使う）
-    block_t *first;                         // 最初のブロック（カーネル用。アプリの終わりに F_APP を探す）
-    size_t arena, in_use;                   // 広げた量、使用中の量（見出しを含む）
-    size_t peak;                            // 使用中の量のいちばん多かったとき（mem。malloc_peak_reset で今に）
-    bool app;                               // アプリ用（上から下へ広げる）
-} heap_t;
-
-static heap_t kheap, aheap = {.app = true};
-static size_t peak_total;                   // カーネル用とアプリ用の使用中の合計の、いちばん多かったとき
+heap_t malloc_kheap, malloc_aheap = {.app = true};
+size_t malloc_peak_total;
 
 static inline void note_use(heap_t *h)
 {
     if (h->in_use > h->peak)
         h->peak = h->in_use;
-    size_t t = kheap.in_use + aheap.in_use;
-    if (t > peak_total)
-        peak_total = t;
+    size_t t = malloc_kheap.in_use + malloc_aheap.in_use;
+    if (t > malloc_peak_total)
+        malloc_peak_total = t;
 }
 
 // 確保できなかった（領域を広げられなかった）ときに呼ぶ（カーネルが定義すれば。os/kernel/memory.c が dmesg に書く。
 // Linux の試験 tools/picolibc/test_malloc.c では定義しない）
 __attribute__((weak)) void malloc_out_of_memory(size_t n, bool app, size_t k_in_use, size_t a_in_use);
-static bool app_on;                         // アプリの実行中（確保をアプリ用から取る）
-
-// 入れ子のアプリ（アプリの中から system() で動かしたもの）: 外側のアプリのヒープと状態を退避して、子は親の
-// 領域のすぐ下に自分の領域を作る（os/kernel/memory.c の memory_app_push）。子が終わったら子の領域だけを捨てて、
-// 外側のものを戻す。子の間に外側のもの（番地が退避した領域の中）を free したら、そのヒープへ返す
-#define APP_NEST_MAX 8
-static struct {
-    heap_t heap;
-    uintptr_t low, top;                     // その領域 [low, top)（子の間は広がらない）
-    bool app_on;
-    int kernel_depth;
-} saved[APP_NEST_MAX];
-static int nest;
-// 人から見て外側のアプリの入れ子の段（2026-12-15）: シェル /usr/bin/sh が動かすプログラムは、シェルの中の入れ子
-// だが、前の外側のアプリと同じく、始めにカーネル用の終わりの空きを返し（trim_kernel）、足りなければカーネル用の
-// 空きからも取る（alloc_any の F_APP。終わったら解放する）。シェル（とその外）は取らない（-1）。そういうアプリは
-// 同時に 1 つだけ（その外はシェルだけなので）
-static int user_nest;
-static size_t last_app_arena, last_app_leaked;  // 最後に捨てたアプリ用のヒープの大きさと、free されなかった量
-static _Thread_local int kernel_depth;      // このコアの malloc_kernel_begin の深さ
 
 // 確保に使うヒープ
 static heap_t *current(void)
 {
-    return app_on && kernel_depth == 0 ? &aheap : &kheap;
+    return malloc_app_on && malloc_kernel_depth == 0 ? &malloc_aheap : &malloc_kheap;
 }
 
 // p を確保したヒープ（番地で決める）
@@ -124,21 +59,12 @@ static heap_t *heap_of(const void *p)
 {
     uintptr_t a = (uintptr_t)p;
     if (a >= memory_app_low() && a < memory_app_top())
-        return &aheap;
-    for (int i = nest - 1; i >= 0; i--)
-        if (a >= saved[i].low && a < saved[i].top)
-            return &saved[i].heap;
-    return &kheap;
+        return &malloc_aheap;
+    for (int i = malloc_nest - 1; i >= 0; i--)
+        if (a >= malloc_saved[i].low && a < malloc_saved[i].top)
+            return &malloc_saved[i].heap;
+    return &malloc_kheap;
 }
-
-static void lock(void) { __retarget_lock_acquire_recursive(&__lock___libc_recursive_mutex); }
-static void unlock(void) { __retarget_lock_release_recursive(&__lock___libc_recursive_mutex); }
-
-static size_t bsize(const block_t *b) { return b->size & SIZE_MASK; }
-static block_t *next_phys(block_t *b) { return (block_t *)((char *)b + bsize(b)); }
-static block_t *prev_phys(block_t *b) { return (block_t *)((char *)b - b->prev_size); }
-static void *payload(block_t *b) { return (char *)b + HDR; }
-static block_t *from_payload(void *p) { return (block_t *)((char *)p - HDR); }
 
 static int fls_size(size_t x) { return 63 - __builtin_clzl(x); }     // 最上位のビットの位置（x > 0）
 
@@ -182,7 +108,7 @@ static void list_insert(heap_t *h, block_t *b)
     h->sl_map[fl] |= 1U << sl;
 }
 
-static void remove_free(heap_t *h, block_t *b)
+void malloc_remove_free(heap_t *h, block_t *b)
 {
     int fl, sl;
     mapping(bsize(b), &fl, &sl);
@@ -228,12 +154,12 @@ static void make_free(heap_t *h, block_t *b)
         return;
     if (prev) {
         block_t *p = prev_phys(b);
-        remove_free(h, p);
+        malloc_remove_free(h, p);
         size += bsize(p);
         b = p;
     }
     if (next) {
-        remove_free(h, n);
+        malloc_remove_free(h, n);
         size += bsize(n);
     }
     b->size = size | F_FREE | (b->size & F_PREV_FREE);
@@ -399,7 +325,7 @@ static void *alloc_locked(heap_t *h, size_t n)
     if (!b) {
         if (!grow(h, size)) {
             if (malloc_out_of_memory)
-                malloc_out_of_memory(n, h->app, kheap.in_use, aheap.in_use);
+                malloc_out_of_memory(n, h->app, malloc_kheap.in_use, malloc_aheap.in_use);
             return nullptr;
         }
         b = find_free(h, size);
@@ -415,7 +341,7 @@ static void *alloc_locked(heap_t *h, size_t n)
     return payload(b);
 }
 
-static void free_locked(heap_t *h, void *p)
+void malloc_free_locked(heap_t *h, void *p)
 {
     block_t *b = from_payload(p);
     h->in_use -= bsize(b);
@@ -428,8 +354,8 @@ static void free_locked(heap_t *h, void *p)
 static void *alloc_any(heap_t *h, size_t n)
 {
     void *p = alloc_locked(h, n);
-    if (!p && h == &aheap && nest == user_nest) {   // 入れ子の子は取らない（F_APP は外側のアプリの終わりにまとめて解放する）
-        p = alloc_locked(&kheap, n);
+    if (!p && h == &malloc_aheap && malloc_nest == malloc_user_nest) {   // 入れ子の子は取らない（F_APP は外側のアプリの終わりにまとめて解放する）
+        p = alloc_locked(&malloc_kheap, n);
         if (p)
             from_payload(p)->size |= F_APP;
     }
@@ -447,9 +373,9 @@ static void bad_free(void *p)
 
 void *malloc(size_t n)
 {
-    lock();
+    malloc_lock();
     void *p = alloc_any(current(), n);
-    unlock();
+    malloc_unlock();
     if (!p)
         errno = ENOMEM;
     return p;
@@ -459,16 +385,16 @@ void free(void *p)
 {
     if (!p)
         return;
-    lock();
+    malloc_lock();
     heap_t *h = heap_of(p);
-    if (h == &kheap && (uintptr_t)p >= memory_heap_brk()) {
+    if (h == &malloc_kheap && (uintptr_t)p >= memory_heap_brk()) {
         // どちらのヒープの中でもない（捨てたアプリ用の領域のものなど）。つなぐとカーネル用が壊れるので無視する
-        unlock();
+        malloc_unlock();
         bad_free(p);
         return;
     }
-    free_locked(h, p);
-    unlock();
+    malloc_free_locked(h, p);
+    malloc_unlock();
 }
 
 void cfree(void *p)
@@ -489,6 +415,17 @@ void *calloc(size_t count, size_t size)
     return p;
 }
 
+// 使用中のブロック b を size に縮める（余りを空きにする）。使用中の量も数え直す
+static void shrink(heap_t *h, block_t *b, size_t size)
+{
+    size_t app_flag = b->size & F_APP;      // split で消えるので、付け直す
+    h->in_use -= bsize(b);
+    split(h, b, size);
+    h->in_use += bsize(b);
+    note_use(h);
+    b->size |= app_flag;
+}
+
 void *realloc(void *p, size_t n)
 {
     if (!p)
@@ -502,39 +439,32 @@ void *realloc(void *p, size_t n)
         errno = ENOMEM;
         return nullptr;
     }
-    lock();
+    malloc_lock();
     heap_t *h = heap_of(p);
     block_t *b = from_payload(p);
     size_t cur = bsize(b);
-    size_t app_flag = b->size & F_APP;     // split などで消えるので、付け直す
+    size_t app_flag = b->size & F_APP;
     if (size <= cur) {          // 縮める: 余りを空きにする
-        h->in_use -= cur;
-        split(h, b, size);
-        h->in_use += bsize(b);
-    note_use(h);
-        b->size |= app_flag;
-        unlock();
+        shrink(h, b, size);
+        malloc_unlock();
         return p;
     }
     block_t *nb = next_phys(b);
     if ((nb->size & F_FREE) && cur + bsize(nb) >= size) {  // 後ろの空きを取り込んで広げる
-        remove_free(h, nb);
-        h->in_use -= cur;
-        b->size = (cur + bsize(nb)) | (b->size & F_PREV_FREE);
+        malloc_remove_free(h, nb);
+        h->in_use += bsize(nb);
+        b->size += bsize(nb);
         next_phys(b)->size &= ~F_PREV_FREE;
-        split(h, b, size);
-        h->in_use += bsize(b);
-    note_use(h);
-        b->size |= app_flag;
-        unlock();
+        shrink(h, b, size);
+        malloc_unlock();
         return p;
     }
-    void *q = alloc_any(app_flag ? &aheap : h, n);   // アプリのものは、動かしてもアプリのもの
+    void *q = alloc_any(app_flag ? &malloc_aheap : h, n);   // アプリのものは、動かしてもアプリのもの
     if (q) {
         memcpy(q, p, cur - HDR);
-        free_locked(h, p);
+        malloc_free_locked(h, p);
     }
-    unlock();
+    malloc_unlock();
     if (!q)
         errno = ENOMEM;
     return q;
@@ -548,11 +478,11 @@ void *memalign(size_t align, size_t n)
         errno = EINVAL;
         return nullptr;
     }
-    lock();
+    malloc_lock();
     // 余分に取り、境界にそろった位置から始まるブロックを切り出す（前の余りは空きにする）
     char *p = alloc_any(current(), n + align + MIN_BLOCK);
     if (!p) {
-        unlock();
+        malloc_unlock();
         errno = ENOMEM;
         return nullptr;
     }
@@ -573,17 +503,14 @@ void *memalign(size_t align, size_t n)
         // 前の余りを空きにする（nb は使用中）
         make_free(h, b);
         h->in_use += bsize(nb);
-    note_use(h);
+        note_use(h);
         b = nb;
     }
     size_t size = MIN_BLOCK;
     block_size_for(n, &size);   // n + align が通ったので、n も通る
-    h->in_use -= bsize(b);
-    split(h, b, size);
-    h->in_use += bsize(b);
-    note_use(h);
     b->size |= app_flag;
-    unlock();
+    shrink(h, b, size);
+    malloc_unlock();
     return payload(b);
 }
 
@@ -616,185 +543,4 @@ void *pvalloc(size_t n)
 size_t malloc_usable_size(void *p)
 {
     return p ? bsize(from_payload(p)) - HDR : 0;
-}
-
-// mem: 使用中の量のいちばん多かったとき（カーネル用、アプリ用、合計）。reset なら今の量に戻す
-void malloc_peak(size_t *k_peak, size_t *a_peak, size_t *total, bool reset)
-{
-    lock();
-    if (reset) {
-        kheap.peak = kheap.in_use;
-        aheap.peak = aheap.in_use;
-        peak_total = kheap.in_use + aheap.in_use;
-    }
-    *k_peak = kheap.peak;
-    *a_peak = aheap.peak;
-    *total = peak_total;
-    unlock();
-}
-
-// top（os/kernel/sysstat.c）: カーネル用・アプリ用のヒープの大きさと使っている量
-void malloc_heap_info(size_t *k_arena, size_t *k_in_use, size_t *a_arena, size_t *a_in_use)
-{
-    lock();
-    *k_arena = kheap.arena;
-    *k_in_use = kheap.in_use;
-    *a_arena = aheap.arena;
-    *a_in_use = aheap.in_use;
-    unlock();
-}
-
-struct mallinfo mallinfo(void)
-{
-    lock();
-    struct mallinfo mi = {0};
-    mi.arena = kheap.arena + aheap.arena;
-    mi.uordblks = kheap.in_use + aheap.in_use;
-    mi.fordblks = mi.arena - mi.uordblks;
-    unlock();
-    return mi;
-}
-
-// ---- アプリ用のヒープ（heap.h） ----
-
-// カーネル用のヒープの終わりの空き（コンパイルのゾーンなど、使い終わった大きなもの）を sbrk で返し、
-// アプリ用のヒープが使えるようにする。途中の空きは返せない
-#define TRIM_MIN    (1024 * 1024)
-
-static void trim_kernel(void)
-{
-    block_t *s = kheap.sentinel;
-    if (!s || !(s->size & F_PREV_FREE))
-        return;
-    block_t *b = prev_phys(s);
-    uintptr_t brk = memory_heap_brk();
-    uintptr_t new_brk = (uintptr_t)b + HDR;     // b を新しい番兵にする
-    if (brk - new_brk < TRIM_MIN)
-        return;
-    remove_free(&kheap, b);
-    b->size = 0 | (b->size & F_PREV_FREE);      // 使用中で大きさ 0（前は空きではない。空きはつながっている）
-    kheap.sentinel = b;
-    kheap.arena -= brk - new_brk;
-    sbrk(-(ptrdiff_t)(brk - new_brk));
-}
-
-bool malloc_app_begin(bool user_outer)
-{
-    lock();
-    if (app_on || nest > 0) {
-        // 入れ子: 外側のアプリのヒープを退避して、空のヒープから始める（system() はカーネル用で確保しているので、
-        // ここに来るとき kernel_depth は 0 でない）
-        uintptr_t low = memory_app_low(), top = memory_app_top();     // 外側のアプリの領域
-        if (nest == APP_NEST_MAX || !memory_app_push()) {
-            unlock();
-            return false;
-        }
-        saved[nest].heap = aheap;
-        saved[nest].low = low;
-        saved[nest].top = top;
-        saved[nest].app_on = app_on;
-        saved[nest].kernel_depth = kernel_depth;
-        nest++;
-        aheap = (heap_t){.app = true};
-        if (user_outer)
-            trim_kernel();
-    } else {
-        trim_kernel();
-    }
-    user_nest = user_outer ? nest : -1;
-    kernel_depth = 0;
-    app_on = true;
-    unlock();
-    return true;
-}
-
-bool malloc_is_app(void *p)
-{
-    if ((uintptr_t)p >= memory_app_low() && (uintptr_t)p < (uintptr_t)memory_app_top())
-        return true;
-    // カーネル用のヒープから取ったアプリのもの
-    return nest == user_nest && p > (void *)kheap.first && p < (void *)kheap.sentinel && (from_payload(p)->size & F_APP);
-}
-
-void malloc_app_stop(void)
-{
-    lock();
-    app_on = false;
-    kernel_depth = 0;
-    unlock();
-}
-
-size_t malloc_app_discard(void)
-{
-    lock();
-    // カーネル用のヒープに取ったアプリのもの（F_APP）で、まだ解放されていないもの
-    size_t in_kernel = 0;
-    for (block_t *b = nest == user_nest ? kheap.first : nullptr; b && bsize(b); ) {
-        block_t *next = next_phys(b);
-        if ((b->size & (F_APP | F_FREE)) == F_APP) {
-            // 解放すると前後の空きとつながる。次に調べるのは、つながったブロックのすぐ後
-            block_t *after = (next->size & F_FREE) ? next_phys(next) : next;
-            in_kernel += bsize(b);
-            lock_pool_forget(b, next);
-            free_locked(&kheap, payload(b));
-            next = after;
-        }
-        b = next;
-    }
-    size_t leaked = aheap.in_use + in_kernel;
-    last_app_arena = aheap.arena + in_kernel;
-    last_app_leaked = leaked;
-    uintptr_t low = memory_app_low();
-    lock_pool_forget((void *)low, (void *)memory_app_top());    // 閉じなかった FILE のロック（os/kernel/lock.c）
-    memset((void *)low, 0, memory_app_top() - low);  // 捨てたものを使うと気づけるように塗りつぶす（上の説明）
-    aheap = (heap_t){.app = true};
-    memory_app_reset();
-    if (nest > 0) {     // 入れ子の子が終わった: 外側のアプリに戻す
-        nest--;
-        aheap = saved[nest].heap;
-        app_on = saved[nest].app_on;
-        kernel_depth = saved[nest].kernel_depth;
-        memory_app_pop();
-    }
-    unlock();
-    return leaked;
-}
-
-void malloc_kernel_begin(void)
-{
-    kernel_depth++;
-}
-
-void malloc_kernel_end(void)
-{
-    if (kernel_depth > 0)
-        kernel_depth--;
-}
-
-void malloc_kernel_reset(void)
-{
-    kernel_depth = 0;
-}
-
-void malloc_last_app(size_t *arena, size_t *leaked)
-{
-    lock();
-    *arena = last_app_arena;
-    *leaked = last_app_leaked;
-    unlock();
-}
-
-void malloc_stats(void)
-{
-    struct mallinfo mi = mallinfo();
-    fprintf(stderr, "max system bytes = %10zu\n", mi.arena);
-    fprintf(stderr, "system bytes     = %10zu\n", mi.arena);
-    fprintf(stderr, "in use bytes     = %10zu\n", mi.uordblks);
-}
-
-int mallopt(int param, int value)
-{
-    (void)param;
-    (void)value;
-    return 0;
 }

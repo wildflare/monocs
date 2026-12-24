@@ -52,5 +52,5 @@ void uart_puts(const char *s);
 void uart_puthex(uint64_t value);
 void uart_putdec(uint64_t value);
 
-// Ctrl-S で出力が止められているか（Ctrl-Q で再開。os/libc/syscalls.c の screen_putc が待つ）
+// Ctrl-S で出力が止められているか（Ctrl-Q で再開。os/libc/console.c の screen_putc が待つ）
 bool uart_output_paused(void);

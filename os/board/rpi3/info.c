@@ -1,4 +1,4 @@
-// 基板の情報（ファームウェアのメールボックスで聞く。os/board.h）
+// 基板の情報（ファームウェアのメールボックスで聞く。os/board/board.h）
 #include <string.h>
 #include "board.h"
 #include "mailbox.h"

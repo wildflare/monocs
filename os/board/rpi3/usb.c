@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "usb.h"
 #include "../../kernel/klog.h"
 #include "bcm2837.h"
 #include "mailbox.h"

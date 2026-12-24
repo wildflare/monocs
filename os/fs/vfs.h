@@ -34,7 +34,7 @@ static inline int vfs_fd_slot(int fd)
         return fd;
     return vfs_fd_slot_slow(fd);
 }
-// アプリの始め・終わり、シェルのリダイレクトの入れ子（os/slimcc/run.c、os/libc/syscalls.c）: 0〜2 の向け先を
+// アプリの始め・終わり、シェルのリダイレクトの入れ子（os/slimcc/run.c、os/libc/console.c）: 0〜2 の向け先を
 // 覚える・戻す。clear はシェルのリダイレクトが 0〜2 の dup2 より勝つとき（覚えたほうが中身を持つので、数を減らさない）
 void vfs_fd_console_save(int16_t saved[3]);
 void vfs_fd_console_restore(const int16_t saved[3]);
@@ -98,4 +98,4 @@ int utime(const char *path, const struct utimbuf *times);
 // futimens のため（os/libc/posix.c）: fd のパスを out に写す。書き込みで開いていれば先に書き出す（f_sync。閉じるときに
 // 書き換えた日時を今に戻さないように）。0 は成功、1 は日時を持たないもの（コンソール・/dev/null）、-1 はだめ（errno）
 int vfs_fd_path_for_utime(int fd, char *out, size_t size);
-bool vfs_is_dev_null(const char *path);  // "/dev/null" か（シェルのリダイレクトは os/libc/syscalls.c が自分で捨てる）
+bool vfs_is_dev_null(const char *path);  // "/dev/null" か（シェルのリダイレクトは os/libc/console.c が自分で捨てる）

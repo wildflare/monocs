@@ -72,7 +72,8 @@ void sock_put_addr(int family, struct sockaddr *addr, socklen_t *len, const net_
     union {
         struct sockaddr_in in;
         struct sockaddr_in6 in6;
-    } u = {0};
+    } u;
+    memset(&u, 0, sizeof u);    // = {0} では、最初のメンバー（in）の後ろが 0 とは限らない
     socklen_t size;
     if (family == AF_INET6) {
         u.in6.sin6_family = AF_INET6;

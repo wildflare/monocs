@@ -65,6 +65,7 @@ void *memory_app_grow(size_t incr)
 #define mallopt t_mallopt
 #define MALLOC_TEST     // picolibc の sys/lock.h の代わりに、上で用意したロックを使う
 #include "../../os/libc/malloc.c"
+#include "../../os/libc/malloc_app.c"
 #undef malloc
 #undef free
 #undef realloc
@@ -159,7 +160,7 @@ int main(void)
     for (int i = 0; i < N; i++) if (ptr[i]) { check(i); t_free(ptr[i]); ptr[i] = NULL; }
     struct mallinfo mi = t_mallinfo();
     // すべて解放したら、空きは 1 つの大きなブロックにつながっているはず
-    int nfree = count_free(&kheap);
+    int nfree = count_free(&malloc_kheap);
     printf("kernel: %ld ops, arena %zu KB, in use %zu, free blocks %d\n", ops, mi.arena / 1024, mi.uordblks, nfree);
     if (mi.uordblks != 0 || nfree != 1)
         return 1;
@@ -172,7 +173,7 @@ int main(void)
     for (int pass = 0; pass < 2; pass++) {
         malloc_app_begin(true);
         // カーネル用の終わりの空きは返している（残すもの 64 個と、前の回の小さな確保だけ）
-        if (kheap.arena > 1024 * 1024) { printf("kernel heap not trimmed (%zu KB)\n", kheap.arena / 1024); return 1; }
+        if (malloc_kheap.arena > 1024 * 1024) { printf("kernel heap not trimmed (%zu KB)\n", malloc_kheap.arena / 1024); return 1; }
         ops = stress(1000000, true);
         malloc_app_stop();
         // アプリが終わった後: カーネル用のものは自分で解放、アプリ用のものは半分だけ解放して残りは捨てる
@@ -183,11 +184,11 @@ int main(void)
             ptr[i] = NULL;
         }
         if (in_app(t_malloc(10))) { printf("allocated from the app heap after stop\n"); return 1; }
-        int afree = count_free(&aheap);
-        size_t arena = aheap.arena;
+        int afree = count_free(&malloc_aheap);
+        size_t arena = malloc_aheap.arena;
         size_t leaked = malloc_app_discard();
         printf("app %d: %ld ops, arena %zu KB, leaked %zu KB, free blocks %d\n", pass, ops, arena / 1024, leaked / 1024, afree);
-        if (aheap.arena || aheap.in_use || memory_app_low() != memory_app_top()) { printf("app heap not reset\n"); return 1; }
+        if (malloc_aheap.arena || malloc_aheap.in_use || memory_app_low() != memory_app_top()) { printf("app heap not reset\n"); return 1; }
     }
     // 入れ子（system() の子のアプリ）: 親のヒープを残したまま、子のヒープを作って捨てる
     {
@@ -196,7 +197,7 @@ int main(void)
         for (int k = 0; k < 200; k++) { pa[k] = t_malloc(100 + k * 37); memset(pa[k], k, 100 + k * 37); }
         for (int k = 0; k < 200; k += 3) { t_free(pa[k]); pa[k] = NULL; }
         uintptr_t parent_low = memory_app_low(), parent_top = memory_app_top();
-        size_t parent_use = aheap.in_use;
+        size_t parent_use = malloc_aheap.in_use;
         malloc_kernel_begin();          // shell_system と同じ
         for (int depth = 0; depth < 2; depth++)
             if (!malloc_app_begin(false)) { printf("nested begin failed\n"); return 1; }
@@ -211,14 +212,14 @@ int main(void)
         malloc_app_stop();
         malloc_app_discard();           // 子
         malloc_kernel_end();
-        if (memory_app_low() != parent_low || memory_app_top() != parent_top || aheap.in_use != parent_use) {
+        if (memory_app_low() != parent_low || memory_app_top() != parent_top || malloc_aheap.in_use != parent_use) {
             printf("parent heap not restored\n"); return 1;
         }
         for (int k = 0; k < 200; k++)
             if (pa[k]) for (int j = 0; j < 100 + k * 37; j++) if (pa[k][j] != k) { printf("parent block corrupted\n"); return 1; }
         for (int k = 0; k < 200; k++) if (pa[k]) { pa[k] = t_realloc(pa[k], 5000); if (!in_app(pa[k])) { printf("parent realloc left the app heap\n"); return 1; } }
         for (int k = 0; k < 200; k++) t_free(pa[k]);
-        if (aheap.in_use != 0) { printf("parent heap leaked\n"); return 1; }
+        if (malloc_aheap.in_use != 0) { printf("parent heap leaked\n"); return 1; }
         malloc_app_stop();
         malloc_app_discard();
         if (memory_app_low() != memory_app_top() || memory_app_top() != (uintptr_t)heap + sizeof(heap)) { printf("app heap not reset after nesting\n"); return 1; }
@@ -227,7 +228,7 @@ int main(void)
     // カーネル用の途中に大きな空き（返せない）があるとき、アプリ用が足りなくなったらそこからも取る
     unsigned char *mid = t_malloc(100 << 20), *top = t_malloc(100);
     t_free(mid);
-    size_t kernel_before = kheap.in_use;
+    size_t kernel_before = malloc_kheap.in_use;
     malloc_app_begin(true);
     static unsigned char *big[2048];
     int nbig = 0, nkernel = 0;
@@ -247,11 +248,11 @@ int main(void)
     // カーネル用から取ったもの（半分はアプリが解放、残りは捨てるときに解放される）
     for (int i = 0; i < nbig; i += 2) if (!in_app(big[i])) t_free(big[i]);
     malloc_app_discard();
-    if (kheap.in_use != kernel_before) { printf("app blocks in the kernel heap not freed (%zu -> %zu)\n", kernel_before, kheap.in_use); return 1; }
+    if (malloc_kheap.in_use != kernel_before) { printf("app blocks in the kernel heap not freed (%zu -> %zu)\n", kernel_before, malloc_kheap.in_use); return 1; }
     // シェル（/usr/bin/sh。2026-12-15）: シェルはカーネル用の空きを取らず、シェルが動かすプログラムは取る（前の外側の
     // アプリと同じ）。プログラムが終わったら、取ったものは解放され、シェルのものは残る
     {
-        size_t kin = kheap.in_use;
+        size_t kin = malloc_kheap.in_use;
         if (!malloc_app_begin(false)) { printf("shell begin failed\n"); return 1; }
         unsigned char *shb = t_malloc(5000);
         memset(shb, 0x77, 5000);
@@ -268,14 +269,14 @@ int main(void)
         malloc_kernel_end();
         printf("shell child fill: %d MB (%d MB from the kernel heap)\n", n2, nk2);
         if (nk2 < 90 || n2 < 900) { printf("the shell's program did not use the kernel heap's free space\n"); return 1; }
-        if (kheap.in_use != kin) { printf("shell child blocks in the kernel heap not freed\n"); return 1; }
+        if (malloc_kheap.in_use != kin) { printf("shell child blocks in the kernel heap not freed\n"); return 1; }
         for (int j = 0; j < 5000; j++) if (shb[j] != 0x77) { printf("shell block corrupted\n"); return 1; }
         int n3 = 0, nk3 = 0;
         while (n3 < 2048 && (big[n3] = t_malloc(1 << 20))) { if (!in_app(big[n3])) nk3++; n3++; }
         if (nk3) { printf("the shell took from the kernel heap\n"); return 1; }
         malloc_app_stop();
         malloc_app_discard();
-        if (kheap.in_use != kin) { printf("kernel heap changed by the shell\n"); return 1; }
+        if (malloc_kheap.in_use != kin) { printf("kernel heap changed by the shell\n"); return 1; }
         printf("shell: ok\n");
     }
     t_free(top);
@@ -284,7 +285,7 @@ int main(void)
         t_free(keep[k]);
     }
     // カーネル用は小さな 2 つ（各回の stop の後の確保、32 バイトずつ）を除いて、空きにつながる
-    nfree = count_free(&kheap);
-    printf("kernel after apps: in use %zu, free blocks %d\n", kheap.in_use, nfree);
-    return kheap.in_use == 64 && nfree <= 3 ? 0 : 1;
+    nfree = count_free(&malloc_kheap);
+    printf("kernel after apps: in use %zu, free blocks %d\n", malloc_kheap.in_use, nfree);
+    return malloc_kheap.in_use == 64 && nfree <= 3 ? 0 : 1;
 }

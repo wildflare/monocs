@@ -239,8 +239,6 @@ SlimccObj **run_compile_many(Sources *s, bool cached)
     for (int c = 1; c < SMP_MAX_CORES; c++)
         if (started[c] && !smp_wait(c))
             atomic_store(&job.failed, true);
-    if (cached)
-        cache_end();
     if (atomic_load(&job.failed)) {
         for (int i = 0; i < n; i++)
             slimcc_free_obj(objs[i]);
@@ -303,7 +301,6 @@ SlimccObj **run_compile_program(const char *path, const char *src, const char *c
     if (path && !src && cached) {
         cache_begin();
         obj = cache_compile(path, &f.opt, f.key);
-        cache_end();
     } else if (path && !src) {
         obj = slimcc_compile(path, nullptr, &f.opt);
     } else {

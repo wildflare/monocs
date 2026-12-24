@@ -1,16 +1,16 @@
 // 端末の設定（POSIX の termios）と、アプリの stdin の行の扱い（2026-11-12。Linux に合わせる。ユーザーと合意）
 // 出典: POSIX.1-2024「General Terminal Interface」（11 章）、Linux の termios(3)・n_tty の既定の動き
 //
-// アプリの stdin（端末から読むとき。リダイレクト・パイプでファイルのときは関係ない。os/libc/syscalls.c）:
+// アプリの stdin（端末から読むとき。リダイレクト・パイプでファイルのときは関係ない。os/libc/console.c）:
 //   - 既定（ICANON・ECHO・ICRNL・ISIG。Linux の端末の既定と同じ）: 打った文字を表示し、Backspace（VERASE、
 //     ^H も）・Ctrl-U（VKILL）・Ctrl-W（IEXTEN の単語の消去）で直せる。Enter（'\r' は ICRNL で '\n'）で 1 行が
 //     確定してアプリに届く。行の頭の Ctrl-D（VEOF）は EOF、途中なら、そこまでを改行なしで渡す。fgets・scanf が
 //     Linux と同じに使える。
 //   - ICANON を外すと、キーを 1 つずつ渡す（VMIN・VTIME も Linux と同じ意味）。ECHO を外すと表示しない。
 //   - ISIG を外すと Ctrl-C をキーとして渡し、アプリを止めるのは Ctrl-\（curses の raw() と同じ。uart_set_raw）。
-//   - 出力の OPOST・ONLCR（'\n' を "\r\n" にする）も効く（syscalls.c の screen_putc が term_onlcr を見る）。
+//   - 出力の OPOST・ONLCR（'\n' を "\r\n" にする）も効く（console.c の screen_putc が term_onlcr を見る）。
 // 端末は 1 つだけ（fd 0・1・2 が端末のとき）。アプリが終わると既定に戻す（termios_reset。os/slimcc/run.c）。
-// curses は UART から直接読むので、ここを通らない（os/curses/curses.c）。シェルも自分の行の編集で読む。
+// 画面を使うアプリ（本物の ncurses など）は tcsetattr で切り替える。シェルは自分の行の編集（bin/sh/lineedit.c）で読む。
 
 #include <errno.h>
 #include <string.h>

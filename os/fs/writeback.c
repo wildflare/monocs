@@ -1,5 +1,6 @@
 // まだ書いていないセクタの表（ライトバック）: 書き込みをためて、電源がいつ切れても FAT が壊れない順番で書き出す
 
+#include "writeback.h"
 #include "ff.h"
 #include <stdlib.h>
 #include <string.h>

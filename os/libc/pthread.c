@@ -10,6 +10,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <string.h>
+#include "pthread_os.h"
 #include "../kernel/app.h"
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"

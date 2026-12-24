@@ -116,6 +116,51 @@ static void print_format(const char *f, const struct tm *tm, time_t t, long ns)
     }
 }
 
+// タイムゾーン: UTC からの差（+0900）
+static bool set_zone(const char *arg)
+{
+    const char *z = arg;
+    int sign = z[0] == '-' ? -1 : 1;
+    if (z[0] == '+' || z[0] == '-')
+        z++;
+    int hhmm = atoi(z);
+    if (strlen(z) != 4 || hhmm % 100 >= 60) {
+        printf("date: invalid time zone '%s'（+0900 の形）\n", arg);
+        return false;
+    }
+    clock_set_tz(sign * (hhmm / 100 * 60 + hhmm % 100));
+    return true;
+}
+
+// 日時: @秒（UNIX 時間）か、地方時の「年-月-日 時:分[:秒]」（day と clock の 2 つに分かれていてもよい）
+static bool set_time(const char *day, const char *clock)
+{
+    if (day[0] == '@') {
+        char *end;
+        double sec = strtod(day + 1, &end);
+        if (end == day + 1 || *end) {
+            printf("date: invalid date '%s'\n", day);
+            return false;
+        }
+        clock_set((int64_t)(sec * 1000000));
+        return true;
+    }
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s %s", day, clock);
+    for (char *q = buf; *q; q++)
+        if (*q == '\'' || *q == '"')
+            *q = ' ';
+    struct tm tm = {0};
+    if (sscanf(buf, " %d-%d-%d %d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) < 5) {
+        printf("date: invalid date '%s'（@秒 か '年-月-日 時:分[:秒]'）\n", buf);
+        return false;
+    }
+    tm.tm_year -= 1900;
+    tm.tm_mon -= 1;
+    clock_set((int64_t)mktime(&tm) * 1000000);
+    return true;
+}
+
 // date: 日時の表示と設定（os/kernel/clock.c）。Monocs には時計がないので、nos.py がつなぐたびに Pi 5 の日時を送る
 //   date                 今の日時（GNU の date と同じ形）
 //   date +書式           GNU の date と同じ書き方（date +%s、date "+%Y-%m-%d %H:%M"）
@@ -127,48 +172,14 @@ int cmd_date(int argc, char **argv)
     const char *fmt = nullptr;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-z") && i + 1 < argc) {
-            const char *z = argv[++i];
-            int sign = z[0] == '-' ? -1 : 1;
-            if (z[0] == '+' || z[0] == '-')
-                z++;
-            int hhmm = atoi(z);
-            if (strlen(z) != 4 || hhmm % 100 >= 60) {
-                printf("date: invalid time zone '%s'（+0900 の形）\n", argv[i]);
+            if (!set_zone(argv[++i]))
                 return 1;
-            }
-            clock_set_tz(sign * (hhmm / 100 * 60 + hhmm % 100));
         } else if (!strcmp(argv[i], "-s") && i + 1 < argc) {
+            // 「年-月-日 時:分」は、引用符で囲まずに 2 つの引数で書いてもよい
             const char *v = argv[++i];
-            if (v[0] == '@') {
-                char *end;
-                double sec = strtod(v + 1, &end);
-                if (end == v + 1 || *end) {
-                    printf("date: invalid date '%s'\n", v);
-                    return 1;
-                }
-                clock_set((int64_t)(sec * 1000000));
-            } else {
-                // 「年-月-日 時:分」は、引用符で囲まずに 2 つの引数で書いてもよい
-                bool more = i + 1 < argc && argv[i + 1][0] != '-' && argv[i + 1][0] != '+';
-                char buf[64];
-                snprintf(buf, sizeof(buf), "%s%s%s", v, more ? " " : "", more ? argv[i + 1] : "");
-                if (more)
-                    i++;
-                for (char *q = buf; *q; q++)
-                    if (*q == '\'' || *q == '"')
-                        *q = ' ';
-                struct tm tm = {0};
-                int n = sscanf(buf, " %d-%d-%d %d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour,
-                               &tm.tm_min, &tm.tm_sec);
-                if (n < 5) {
-                    printf("date: invalid date '%s'（@秒 か '年-月-日 時:分[:秒]'）\n", buf);
-                    return 1;
-                }
-                tm.tm_year -= 1900;
-                tm.tm_mon -= 1;
-                tm.tm_isdst = 0;
-                clock_set((int64_t)mktime(&tm) * 1000000);
-            }
+            bool more = v[0] != '@' && i + 1 < argc && argv[i + 1][0] != '-' && argv[i + 1][0] != '+';
+            if (!set_time(v, more ? argv[++i] : ""))
+                return 1;
         } else if (argv[i][0] == '+' && !fmt) {
             fmt = argv[i] + 1;
         } else {

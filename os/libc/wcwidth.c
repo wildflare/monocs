@@ -1,6 +1,6 @@
 // wcwidth: 文字の表示幅（全角 2、結合文字 0、制御文字 -1）。picolibc のものより先にリンクされる（ldtoa.c と同じ）。
 // （2026-11-14 までの）picolibc はマルチバイト対応なし（mb-capable=false）でビルドしていて、picolibc の wcwidth は
-// 表示できる文字をすべて 1 とする。curses（os/curses/curses.c）とアプリ（端末のエディタなど）が
+// 表示できる文字をすべて 1 とする。アプリ（ncurses、端末のエディタなど）が
 // 全角を正しく数えられるように、Unicode の表（os/libc/wcwidth_table.h。tools/gen_wcwidth.py で作る）で引く。
 // 分け方は glibc の wcwidth と同じ（表の生成のコメント）。
 

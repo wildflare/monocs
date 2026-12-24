@@ -18,6 +18,7 @@
 //            まだ書いていないセクタは、表の中身を返す（読んだものの上に重ねる）
 // FatFs を呼ぶのは VFS だけで、VFS のロックの中なので、ここはロックを取らない
 
+#include "writeback.h"
 #include "ff.h"
 #include "diskio.h"
 #include <string.h>

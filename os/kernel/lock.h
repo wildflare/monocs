@@ -23,6 +23,14 @@ struct klock {
 
 #define KLOCK_INIT { 0, -1, 0 }
 
+// picolibc のロックの型（libc/include/sys/lock.h が名前だけ宣言する）と、malloc・getenv などが使う全体の 1 つ
+struct __lock {
+    struct klock k;
+};
+extern struct __lock __lock___libc_recursive_mutex;
+// VFS（FatFs と SD カード）と、ファイルのキャッシュのロック（os/fs/vfs.c・fcache.c。順は vfs_lock → vfs_fc_lock）
+extern struct klock vfs_lock, vfs_fc_lock;
+
 void klock_acquire(struct klock *l);
 void klock_release(struct klock *l);
 

@@ -29,7 +29,8 @@ uint64_t svc_sleeps(void);     // サービスのコアが眠った回数
 
 // サービスの関数を見張る（2026-12-04）。コア 0 のタイマー割り込みから: 長く戻らないサービスをコア 3 に知らせる
 void svc_tick(void);
-// コア 3 の例外・メールボックスの割り込みから: サービスの関数の中なら、戻る先を変えて true（why 1: 例外、2: 時間切れ）
+// コア 3 の例外・メールボックスの割り込みから: サービスの関数の中なら、戻る先を変えて true（why は例外 SVC_FAULT か時間切れ SVC_STUCK）
+enum { SVC_FAULT = 1, SVC_STUCK = 2 };
 bool svc_redirect(uint64_t *elr, int why);
 // コア 3 が OS のロックを待つ・持っていた時間を、見張りの時計から外す（os/kernel/lock.c）
 void svc_guard_exclude(uint64_t ticks);

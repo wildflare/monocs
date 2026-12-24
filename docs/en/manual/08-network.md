@@ -158,8 +158,9 @@ How much power this saves has not been measured yet. Try `wifi pm 2` when runnin
 ## 8.8 Known quirks
 
 - With the developer's home router, the first ARP request right after connecting is sometimes not answered, so the first communication can be about 1 s late.
-- After long use, Wi-Fi sometimes stalls for 1–3 s once every 10–20 minutes (the radio link from the router to Monocs drops out;
-  this is believed to be outside Monocs. `dmesg` records "no data received for … ms").
+- After long use, Wi-Fi occasionally stalls for 1–3 s. A bug that delayed resending packets lost in a row was fixed (2026-12-24), but
+  stalls remain: for about a second, packets handed to the Wi-Fi chip do not reach the other side. Whether they are lost in the chip,
+  on the air or in the router is not known yet (`dmesg` records "no data received for … ms").
 
 ## 8.9 Inspecting traffic (tcpdump)
 

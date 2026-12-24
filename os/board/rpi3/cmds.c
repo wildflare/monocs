@@ -1,4 +1,4 @@
-// この基板だけのコマンド（os/board.h。os/kernel/kcmd.c の表から呼ぶ）
+// この基板だけのコマンド（os/board/board.h。os/kernel/kcmd.c の表から呼ぶ）
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

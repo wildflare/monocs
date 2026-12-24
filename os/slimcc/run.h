@@ -1,9 +1,6 @@
 // slimcc-a64（libslimcc）で C のソースをメモリ上でコンパイルし、その場で実行する
 #pragma once
 
-// 実行ファイル path（make・cc -o が作ったもの）を読み込んで main を呼ぶ（2026-11-17 から、ソースは直接動かさない。
-// Linux と同じ）。戻り値は main の戻り値（または exit の引数）。実行ファイルでなければ・失敗したら -1
-int slimcc_run_program(const char *path, int argc, char **argv);
 // run: ソース（.c・フォルダ）か src（path は表示の名前）をその場でコンパイルして動かす（ファイルは作らない。
 // 2 回目からはコンパイルのキャッシュで速い）。flags は -std=・-D・-U・-I・-l・-f…。path が実行ファイルならそれを動かす
 int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv);

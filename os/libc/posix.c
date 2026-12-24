@@ -173,7 +173,7 @@ int app_fflush(FILE *f)
 }
 
 // fileno: 標準入力・標準出力・標準エラーは 0・1・2（Linux と同じ）。Monocs のこの 3 つは picolibc の fd のない FILE
-// （os/libc/syscalls.c）で、picolibc の fileno は EBADF を返していた。ncurses は fileno(stdout) の fd で端末を
+// （os/libc/console.c）で、picolibc の fileno は EBADF を返していた。ncurses は fileno(stdout) の fd で端末を
 // 設定する（tcsetattr・TIOCGWINSZ）ので、raw にできなかった（nano。2026-12-04）
 int app_fileno(FILE *f)
 {

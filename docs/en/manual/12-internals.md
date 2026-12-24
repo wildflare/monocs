@@ -129,7 +129,7 @@ application (open, read, fopen …)
   → VFS (os/fs/vfs*.c, fcache.c)  the fd table, the file cache, remembered missing paths, /dev/null, dispatch to sockets and pipes
   → FatFs (third_party)      FAT32
   → diskio (os/fs/diskio.c, writeback.c)  write collection (write-back), read-ahead, a sector cache
-  → sdhost.c                 the SD card driver (SDHOST, 50 MHz, PIO; os/board/rpi3)
+  → sdhost.c, sd_card.c      the SD card driver (SDHOST, 50 MHz, PIO; os/board/rpi3)
 ```
 
 - FatFs is called only inside the VFS lock (`vfs_lock`). Requests that hit the cache are answered under a separate lock (`vfs_fc_lock`) alone, without waiting for the SD card.
@@ -139,14 +139,15 @@ application (open, read, fopen …)
 
 - lwIP (`third_party/lwip`) is called only from inside one lock (`net_lock`, taken with interrupts disabled) (NO_SYS, raw API). It is called from the receive path, the 10 ms timer and sends.
 - There are two interfaces (plus loopback): USB Ethernet (CDC-ECM in `os/board/rpi3/usb_eth.c`) and Wi-Fi (`os/board/rpi3/sdio.c` and `wifi.c`; the chip is a CYW43436s, its firmware is in `/usr/lib/firmware/brcm`).
-- For applications: `os/net/tcp_api.c`, `udp_api.c` and `dns_api.c` (Monocs's API), and on top of them `os/libc/socket.c`, `select.c` and `netdb.c` (Linux-compatible sockets).
+- For applications: `os/net/tcp_api.c`, `udp_api.c` and `dns_api.c` (Monocs's API), and on top of them `os/libc/sock*.c`, `select.c`, `epoll.c` and `netdb.c` (Linux-compatible sockets).
+- lwIP alone does not resend several packets lost in a row until a timeout, so `os/net/tcp_loss.c` resends them at once (NewReno).
 
 ## 12.11 How programs are run
 
 ```
 run hello.c / by name / make
   → os/slimcc/sources.c   collects the files (folders, Makefile, compile_flags.txt, -l libraries)
-  → os/slimcc/cache.c     can the cache be used? (size, date and content hash of every file read)
+  → os/slimcc/cache*.c    can the cache be used? (size, date and content hash of every file read)
   → cc/ (libslimcc)       preprocess → parse → SSA intermediate representation and optimization → machine code (built-in assembler); split across 3 cores
   → cc/memlink.c          links in memory; OS functions are resolved through the api.def table
   → os/kernel/app.c       app_call calls main (the end, exceptions and Ctrl-C all come back here)
@@ -203,7 +204,7 @@ with sftp).
 
 ## 12.13 Services
 
-`os/kernel/svc.c`: on core 3, every service's `service_poll` is called in turn, forever. When none of them did any work, the core sleeps with `wfe`
+`os/kernel/svc.c` (starting and stopping) and `svc_run.c` (the core 3 side): on core 3, every service's `service_poll` is called in turn, forever. When none of them did any work, the core sleeps with `wfe`
 (woken about every 1 ms by timer events). Files and sockets carry an owner (the service's number) and are closed when the service stops.
 
 ## 12.14 Protection and logging
@@ -219,9 +220,11 @@ with sftp).
 - C23, an SSA intermediate representation (`cc/ir_*.c`; AArch64 registers and the calling convention are in `cc/ir_a64.c`, instruction output in `cc/ir_emit*.c`; hints for adding another CPU are in section 0.1 of `docs/slimcc-codegen.md`), inlining, loop optimizations, instruction scheduling for the Cortex-A53 (`cc/sched_*.c`), strict aliasing, OpenMP (`cc/omp*.c`).
 - A built-in assembler (`cc/asm_*.c`) and the linker slimld (`cc/ld*.c`). Both are checked to give the same results as GNU as and ld.
 - Branch-reducing transformations (csel, ccmp, tbz, cset), table lookups and bit tables for switch, and register allocation that uses x0–x7 for values even in functions that make calls (2026-11-27).
-- Compared with GCC -O2, its code is about 1.02 times slower for integer and string work, about 1.3 times for floating-point work, and about 1.3 times for the compiler inside the kernel (2026-11-27). The guide to closing the gap is `docs/slimcc-codegen.md` (Japanese).
+- On the benchmarks we measure (`tools/slimcc/bench/`), its code runs at about the same speed as GCC -O2 without vectorization, or faster (2026-12-23). The guide is `docs/slimcc-codegen.md` (Japanese).
 
 ## 12.16 Where the sources are
+
+A list of the kernel files one by one is in `docs/os-files.md` (Japanese).
 
 | Folder | Contents |
 |---|---|

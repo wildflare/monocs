@@ -1,9 +1,12 @@
-// プロトコルとネットワークの名前（getprotobyname・getnetbyname など。netdb.h。2026-12-24。libpcap・tcpdump が使う）。
-// Linux は /etc/protocols・/etc/networks を読む。Monocs は同じ名前と番号の小さな表を持つ
+// プロトコル・ネットワーク・サービスの名前（getprotobyname・getnetbyname・getservbyname など。netdb.h）。
+// Linux は /etc/protocols・/etc/networks・/etc/services を読む。Monocs は同じ名前と番号の小さな表を持つ
 #include <errno.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <string.h>
 #include "../api/include/netdb.h"
+#include "../api/include/arpa/inet.h"
+#include "netdb_int.h"
 
 static char *none[1];
 
@@ -64,4 +67,66 @@ struct hostent *gethostbyaddr(const void *addr, socklen_t len, int type)
     (void)addr, (void)len, (void)type;
     h_errno = HOST_NOT_FOUND;
     return nullptr;
+}
+
+// ---- サービスの名前（よく使うものだけの表。/etc/services は読まない） ----
+
+static const struct { const char *name; int port; } services[] = {
+    {"echo", 7}, {"discard", 9}, {"daytime", 13}, {"ftp-data", 20}, {"ftp", 21}, {"ssh", 22}, {"telnet", 23},
+    {"smtp", 25}, {"time", 37}, {"domain", 53}, {"http", 80}, {"pop3", 110}, {"ntp", 123}, {"imap", 143},
+    {"snmp", 161}, {"ldap", 389}, {"https", 443}, {"submission", 587}, {"imaps", 993}, {"pop3s", 995},
+    {"mqtt", 1883}, {"http-alt", 8080},
+};
+
+int service_port(const char *name)
+{
+    for (size_t i = 0; i < sizeof services / sizeof services[0]; i++)
+        if (!strcmp(services[i].name, name))
+            return services[i].port;
+    return -1;
+}
+
+const char *service_name(int port)
+{
+    for (size_t i = 0; i < sizeof services / sizeof services[0]; i++)
+        if (services[i].port == port)
+            return services[i].name;
+    return nullptr;
+}
+
+struct servent *getservbyname(const char *name, const char *proto)
+{
+    static struct servent se;
+    static char *aliases[1];
+    static char pname[8];
+    int port = service_port(name);
+    if (port < 0)
+        return nullptr;
+    snprintf(pname, sizeof pname, "%s", proto ? proto : "tcp");
+    se = (struct servent){(char *)name, aliases, (int)htons((uint16_t)port), pname};
+    return &se;
+}
+
+struct servent *getservbyport(int port, const char *proto)
+{
+    const char *name = service_name(ntohs((uint16_t)port));
+    return name ? getservbyname(name, proto) : nullptr;
+}
+
+static size_t serv_at;
+
+struct servent *getservent(void)
+{
+    return serv_at < sizeof services / sizeof services[0] ? getservbyname(services[serv_at++].name, nullptr) : nullptr;
+}
+
+void setservent(int stayopen)
+{
+    (void)stayopen;
+    serv_at = 0;
+}
+
+void endservent(void)
+{
+    serv_at = 0;
 }

@@ -131,10 +131,13 @@ bool net_addr_to_ip(const net_addr *a, ip_addr_t *ip)
         memcpy(v6.addr, a->b, 16);
         ip6_addr_clear_zone(&v6);
         if (a->scope && ip6_addr_has_scope(&v6, IP6_UNKNOWN)) {
+            uint64_t daif = net_lock();
             struct netif *n = netif_of_ifindex(a->scope);
+            if (n)
+                ip6_addr_assign_zone(&v6, IP6_UNKNOWN, n);
+            net_unlock(daif);
             if (!n)
                 return false;
-            ip6_addr_assign_zone(&v6, IP6_UNKNOWN, n);
         }
         ip_addr_copy_from_ip6(*ip, v6);
         return true;

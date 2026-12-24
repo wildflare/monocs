@@ -18,6 +18,7 @@
 #include "lock.h"
 #include "exception.h"
 #include "app.h"
+#include "../net/net.h"
 
 #define HALT_DELAY_S    5                   // 止まってから再起動するまで（UART の表示を読む間）
 
@@ -93,10 +94,6 @@ bool watchdog_enabled(void)
 // spin_note: cpu_relax のたびに呼ばれる。同じ所で 2 秒以上回り続けたら、そのコアが 1 回だけ記録に書く。
 // core0_stall_check: サービスのコアから。コア 0 のタイマーが 2 秒進まなければ、コア 0 が最後の割り込みのときに
 // いた番地を書く。記録は再起動をまたいで残る（次の起動の /var/log/dmesg.crash）
-extern struct klock vfs_lock, vfs_fc_lock;
-struct __lock { struct klock k; };
-extern struct __lock __lock___libc_recursive_mutex;
-int net_lock_owner(void);
 
 static struct {
     alignas(CACHE_LINE) const char *file;

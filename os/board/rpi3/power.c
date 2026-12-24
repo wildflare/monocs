@@ -1,4 +1,4 @@
-// リセット・止める・ウォッチドッグ（BCM2837 の PM。os/board.h）
+// リセット・止める・ウォッチドッグ（BCM2837 の PM。os/board/board.h）
 // 手順は Linux の drivers/watchdog/bcm2835_wdt.c（bcm2835_wdt_start・stop・bcm2835_power_off）による。
 // PM_RSTS のパーティション 63（0x555）は、ファームウェアへの「止まる」の印（資料になく、Linux による）
 #include "board.h"

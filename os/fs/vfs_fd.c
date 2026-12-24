@@ -1,4 +1,4 @@
-// ファイルの番号（fd）と中身の枠: 割り当て、dup・dup2・fcntl、標準入出力の付け替え（vfs.h の vfs_fd_map の説明）
+// ファイルの番号（fd）と中身の枠: 割り当て、dup・dup2・fcntl（vfs.h の vfs_fd_map の説明）。0〜2 の付け替えの控えは vfs_console.c
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,12 +20,10 @@ static bool fd_sock[VFS_MAX_FILES];     // ソケットが使っている番号�
 
 // dup・dup2（vfs.h の vfs_fd_map の説明。vfs_fc_lock で守る）
 int16_t vfs_fd_map[VFS_MAX_FILES];
-static uint16_t fd_refs[VFS_MAX_FILES];     // 枠 t の中身を指す、ほかの番号の数
+uint16_t fd_refs[VFS_MAX_FILES];     // 枠 t の中身を指す、ほかの番号の数
 bool fd_hidden[VFS_MAX_FILES];       // 番号 t は閉じたが、ほかの番号が指すので中身を残している
 bool fd_cloexec[VFS_MAX_FILES];      // FD_CLOEXEC（exec がないので覚えるだけ）
 int fd_owner[VFS_MAX_FILES];         // dup した番号を作った持ち主（終わったら外す）
-static int target_locked(int old);
-static int dup_from(int old, int min, bool cloexec);
 
 struct vfs_file *vfs_get_file(int fd)
 {
@@ -116,73 +114,10 @@ bool vfs_fd_open(int fd)
     return fd >= FD_CONSOLE_COUNT && fd < VFS_MAX_FILES && vfs_files[fd].used;
 }
 
-int fcntl(int fd, int cmd, ...)
-{
-    va_list ap;
-    va_start(ap, cmd);
-    int arg = 0;
-    struct flock *lk = nullptr;
-    if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW)
-        lk = va_arg(ap, struct flock *);
-    else
-        arg = va_arg(ap, int);
-    va_end(ap);
-    switch (cmd) {
-    case F_DUPFD:
-    case F_DUPFD_CLOEXEC:
-        return dup_from(fd, arg, cmd == F_DUPFD_CLOEXEC);
-    case F_GETFD:
-    case F_SETFD: {
-        // FD_CLOEXEC（exec がないので覚えて返すだけ）。番号ごと
-        FC_LOCK();
-        bool ok = target_locked(fd) >= 0;
-        int r = 0;
-        if (ok && cmd == F_GETFD)
-            r = fd_cloexec[fd] ? FD_CLOEXEC : 0;
-        else if (ok)
-            fd_cloexec[fd] = (arg & FD_CLOEXEC) != 0;
-        FC_UNLOCK();
-        if (!ok) {
-            errno = EBADF;
-            return -1;
-        }
-        return r;
-    }
-    }
-    fd = vfs_fd_slot(fd);
-    bool sock = socket_is_fd(fd), pip = pipe_is_fd(fd), ep = epoll_is_fd(fd);
-    if (ep && (cmd == F_GETFL || cmd == F_SETFL))
-        return cmd == F_GETFL ? epoll_get_flags(fd) : epoll_set_flags(fd, arg);     // epoll・timerfd
-    pip = pip || ep;
-    if (!sock && !pip && !(fd >= 0 && fd < FD_CONSOLE_COUNT) && !vfs_fd_open(fd)) {
-        errno = EBADF;
-        return -1;
-    }
-    switch (cmd) {
-    case F_GETFL:
-        return sock ? socket_get_flags(fd) : pip ? pipe_get_flags(fd) : O_RDWR;
-    case F_SETFL:
-        return sock ? socket_set_flags(fd, arg) : pip ? pipe_set_flags(fd, arg) : 0;
-    case F_GETLK:
-    case F_SETLK:
-    case F_SETLKW:
-        if (sock || pip || !lk) {
-            errno = sock || pip ? EINVAL : EFAULT;
-            return -1;
-        }
-        if (cmd == F_GETLK)
-            lk->l_type = F_UNLCK;
-        return 0;
-    default:
-        errno = EINVAL;
-        return -1;
-    }
-}
-
 int isatty(int fd)
 {
     fd = vfs_fd_slot(fd);   // 0〜2 は既定の向け先、dup2 で向けたファイル・ソケットなどは端末でない
-    // stdin・stdout・stderr はシェルのリダイレクト・パイプ・ssh の exec の間はファイル（os/libc/syscalls.c）
+    // stdin・stdout・stderr はシェルのリダイレクト・パイプ・ssh の exec の間はファイル（os/libc/console.c）
     if ((fd == 0 && console_in_is_file()) || (fd == 1 && console_out_is_file()) || (fd == 2 && console_err_is_file())) {
         errno = ENOTTY;
         return 0;
@@ -402,137 +337,65 @@ int dup3(int fd, int fd2, int flags)
     return dup_to(fd, fd2, (flags & O_CLOEXEC) != 0);
 }
 
-void vfs_fd_console_save(int16_t saved[3])
+int fcntl(int fd, int cmd, ...)
 {
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++)
-        saved[i] = vfs_fd_map[i];
-}
-
-void vfs_fd_console_restore(const int16_t saved[3])
-{
-    int obj[FD_CONSOLE_COUNT];
-    bool changed = false;
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++)
-        changed = changed || vfs_fd_map[i] != saved[i];
-    if (!changed)
-        return;
-    if (vfs_fd_map[0] != saved[0])
-        console_fd_changing(0);
-    console_fd_changing(1);
-    FC_LOCK();
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++) {
-        int m = vfs_fd_map[i];
-        obj[i] = -1;
-        if (m == saved[i])
-            continue;
-        if (m > 0)
-            obj[i] = unref_locked(m - 1);
-        vfs_fd_map[i] = saved[i];
-    }
-    FC_UNLOCK();
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++)
-        if (obj[i] >= 0)
-            vfs_close_object(obj[i]);
-}
-
-// 0〜2 の向け先を、番号を使わずに控える（/usr/bin/sh のリダイレクトの段。monocs_shell.h の monocs_fd_hold）。
-// 控えた中身は閉じない（参照を 1 つ持つ）。戻すのは vfs_fd_console_put（控えの参照はそこで向け先に移る）。
-// dup で控えると番号を使い、sh が動かすプログラムの open の番号がずれた（Linux ではシェルの fd は子に見えない）。
-// 持っている参照は持ち主ごとに覚え、put しないまま終わった（exit・例外・Ctrl-C）持ち主の分は vfs_close_owner で返す
-#define FD_HELD_MAX 256
-static struct { int owner; int16_t slot; } fd_held[FD_HELD_MAX];   // slot 0 は空き（中身の番号 + 1）
-
-void vfs_fd_console_hold(int16_t saved[3])
-{
-    int owner = svc_owner();
-    FC_LOCK();
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++) {
-        int m = vfs_fd_map[i];
-        saved[i] = (int16_t)m;
-        if (m <= 0 || m - 1 < FD_CONSOLE_COUNT)
-            continue;
-        for (int k = 0; k < FD_HELD_MAX; k++) {
-            if (!fd_held[k].slot) {
-                fd_held[k].slot = (int16_t)m;
-                fd_held[k].owner = owner;
-                fd_refs[m - 1]++;
-                break;
-            }
-        }
-        // 表がいっぱいなら参照を持たない（その段の向け先は、内側で付け替えると閉じうる）
-    }
-    FC_UNLOCK();
-}
-
-// 控えの参照を 1 つ返す（vfs_fc_lock の中で）。覚えていなければ（表があふれた）返さない
-static int held_drop_locked(int m)
-{
-    int owner = svc_owner();
-    for (int k = 0; k < FD_HELD_MAX; k++)
-        if (fd_held[k].slot == m && fd_held[k].owner == owner) {
-            fd_held[k].slot = 0;
-            return unref_locked(m - 1);
-        }
-    return -1;
-}
-
-void vfs_fd_console_put(const int16_t saved[3])
-{
-    if (vfs_fd_map[0] != saved[0])
-        console_fd_changing(0);
-    console_fd_changing(1);
-    int obj[2 * FD_CONSOLE_COUNT];
-    FC_LOCK();
-    for (int i = 0; i < FD_CONSOLE_COUNT; i++) {
-        int m = vfs_fd_map[i], s = saved[i];
-        obj[i] = obj[FD_CONSOLE_COUNT + i] = -1;
-        if (m != s) {
-            if (m > 0)
-                obj[i] = unref_locked(m - 1);   // 今の向け先の分
-            vfs_fd_map[i] = (int16_t)s;
-            // 控えの参照は、そのまま向け先のものになる（表からは外す）
-            if (s > 0 && s - 1 >= FD_CONSOLE_COUNT) {
-                bool found = false;
-                for (int k = 0; k < FD_HELD_MAX && !found; k++)
-                    if (fd_held[k].slot == s && fd_held[k].owner == svc_owner()) {
-                        fd_held[k].slot = 0;
-                        found = true;
-                    }
-                if (!found)
-                    fd_refs[s - 1]++;
-            }
-        } else if (s > 0 && s - 1 >= FD_CONSOLE_COUNT) {
-            obj[FD_CONSOLE_COUNT + i] = held_drop_locked(s);
-        }
-    }
-    FC_UNLOCK();
-    for (int i = 0; i < 2 * FD_CONSOLE_COUNT; i++)
-        if (obj[i] >= 0)
-            vfs_close_object(obj[i]);
-}
-
-// 持ち主が put しないで終わった控えの参照を返す（vfs_close_owner から）
-void held_release_owner(int owner)
-{
-    for (int k = 0; k < FD_HELD_MAX; k++) {
+    va_list ap;
+    va_start(ap, cmd);
+    int arg = 0;
+    struct flock *lk = nullptr;
+    if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW)
+        lk = va_arg(ap, struct flock *);
+    else
+        arg = va_arg(ap, int);
+    va_end(ap);
+    switch (cmd) {
+    case F_DUPFD:
+    case F_DUPFD_CLOEXEC:
+        return dup_from(fd, arg, cmd == F_DUPFD_CLOEXEC);
+    case F_GETFD:
+    case F_SETFD: {
+        // FD_CLOEXEC（exec がないので覚えて返すだけ）。番号ごと
         FC_LOCK();
-        int obj = -1;
-        if (fd_held[k].slot && fd_held[k].owner == owner) {
-            obj = unref_locked(fd_held[k].slot - 1);
-            fd_held[k].slot = 0;
+        bool ok = target_locked(fd) >= 0;
+        int r = 0;
+        if (ok && cmd == F_GETFD)
+            r = fd_cloexec[fd] ? FD_CLOEXEC : 0;
+        else if (ok)
+            fd_cloexec[fd] = (arg & FD_CLOEXEC) != 0;
+        FC_UNLOCK();
+        if (!ok) {
+            errno = EBADF;
+            return -1;
         }
-        FC_UNLOCK();
-        if (obj >= 0)
-            vfs_close_object(obj);
+        return r;
     }
-}
-
-void vfs_fd_console_clear(int fd)
-{
-    if (fd >= 0 && fd < FD_CONSOLE_COUNT && vfs_fd_map[fd]) {
-        console_fd_changing(fd);
-        FC_LOCK();
-        vfs_fd_map[fd] = 0;
-        FC_UNLOCK();
+    }
+    fd = vfs_fd_slot(fd);
+    bool sock = socket_is_fd(fd), pip = pipe_is_fd(fd), ep = epoll_is_fd(fd);
+    if (ep && (cmd == F_GETFL || cmd == F_SETFL))
+        return cmd == F_GETFL ? epoll_get_flags(fd) : epoll_set_flags(fd, arg);     // epoll・timerfd
+    pip = pip || ep;
+    if (!sock && !pip && !(fd >= 0 && fd < FD_CONSOLE_COUNT) && !vfs_fd_open(fd)) {
+        errno = EBADF;
+        return -1;
+    }
+    switch (cmd) {
+    case F_GETFL:
+        return sock ? socket_get_flags(fd) : pip ? pipe_get_flags(fd) : O_RDWR;
+    case F_SETFL:
+        return sock ? socket_set_flags(fd, arg) : pip ? pipe_set_flags(fd, arg) : 0;
+    case F_GETLK:
+    case F_SETLK:
+    case F_SETLKW:
+        if (sock || pip || !lk) {
+            errno = sock || pip ? EINVAL : EFAULT;
+            return -1;
+        }
+        if (cmd == F_GETLK)
+            lk->l_type = F_UNLCK;
+        return 0;
+    default:
+        errno = EINVAL;
+        return -1;
     }
 }

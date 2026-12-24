@@ -1,6 +1,7 @@
 // USB イーサネット（CDC-ECM）の送り受け
 
 #include <string.h>
+#include "usb.h"
 #include "mmio.h"
 #include "../../net/net.h"
 #include "usb_int.h"

@@ -148,7 +148,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
         snprintf(c.name, sizeof c.name, "%s", base && base[1] ? base + 1 : argv[0]);
         size_t n = strlen(c.name);
         if (n > 2 && !strcmp(c.name + n - 2, ".c"))
-            c.name[n - 2] = '\0';      // /bin/top.c → top
+            c.name[n - 2] = '\0';      // /bin/top/top.c → top
     }
     int r = setjmp(c.jb);
     if (r == 0) {

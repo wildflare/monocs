@@ -18,12 +18,12 @@ void rexec_release(void);
 // 頼んだ行が、まだ始まっていない（シェルがコマンド・アプリを動かしていて、プロンプトに戻るのを待っている）
 bool rexec_queued(void);
 
-// ---- シェルの側（bin/sh/sh.c、os/libc/syscalls.c） ----
+// ---- シェルの側（bin/sh/sh.c、os/libc/console.c） ----
 // 頼まれた行があれば取り出して「動いている」にする（なければ NULL）
 const char *rexec_take(void);
 void rexec_done(int status);
 bool rexec_running(void);
-// lock を持って 1 文字入れる（輪がいっぱいなら lock を外して待つ。os/libc/syscalls.c の標準出力）
+// lock を持って 1 文字入れる（輪がいっぱいなら lock を外して待つ。os/libc/console.c の標準出力）
 struct klock;
 void rexec_putc_locked(char c, struct klock *lock);
 int rexec_getc(void);           // 行の標準入力（届くまで待つ。終わりは -1）

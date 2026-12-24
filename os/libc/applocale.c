@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "posix.h"
 #include "posix_int.h"
 
 // LC_CTYPE と LC_ALL のほかの分類の名前（app_setlocale）。アプリを始めるとき・終わったときに全体の名前にそろえる

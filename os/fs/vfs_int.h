@@ -1,4 +1,4 @@
-// VFS の中だけの宣言（os/fs の vfs.c・vfs_file.c・vfs_path.c・vfs_fd.c・fcache.c。2026-12-22 に vfs.c を役割ごとに分けた）
+// VFS の中だけの宣言（os/fs の vfs*.c・fcache.c。どれが何かは vfs.c の頭。2026-12-22 に vfs.c を役割ごとに分けた）
 // ほかの部分は vfs.h を読む
 
 #pragma once
@@ -55,9 +55,14 @@ struct vfs_file {
     FIL fil;
 };
 
+// FatFs で、書き込みで開いているか（fil.obj.fs: 閉じると 0。枠を取ったばかりの fd には、前の人の flag が残っている）
+static inline bool vfs_is_writer(const struct vfs_file *f)
+{
+    return f->used && !f->fc && !f->null && !f->tty && !f->dir && f->fil.obj.fs && (f->fil.flag & FA_WRITE);
+}
+
 #define FD_MAP_CLOSED (-1)
 // ---- vfs.c ----
-extern struct klock vfs_lock;
 void vfs_unlock(void);
 extern FATFS vfs_fatfs;
 extern bool vfs_mounted;
@@ -68,31 +73,34 @@ bool dir_fd(int fd);
 void null_stat(struct stat *st);
 int vfs_close_object(int fd);
 
-// ---- vfs_file.c ----
+// ---- vfs_open.c ----
 int open_cached_locked(const char *key);
 bool open_cacheable(const char *path, int flags, char *key);
 int open_unlocked(const char *path, int flags);
+bool close_cached_locked(int fd);
+int close_unlocked(int fd);
+
+// ---- vfs_file.c ----
 void mark_others_stale(int fd);
 bool vfs_sync_writers(const char *key);
 void vfs_refresh(int fd);
-bool close_cached_locked(int fd);
-int close_unlocked(int fd);
 struct fcache *cached_file(int fd);
 ssize_t read_unlocked(int fd, void *buf, size_t count);
 ssize_t write_unlocked(int fd, const void *buf, size_t count);
 off_t lseek_unlocked(int fd, off_t offset, int whence);
-int fsync_unlocked(int fd);
 
 // ---- vfs_path.c ----
 bool vfs_make_key(const char *path, char *key);
 uint32_t ino_of(const char *key);
-time_t fat_time(WORD fdate, WORD ftime);
 int fstat_unlocked(int fd, struct stat *st);
 void dirs_close_owner_unlocked(int owner);
 
+// ---- vfs_attr.c ----
+time_t fat_time(WORD fdate, WORD ftime);
+
 // ---- vfs_fd.c ----
 extern struct vfs_file vfs_files[VFS_MAX_FILES];
-extern int16_t vfs_fd_map[VFS_MAX_FILES];
+extern uint16_t fd_refs[VFS_MAX_FILES];
 extern bool fd_hidden[VFS_MAX_FILES];
 extern bool fd_cloexec[VFS_MAX_FILES];
 extern int fd_owner[VFS_MAX_FILES];
@@ -106,10 +114,11 @@ bool slot_live_locked(int t);
 int unref_locked(int t);
 void point_locked(int n, int t, bool cloexec);
 int unbind_locked(int n, int *obj, int *forget);
+
+// ---- vfs_console.c ----
 void held_release_owner(int owner);
 
 // ---- fcache.c ----
-extern struct klock vfs_fc_lock;
 extern uint64_t fc_hits, fc_misses;
 uint32_t fc_hash(const char *key);
 void fc_release(struct fcache *c);

@@ -87,8 +87,8 @@ static void kill_program(struct trap_frame *f)
     app_abort_from_exception(&f->elr, APP_EXITED);
 }
 
-// 止まった: 場所を出して、コマンドを受ける。進めるなら予定を置いて pc の命令を動かす
-static void stop_here(struct trap_frame *f, const char *why, int bpnum)
+// 止まった所で調べ始める: 置いた BRK をすべて外し、割り込みを入れる（キーを受けるため）
+static void begin_stop(struct trap_frame *f)
 {
     dbg_remove_all();
     dbg.ntemps = 0;
@@ -96,6 +96,12 @@ static void stop_here(struct trap_frame *f, const char *why, int bpnum)
     dbg_cur_f = f;
     dbg.in_repl = true;
     irq_on();
+}
+
+// 止まった: 場所を出して、コマンドを受ける。進めるなら予定を置いて pc の命令を動かす
+static void stop_here(struct trap_frame *f, const char *why, int bpnum)
+{
+    begin_stop(f);
     if (why)
         printf("\n%s\n", why);
     const char *file;
@@ -235,12 +241,7 @@ static void on_fault(struct trap_frame *f)
         f->elr = dbg_slot_pc[c];        // 元の命令を別の場所で動かしていた
     if (!dbg_in_image(f->elr))
         return;
-    dbg_remove_all();
-    dbg.ntemps = 0;
-    dbg.frame_sel = 0;
-    dbg_cur_f = f;
-    dbg.in_repl = true;
-    irq_on();
+    begin_stop(f);
     printf("\nProgram received an exception (SIGSEGV).\n");
     dbg_print_where("", f->elr, true);
     const char *file;

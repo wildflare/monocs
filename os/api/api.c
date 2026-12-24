@@ -104,7 +104,8 @@ void sysstat_get(MonocsSysStat *st);
 #include "../kernel/kcmd.h"
 #include "../slimcc/plan.h"
 
-// ヘッダーにない関数は、アドレスだけ使うので型を問わない宣言にする
+// ヘッダーにない関数は、アドレスだけ使うので型を問わない宣言にする（GCC は、中に持つ関数の名前だと知らせてくる）
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
 #define API(name)
 #define API_EXT(name) extern char name[];
 #define API_AS(name, impl)

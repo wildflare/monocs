@@ -4,9 +4,8 @@
 #include <stdint.h>
 #include "libslimcc.h"
 
-// まとめてコンパイルする前後に呼ぶ（読んだファイルのハッシュを、その間だけ覚える）
+// 使う前に呼ぶ（起動して最初のときに、前のコンパイラのキャッシュを消す）
 void cache_begin(void);
-void cache_end(void);
 // VFS がファイルを書き換える・消す・名前を変える（key は絶対パス・小文字、NULL ならすべて）: 覚えたハッシュを忘れる
 void cache_file_changed(const char *key);
 // 覚えたハッシュのファイルが書き換えられた・忘れたときに進む番号（つないだ結果を使い回せるかを、これで見る）
@@ -25,4 +24,3 @@ void cache_usage(int *files, uint64_t *bytes);
 void cache_clear(void);
 // 1 つのプログラムのキャッシュだけ消す（abs はソースの絶対パス。dir ならフォルダの下のもの）。消した数
 int cache_clear_program(const char *abs, bool dir);
-// カーネルの識別（.text・.rodata のハッシュ。perf の /kernel8.sym が今のカーネルのものかも、これで確かめる）

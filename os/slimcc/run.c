@@ -103,7 +103,7 @@ void slimcc_run_as_shell_next(void)
 static bool debug_next;     // 次の run_image をデバッガーで（run -d）
 
 // 実行ファイル path を動かす（make・cc -o が作ったもの。Linux と同じ）
-int slimcc_run_program(const char *path, int argc, char **argv)
+static int run_program(const char *path, int argc, char **argv)
 {
     if (!slimcc_is_executable(path)) {
         fprintf(stderr, "%s: not an executable (make it with make or cc -o)\n", path);
@@ -132,7 +132,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
         slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
     if (path && !src && slimcc_is_executable(path)) {
         run_as_shell = as_shell;
-        return slimcc_run_program(path, argc, argv);
+        return run_program(path, argc, argv);
     }
     AppMark start;
     app_mark(&start);

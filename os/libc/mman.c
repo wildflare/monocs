@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "posix.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
 

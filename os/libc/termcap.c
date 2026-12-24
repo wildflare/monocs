@@ -1,7 +1,7 @@
 // termcap の関数（tgetent・tgetflag・tgetnum・tgetstr・tgoto・tputs）と tparm（2026-11-20、vim）
 //
 // Monocs には端末の型のデータベース（terminfo）がない。端末（ssh・telnet・USB・UART の先）はどれも xterm と同じに
-// 扱い（os/curses/curses.c と同じ考え）、tgetent はどの名前でも xterm-256color の表（termcap_table.h。Pi 5 の
+// 扱い、tgetent はどの名前でも xterm-256color の表（termcap_table.h。Pi 5 の
 // ncurses から tools/gen_termcap.c で作る）を選ぶ。返す文字列は ncurses と同じく terminfo の形（%p1%d など）で、
 // tgoto・tparm がそれを解く（ncurses の tgoto は terminfo の文字列を tparm(cap, row, col) で解く）。
 // 確かめる: sh tools/libc/test_termcap.sh（ncurses と同じ答えか）

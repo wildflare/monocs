@@ -18,6 +18,7 @@ void net_timer(void);
 
 // lwIP を呼ぶ間のロック（コア間のスピンロック。割り込みを止めて取る。同じコアなら重ねて取れる）
 uint64_t net_lock(void);
+int net_lock_owner(void);       // 今持っているコア（なければ -1。固まったときの記録）
 void net_unlock(uint64_t daif);
 
 // 機械の名前（/etc/hostname、なければ monocs）と mDNS（NAME.local）。起動のとき VFS の後で 1 回（os/kernel/kshell.c）
@@ -42,7 +43,7 @@ struct netif;
 struct ip4_addr;
 // addr を自分のアドレスにしている口（なければ NULL）。net_lock の中で
 struct netif *net_netif_of_addr(const struct ip4_addr *addr);
-// net_addr と lwIP のアドレスの変換（IPv6 のリンクローカルの口の番号も）。net_lock の中で
+// net_addr と lwIP のアドレスの変換（IPv6 のリンクローカルの口の番号も）
 struct ip_addr;
 bool net_addr_to_ip(const net_addr *a, struct ip_addr *ip);
 void net_addr_from_ip(net_addr *a, const struct ip_addr *ip);

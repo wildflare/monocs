@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <string.h>
+#include "socket_os.h"
 #include "../net/tcp_api.h"
 #include "../net/udp_api.h"
 #include "epoll_os.h"

@@ -616,15 +616,19 @@ else
     ng "slimcc でコンパイルした版: $r"
 fi
 
-echo "14. long double と 10 進の変換（os/libc/ldtoa.c を glibc と比べる。printf の桁、strtold）"
-if gcc -O2 -DLDTOA_TEST -o "$TMP/test_ldtoa" ../tools/picolibc/test_ldtoa.c ../os/libc/ldtoa.c &&
+echo "14. long double と 10 進の変換（os/libc/ldtoa.c・strtold.c を glibc と比べる）"
+LDTOA="../os/libc/ldtoa.c ../os/libc/strtold.c ../os/libc/decimal.c"
+if gcc -O2 -DLDTOA_TEST -o "$TMP/test_ldtoa" ../tools/picolibc/test_ldtoa.c $LDTOA &&
    r=$("$TMP/test_ldtoa" 3000 | tail -1) && echo "$r" | grep -q ' 0 failures'; then
     ok "GCC でコンパイルした版: $r"
 else
     ng "GCC でコンパイルした版: $r"
 fi
-if ./slimcc -DLDTOA_TEST -c -o "$TMP/ldtoa_slim.o" ../os/libc/ldtoa.c &&
-   gcc -O2 -o "$TMP/test_ldtoa_slim" ../tools/picolibc/test_ldtoa.c "$TMP/ldtoa_slim.o" &&
+slim_ldtoa() {
+  for f in $LDTOA; do ./slimcc -DLDTOA_TEST -c -o "$TMP/slim_$(basename "$f" .c).o" "$f" || return 1; done
+}
+if slim_ldtoa &&
+   gcc -O2 -o "$TMP/test_ldtoa_slim" ../tools/picolibc/test_ldtoa.c "$TMP/slim_ldtoa.o" "$TMP/slim_strtold.o" "$TMP/slim_decimal.o" &&
    r=$("$TMP/test_ldtoa_slim" 1000 | tail -1) && echo "$r" | grep -q ' 0 failures'; then
     ok "slimcc でコンパイルした版: $r"
 else

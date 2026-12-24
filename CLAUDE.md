@@ -14,7 +14,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 - 最終目標は、自作OS上で自作コンパイラ（slimcc-a64）が自分自身とOSをビルドするセルフホスト（2026-11-05、QEMU と実機で達成。下記「セルフホスト」）。
 - 開発マシンは Raspberry Pi 5（Raspberry Pi OS 64ビット）。OS が動くのは Zero 2 W と QEMU `raspi3b` のみ。
 
-## 再開するとき（2026-11-14 時点の状態。Linux との互換まで）
+## 再開するとき（今の状態は docs/resume.md の 0。ここは決めたことと経緯）
 
 - **slimcc の出すコードを良くする続き**（ユーザーの希望、2026-11-16）は `docs/slimcc-codegen.md`（今の位置・測り方・確かめ方・候補・見送ったもの）から。2026-11-27 の続きは、その文書の「0. 再開するとき」（GCC 版と関数ごとに比べる探し方、学んだこと）。2026-12-11 の続き（アプリの速さ、測る道具 appcount.sh・appbench.sh、置き場所で 2 割以上揺れること）は、その文書の 27。2026-12-18 の続き（ずらした入力・論理即値・範囲の確かめ・埋めるループと写すループを memset・memcpy に。実機の blur -27%・crc -11%）は 28。
 - **slimcc のコンパイルを速くする**（ユーザーの希望「速くしたい」、2026-11-21）は `docs/slimcc-compile-speed.md`（決めたこと: ゼロから作り直さず後ろの半分を段階的に作り替える。今の時間の内訳、段階 1・2、確かめ方）から。段階 2（中間表現を配列と番号の形に作り替える）は始める前に確認する。
@@ -108,10 +108,10 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   ├── board/       board.h（カーネルが基板に頼む関数の一覧）と rpi3/（Zero 2 W に頼る部分: uart、timer、irq、mailbox、sd（sdhost）、usb、sdio・wifi、led、rng、qpu、cores・power・info、clock・wifi のコマンド、linker.ld、config.txt）
 │   ├── kernel/      メモリ管理、マルチコア、ロック、アプリ、サービス、カーネルのコマンド kcmd.c、起動の最後と system() の kshell.c。周辺機器の番地・アセンブリは持たない（tools/test/board_check.sh）
 │   ├── fs/          VFS、FatFs のつなぎ込み
-│   ├── net/         ネットワーク（USB イーサネットの上の IPv4。lwIP、TCP・UDP の API）
-│   ├── libc/        picolibc のつなぎ込み（syscall スタブ、POSIX の補い posix.c、wcwidth.c、malloc.c、ldtoa.c）
+│   ├── net/         ネットワーク（USB イーサネット・Wi-Fi・折り返しの上の IPv4・IPv6。lwIP、TCP・UDP の API）
+│   ├── libc/        picolibc のつなぎ込み、POSIX の補い、ソケット、pthread、malloc など（os/ のファイルごとの一覧は docs/os-files.md）
 │   ├── slimcc/      slimcc-a64 のつなぎ込み（実行 run.c、コマンド cmd.c: シェルの cc・ld）
-│   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/monocs.h・include/curses.h
+│   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/（monocs.h など）
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c（AArch64 は ir_a64.c・ir_emit*.c）、gen_*.c（今までのコード生成）、sched_*.c、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
 ├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
@@ -120,7 +120,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 ├── bin/             SD カードの /bin に入れる、Monocs に付いてくるアプリ（名前だけで動く。ls、cat、cp、mv、rm、mkdir、less、grep、host、passwd、curl、tar、gunzip、zcat、pinctrl、i2cdetect、i2cget、i2cset、spi、softuart、pwm など。フォルダのものは共有のライブラリを使う）
 ├── services/        SD カードの /services に入れるサービス（裏で動くプログラム。httpd.c、telnetd.c、sntp.c、wifid.c、sshd/）と、起動時に始める一覧 services.txt
 ├── tools/           補助スクリプト（port/: Linux のソフトを移す道具（sysroot.sh・monocs-cc・nano.sh）、ncurses/mkncurses.sh: /usr/lib/ncursesw を作る、slimcc/: slimcc の出すコードの比べと実機での速さ（cmp_s.sh・cmp_o.sh・devbench.sh（コンパイルの速さ）・appcount.sh・appbench.sh（出すコードの速さ。bench/ のベンチマーク）。docs/slimcc-codegen.md）、ssh/: SSH のサーバーを Linux で動かして本物の ssh で試す、tls/: /lib に入れるライブラリを集める・Linux で試す、inflate/: 展開と tar のテスト、perf/mksym.py: perf record のカーネルの関数名、mksd.sh: 実機用 SD カードの中身、mkimg.sh: SD カードイメージ、selfhost/: セルフホスト、smp/: マルチコアの実機確認、uart/nos.py: USB・UART での操作と更新、test/: 検証一式と端末の再現（README.md）、apps/push.sh: プログラムのフォルダを実機の /apps に送る、apps/mi.sh: 端末のエディタ mi を実機に送る、pi5/: Pi 5 の準備（setup-usbnet.sh: USB イーサネットのアドレス、setup-chrony.sh: 時刻の配り手、setup-mmignore.sh: ModemManager に USB シリアルを調べさせない（念のため。2026-12-07 に化けた行がシェルに打ち込まれた件は、ModemManager を止めても続き、UART の線を外したら止まった: Pi 5 と同時に起動するとき、UART の線から実機の出力が化けて戻り、シェルのコマンドとして動いていた。2,226 ファイルのコンパイルが始まったり、閉じていない引用符で止まったりした。今は UART をつながない）、gen_wcwidth.py: 文字の幅の表、gen_wctype.c: 文字の分類の表（glibc から）、make/: Makefile の解釈器の試験、libc/: glob・wctype を glibc と比べる試験、test/linuxapi・netapi・sockets/: Linux との互換の試験）
-├── docs/            リファレンスマニュアル manual/（使い方と仕組みの全体）、再開の手引き resume.md（まずこれを読む）、slimcc の出すコードを良くする続き slimcc-codegen.md、手順書（programming-guide.md: Monocs でプログラムを書くための手引き（クセ・注意点）、hardware-test.md: 実機での動作確認）、メモ（memcpy.md: memcpy の実装と FEAT_MOPS）
+├── docs/            リファレンスマニュアル manual/（使い方と仕組みの全体）、再開の手引き resume.md（まずこれを読む）、カーネルのファイルの一覧 os-files.md、slimcc の出すコードを良くする続き slimcc-codegen.md、手順書（programming-guide.md: Monocs でプログラムを書くための手引き（クセ・注意点）、hardware-test.md: 実機での動作確認）、メモ（memcpy.md: memcpy の実装と FEAT_MOPS）
 └── build/           生成物（git 管理外）
 ```
 
@@ -1332,4 +1332,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - web_terminal（ユーザーの、ブラウザの端末）の Monocs 版のために足したもの（2026-12-24）: `pread`・`pwrite`（os/fs/vfs.c。キャッシュにあるファイルは写すだけ、ほかは VFS のロックの中で位置を戻す）、`mkdirat`、`-std=c2x`・`gnu2x` など規格が出る前の名前。`head`・`tail` を GNU と同じ書き方に作り直し（`-c`・`-n -N`・`+N`・`tail -f`。共有の部品は bin/count.h）、`ls` に `-A -d -r -S -t`。coreutils の試験に head・tail・ls。
 - web_terminal を実機に入れた（2026-12-24）: /root/web_terminal（/etc/services.txt の最後の行）と /root/apps/,files.c。update_bin.sh は、/usr/sbin の外のサービスの行を残す形に。
 - アプリの終わりと重なった Ctrl-C が消えていた（2026-12-24。前からの不具合）: `while :; do sleep 1; done` で、sleep が終わるのと同じ 10ms に届くと効かなかった（web_terminal の試験が、4 回に 1 回ほどここで止まって見つけた）。アプリの Ctrl-C は印を立てて次のタイマー割り込みで止めるが、その前にアプリが終わると app_call の後片付けが印を消していた。os/kernel/app.c の leave が、残っていれば外側のシェルの数（uart_count_shell_interrupt）に回す。system() の子を読み込んでいる間に届いたものも、子を始めてすぐ止める。シェルの「^C」は標準エラーに。試験 tools/test/ctrlc/run.sh（QEMU。アプリが自分で Ctrl-C を入れてすぐ終わる）。
+- カーネルの 2 回目の見直し（2026-12-24。ユーザーの依頼。12-22 の後に増えた分と、500 行を超えていたファイル）: **ファイルごとの一覧は docs/os-files.md**（この文書のこれより前の記録にある名前は、今は分けたファイルにあることがある）。
+  - 分けたもの: tcp_api.c → tcp_info・tcp_loss.c、svc.c → svc_run.c、contap.c → termtrack.c、sdhost.c → sd_card.c、uart.c → uart_rx.c、cache.c → cache_dep・cache_clear.c、VFS → vfs_open・vfs_sync・vfs_console・vfs_attr.c、syscalls.c → console.c、malloc.c → malloc_app.c、ldtoa.c → decimal・strtold.c、iconv.c → iconv_codec・iconv_tab.c、epoll.c → timerfd.c、netdb.c → inet.c、socket.c → sockpoll.c。
+  - 見つけて直した不具合: (1) TCP で一度に 64KB を超えて受け取ると、窓を開け直す量が 16 ビットに切り詰められ、窓が縮んだままになった（tcp_api.c）。(2) TCP の待ち受けを閉じるとき、まだ accept していない接続を閉じるところがネットワークのロックの外だった。(3) サービスを始めるとき、メモリが足りないと NULL に書いた（svc.c）。(4) IPv6 のアドレスを返す構造体の後ろのほうが 0 と決まっていなかった（sockaddr.c）。どれも読んで見つけたもので、実機で困ったことはない。
+  - メモリリーク: GCC の -fanalyzer の指摘はどれも誤検出、リークの試験（tools/test/leak/run.sh）で増えるものなし。
+  - 気をつけること: os/ の .c を直接コンパイルする Linux の試験がある（docs/os-files.md の「決まり」）。分けたらそこも直す。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

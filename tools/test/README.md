@@ -47,7 +47,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/pwm.sh` | `pwm/pwmtest.c`（/usr/lib/pwm）と `pwm` コマンドの引数・ピン・クロックマネージャーの設定（QEMU は PWM そのものを真似ていない。CPRMAN は真似ている）。実機は `run -lpwm -lgpio /tmp/pwmtest.c hw`（何もつながない。割り込みを止めてピンの値を読み続け、周波数・High の割合・サーボのパルス・極性・同じチャンネルの 2 本・duty 0 と 1 を測る） | QEMU（先に `make sdimage`） |
 | `sh tools/test/debug.sh` | `run -d` のデバッガー: `debug/*.c` を `debug/*.cmd` のコマンド（標準入力）で動かし、出力を `debug/*.expect` と比べる（番地は 0xADDR に。break・run・next・step・finish・print・bt・up・list・tbreak・quit・落ちたとき・スレッドのブレークポイント）。端末から Ctrl-C（ループの中・usleep の中）。`UPDATE=1` で期待する出力を作り直す | QEMU（先に `make sdimage`。古いイメージだと kernel8.sym が合わず、落ちたときの表示が変わる） |
 | `sh tools/test/pthread.sh` | `pthread/pthtest.c`（戻り値・mutex・条件変数・once・key・バリア・rwlock・時間切れ・detach など）と `pthread/oversub.c`（コアより多いスレッドが交代で動く）を Linux（gcc -pthread）と比べる。スレッドの exit(5)・例外 139 | QEMU（先に `make sdimage`） |
-| `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
+| `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc_run.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
 | `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/date/run.sh` | `date +書式` が GNU の date と同じか（`os/kernel/kcmd_date.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/leak/run.sh` | カーネル用のヒープが、同じ操作（コマンド・`make`・例外・`timeout`・入れ子・サービスの開始と停止など 23 項目）の繰り返しで増え続けないか。約 2 分 | QEMU（先に `make sdimage`） |

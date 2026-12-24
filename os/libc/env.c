@@ -18,8 +18,7 @@
 #include "../kernel/svc.h"
 
 extern char **environ;
-struct __lock { struct klock k; };
-extern struct __lock __lock___libc_recursive_mutex;     // picolibc の getenv と同じロック（os/kernel/lock.c）
+// picolibc の getenv と同じロック
 #define LOCK()   klock_acquire(&__lock___libc_recursive_mutex.k)
 #define UNLOCK() klock_release(&__lock___libc_recursive_mutex.k)
 

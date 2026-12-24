@@ -2,6 +2,7 @@
 
 #include <stdatomic.h>
 #include <string.h>
+#include "net.h"
 #include "lwip/priv/tcp_priv.h"
 #include "timer.h"
 #include "cpu.h"

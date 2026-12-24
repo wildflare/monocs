@@ -1,18 +1,34 @@
 # Monocs 開発の再開の手引き
 
-しばらく間が空いても、ここから読めば開発を再開できるようにまとめたもの（2026-11-16 の時点。Linux との互換と、標準のカーネルを slimcc 版にした（Monocs の中で完結）までを含む）。
+しばらく間が空いても、ここから読めば開発を再開できるようにまとめたもの（2026-12-24 の時点）。
 細かい経緯・測った数字・不具合の記録は `CLAUDE.md`、Monocs の上のプログラムの書き方は `docs/programming-guide.md`、
 実機の配線と SD カードは `docs/hardware-test.md`、確かめる道具は `tools/test/README.md`。
+
+## 0. 今の状態（2026-12-24）
+
+- **公開しているもの**: GitHub の main と Release 0.1.6。その後のコミットは手元の main にある（push は、ユーザーが言ったときにまとめて）。
+  何が公開されていないかは `git log --oneline origin/main..main`
+- **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.6+N.gコミット`）、手元の版は `git describe --tags`
+- **コードの形**: カーネル（os/）もコンパイラ（cc/）も、役割ごとに 1 ファイル 500 行くらいまでに分けてある。どこに何があるかは
+  `docs/os-files.md`（カーネル）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）
+- **やることの一覧**: `docs/todo.md`。始める前にユーザーと相談する
+- **途中のもの**: Wi-Fi の通信がまれに 1〜3 秒止まる件（todo.md の 4。後回し）。作りかけのコードはない
+- **再開の手順**:
+  1. `git status`・`git log -5` で手元の様子を見る
+  2. `make` と `sh tools/test/verify.sh quick` が通ることを確かめる（手元の環境が生きているか）
+  3. `export NOS_HOST=192.168.7.2`、`python3 tools/uart/nos.py cmd 'uname -r'` で実機につながることを確かめる
+  4. todo.md から、次にすることをユーザーと決める
 
 ## 1. Monocs とは
 
 Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono + Computing System（同時に動くプログラムは 1 つ、アドレス空間と特権も 1 つ）。
 使い方と仕組みの全体は `docs/manual/`（リファレンスマニュアル。2026-11-21）。
 
-- **その場で C を書いて、コンパイルして、メモリ上で動かす**。実行ファイルを持たず、ソースが正本（コンパイルの結果は SD カードにキャッシュするだけ）
+- **その場で C を書いて、コンパイルして、メモリ上で動かす**。コマンドもアプリもソースのまま置き、名前か `run` で動かす（コンパイルの結果は SD カードにキャッシュする）。`cc -o` で実行ファイルも作れる
 - **セルフホスト**: Monocs の上で、自作のコンパイラ（slimcc-a64）・リンカ・C ライブラリ・カーネルの全部を作り直せる（Linux 上のビルドとバイト単位で一致）
 - **Monocs の中で完結**（ユーザーの方針、2026-11-16）: 標準のカーネルは自作のコンパイラ・リンカで作った slimcc 版（build/kslim/kernel8.img）。実機の上で作り直して、そのまま起動できる。GCC 版（build/kernel8.img）は比べるためだけに残す
-- **速さが命**（ユーザーの方針）: 起動、コンパイル、アプリの起動、計算の速さをいちばん大事にする
+- **C で書いたコードは、ほかのハードウェアの Monocs でもそのまま動く**（第一条件。ユーザーの方針、2026-11-30。速さより先）
+- **速さが命**（ユーザーの方針。第一条件の次）: 起動、コンパイル、アプリの起動、計算の速さをいちばん大事にする
 - **サブ OS**（ユーザーの方針）: PC や Pi 5 から USB・Wi-Fi でつないで使う。HDMI とキーボードはいちばん最後
 - **使い勝手は Linux に合わせる**: C ライブラリ、端末、シェル、コマンドの出力。合わせないのは Monocs の設計そのもの（プロセスがない、OS とアプリが同じ特権・同じアドレス空間）
 
@@ -23,9 +39,9 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 | 核 | 4 コア（アプリ 3 + サービス 1）、メモリの保護（カーネルのコード、スタックのあふれ）、例外からの復帰、アプリ用のヒープ、アプリからほかのプログラムを動かす `system()`（入れ子のアプリ） |
 | ファイル | SD カード（SDHOST）の FAT32、読み出しのキャッシュ、書き込みのまとめ、`/dev/null` |
 | シェル | 行の編集・履歴・補完、パイプ、リダイレクト、`&&`・`\|\|`・`;`、bash と同じ書き方（`if`・`for`・`while`・`until`・`case`・関数・`( )`・`{ }`・ヒアドキュメント、`test`・`[`、展開 `$NAME`・`${NAME:-x}`・`${NAME/a/b}` など・`$(...)`・`$((式))`・ファイル名の `*`・`{a,b}`・`~`、値の分け直し、`NAME=値 コマンド`、`sh FILE`・`source`。閉じていない行は `> ` で続きを読む。`&` はない）、PATH、`exit`、`unset`・`true`・`false`、`timeout`（SIGTERM・`-k`）、`dmesg`（カーネルの記録） |
-| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df du free find xargs sed awk diff cmp sort uniq cut tr tee seq printf sleep basename dirname realpath uname hostname xxd sha256sum less grep head tail wc watch top host ping ip nc ss curl tar gunzip zcat xz unxz xzcat zstd unzstd zstdcat passwd fatattr fsck.fat gpio pinctrl i2cdetect i2cget i2cset spi softuart pwm。エディタは /root/apps の GNU nano |
-| 言語 | slimcc-a64（C23、`_Complex`、`_Thread_local`、`__builtin_bswap`（`<endian.h>`）、OpenMP、SSA の中間表現、インライン展開、命令の並べ替え、ループの最適化）、内蔵アセンブラ、リンカ slimld、picolibc、curses と本物の ncurses（`-lncursesw`）、デバッガー `run -d` |
-| ネットワーク | USB イーサネット（192.168.7.2）と内蔵 Wi-Fi（WPA2、DHCP、起動時に自動でつなぐ）、lwIP、DNS。アプリからは Linux と同じソケットか、Monocs の `monocs_tcp_*`・`monocs_udp_*` |
+| コマンド（/usr/bin） | ls cat cp mv rm rmdir mkdir touch echo df du free find xargs sed awk diff cmp sort uniq cut tr tee seq printf sleep basename dirname realpath uname hostname xxd sha256sum less grep head tail wc watch top host ping ip nc ss curl tar gunzip zcat xz unxz xzcat zstd unzstd zstdcat passwd fatattr fsck.fat gpio pinctrl i2cdetect i2cget i2cset spi softuart pwm tcpdump basic（N88-BASIC 風。`docs/manual/basic.md`）。エディタは /root/apps の GNU nano |
+| 言語 | slimcc-a64（C23、`_Complex`、`_Thread_local`、`__builtin_bswap`（`<endian.h>`）、OpenMP、SSA の中間表現、インライン展開、命令の並べ替え、ループの最適化、ベクトル化）、内蔵アセンブラ、リンカ slimld、picolibc、curses と本物の ncurses（`-lncursesw`）、デバッガー `run -d` |
+| ネットワーク | USB イーサネット（192.168.7.2）と内蔵 Wi-Fi（WPA2、DHCP、起動時に自動でつなぐ）、lwIP（IPv4・IPv6）、DNS、mDNS（monocs.local）。アプリからは Linux と同じソケットか、Monocs の `monocs_tcp_*`・`monocs_udp_*` |
 | サービス（コア 3） | httpd（HTTP）、telnetd、sshd（SSH）、wifid（Wi-Fi の自動の接続）、sntp（時刻合わせ） |
 | 外へ | `curl`（本物の 8.24.0。HTTP・HTTPS・FTP など。libcurl は /usr/lib/curl、TLS は mbedTLS = /usr/lib/mbedtls、圧縮は zlib = /usr/lib/z、HTTP/2 は nghttp2 = /usr/lib/nghttp2）、TLS のライブラリ（/usr/lib/tls、中身は BearSSL）、展開（/usr/lib/inflate） |
 | ハードウェア | GPIO のライブラリ（/usr/lib/gpio、`-lgpio`。機能・プル・読み書き・エッジの待ち）、`pinctrl`。I2C のライブラリ（/usr/lib/i2c、`-li2c`）、`i2cdetect`・`i2cget`・`i2cset`。SPI のライブラリ（/usr/lib/spi、`-lspi`）、`spi`。ソフトウェアの UART（/usr/lib/softuart、`-lsoftuart`。好きな GPIO で 115200bps まで）、`softuart`。PWM（/usr/lib/pwm、`-lpwm`。GPIO12・13・18・19）、`pwm`。GPIO・I2C・PWM はピン・バスを名前で選べる。GPU（QPU。/usr/lib/qpu、`-lqpu`） |
@@ -35,7 +51,7 @@ Raspberry Pi Zero 2 W で動く、自作のベアメタル OS。名前は Mono +
 
 ## 3. つなぎ方
 
-- Zero 2 W の「USB」端子（内側）を Pi 5 につなぐ（電源もここから。PWR IN は空ける）。UART（GPIO14/15 ⇔ Pi 5 の `/dev/ttyAMA0`、3Mbps）もつないだままにする（起動の表示と、動かなくなったときの復旧に使う）
+- Zero 2 W の「USB」端子（内側）を Pi 5 につなぐ（電源もここから。PWR IN は空ける）。ふだんは `export NOS_HOST=192.168.7.2`（USB のイーサネット。ssh で操作する）。UART（GPIO14/15 ⇔ Pi 5 の `/dev/ttyAMA0`、3Mbps）は 2026-12-07 から外してある（Pi 5 と同時に起動すると、化けた文字がシェルに打ち込まれるため。起動の表示を見たいときだけつなぐ）
 - Pi 5 からは: USB シリアル `/dev/serial/by-id/usb-Monocs_Monocs_console-if00`、USB イーサネット `192.168.7.2`（Pi 5 は 192.168.7.1）
 - Wi-Fi: `/etc/wpa_supplicant.conf`（Linux と同じ形）があれば、起動して約 10 秒でつながる。アドレスは DHCP（例: 192.168.1.50）
 - 入り方: `ssh monocs@192.168.7.2`（USB。パスワードなし）、`ssh ユーザー名@Wi-Fi のアドレス`、`telnet`、`picocom -b 3000000 /dev/ttyACM0`
@@ -146,9 +162,11 @@ os/board/board.h  基板に頼む関数の一覧（docs/board.md）
 os/board/rpi3/    Zero 2 W に頼る部分（uart、usb、sdhost、sdio・wifi、timer、irq、mailbox、led、rng、qpu、
                   cores・power・info、clock・wifi のコマンド、linker.ld、config.txt）
 os/kernel/    メモリ、マルチコア、ロック、アプリの実行、サービス、時計、記録、カーネルのコマンド（番地・アセンブリなし）
+os/fs/ os/net/ os/libc/ os/slimcc/ os/api/    ファイル、ネットワーク、C ライブラリ、コンパイラの呼び出し、OS の関数表
+              （ファイルごとの一覧は docs/os-files.md）
 cc/           slimcc-a64（コンパイラ・アセンブラ・リンカ）
 bin/ services/ lib/ samples/    SD カードの同じ名前のフォルダに入るもの（C のソース）
-third_party/  picolibc、FatFs、slimcc、lwIP、bearssl、firmware
+third_party/  picolibc、FatFs、slimcc、lwIP、curl、mbedTLS、ncurses、tcpdump など（一覧は THIRD_PARTY.ja.md）
 tools/        Pi 5 で使う道具（uart/nos.py、test/、ssh/、tls/、inflate/、selfhost/、perf/、pi5/）
 ```
 
@@ -167,11 +185,15 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 
 残っていることは `docs/todo.md`（次にやることリスト）にまとめてある（2026-12-11）。後回しにしたもの、足りない機能、速さ、原因がわかっていないもの、部品が届いたら確かめるもの、ほかのハードウェアへの移植、使い道を広げるもの。
 
-## 10. 最近の大きな流れ（2026-11-13〜14）
+## 10. 最近の大きな流れ
 
-内蔵 Wi-Fi（SD カードを SDHOST に移して EMMC を空ける → SDIO → 接続・DHCP → 起動時の自動の接続 → DNS・NTP → パスワードでの守り
-→ 受信を割り込みで）、HTTPS（BearSSL、curl）、圧縮の展開（tar・gunzip）、SSH のサーバー、`exit`、SD カードのルートの整理（/boot）、
-CPU を 1000 MHz に保つ（force_turbo）、全体の見直し（不具合の修正、使われていないコードの削除、長い関数の分割）、
-キャッシュの偽の共有を減らす、`system()`（ユーザーのファイルマネージャー fd がソースのまま動く。UTF-8 の変換関数、readdir の `.`・`..`、
-curses の nl、コマンドの `--`）、Linux の Makefile をそのまま読む、getopt・setenv・glob・正規表現・ワイド文字などの関数、
-picolibc をマルチバイトありに（printf の `%ls`）、シグナル（Ctrl-C で SIGINT の関数）と popen、Linux と同じソケット・select・poll・getaddrinfo・alarm。
+| 時期 | したこと |
+|---|---|
+| 2026-11-13〜20 | 内蔵 Wi-Fi、SSH、Linux の Makefile・ソケット・pthread・OpenMP、標準のカーネルを slimcc 版に、vim・Lua・SQLite |
+| 2026-11-21〜30 | 名前を Monocs にして公開、awk・sed など Linux のコマンド、第一条件（ほかのハードウェアでもそのまま動く） |
+| 2026-12-03〜11 | 起きる時刻の精度、GPU、入門（docs/tutorial）、デバッガー、epoll、本物の ncurses、`_Complex`、dup とループバック |
+| 2026-12-13〜18 | 本物の curl、シェルを /usr/bin/sh に、ハードウェアに頼る部分を 1 か所に、英語の文書、iconv・mDNS・xz・zstd |
+| 2026-12-22〜23 | IPv6・HTTP/2、カーネルとコンパイラの整理、出すコードを GCC -O2 と同じくらいに、ベクトル化、BASIC |
+| 2026-12-24 | リセットの後に起動しない件の直し、tcpdump、続けて落ちたパケットの送り直し、カーネルの 2 回目の整理（500 行を超えるファイルを分けた） |
+
+細かい経緯と測った数字は `CLAUDE.md` にある。

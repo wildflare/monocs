@@ -42,4 +42,4 @@ extern struct netif net_wifi_if;
 extern bool net_mdns_on;
 extern char net_host_name[64];
 void net_mdns_add(struct netif *n);
-extern uint64_t net_tcp_rexmits;        // 続けて落ちた分をすぐ送り直した数（tcp_api.c）
+extern uint64_t net_tcp_rexmits;        // 続けて落ちた分をすぐ送り直した数（tcp_loss.c）

@@ -76,10 +76,7 @@ int udp_api_open(int port)
 int udp_api_open_na(const net_addr *a, bool v6only, int port)
 {
     ip_addr_t local;
-    uint64_t daif = net_lock();
-    bool ok = net_addr_to_ip(a, &local);
-    net_unlock(daif);
-    if (!ok)
+    if (!net_addr_to_ip(a, &local))
         return -1;
     if (a->family == 6 && ip_addr_isany(&local) && !v6only)
         ip_addr_copy(local, *IP_ANY_TYPE);      // IPv4 も（tcp_api_listen_na と同じ）
@@ -125,9 +122,7 @@ int udp_api_sendto(int h, const char *ip, int port, const void *buf, int len)
 int udp_api_sendto_na(int h, const net_addr *a, int port, const void *buf, int len)
 {
     ip_addr_t addr;
-    uint64_t daif = net_lock();
     bool ok = net_addr_to_ip(a, &addr);
-    net_unlock(daif);
     return ok && len >= 0 && len <= UDP_MAX ? send_to(h, &addr, port, buf, len) : -1;
 }
 

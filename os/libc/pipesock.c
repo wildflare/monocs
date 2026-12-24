@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pipe_os.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
 #include "../api/include/sys/socket.h"

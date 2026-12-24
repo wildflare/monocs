@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pipe_os.h"
 #include "epoll_os.h"
 #include "signal_os.h"
 #include "../kernel/svc.h"

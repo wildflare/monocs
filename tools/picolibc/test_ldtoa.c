@@ -1,5 +1,5 @@
-// os/libc/ldtoa.c を Linux の glibc（正しく丸める）と比べる
-//   gcc -O2 -DLDTOA_TEST -o test_ldtoa tools/picolibc/test_ldtoa.c os/libc/ldtoa.c && ./test_ldtoa [回数]
+// os/libc/ldtoa.c・strtold.c を Linux の glibc（正しく丸める）と比べる
+//   gcc -O2 -DLDTOA_TEST -o test_ldtoa tools/picolibc/test_ldtoa.c os/libc/{ldtoa,strtold,decimal}.c && ./test_ldtoa [回数]
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>

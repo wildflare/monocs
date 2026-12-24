@@ -95,7 +95,7 @@ primes_mc・ssh の往復・アプリの起動）を前後で比べる。カー�
 
 済み（2026-12-17）: 段 1（3efbf07）、段 2（0d099cf）、段 3・4（同じコミット）。段 3 で決めたこと: ヘッダーは
 名前だけで読む（`-Ios/arch/aarch64 -Ios/board/rpi3 -Ios/board`。Makefile の BOARD_INC、tools/selfhost/build.c）。
-os/shell/ はなくした（perf.c → arch、wifi_cmd.c → board）。os/slimcc/debug.c（BRK を書くデバッガー）は arch へ。
+os/shell/ はなくした（perf.c → arch、wifi_cmd.c → board）。今のファイルの一覧は docs/os-files.md。os/slimcc/debug.c（BRK を書くデバッガー）は arch へ。
 GPU（qpu.c）は基板へ。段 2 で、PMU の割り込みの配送は irq.c、UART の送り終わりの待ちは uart_wait_sent に。
 残り（今は直さない）: os/libc・os/net の中の、基板のドライバの関数（timer_now_us・uart_putc など）の呼び出しは
 そのまま（名前は基板によらない形。番地は持たない）。

@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "pipe_os.h"
 #include "epoll_os.h"
 #include "signal_os.h"
 #include "timer.h"

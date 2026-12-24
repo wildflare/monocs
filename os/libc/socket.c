@@ -1,5 +1,6 @@
 // ソケット（BSD ソケットの API。IPv4・IPv6 の TCP・UDP。2026-11-14、IPv6 は 2026-12-22）。Linux のネットワークのプログラムを、ソースのまま
-// 動かすため。中身は Monocs の TCP・UDP の API（os/net/tcp_api.c・udp_api.c）の上にかぶせたもの。
+// 動かすため。ここは作る・閉じる・つなぐ、送り受けは sockio.c、設定は sockopt.c、アドレスは sockaddr.c、select・poll・fcntl・
+// ioctl への答えは sockpoll.c。中身は Monocs の TCP・UDP の API（os/net/tcp_api.c・udp_api.c）の上にかぶせたもの。
 //   - ソケットは fd（ファイルと同じ番号の並び。os/fs/vfs.h の VFS_MAX_FILES）。read・write・close・fcntl・ioctl・select・poll でも使える
 //   - bind(INADDR_ANY) は、すべての口（USB と Wi-Fi）から受ける（Linux と同じ。ユーザーと合意）
 //   - 待つ操作（accept・connect・recv・send など）は、待たずに試す → 次の割り込みまで眠る、を繰り返す。
@@ -60,7 +61,7 @@ bool socket_is_fd(int fd)
     return fd >= 0 && fd < VFS_MAX_FILES && sock_at[fd] && socks[sock_at[fd] - 1].used;
 }
 
-static Sock *sock_of(int fd)
+Sock *sock_of(int fd)
 {
     fd = vfs_fd_slot(fd) & (VFS_MAX_FILES - 1);     // socket_is_fd で確かめた後（範囲の中）
     return &socks[sock_at[fd] - 1];
@@ -447,106 +448,4 @@ int shutdown(int fd, int how)
     if (how != SHUT_RD && s->type == SOCK_STREAM && tcp_api_shutdown_write(s->h) != 0)
         return sock_fail(ENOTCONN);
     return 0;
-}
-
-// ---- select・poll・fcntl・ioctl から ----
-
-bool socket_ready(int fd, bool *readable, bool *writable, bool *error, bool *hangup)
-{
-    if (!socket_is_fd(fd))
-        return false;
-    Sock *s = sock_of(fd);
-    *readable = *writable = *error = *hangup = false;
-    if (s->type == SOCK_DGRAM) {
-        bool rd = false;
-        if (s->h >= 0 && s->icmp)
-            icmp_api_ready(s->h, &rd);
-        else if (s->h >= 0)
-            udp_api_ready(s->h, &rd);
-        *readable = rd;
-        *writable = true;
-        return true;
-    }
-    sock_update_connecting(s);
-    switch (s->state) {
-    case S_NEW:
-        *writable = true;   // Linux はつないでいない TCP も「書ける」と返し、書くと EPIPE
-        *hangup = true;
-        break;
-    case S_FAILED:
-        *readable = *writable = *error = *hangup = true;
-        break;
-    case S_CONNECTING:
-        break;
-    default: {
-        bool rd = false, wr = false;
-        if (tcp_api_ready(s->h, &rd, &wr) != 0) {
-            *error = *hangup = true;
-        } else {
-            *readable = rd || s->shut_rd;
-            *writable = wr && s->state == S_CONNECTED;
-        }
-        break;
-    }
-    }
-    return true;
-}
-
-uint32_t socket_events(int fd)
-{
-    if (!socket_is_fd(fd))
-        return 0;
-    Sock *s = sock_of(fd);
-    if (s->h < 0 || s->icmp)
-        return 0;
-    return s->type == SOCK_STREAM ? tcp_api_events(s->h) : udp_api_events(s->h);
-}
-
-bool socket_peer_closed(int fd)
-{
-    if (!socket_is_fd(fd))
-        return false;
-    Sock *s = sock_of(fd);
-    return s->type == SOCK_STREAM && s->state == S_CONNECTED && (s->shut_rd || tcp_api_peer_closed(s->h));
-}
-
-int socket_get_flags(int fd)
-{
-    Sock *s = sock_get(fd);
-    return s ? O_RDWR | (s->nonblock ? O_NONBLOCK : 0) : -1;
-}
-
-int socket_set_flags(int fd, int flags)
-{
-    Sock *s = sock_get(fd);
-    if (!s)
-        return -1;
-    s->nonblock = flags & O_NONBLOCK;
-    return 0;
-}
-
-int socket_ioctl(int fd, unsigned long op, void *param)
-{
-    Sock *s = sock_get(fd);
-    if (!s)
-        return -1;
-    if (op == FIONBIO) {
-        s->nonblock = param && *(int *)param;
-        return 0;
-    }
-    if (op == FIONREAD) {
-        int n = 0;
-        if (s->type == SOCK_STREAM && s->state == S_CONNECTED)
-            n = tcp_api_available(s->h);
-        else if (s->type == SOCK_DGRAM && s->h >= 0) {
-            bool rd = false;
-            udp_api_ready(s->h, &rd);
-            n = rd ? 1 : 0;     // 次のデータグラムの大きさは調べない（あるかだけ）
-        }
-        *(int *)param = n < 0 ? 0 : n;
-        return 0;
-    }
-    if (op >= 0x8910 && op < 0x8940)
-        return ifreq_ioctl(op, param);
-    return sock_fail(ENOTTY);
 }

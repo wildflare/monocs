@@ -6,6 +6,7 @@
 #include "../kernel/clock.h"
 #include "posix.h"
 #include "timer.h"
+#include "timeconv.h"
 #include "../kernel/sched.h"
 #include "cpu.h"
 #include "posix_int.h"
@@ -72,19 +73,6 @@ time_t app_timegm(AppTm *tm)
     return t;
 }
 
-// 細かい時計（CNTPCT_EL0。実機 19.2MHz = 52ns 刻み）とナノ秒の変換（2026-12-03。前の CLOCK_MONOTONIC はマイクロ秒刻み）
-static uint64_t ns_of_count(uint64_t c)
-{
-    uint64_t f = timer_freq();
-    return c / f * 1000000000ull + c % f * 1000000000ull / f;
-}
-
-static uint64_t count_of_ns(uint64_t ns)     // 切り上げ（早く起きないように）
-{
-    uint64_t f = timer_freq();
-    return ns / 1000000000ull * f + (ns % 1000000000ull * f + 999999999ull) / 1000000000ull;
-}
-
 static bool clock_is_monotonic(clockid_t id)
 {
     return id == CLOCK_MONOTONIC || id == CLOCK_MONOTONIC_RAW || id == CLOCK_MONOTONIC_COARSE;
@@ -103,9 +91,7 @@ int clock_gettime(clockid_t clock_id, struct timespec *tp)
         errno = EINVAL;
         return -1;
     }
-    uint64_t ns = ns_of_count(timer_count());
-    tp->tv_sec = (time_t)(ns / 1000000000ull);
-    tp->tv_nsec = (long)(ns % 1000000000ull);
+    *tp = ns_timespec(ns_of_count(timer_count()));
     return 0;
 }
 
@@ -207,24 +193,13 @@ static int sleep_until_count(uint64_t end)
     }
 }
 
-static bool timespec_ok(const struct timespec *t)
-{
-    return t->tv_nsec >= 0 && t->tv_nsec < 1000000000L;
-}
-
-static uint64_t timespec_ns(const struct timespec *t)
-{
-    return (uint64_t)t->tv_sec * 1000000000ull + (uint64_t)t->tv_nsec;
-}
-
 // 残りの時間を rem に
 static void set_rem(struct timespec *rem, uint64_t end)
 {
     if (!rem)
         return;
     uint64_t now = timer_count();
-    uint64_t left = now < end ? ns_of_count(end - now) : 0;
-    *rem = (struct timespec){(time_t)(left / 1000000000ull), (long)(left % 1000000000ull)};
+    *rem = ns_timespec(now < end ? ns_of_count(end - now) : 0);
 }
 
 int nanosleep(const struct timespec *req, struct timespec *rem)

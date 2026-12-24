@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "run.h"
 #include "../libc/heap.h"
 #include "../kernel/smp.h"
 #include "run_int.h"

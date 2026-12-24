@@ -13,10 +13,6 @@
 #include "uart.h"
 #include "cpu.h"
 
-struct __lock {
-    struct klock k;
-};
-
 struct __lock __lock___libc_recursive_mutex = { KLOCK_INIT };
 
 // __retarget_lock_init で配るロック（FILE ごと）。ヒープから取らないのは、
@@ -35,9 +31,6 @@ static bool pool_file[POOL_SIZE];       // fopen・fdopen したファイルの�
 // 使い切ったときに共用するロック。ライブラリ全体のロック（malloc も使う）と分ける: 前は同じもので、FILE の書き出しが
 // 「FILE（= malloc）→ VFS」、open などが「VFS → malloc」の順に取り、コアどうしが待ち合って止まった（2026-12-23）
 static struct __lock pool_shared = { KLOCK_INIT };
-
-// 後始末でたどる、そのほかの静的なロック（VFS）
-extern struct klock vfs_lock, vfs_fc_lock;
 
 // コアごとの「持っている OS のロックの数」。ロックを取るたび・外すたびに、そのコアが書く。
 // コアごとに別のキャッシュラインに置く（4 つの int を並べると、3 コアが同じラインを奪い合った）

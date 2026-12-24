@@ -1,4 +1,4 @@
-// コアを起こす・コア間の知らせ（Raspberry Pi Zero 2 W・BCM2837。os/board.h）
+// コアを起こす・コア間の知らせ（Raspberry Pi Zero 2 W・BCM2837。os/board/board.h）
 // 出典: BCM2836 ARM-local peripherals（QA7_rev3.4）4.6・4.10 節（メールボックス・割り込みの要因・配送）。
 // コア n の飛び先は 0xD8 + 8n 番地（ファームウェアのスピンテーブル。デバイスツリーの cpu-release-addr。
 // bcm2710-rpi-zero-2-w.dtb で確かめた。QEMU の raspi3b も同じ）

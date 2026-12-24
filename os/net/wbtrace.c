@@ -21,7 +21,7 @@
 #include "lwip/udp.h"
 #include "timer.h"
 
-void diskio_set_trace(void (*fn)(bool after, uint32_t start, uint32_t count, const uint8_t *buf, bool ok));
+#include "../fs/writeback.h"
 
 typedef struct {
     char magic[4];

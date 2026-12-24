@@ -21,8 +21,6 @@ extern const char *const kcmd_groups[H_GROUPS];
 // 名前のコマンドの項目（なければ nullptr）
 const KCmd *kcmd_find(const char *name);
 
-// PATH のディレクトリを順に（区切りは :）。fn が true を返したら止めて true
-bool kcmd_for_each_path(bool (*fn)(const char *dir, void *arg), void *arg);
 // 名前のプログラムのパス（PATH の順に。/ を含む名前はその場所）。なければ false
 bool kcmd_find_app(const char *name, char *path, size_t size);
 // "." だけの行か Ctrl-D までを読み、malloc した文字列で返す（run -・write）

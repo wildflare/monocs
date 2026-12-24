@@ -40,7 +40,7 @@
 static inline uint32_t v3d_read(uint32_t off) { return *(volatile uint32_t *)(V3D_BASE + off); }
 static inline void v3d_write(uint32_t off, uint32_t v) { *(volatile uint32_t *)(V3D_BASE + off) = v; }
 
-bool qpu_enable(bool on)
+static bool qpu_enable(bool on)
 {
     alignas(64) volatile uint32_t buf[8];
     buf[0] = 7 * sizeof(uint32_t);

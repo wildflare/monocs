@@ -130,7 +130,7 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
   → VFS（os/fs/vfs*.c・fcache.c）fd の表、ファイルのキャッシュ、ないパスの覚え、/dev/null、ソケット・パイプへの振り分け
   → FatFs（third_party）      FAT32
   → diskio（os/fs/diskio.c・writeback.c）書き込みのまとめ（ライトバック）、先読み、セクタのキャッシュ
-  → sdhost.c                  SD カードのドライバ（SDHOST、50MHz、PIO）
+  → sdhost.c・sd_card.c       SD カードのドライバ（SDHOST、50MHz、PIO）
 ```
 
 - FatFs を呼ぶのは VFS のロック（`vfs_lock`）の中だけ。キャッシュに当たるものは別のロック（`vfs_fc_lock`）だけで答え、SD カードを待たない。
@@ -140,14 +140,15 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
 
 - lwIP（`third_party/lwip`）は、1 つのロック（`net_lock`。割り込みを止めて取る）の中からだけ呼ぶ（NO_SYS、raw API）。呼ぶのは受信の割り込み、10ms ごとのタイマー割り込み、送信。
 - 口は 2 つ: USB イーサネット（`os/board/rpi3/usb_eth.c` の CDC-ECM）と Wi-Fi（`os/board/rpi3/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
-- アプリ向け: `os/net/tcp_api.c`・`udp_api.c`・`dns_api.c`（Monocs の API）、その上に `os/libc/socket.c`・`select.c`・`netdb.c`（Linux と同じソケット）。
+- アプリ向け: `os/net/tcp_api.c`・`udp_api.c`・`dns_api.c`（Monocs の API）、その上に `os/libc/sock*.c`・`select.c`・`epoll.c`・`netdb.c`（Linux と同じソケット）。
+- 続けて落ちたパケットは、lwIP だけでは時間切れまで送り直さないので、`os/net/tcp_loss.c` がすぐ送り直す（NewReno）。
 
 ## 12.11 プログラムを動かす仕組み
 
 ```
 run hello.c / 名前 / make
   → os/slimcc/sources.c   ファイルを集める（フォルダ、Makefile、compile_flags.txt、-l のライブラリ）
-  → os/slimcc/cache.c     キャッシュを使えるか（読んだファイルの大きさ・日時・中身のハッシュ）
+  → os/slimcc/cache*.c    キャッシュを使えるか（読んだファイルの大きさ・日時・中身のハッシュ）
   → cc/（libslimcc）      前処理 → 構文解析 → 中間表現（SSA）と最適化 → 機械語（内蔵アセンブラ）。3 コアで分担
   → cc/memlink.c          メモリ上でつなぐ。OS の関数は api.def の表で解決
   → os/kernel/app.c       app_call で main を呼ぶ（終わり・例外・Ctrl-C でここに戻る）
@@ -204,7 +205,7 @@ sftp で戻して直した）。
 
 ## 12.13 サービス
 
-`os/kernel/svc.c`: コア 3 で、すべてのサービスの `service_poll` を順に呼び続ける。どれも仕事をしなければ `wfe` で眠る
+`os/kernel/svc.c`（始める・止める）と `svc_run.c`（コア 3 の側）: コア 3 で、すべてのサービスの `service_poll` を順に呼び続ける。どれも仕事をしなければ `wfe` で眠る
 （タイマーのイベントで約 1ms ごとに起きる）。ファイル・ソケットには持ち主（サービスの番号）を付け、止めたときに閉じる。
 
 ## 12.14 守りと記録
@@ -220,9 +221,11 @@ sftp で戻して直した）。
 - C23、SSA の中間表現（`cc/ir_*.c`。AArch64 のレジスタ・呼び出し規約は `cc/ir_a64.c`、命令を出すところは `cc/ir_emit*.c`。別の CPU を足すときの手がかりは `docs/slimcc-codegen.md` の 0.1）、インライン展開、ループの最適化、Cortex-A53 向けの命令の並べ替え（`cc/sched_*.c`）、strict aliasing、OpenMP（`cc/omp*.c`）。
 - 内蔵アセンブラ（`cc/asm_*.c`）とリンカ slimld（`cc/ld*.c`）。どちらも GNU as・ld と同じ結果になることを確かめている。
 - 分岐を減らす変形（csel・ccmp・tbz・cset）、switch の表引きとビットの表、呼び出しのある関数でも x0〜x7 を値に使うレジスタの割り当て（2026-11-27）。
-- 出すコードは GCC -O2 と比べて、整数・文字列の計算で約 1.02 倍、浮動小数点の計算で約 1.3 倍、カーネルの中のコンパイラで約 1.3 倍遅い（2026-11-27）。縮める作業の手引きは `docs/slimcc-codegen.md`。
+- 出すコードの速さは、測っているベンチマーク（`tools/slimcc/bench/`）では GCC -O2（ベクトル化なし）とほぼ同じか速い（2026-12-23）。手引きは `docs/slimcc-codegen.md`。
 
 ## 12.16 ソースの場所
+
+カーネルのファイルごとの一覧は `docs/os-files.md`。
 
 | フォルダ | 中身 |
 |---|---|

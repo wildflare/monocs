@@ -268,7 +268,7 @@ void smp_handle_irq(uint64_t *elr)
     if (src & BOARD_IRQ_IPI) {
         uint32_t bits = board_ipi_take(core);
         // 長く戻らないサービス（os/kernel/svc.c）。ロックを持っている間は、次の知らせまで後回し
-        if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, 2))
+        if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, SVC_STUCK))
             return;
         // ロックを持っている間は後回しにし、最後のロックを外したとき（smp_check_abort）に止める
         if (cores[core].abort && cores[core].state == CORE_RUNNING && lock_depth(core) == 0) {
@@ -306,7 +306,7 @@ void smp_check_abort(void)
 void smp_fault(uint64_t *elr)
 {
     int core = cpu_id();
-    if (svc_redirect(elr, 1))
+    if (svc_redirect(elr, SVC_FAULT))
         return;     // サービスの関数の中の例外: そのサービスだけを止める（os/kernel/svc.c）
     if (cores[core].state == CORE_RUNNING) {
         abort_result[core] = CORE_FAILED;

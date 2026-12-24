@@ -30,8 +30,14 @@ unsigned contap_takeover(void);         // 引き継いで開く。新しい世�
 unsigned contap_generation(void);       // 開くたび・引き継ぐたびに増える（開いたときに覚えておく）
 void contap_release(unsigned gen);      // 世代が今のものなら閉じる（引き継がれた後は何もしない）
 int contap_idle_ms(void);               // 写しからの最後の入力（なければ開いたとき）からのミリ秒。開いていなければ -1
+
+// ---- termtrack.c ----
 // コンソールに出す 1 文字（uart_putc が送信のロックの中で呼ぶ）: アプリが端末に送ったモードを覚える（開く・引き継ぐときに送り直す）
 void contap_track(char c);
+size_t term_modes_replay(char *b, size_t size);     // 覚えているモードを新しい端末に送る文字列に（256 バイトあれば入る）
+// 写しから届いた入力からマウスのボタンを覚える・押されたままなら「離した」をアプリに渡す
+void term_mouse_track(const uint8_t *p, int n);
+void term_mouse_release(void);
 
 // アプリの終わりに端末のモード（代わりの画面・マウス・括弧付き貼り付け・キーパッド・modifyOtherKeys・カーソル）を
 // 始まったときに戻す（os/slimcc/run.c。curses のアプリが endwin を呼ばずに終わった・落ちたとき）

@@ -119,7 +119,8 @@ int mkfifo(const char *path, mode_t mode)
     return -1;
 }
 
-ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
+// iov の順に read か write する（足りなければそこまで）
+static ssize_t rw_vec(int fd, const struct iovec *iov, int iovcnt, bool writing)
 {
     if (iovcnt < 0 || iovcnt > UIO_MAXIOV) {
         errno = EINVAL;
@@ -127,7 +128,7 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     }
     ssize_t total = 0;
     for (int i = 0; i < iovcnt; i++) {
-        ssize_t n = read(fd, iov[i].iov_base, iov[i].iov_len);
+        ssize_t n = writing ? write(fd, iov[i].iov_base, iov[i].iov_len) : read(fd, iov[i].iov_base, iov[i].iov_len);
         if (n < 0)
             return total ? total : -1;
         total += n;
@@ -137,22 +138,14 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     return total;
 }
 
+ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
+{
+    return rw_vec(fd, iov, iovcnt, false);
+}
+
 ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
 {
-    if (iovcnt < 0 || iovcnt > UIO_MAXIOV) {
-        errno = EINVAL;
-        return -1;
-    }
-    ssize_t total = 0;
-    for (int i = 0; i < iovcnt; i++) {
-        ssize_t n = write(fd, iov[i].iov_base, iov[i].iov_len);
-        if (n < 0)
-            return total ? total : -1;
-        total += n;
-        if ((size_t)n < iov[i].iov_len)
-            break;
-    }
-    return total;
+    return rw_vec(fd, iov, iovcnt, true);
 }
 
 int access(const char *path, int mode)

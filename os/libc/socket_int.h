@@ -1,4 +1,4 @@
-// ソケットの中だけの宣言: socket.c・sockaddr.c・sockio.c・sockopt.c
+// ソケットの中だけの宣言: socket.c・sockaddr.c・sockio.c・sockopt.c・sockpoll.c
 // ほかの部分は socket_os.h を読む
 
 #pragma once
@@ -40,7 +40,8 @@ typedef struct {
 } Wait;
 
 // ---- socket.c ----
-Sock *sock_get(int fd);
+Sock *sock_of(int fd);      // socket_is_fd で確かめた後の fd
+Sock *sock_get(int fd);     // 違えば errno を入れて NULL
 int sock_fail(int e);
 int sock_wait_ms(const Sock *s, int flags, bool sending);
 Wait sock_wait_begin(int timeout_ms);

@@ -12,6 +12,8 @@
 #define iconv_close my_iconv_close
 #define iconv my_iconv
 #include "../../os/libc/iconv.c"
+#include "../../os/libc/iconv_codec.c"
+#include "../../os/libc/iconv_tab.c"
 #undef iconv_open
 #undef iconv_close
 #undef iconv
