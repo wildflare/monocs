@@ -1,6 +1,6 @@
 #!/bin/sh
 # SD カードをいろいろな状態にしてリセットし、起動するかを数える（rststate.c）。Monocs の実機、USB でつないで。
-#   NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh 回数 状態 [状態…]     状態は idle・rcv・prg・data・long・reboot、"rcv quiet" など
+#   NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh 回数 状態 [状態…]     状態は idle・rcv・prg・data・long・kernel、"rcv quiet" など
 #   VBUS=1 を付けると、起動しなかったとき Pi 5 の USB の電源を切って入れ直す（sudo）。なければ、そこで止まる
 # 起動しないとき、Pi 5 には 0a5c:2764（SoC の ROM が USB からの起動を待っている）と見える
 set -u

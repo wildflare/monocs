@@ -7,13 +7,16 @@
 //     long   空いている所の 256MB にばらばらに書き続け、カードを待つ時間がいちばん長い所（ブロックの間か、書いた後）。
 //            初めの 3 秒で長さを測り、その 8 割を超えて待っている間にリセットする
 //            （カードが中を整理している。小さなファイルをたくさん書いたときと同じ形）
-//     reboot コア 1 が空いている所にばらばらに書き続けている間に、カーネルの再起動（monocs_reboot）を呼ぶ。ほかの状態は
-//            レジスタで直接リセットするが、これはカーネルの直し（sdhost.c の sd_settle）が効くかを見る
+//     kernel コア 1 がカーネルを通してばらばらに書き続け、カードが長く待たせている所（DAT0 の Low が、初めの 3 秒で
+//            いちばん長かったものの 8 割を超えた所）で、カーネルのリセット board_reset_soon を直接呼ぶ（番地は
+//            /boot/kernel8.sym から）。ほかの状態はレジスタで直接リセットするが、これはカーネルの直し
+//            （sdhost.c の sd_settle）が効くかを見る
 // リセットの直前の様子は syslog に書くので、次の起動の後に /var/log/dmesg.crash で見られる
 //   quiet を付けると、リセットの前にカードを落ち着かせる（CMD12 → ビジーの終わりを待つ → CMD0）。直し方の候補
 // 書くのは、FAT で空きとわかったクラスタの中だけ。VFS のロックを持ったまま（ほかのコアは SD カードを触らない）、
 // SDHOST のレジスタを直接使う（値の意味は os/board/rpi3/sdhost.c。リセットは power.c）
 #include <monocs.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -163,6 +166,29 @@ static void writer(void *arg)
     }
 }
 
+// 今のカーネルの関数の番地。/boot/kernel8.sym の 1 行目の識別（.text・.rodata の FNV-1a。os/kernel/ksym.c）が、今メモリに
+// あるカーネルと合うときだけ返す（長さは書いていないので、頭から順に混ぜて、合う所があるかを見る）
+static void *kernel_function(const char *name)
+{
+    char line[256], sym[128];
+    unsigned long a = 0, at = 0;
+    unsigned long long id = 0;
+    FILE *f = fopen("/boot/kernel8.sym", "r");
+    if (f && fgets(line, sizeof line, f) && sscanf(line, "# monocs-kernel-sym %llx", &id) == 1)
+        while (fgets(line, sizeof line, f))
+            if (sscanf(line, "%lx %127s", &a, sym) == 2 && !strcmp(sym, name))
+                at = a;
+    if (f)
+        fclose(f);
+    uint64_t h = 0xcbf29ce484222325;
+    for (const uint8_t *p = (const uint8_t *)0x80000; p < (const uint8_t *)0x380000; p++) {
+        h = (h ^ *p) * 0x100000001b3;
+        if ((h | 1) == id)
+            return (void *)at;
+    }
+    return NULL;
+}
+
 static void quiet(void)
 {
     uint64_t end;
@@ -179,11 +205,11 @@ int main(int argc, char **argv)
 {
     const char *s = argc > 1 ? argv[1] : "";
     int q = argc > 2 && !strcmp(argv[2], "quiet"), r = 0;
-    if (strcmp(s, "idle") && strcmp(s, "rcv") && strcmp(s, "prg") && strcmp(s, "data") && strcmp(s, "long") && strcmp(s, "reboot")) {
-        fprintf(stderr, "usage: rststate idle|rcv|prg|data|long|reboot [quiet]\n");
+    if (strcmp(s, "idle") && strcmp(s, "rcv") && strcmp(s, "prg") && strcmp(s, "data") && strcmp(s, "long") && strcmp(s, "kernel")) {
+        fprintf(stderr, "usage: rststate idle|rcv|prg|data|long|kernel [quiet]\n");
         return 2;
     }
-    uint32_t range = !strcmp(s, "long") || !strcmp(s, "reboot") ? 524288 : 512, at = free_area(range);
+    uint32_t range = !strcmp(s, "long") || !strcmp(s, "kernel") ? 524288 : 512, at = free_area(range);
     char msg[120] = "";
     if (!at) {
         printf("no free area (or the card is 2 GB or smaller)\n");
@@ -192,12 +218,32 @@ int main(int argc, char **argv)
     printf("state %s%s at sector %u\n", s, q ? ", quiet" : "", (unsigned)at);
     fflush(stdout);
     sleep(1);                                       // 表示を送り切る
-    if (!strcmp(s, "reboot")) {
+    if (!strcmp(s, "kernel")) {
+        void (*reset)(bool) = kernel_function("board_reset_soon");
+        if (!reset) {
+            printf("no free symbol file (/boot/kernel8.sym is not this kernel's)\n");
+            return 1;
+        }
         area = at;
         monocs_core_start(1, writer, NULL);
-        usleep(2000000 + now() % 500000);
-        syslog(LOG_INFO, "rststate: reboot after %d writes", writes);
-        monocs_reboot(false);
+        uint64_t us = hz() / 1000000, start = now(), top = 0, limit = UINT64_MAX;
+        while (now() - start < 15 * hz()) {
+            uint64_t b0 = now();
+            if (limit == UINT64_MAX && b0 - start > 3 * hz())
+                limit = top * 8 / 10;
+            while (busy() && now() - b0 <= limit && now() - b0 < hz())
+                ;
+            uint64_t d = now() - b0;
+            if (d > limit) {
+                syslog(LOG_INFO, "rststate: kernel: DAT0 %s for %d us, %d writes", busy() ? "low" : "high", (int)(d / us), writes);
+                reset(false);
+                for (;;)
+                    ;
+            }
+            if (d > top)
+                top = d;
+        }
+        printf("could not find a long wait (longest %d us, %d writes)\n", (int)(top / us), writes);
         return 1;
     }
     monocs_fs_repair_begin();                       // 遅らせた書き込みを書き出し、SD カードを独り占め
