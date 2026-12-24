@@ -14,6 +14,7 @@
 #include "usb.h"
 #include "wifi.h"
 #include "net_int.h"
+#include "capture.h"
 
 struct netif net_usb_if;
 bool net_started, net_wifi_attached, net_usb_attached;
@@ -30,6 +31,7 @@ static err_t usb_linkoutput(struct netif *netif, struct pbuf *p)
     if (p->tot_len > sizeof(frame))
         return ERR_IF;
     pbuf_copy_partial(p, frame, p->tot_len, 0);
+    net_capture(net_ifindex_of(&net_usb_if), true, frame, p->tot_len);
     if (!usb_eth_send(frame, p->tot_len)) {
         net_tx_fail++;
         return ERR_IF;
@@ -60,6 +62,7 @@ void net_input(const uint8_t *frame, uint32_t len)
     if (!net_started)
         return;
     uint64_t daif = net_lock();
+    net_capture(net_ifindex_of(&net_usb_if), false, frame, len);
     struct pbuf *p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
     if (!p) {
         net_rx_nomem++;

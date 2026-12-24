@@ -332,7 +332,9 @@ Stopping is postponed while an OS or C library lock is held (inside malloc or a 
 
 Functions registered with `atexit` are called in reverse order of registration when returning from `main` or calling `exit` (up to 32). They are not called when stopped by an exception or Ctrl-C, or with `_Exit` or `abort`.
 
-What it does not do: buffers of open FILEs may not be written out (`fclose` or `fflush` the files you write yourself). Writing to the SD card is not waited for either (it happens about 1 s later; → 9.3).
+On return from `main` and on `exit`, the contents of FILEs you did not `fclose` are written out (as on Linux; since 2026-12-24). They are not when the program is stopped by an exception or Ctrl-C, or ends with `_exit` or `abort`. `fflush(NULL)` also writes out every open FILE.
+
+What it does not do: writing to the SD card is not waited for (it happens about 1 s later; → 9.3).
 
 ### 6.4 Consequences of having no processes
 

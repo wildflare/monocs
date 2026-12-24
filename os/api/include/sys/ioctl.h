@@ -23,6 +23,16 @@ int ioctl(int fd, unsigned long op, ...);
 #ifndef FIONBIO
 #define FIONBIO     0x5421
 #endif
+// ネットワークの口（struct ifreq・ifconf は net/if.h。ソケットの fd で。値は Linux のもの。os/libc/ifreq.c）
+#define SIOCGIFNAME     0x8910
+#define SIOCGIFCONF     0x8912
+#define SIOCGIFFLAGS    0x8913
+#define SIOCGIFADDR     0x8915
+#define SIOCGIFBRDADDR  0x8919
+#define SIOCGIFNETMASK  0x891B
+#define SIOCGIFMTU      0x8921
+#define SIOCGIFHWADDR   0x8927
+#define SIOCGIFINDEX    0x8933
 
 #ifdef __cplusplus
 }

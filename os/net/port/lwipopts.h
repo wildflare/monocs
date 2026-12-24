@@ -42,6 +42,12 @@ struct pbuf;
 struct netif;
 int net_ip6_filter(struct pbuf *p, struct netif *inp);
 #define LWIP_HOOK_IP6_INPUT(p, inp) net_ip6_filter((p), (inp))
+// 届いた TCP のパケットを、接続に渡す前に見る（os/net/tcp_api.c: 続けて落ちたパケットの送り直し）
+struct tcp_pcb;
+struct tcp_hdr;
+int tcp_api_hook_in(struct tcp_pcb *pcb, const struct tcp_hdr *hdr);
+#define LWIP_TCP_PCB_NUM_EXT_ARGS 3
+#define LWIP_HOOK_TCP_INPACKET_PCB(pcb, hdr, optlen, opt1len, opt2, p) tcp_api_hook_in((pcb), (hdr))
 #define LWIP_ICMP               1
 #define LWIP_RAW                1       // ping のソケット（os/net/icmp_api.c。2026-11-27）
 #define LWIP_UDP                1
@@ -92,6 +98,7 @@ int net_ip6_filter(struct pbuf *p, struct netif *inp);
 // 1〜1.5 秒止まった。Wi-Fi で切れ端を 1 つ落とすたびに ssh の画面が止まって見えた。2026-11-20）。50ms なら
 // 刻み 100ms で、最小 約 0.3 秒（Linux の最小 0.2 秒に近い）
 #define TCP_TMR_INTERVAL        50
+#define LWIP_TCP_RTO_TIME       1000    // 往復の時間を測る前の、送り直しまでの時間（RFC 6298・Linux と同じ 1 秒。lwIP の既定は 3 秒）
 
 #define LWIP_STATS              0
 #define LWIP_RAND()             ((u32_t)rand())

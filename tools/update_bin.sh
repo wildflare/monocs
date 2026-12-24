@@ -18,6 +18,7 @@ sh tools/grep/mkgrep.sh build/grep
 $N pushdir build/grep /usr/bin.new/grep | tail -1
 sh tools/tls/mklib.sh > /dev/null     # curl のコマンド（build/curl-bin。libcurl は /usr/lib/curl）
 $N pushdir build/curl-bin /usr/bin.new/curl | tail -1
+$N pushdir build/tcpdump-bin /usr/bin.new/tcpdump | tail -1
 $N pushdir services /usr/sbin.new | tail -1
 $N cmd 'rm -f /usr/sbin.new/services.txt' > /dev/null
 $SFTP <<SFTP

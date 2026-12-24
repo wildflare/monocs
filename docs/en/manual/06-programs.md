@@ -166,6 +166,7 @@ They are kept as C source in `/usr/lib/NAME/`; adding `-lNAME` compiles them in 
 | `-lz` | zlib 1.4 (compression and decompression; as on Linux) |
 | `-llzma` | liblzma from XZ Utils 5.8.5 (compressing and decompressing .xz and .lzma; `#include <lzma.h>`; as on Linux) |
 | `-lzstd` | Zstandard 1.6.0 (`#include <zstd.h>`; as on Linux) |
+| `-lpcap` | libpcap 1.11.1 (packet capture; `#include <pcap/pcap.h>`; as on Linux) |
 | `-lcurl` | libcurl 8.24.0 (with mbedTLS for HTTPS and nghttp2 for HTTP/2; as on Linux) |
 | `-lnghttp2` | nghttp2 1.72.0 (HTTP/2; as on Linux) |
 | `-levent` | libevent 2.1.12 ([chapter 8](08-network.md), 8.5) |

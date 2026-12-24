@@ -173,6 +173,8 @@ static int stat_unlocked(const char *restrict path, struct stat *restrict st)
         if (r != -2)
             return r;
     }
+    if (have_key)
+        vfs_sync_writers(key);      // 書いている途中のファイルの大きさも、今のものに
     FILINFO info;
     FRESULT r = f_stat(path, &info);
     if (r != FR_OK) {

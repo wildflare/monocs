@@ -43,10 +43,11 @@ size_t __locale_mb_cur_max(void);
 char *app_setlocale(int category, const char *name);
 extern char **__argv;       // プログラムの argv（os/libc/posix.c）
 int app_fflush(FILE *f);
+FILE *app_fopen(const char *path, const char *mode);
+FILE *app_fdopen(int fd, const char *mode);
 int app_fileno(FILE *f);
 int app_open(const char *path, int flags, ...);
 char *app_nl_langinfo(nl_item item);      // CODESET は glibc と同じ（os/libc/posix.c）    // 標準入力・出力・エラーは 0・1・2（os/libc/posix.c）
-    // fflush(NULL) は標準出力と標準エラー（os/libc/posix.c）
 void app_error(int status, int errnum, const char *format, ...);   // error（os/libc/linuxextra.c）
 // err.h（os/libc/linuxextra.c）
 void app_err(int eval, const char *fmt, ...);
@@ -71,6 +72,7 @@ extern char gnu_qsort_r[] __asm__("qsort_r");
 #include "../libc/env.h"
 #include "../kernel/clock.h"
 #include "../net/udp_api.h"
+#include "../net/capture.h"
 #include "../net/dns_api.h"
 #include "../net/net.h"
 #include "qpu.h"

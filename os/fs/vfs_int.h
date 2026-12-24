@@ -73,6 +73,7 @@ int open_cached_locked(const char *key);
 bool open_cacheable(const char *path, int flags, char *key);
 int open_unlocked(const char *path, int flags);
 void mark_others_stale(int fd);
+bool vfs_sync_writers(const char *key);
 void vfs_refresh(int fd);
 bool close_cached_locked(int fd);
 int close_unlocked(int fd);

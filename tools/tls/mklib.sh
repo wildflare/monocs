@@ -22,6 +22,8 @@
 #                      公開のヘッダーを上の nghttp2/、.c と中だけのヘッダーを src/。nghttp2ver.h は configure.ac の版から
 #   /usr/lib/curl      libcurl 8.24.0（third_party/curl。無改造。tools/curl/mkcurl.sh。-lcurl）。curl のコマンド
 #                      （/usr/bin/curl）は build/curl-bin に作る
+#   /usr/lib/pcap      libpcap 1.11.1（third_party/libpcap。無改造。tools/tcpdump/mktcpdump.sh。-lpcap）。tcpdump のコマンド
+#                      （/usr/bin/tcpdump）は build/tcpdump-bin に作る
 #   /usr/lib/lzma      XZ Utils 5.8.5 の liblzma（third_party/xz。無改造。-llzma。0BSD）。/usr/lib/xzcli は xz のコマンドの本体
 #   /usr/lib/zstd      Zstandard 1.6.0（third_party/zstd。無改造。-lzstd。BSD）。/usr/lib/zstdcli は zstd のコマンドの本体
 #   /usr/lib/ncursesw  ncurses 6.6（third_party/ncurses。無改造）。configure と生成は tools/ncurses/mkncurses.sh。
@@ -138,6 +140,8 @@ cp "$Zs/LICENSE" "$Zs/COPYING" lib/zstd/compile_flags.txt "$OUT/zstd/"
 cp "$Zs/LICENSE" "$Zs/COPYING" lib/zstdcli/compile_flags.txt "$OUT/zstdcli/"
 # libcurl（-lcurl）と curl のコマンド（build/curl-bin。tools/mkimg.sh が /usr/bin/curl に入れる）
 sh tools/curl/mkcurl.sh "$OUT/curl" build/curl-bin
+# libpcap（-lpcap）と tcpdump のコマンド（build/tcpdump-bin。/usr/bin/tcpdump に入れる）
+sh tools/tcpdump/mktcpdump.sh "$OUT/pcap" build/tcpdump-bin
 # ncurses（-lncursesw。Linux の -lncurses・-ltinfo の名前でも）
 sh tools/ncurses/mkncurses.sh "$OUT/ncursesw"
 for n in ncurses tinfo tinfow; do

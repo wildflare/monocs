@@ -8,6 +8,7 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <sys/lock.h>
 
 // キャッシュラインの大きさ（Cortex-A53。ARM Cortex-A53 TRM の L1・L2 キャッシュ）
 #define CACHE_LINE 64
@@ -42,6 +43,9 @@ void svc_lock_forget(void);
 // コア core が持っているロックをすべて外す（同期例外・中断の後始末）
 void lock_release_all(int core);
 
-// picolibc の FILE ごとのロック（64 個の表）: 捨てるメモリの中の FILE の分を返す、使っている数（mem）
+// picolibc の FILE ごとのロックの表: 捨てるメモリの中の FILE の分を返す、使っている数（mem）、開いている FILE をたどる
+#define LOCK_POOL_SIZE 256          // 開けるファイルの数（os/fs/vfs.h の VFS_MAX_FILES）と同じ
+void lock_pool_mark(_LOCK_T lock);          // ファイルの FILE（fopen・fdopen）だと印を付ける
+void lock_pool_each(void (*fn)(_LOCK_T *where));    // 印のあるもの
 void lock_pool_forget(const void *lo, const void *hi);
 int lock_pool_used(void);

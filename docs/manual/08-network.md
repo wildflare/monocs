@@ -162,3 +162,22 @@ HTTPS は `-ltls` の `monocs_tls_connect` など。例: `/usr/share/samples/htt
 - 家のルーターでは、つないだ直後に最初の ARP に答えが来ないことがあり、最初の通信が 1 秒ほど遅れることがあります。
 - 長く使っていると、Wi-Fi で 10〜20 分に 1 回、1〜3 秒止まることがあります（ルーターから Monocs への電波が途切れている。
   Monocs の外の問題と見ています。`dmesg` に「no data received for … ms」と残ります）。
+
+## 8.9 通信を調べる（tcpdump）
+
+本物の tcpdump 4.99.7 と libpcap 1.11.1 です（2026-12-24 から）。書き方・出力・フィルターは Linux と同じです。
+
+```sh
+tcpdump -D                              # 口の一覧（wlan0・usb0・lo と、全部をまとめた any）
+tcpdump -n -i wlan0 port 53             # DNS のやりとりを見る。Ctrl-C で終わる
+tcpdump -n -i wlan0 -c 20 'tcp[tcpflags] & tcp-syn != 0'    # つなぎ始めだけを 20 個
+tcpdump -i any -w /root/a.pcap not port 22   # ファイルに取る（Pi 5 の Wireshark でも読める）
+tcpdump -n -r /root/a.pcap              # 後から読む
+```
+
+- 見えるのは Monocs が送った・受け取ったパケットだけです（Wi-Fi のほかの機器どうしの通信は見えません）。
+- ssh の中で `tcpdump` を動かすと、画面に出した行がまた通信になります。`not port 22` を付けるか、`-w` でファイルに取ります。
+- `any` は、Linux と違ってイーサネットの形のまま出します（どの口かは出ません）。`lo` には空のイーサネットの頭が付きます。
+- 同時に取れるのは 1 つです（2 つ目は「another program is already capturing」）。パケットを送ること（`pcap_inject`）はできません。
+- 取っていない間は、通信の速さに影響しません。
+- はじめの 1 回はコンパイルに時間がかかります（約 250 個のファイル）。

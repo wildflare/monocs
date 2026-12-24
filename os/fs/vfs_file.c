@@ -92,6 +92,26 @@ void mark_others_stale(int fd)
     FC_UNLOCK();
 }
 
+// 書き込みで開いたままの fd が key にあれば、そこまで書いたもの（FatFs が fd に持つバッファと大きさ）を、これから開く・
+// stat する人に見えるようにする（vfs_lock の中で）。Linux では write したものはすぐ見える。前は、閉じるか fsync するまで
+// 大きさが変わらず、fflush の後に system("cat ファイル") が空だった（2026-12-24）。書いている fd があれば true:
+// そのファイルはキャッシュに入れない（次の write で古くなるので。キャッシュになければ、stat・open は必ずここを通る）
+bool vfs_sync_writers(const char *key)
+{
+    bool found = false;
+    uint32_t ino = ino_of(key);
+    for (int i = FD_CONSOLE_COUNT; i < VFS_MAX_FILES; i++) {
+        struct vfs_file *f = &vfs_files[i];
+        // fil.obj.fs: FatFs で開いている（閉じると 0。枠を取ったばかりの fd に、前の人の flag が残っていることがある）
+        if (f->used && f->ino == ino && !f->null && !f->tty && !f->dir && f->fil.obj.fs && !read_only_fd(f) &&
+            !strcmp(f->key, key)) {
+            f_sync(&f->fil);        // 書いていなければ何もしない
+            found = true;
+        }
+    }
+    return found;
+}
+
 // stale の fd を開き直す（vfs_lock の中で）。開き直せなければ前のまま
 static void refresh_unlocked(int fd)
 {
@@ -107,7 +127,7 @@ static void refresh_unlocked(int fd)
     if (!old)
         f_close(&f->fil);
     // 書き込みで開いたときにキャッシュは捨ててあるので、新しい中身で入れ直す（入らなければ FatFs のまま）
-    struct fcache *c = fc_load(f->key, &fil);
+    struct fcache *c = vfs_sync_writers(f->key) ? nullptr : fc_load(f->key, &fil);
     FC_LOCK();
     if (old)
         fc_release(old);
@@ -205,6 +225,7 @@ static int open_file_unlocked(const char *path, int flags)
         fc_invalidate(path);
     if (flags & O_CREAT)
         neg_forget(path);
+    bool writing = cacheable && vfs_sync_writers(key);
     FC_LOCK();
     // vfs_lock を待つ間に、ほかのコアがキャッシュに入れたかもしれない（同じものを 2 つ入れないように）
     int fd = cacheable ? open_cached_locked(key) : -2;
@@ -232,7 +253,7 @@ static int open_file_unlocked(const char *path, int flags)
         slot_free(fd);
         return vfs_set_errno(r);
     }
-    if (cacheable && move_to_cache(fd, key, fil))
+    if (cacheable && !writing && move_to_cache(fd, key, fil))
         return fd;
     if ((flags & O_TRUNC) && !(flags & O_CREAT) && (mode & FA_WRITE))
         r = f_truncate(fil);

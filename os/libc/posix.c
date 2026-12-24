@@ -17,6 +17,10 @@
 #include "cpu.h"
 #include <getopt.h>
 #include "posix_int.h"
+#include "heap.h"
+#include "../kernel/lock.h"
+#include "../kernel/svc.h"
+#include <stddef.h>
 
 // ---- プロセスの番号 ----
 
@@ -125,14 +129,46 @@ int kill(pid_t pid, int sig)
 
 // fflush（アプリから。OS API の表）: fflush(NULL) は、picolibc のこの設定（__STDIO_EXIT_FLUSH なし）では NULL を
 // FILE として錠前を取りに行って落ちる（2026-11-16、Lua の io.popen の前の fflush(NULL) で見つけた）。Linux と同じく
-// 書き出しの途中のものを書き出す: 標準出力と標準エラー（picolibc には開いた FILE の一覧がないので、fopen した
-// ファイルは書き出さない。popen・system の前に要るのは画面に出すもの）
+// 書き出しの途中のものを全部（標準出力・標準エラーと、アプリが開いている FILE）書き出す
+// 2026-12-24 から（それまでは標準出力と標準エラーだけで、exit のときも fopen したものは書き出さなかった。
+// tcpdump -w は fclose しないで終わる）。picolibc のこの設定には開いた FILE の一覧がないので、FILE ごとの
+// ロックの表（os/kernel/lock.c）をたどる
+static void flush_file(_LOCK_T *where)
+{
+    FILE *f = (FILE *)((char *)where - offsetof(FILE, lock));
+    if (malloc_is_app(f) && (f->flags & __SWR))
+        fflush(f);
+}
+
+void posix_flush_files(void)
+{
+    if (svc_owner() <= 0)       // サービスの FILE は、アプリのものではない
+        lock_pool_each(flush_file);
+}
+
+// fopen・fdopen（OS API の表）: ロックは最初に使うときに配られるので、ここで配って印を付ける（*_unlocked だけで書く
+// ものも上でたどれるように）。印のないもの（open_memstream など）は書き出さない: 結果を書く変数が main の
+// スタックにあり、main から戻った後ではもう別のものが使っている
+static FILE *with_lock(FILE *f)
+{
+    if (f) {
+        flockfile(f);
+        funlockfile(f);
+        lock_pool_mark(f->lock);
+    }
+    return f;
+}
+
+FILE *app_fopen(const char *path, const char *mode) { return with_lock(fopen(path, mode)); }
+FILE *app_fdopen(int fd, const char *mode) { return with_lock(fdopen(fd, mode)); }
+
 int app_fflush(FILE *f)
 {
     if (f)
         return fflush(f);
     fflush(stdout);
     fflush(stderr);
+    posix_flush_files();
     return 0;
 }
 

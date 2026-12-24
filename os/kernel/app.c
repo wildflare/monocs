@@ -17,6 +17,7 @@
 #include "timer.h"
 #include "uart.h"
 #include "../libc/signal_os.h"
+#include "../libc/posix.h"
 #include "cpu.h"
 
 // atexit で登録された関数（アプリごと。POSIX は 32 個以上を求める）。main から戻ったとき・exit のときに、
@@ -90,10 +91,12 @@ int app_atexit(void (*fn)(void))
     return 0;
 }
 
+// main から戻った・exit のとき: 登録された関数を呼び、開いたままの FILE を書き出す（C の規格。Linux と同じ）
 static void run_atexit(struct app_ctx *c)
 {
     while (c->atexit_count > 0)
         c->atexit_fns[--c->atexit_count]();   // 先に数を減らす（呼ばれた関数が exit を呼んでも、同じものを繰り返さない）
+    posix_flush_files();
 }
 
 // アプリの exit（OS API 表の exit）: 登録された関数を呼んでから終わる。_Exit・abort はここを通らない

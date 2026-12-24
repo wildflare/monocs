@@ -8,6 +8,7 @@
 #include "lwip/dhcp6.h"
 #include "wifi.h"
 #include "net_int.h"
+#include "capture.h"
 
 struct netif net_wifi_if;
 
@@ -41,6 +42,7 @@ static err_t wifi_linkoutput(struct netif *netif, struct pbuf *p)
         return ERR_IF;
     uint64_t daif = net_lock();     // frame を共有するので（lwIP からはいつもロックの中だが念のため）
     pbuf_copy_partial(p, frame, p->tot_len, 0);
+    net_capture(net_ifindex_of(&net_wifi_if), true, frame, p->tot_len);
     bool ok = wifi_send_eth(frame, p->tot_len);
     net_unlock(daif);
     if (!ok) {
@@ -74,6 +76,7 @@ static void wifi_rx(const uint8_t *frame, uint32_t len)
     if (!net_started || !net_wifi_attached)
         return;
     uint64_t daif = net_lock();
+    net_capture(net_ifindex_of(&net_wifi_if), false, frame, len);
     struct pbuf *p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
     if (!p) {
         net_rx_nomem++;

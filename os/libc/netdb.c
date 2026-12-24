@@ -205,6 +205,24 @@ struct servent *getservbyport(int port, const char *proto)
     return name ? getservbyname(name, proto) : nullptr;
 }
 
+static size_t serv_at;
+
+struct servent *getservent(void)
+{
+    return serv_at < sizeof services / sizeof services[0] ? getservbyname(services[serv_at++].name, nullptr) : nullptr;
+}
+
+void setservent(int stayopen)
+{
+    (void)stayopen;
+    serv_at = 0;
+}
+
+void endservent(void)
+{
+    serv_at = 0;
+}
+
 // ---- 名前 ----
 
 // "fe80::1%wlan0"・"fe80::1%3"（glibc と同じく、口の名前か番号）

@@ -13,7 +13,8 @@ int socket_close(int fd);
 bool socket_ready(int fd, bool *readable, bool *writable, bool *error, bool *hangup);
 uint32_t socket_events(int fd);       // 届いたものの数（epoll の EPOLLET）
 bool socket_peer_closed(int fd);      // 相手が送るのをやめた TCP（EPOLLRDHUP）
-int socket_ioctl(int fd, unsigned long op, void *param);    // FIONBIO・FIONREAD
+int socket_ioctl(int fd, unsigned long op, void *param);    // FIONBIO・FIONREAD・SIOCGIF*
+int ifreq_ioctl(unsigned long op, void *param);             // SIOCGIF*（os/libc/ifreq.c）
 int socket_get_flags(int fd);           // fcntl の F_GETFL（O_NONBLOCK）
 int socket_set_flags(int fd, int flags);
 void socket_close_owner(int owner);     // owner（svc_owner）が開いたままのソケットを閉じる

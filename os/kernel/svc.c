@@ -30,6 +30,7 @@
 #include "board.h"
 #include "klog.h"
 #include "../net/udp_api.h"
+#include "../net/capture.h"
 #include "svc.h"
 #include "qpu.h"
 #include "../libc/posix.h"
@@ -304,6 +305,7 @@ static void free_service(int i)
     qpu_close_owner(i + 1);
     tcp_api_close_owner(i + 1);
     udp_api_close_owner(i + 1);
+    capture_close_owner(i + 1);
     if (svcs[i].img)
         slimcc_unload_program(svcs[i].img);
     if (svcs[i].argv) {

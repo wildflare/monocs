@@ -15,7 +15,7 @@ mkdir -p "$R/usr/lib/slimcc" "$R/usr/include"
 cp -r cc/slimcc_headers/include "$R/usr/lib/slimcc/"
 cp -r build/picolibc-install/include/. "$R/usr/include/"
 cd "$I"
-for f in monocs.h monocs_auth.h monocs_sysstat.h monocs_netinfo.h monocs_shell.h glob.h \
+for f in monocs.h monocs_auth.h monocs_sysstat.h monocs_netinfo.h monocs_capture.h monocs_shell.h glob.h \
          poll.h netdb.h pthread.h omp.h dlfcn.h termcap.h utime.h ftw.h fts.h syslog.h error.h err.h net/if.h \
          sys/random.h sys/epoll.h sys/timerfd.h sys/uio.h sys/utsname.h sys/socket.h sys/un.h sys/poll.h sys/ioctl.h \
          sys/sysinfo.h sys/resource.h sys/termios.h \

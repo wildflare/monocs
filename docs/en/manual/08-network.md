@@ -160,3 +160,22 @@ How much power this saves has not been measured yet. Try `wifi pm 2` when runnin
 - With the developer's home router, the first ARP request right after connecting is sometimes not answered, so the first communication can be about 1 s late.
 - After long use, Wi-Fi sometimes stalls for 1–3 s once every 10–20 minutes (the radio link from the router to Monocs drops out;
   this is believed to be outside Monocs. `dmesg` records "no data received for … ms").
+
+## 8.9 Inspecting traffic (tcpdump)
+
+This is the real tcpdump 4.99.7 with libpcap 1.11.1 (since 2026-12-24). The syntax, output and filters are the same as on Linux.
+
+```sh
+tcpdump -D                              # list the interfaces (wlan0, usb0, lo, and any for all of them)
+tcpdump -n -i wlan0 port 53             # watch DNS; Ctrl-C ends it
+tcpdump -n -i wlan0 -c 20 'tcp[tcpflags] & tcp-syn != 0'    # only 20 connection starts
+tcpdump -i any -w /root/a.pcap not port 22   # capture to a file (Wireshark on the Pi 5 can read it)
+tcpdump -n -r /root/a.pcap              # read it later
+```
+
+- You see only the packets Monocs sent or received (not Wi-Fi traffic between other machines).
+- When you run `tcpdump` over ssh, the lines it prints become traffic again. Add `not port 22`, or capture to a file with `-w`.
+- Unlike Linux, `any` keeps the Ethernet format (it does not show which interface). `lo` packets have an empty Ethernet header.
+- Only one capture runs at a time (a second one gets "another program is already capturing"). Sending packets (`pcap_inject`) is not supported.
+- While nothing is capturing, network speed is not affected.
+- The first run takes a while to compile (about 250 files).

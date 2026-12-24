@@ -36,6 +36,18 @@ struct servent {
     char *s_proto;
 };
 
+struct protoent {
+    char *p_name;
+    char **p_aliases;
+    int p_proto;
+};
+struct netent {
+    char *n_name;
+    char **n_aliases;
+    int n_addrtype;
+    uint32_t n_net;     // ホストの順
+};
+
 #define AI_PASSIVE      0x0001
 #define AI_CANONNAME    0x0002
 #define AI_NUMERICHOST  0x0004
@@ -83,6 +95,13 @@ struct hostent *gethostbyname(const char *name);              // IPv4 だけ
 struct hostent *gethostbyname2(const char *name, int af);     // AF_INET・AF_INET6
 struct servent *getservbyname(const char *name, const char *proto);
 struct servent *getservbyport(int port, const char *proto);
+struct servent *getservent(void);                             // 小さな表（os/libc/netdb.c）を順に
+void setservent(int stayopen);
+void endservent(void);
+struct protoent *getprotobyname(const char *name);            // os/libc/protodb.c
+struct protoent *getprotobynumber(int proto);
+struct netent *getnetbyname(const char *name);
+struct hostent *gethostbyaddr(const void *addr, socklen_t len, int type);   // アドレスから名前は引かない（いつも NULL）
 const char *hstrerror(int err);
 
 #ifdef __cplusplus

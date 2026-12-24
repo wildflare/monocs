@@ -114,6 +114,7 @@ void monocs_qpu_close(void);
 int monocs_qpu_execute(uint32_t code, const uint32_t *unifs, int nqpu, int timeout_ms);
 #include "monocs_sysstat.h"     // monocs_sysstat（システムの様子。/bin/top）
 #include "monocs_netinfo.h"     // monocs_netif_list（ネットワークの口。/usr/bin/ip）
+#include "monocs_capture.h"     // monocs_capture_open（パケットの写し。/usr/bin/tcpdump）
 // シェルの 1 行を動かしてもらう（サービスから。sshd の exec。os/kernel/rexec.c）。シェルがプロンプトで入力を待つ間に
 // 動かす（コマンドの実行中なら、終わるまで待つ）。同時に 1 つ。cd・変数は終わったら戻る
 int monocs_rexec_start(const char *cmd);  // 頼む（0 = 受け付けた、-1 = ほかの行を動かしている・長すぎる（8KB まで））

@@ -25,6 +25,8 @@ void posix_app_begin(PosixApp *outer);
 void posix_app_end(const PosixApp *outer);
 void posix_app_argv(char **argv);   // __argv（posix_app_begin の後に）
 
+void posix_flush_files(void);       // アプリが開いている FILE を書き出す（main から戻った・exit・fflush(NULL)）
+
 char *app_setlocale(int category, const char *name);
 struct option;
 int app_getopt(int argc, char *const argv[], const char *opts);

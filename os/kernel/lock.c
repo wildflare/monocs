@@ -21,10 +21,16 @@ struct __lock __lock___libc_recursive_mutex = { KLOCK_INIT };
 
 // __retarget_lock_init で配るロック（FILE ごと）。ヒープから取らないのは、
 // malloc のロックの中から呼ばれることがあり、後始末で全部をたどる必要があるため
-#define POOL_SIZE 64
+#define POOL_SIZE LOCK_POOL_SIZE
 static struct __lock pool[POOL_SIZE];
-static atomic_bool pool_used[POOL_SIZE];
+// 0 = 空き、P_BUSY = 配る・返す途中、P_USED = 使っている。ロックの中身は、いちど使い始めたら配るときに書き直さない:
+// lock_pool_each がほかのコアでちょうど取っていると、書き直されたロックを外せず、そのコアの depth が 1 つ残る
+// （depth が残ると中断が届かず、アプリの終わりに 60 秒待つ。2026-12-24 に作って、リークの試験で見つけた）
+enum { P_FREE, P_BUSY, P_USED };
+static atomic_int pool_state[POOL_SIZE];
+static bool pool_begun[POOL_SIZE];
 static _LOCK_T *pool_where[POOL_SIZE];  // 配った先（FILE の中のポインタ）の番地。lock_pool_forget が見る
+static bool pool_file[POOL_SIZE];       // fopen・fdopen したファイルのもの（lock_pool_mark）
 
 // 使い切ったときに共用するロック。ライブラリ全体のロック（malloc も使う）と分ける: 前は同じもので、FILE の書き出しが
 // 「FILE（= malloc）→ VFS」、open などが「VFS → malloc」の順に取り、コアどうしが待ち合って止まった（2026-12-23）
@@ -182,11 +188,15 @@ void lock_release_all(int core)
 void __retarget_lock_init(_LOCK_T *lock)
 {
     for (int i = 0; i < POOL_SIZE; i++) {
-        bool expected = false;
-        if (atomic_compare_exchange_strong(&pool_used[i], &expected, true)) {
-            pool[i].k = (struct klock)KLOCK_INIT;
+        int expected = P_FREE;
+        if (atomic_compare_exchange_strong(&pool_state[i], &expected, P_BUSY)) {
+            if (!pool_begun[i])
+                pool[i].k = (struct klock)KLOCK_INIT;
+            pool_begun[i] = true;
             pool_where[i] = lock;
+            pool_file[i] = false;
             *lock = &pool[i];
+            atomic_store(&pool_state[i], P_USED);
             return;
         }
     }
@@ -198,10 +208,40 @@ void lock_pool_forget(const void *lo, const void *hi)
 {
     for (int i = 0; i < POOL_SIZE; i++) {
         const void *w = pool_where[i];
-        if (atomic_load(&pool_used[i]) && w >= lo && w < hi) {
+        if (atomic_load(&pool_state[i]) == P_USED && w >= lo && w < hi) {
             pool_where[i] = nullptr;
-            atomic_store(&pool_used[i], false);
+            pool[i].k = (struct klock)KLOCK_INIT;       // 持ったまま止められたもの（使っていたコアはもう止まっている）
+            atomic_store(&pool_state[i], P_FREE);
         }
+    }
+}
+
+// 取れたときだけ true（待たない）
+static bool try_take(struct klock *l)
+{
+    if (l->owner != cpu_id() && atomic_load_explicit(&l->word, memory_order_relaxed))
+        return false;
+    take(l, true);      // 見た直後にほかのコアが取っても、待つのはわずかな間だけ
+    return true;
+}
+
+void lock_pool_mark(_LOCK_T lock)
+{
+    if (lock >= pool && lock < pool + POOL_SIZE)
+        pool_file[lock - pool] = true;
+}
+
+// lock_pool_mark した FILE のうち、今だれもロックを持っていないものを取って、fn（ロックを置いた FILE の中の番地）を呼ぶ（開いている
+// FILE をたどる。os/libc/posix.c の flush_files）。fn の間に FILE は閉じられない（閉じるほうがロックを待つ）
+void lock_pool_each(void (*fn)(_LOCK_T *where))
+{
+    for (int i = 0; i < POOL_SIZE; i++) {
+        if (atomic_load(&pool_state[i]) != P_USED || !try_take(&pool[i].k))
+            continue;
+        _LOCK_T *w = pool_where[i];
+        if (atomic_load(&pool_state[i]) == P_USED && pool_file[i] && w)
+            fn(w);
+        give(&pool[i].k, true);
     }
 }
 
@@ -209,7 +249,7 @@ int lock_pool_used(void)
 {
     int n = 0;
     for (int i = 0; i < POOL_SIZE; i++)
-        n += atomic_load(&pool_used[i]);
+        n += atomic_load(&pool_state[i]) != P_FREE;
     return n;
 }
 
@@ -221,8 +261,11 @@ void __retarget_lock_init_recursive(_LOCK_T *lock)
 void __retarget_lock_close(_LOCK_T lock)
 {
     if (lock >= pool && lock < pool + POOL_SIZE) {
+        take(&lock->k, true);       // lock_pool_each が書き出している途中なら、終わるまで待つ
         pool_where[lock - pool] = nullptr;
-        atomic_store(&pool_used[lock - pool], false);
+        atomic_store(&pool_state[lock - pool], P_BUSY);
+        give(&lock->k, true);
+        atomic_store(&pool_state[lock - pool], P_FREE);     // 外してから配れるように
     }
 }
 

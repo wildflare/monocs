@@ -61,6 +61,10 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/ipv6/run.sh [KERNEL\|hw]` | `ipv6/ip6test.c`（::1 の TCP・UDP・ping、IPv4 も受ける口、アドレスの文字列、getaddrinfo）を Linux と比べる。QEMU では ping・ip・ss・nc・host も。文字列だけは `sh tools/libc/test_inet6.sh`（Linux で glibc と） | QEMU か実機 |
 | `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |
 | `sh tools/test/complex/run.sh [KERNEL\|hw]` | `_Complex`（演算・inf と NaN・変換・* / の結果の指紋・GCC との呼び合い・`<complex.h>`）を Linux と比べる | QEMU か実機 |
+| `sh tools/test/tcpdump/run.sh [KERNEL]` | tcpdump・libpcap: 公式の試験 606 通りが Linux と同じ、`lo` から取る（-D・-c・-w・-r・Ctrl-C・`-lpcap` のプログラム） | QEMU |
+| `sh tools/test/exitflush/run.sh [KERNEL]` | fclose しないで終わったときの FILE の書き出し、fflush(NULL)、書いている途中のファイルを読む・stat する（Linux と比べる） | QEMU |
+| `tools/test/tcploss/gap.c` | TCP で流し続け、データの来なかった区間を測る（パケットを落とす所は、頭の注釈） | QEMU・実機 |
+| `sudo python3 tools/test/wifi/tcpgap.py 口 アドレス 分 [回数]` | Wi-Fi で流している TCP（`STREAM=1 stall.py`）が止まった前後のパケットを、Pi 5 で取って出す | 実機と Pi 5 |
 | `sh tools/test/event/run.sh` | libevent（`/usr/lib/event`）: `event/evtest.c` が Linux と同じ、evhttp のサーバーに Pi 5 から curl | 実機と Pi 5 |
 | `NOS_HOST=… sh tools/test/power/run.sh soft\|pull N` | 書いている途中に電源を切る（`soft` はウォッチドッグ、`pull` は人がケーブルを抜く）。起動したら fsck.fat と中身で調べる | 実機 |
 | `VBUS=1 NOS_HOST=192.168.7.2 sh tools/test/power/rststate.sh N 状態…` | SD カードを決まった状態（書き込みの途中・長く待たせている所など）にしてリセットし、次に起動するかを数える。起動しなければ、Pi 5 の USB の電源を入れ直す（`VBUS=1`）。書くのは空いている所だけ。状態は `rststate.c` の頭 |

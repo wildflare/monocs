@@ -11,7 +11,7 @@ API(vprintf) API(vfprintf) API(vsprintf) API(vsnprintf)
 API(scanf) API(fscanf) API(sscanf) API(vscanf) API(vfscanf) API(vsscanf)
 API(puts) API(fputs) API(putchar) API(fputc) API(putc)
 API(getchar) API(fgetc) API(getc) API(fgets) API(ungetc)
-API(fopen) API(fdopen) API(freopen) API(fclose) API(fread) API(fwrite) API_AS(fflush, app_fflush)
+API_AS(fopen, app_fopen) API_AS(fdopen, app_fdopen) API(freopen) API(fclose) API(fread) API(fwrite) API_AS(fflush, app_fflush)
 API(__fseterr)    // ストリームのエラーの印を立てる（picolibc。gnulib の fseterr が使う）
 API(fseek) API(ftell) API(rewind) API(fgetpos) API(fsetpos)
 API(feof) API(ferror) API(clearerr) API_AS(fileno, app_fileno)
@@ -127,6 +127,8 @@ API_EXT(send) API_EXT(recv) API_EXT(sendto) API_EXT(recvfrom) API_EXT(shutdown)
 API_EXT(getsockname) API_EXT(getpeername) API_EXT(setsockopt) API_EXT(getsockopt)
 API_EXT(sendmsg) API_EXT(recvmsg) API_EXT(readv) API_EXT(writev) API_EXT(uname)
 API_EXT(getaddrinfo) API_EXT(freeaddrinfo) API_EXT(gai_strerror) API_EXT(getnameinfo) API_EXT(gethostbyname) API_EXT(gethostbyname2)
+API_EXT(getservent) API_EXT(setservent) API_EXT(endservent) API_EXT(getprotobyname) API_EXT(getprotobynumber)
+API_EXT(getnetbyname) API_EXT(gethostbyaddr)
 API_EXT(getservbyname) API_EXT(getservbyport) API_EXT(hstrerror) API_EXT(h_errno)
 API_EXT(in6addr_any) API_EXT(in6addr_loopback) API_EXT(inet_pton) API_EXT(inet_ntop) API_EXT(inet_aton) API_EXT(inet_addr) API_EXT(inet_ntoa)
 API(gethostname) API(select) API_EXT(pselect) API_EXT(poll) API(alarm) API(fcntl)
@@ -137,7 +139,7 @@ API_EXT(getrusage) API_EXT(getrlimit) API_EXT(setrlimit) API_EXT(dlopen) API_EXT
 // mmap（os/libc/mman.c）
 API(ftruncate) API(truncate) API(fsync) API(fdatasync) API(sync) API(chmod) API(fchmod) API(chown)
 API(fchown) API(lchown) API(mkfifo) API(dirfd) API(fstatat) API(futimens) API(utimensat) API(ftw) API(nftw) API(fts_open) API(fts_read) API(fts_children) API(fts_set) API(fts_close) API(setlinebuf) API(readlink) API(symlink) API(link) API(utimes) API(getuid) API(geteuid)
-API(getgid) API(getegid) API(setuid) API(setgid) API_EXT(malloc_usable_size) API_EXT(getpwuid) API_EXT(getpwnam)
+API(getgid) API(getegid) API(setuid) API(setgid) API_EXT(initgroups) API(chroot) API_EXT(malloc_usable_size) API_EXT(getpwuid) API_EXT(getpwnam)
 API_EXT(mmap) API_EXT(munmap) API_EXT(msync) API_EXT(mprotect) API_EXT(madvise) API_EXT(posix_madvise)
 // termcap.h（os/libc/termcap.c。2026-11-20、vim）
 API_EXT(tgetent) API_EXT(tgetflag) API_EXT(tgetnum) API_EXT(tgetstr) API_EXT(tgoto) API_EXT(tputs) API_EXT(tparm)
@@ -228,6 +230,10 @@ API_AS(monocs_netif_list, net_netif_list)    // 口の様子（os/net/net.c。/u
 API_AS(monocs_netif6_list, net_netif6_list)  // IPv6 のアドレスとルーター（/usr/bin/ip）
 API_AS(monocs_netconn6_list, net_netconn6_list)  // IPv6 の接続の一覧（/usr/bin/ss）
 API_AS(monocs_netconn_list, net_netconn_list)    // 接続の一覧（/usr/bin/ss）
+API_AS(monocs_capture_open, capture_open)    // パケットの写し（os/net/capture.c。/usr/bin/tcpdump・-lpcap）
+API_AS(monocs_capture_read, capture_read)
+API_AS(monocs_capture_stats, capture_stats)
+API_AS(monocs_capture_close, capture_close)
 API_AS(monocs_wifi_auto_poll, wifi_auto_poll)    // 内蔵 Wi-Fi の自動の接続を少し進める（services/wifid.c。os/board/rpi3/wifi_auto.c）
 API_AS(monocs_set_timezone, clock_set_tz)    // タイムゾーン（UTC からの分。os/kernel/clock.c）
 API_AS(monocs_clock_known, clock_known)      // 日時が設定されたか

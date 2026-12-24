@@ -708,6 +708,14 @@ bool malloc_app_begin(bool user_outer)
     return true;
 }
 
+bool malloc_is_app(void *p)
+{
+    if ((uintptr_t)p >= memory_app_low() && (uintptr_t)p < (uintptr_t)memory_app_top())
+        return true;
+    // カーネル用のヒープから取ったアプリのもの
+    return nest == user_nest && p > (void *)kheap.first && p < (void *)kheap.sentinel && (from_payload(p)->size & F_APP);
+}
+
 void malloc_app_stop(void)
 {
     lock();

@@ -13,6 +13,7 @@
 #include "../libc/termios_os.h"
 #include "pmu.h"
 #include "../net/udp_api.h"
+#include "../net/capture.h"
 #include "cmd.h"
 #include "run.h"
 #include "../kernel/contap.h"
@@ -337,6 +338,7 @@ static void app_leave(const AppState *a, SlimccImage *img, const char *path)
     qpu_close_owner(a->owner);      // GPU の QPU（電源を切り、動いたままのものも止める。ヒープを捨てる前に）
     tcp_api_close_owner(a->owner);
     udp_api_close_owner(a->owner);
+    capture_close_owner(a->owner);  // パケットの写し（tcpdump）
     led_set_blink(a->blink);
     img_release(img);
     env_app_end();              // 環境変数を親のものに戻す（自分用のものはアプリのヒープにある。捨てる前に）

@@ -546,5 +546,7 @@ int socket_ioctl(int fd, unsigned long op, void *param)
         *(int *)param = n < 0 ? 0 : n;
         return 0;
     }
+    if (op >= 0x8910 && op < 0x8940)
+        return ifreq_ioctl(op, param);
     return sock_fail(ENOTTY);
 }

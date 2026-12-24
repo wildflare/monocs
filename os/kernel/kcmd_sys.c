@@ -42,7 +42,7 @@ int cmd_mem(int argc, char **argv)
     malloc_last_app(&app_arena, &app_leaked);
     printf("  last app heap %zu KB, not freed %zu KB (discarded when the app ended)\n",
            app_arena / 1024, app_leaked / 1024);
-    printf("  FILE locks: %d of 64 in use\n", lock_pool_used());
+    printf("  FILE locks: %d of %d in use\n", lock_pool_used(), LOCK_POOL_SIZE);
     struct vfs_cache_info ci;
     vfs_cache_info(&ci);
     printf("  file cache %zu KB (%u files), hits %llu, misses %llu; missing paths %u (hits %llu)\n",

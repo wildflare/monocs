@@ -6,6 +6,7 @@
 #include "timer.h"
 #include "cpu.h"
 #include "net_int.h"
+#include "capture.h"
 
 // ---- ロック ----
 
@@ -101,6 +102,7 @@ static void loop_poll(void)
                     pbuf_free(q);
                 } else {
                     net_lo_rx++;
+                    net_capture(1, false, q->payload, q->len);
                     net_lo_rx_bytes += q->tot_len;
                     q->if_idx = netif_get_index(n);
                     // lo（127.0.0.1/8）は、Linux と同じく 127.0.0.0/8 のどのアドレスあても受け取る。lwIP は口の

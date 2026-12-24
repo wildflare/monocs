@@ -53,9 +53,14 @@ mcopy -i "$PART" bin/*.c ::/usr/bin/
 for d in bin/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/bin/
 done
+# 共有のライブラリと、curl・tcpdump のコマンドを build/ に集める（下で写す）
+sh tools/tls/mklib.sh > /dev/null
 # curl（本物の curl 8.24.0。third_party/curl。tools/curl/mkcurl.sh が tools/tls/mklib.sh の中で build/curl-bin に作る）
 mmd -i "$PART" ::/usr/bin/curl
 mcopy -s -i "$PART" build/curl-bin/* ::/usr/bin/curl/
+# tcpdump（本物の tcpdump 4.99.7。third_party/tcpdump。tools/tcpdump/mktcpdump.sh が mklib.sh の中で作る）
+mmd -i "$PART" ::/usr/bin/tcpdump
+mcopy -s -i "$PART" build/tcpdump-bin/* ::/usr/bin/tcpdump/
 # awk（The One True Awk。third_party/awk の文法から作ったものと一緒に、フォルダ /usr/bin/awk。tools/awk/mkawk.sh）
 sh tools/awk/mkawk.sh build/awk
 mcopy -s -i "$PART" build/awk ::/usr/bin/
@@ -78,8 +83,7 @@ for d in services/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/sbin/
 done
 # 共有のライブラリ: TLS（/usr/lib/tls）と、その中身の BearSSL（/usr/lib/bearssl。tools/tls/mklib.sh が集める）
-sh tools/tls/mklib.sh > /dev/null
-mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads build/lib/ncursesw build/lib/ncurses build/lib/tinfo build/lib/tinfow build/lib/mbedtls build/lib/mbedx509 build/lib/mbedcrypto build/lib/z build/lib/nghttp2 build/lib/lzma build/lib/xzcli build/lib/zstd build/lib/zstdcli build/lib/curl ::/usr/lib/
+mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads build/lib/ncursesw build/lib/ncurses build/lib/tinfo build/lib/tinfow build/lib/mbedtls build/lib/mbedx509 build/lib/mbedcrypto build/lib/z build/lib/nghttp2 build/lib/lzma build/lib/xzcli build/lib/zstd build/lib/zstdcli build/lib/curl build/lib/pcap ::/usr/lib/
 # TLS が相手を確かめるための認証局の証明書（Linux と同じ場所。このイメージを作る機械のものを写す。
 # Debian の ca-certificates（Mozilla の一覧）。なければ入れない: https は使えない）
 mmd -i "$PART" ::/etc 2>/dev/null || true

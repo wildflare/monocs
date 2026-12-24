@@ -88,6 +88,9 @@ mode_t umask(mode_t mask)
 int setuid(uid_t uid) { if (uid == 0) return 0; errno = EPERM; return -1; }
 
 int setgid(gid_t gid) { if (gid == 0) return 0; errno = EPERM; return -1; }
+// initgroups: グループは root だけなので、することがない。chroot: 見えるフォルダは変えられない（できたことにはしない）
+int initgroups(const char *user, gid_t gid) { (void)user; return setgid(gid); }
+int chroot(const char *path) { (void)path; errno = EPERM; return -1; }
 
 uid_t getuid(void) { return 0; }
 
