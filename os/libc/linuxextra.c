@@ -164,6 +164,13 @@ int faccessat(int dfd, const char *path, int mode, int flags)
     return p ? access(p, mode) : -1;
 }
 
+int mkdirat(int dfd, const char *path, mode_t mode)
+{
+    char buf[1024];
+    const char *p = posix_at_path(dfd, path, buf, sizeof buf);
+    return p ? mkdir(p, mode) : -1;
+}
+
 // unlinkat（2026-12-18。zstd が元のファイルを消すとき）: AT_REMOVEDIR ならフォルダを消す
 int unlinkat(int dfd, const char *path, int flags)
 {

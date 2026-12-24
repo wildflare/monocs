@@ -49,7 +49,7 @@ mcopy -s -i "$PART" samples ::/usr/share/
 
 # 付いてくるコマンド（/usr/bin）とサービス（/usr/sbin）は、ソースのまま置く（名前で打てばその場でコンパイルして
 # 動く。2 回目からはキャッシュ。2026-11-19 にソースのままに戻した）。フォルダのもの（curl、sshd など）はフォルダごと
-mcopy -i "$PART" bin/*.c ::/usr/bin/
+mcopy -i "$PART" bin/*.c bin/*.h ::/usr/bin/
 for d in bin/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/bin/
 done

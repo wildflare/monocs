@@ -28,7 +28,7 @@ for n in $names; do
     src="$R/bin/$n.c"
     [ -d "$R/bin/$n" ] && src="$R/bin/$n/*.c"
     # shellcheck disable=SC2086
-    if ! gcc -std=c2x -O1 -Wall -Wextra -Werror -o "$T/mine/$n" $src -lm 2> "$T/cc.log"; then
+    if ! gcc -std=c2x -O1 -Wall -Wextra -Werror -I"$D/shim" -o "$T/mine/$n" $src -lm 2> "$T/cc.log"; then
         echo "BUILD FAILED: $n"; cat "$T/cc.log"; exit 1
     fi
 done

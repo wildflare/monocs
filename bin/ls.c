@@ -1,7 +1,8 @@
-// ls [-a] [-l] [-h] [-1] [PATH...]: ファイルの一覧（GNU の ls に近いもの）。Monocs に付いてくるアプリ（/bin）。
+// ls [-aAdhlrSt1] [PATH...]: ファイルの一覧（GNU の ls に近いもの）。Monocs に付いてくるアプリ（/bin）。
 // 名前の順に、端末の幅に合わせて列に並べる（上から下へ）。ディレクトリは青（GNU の ls --color と同じ）。
 // 出力がファイル・パイプなら、色を付けず 1 行に 1 つ（GNU と同じ）。
-//   -a: 「.」で始まるものも、-l: 種類・大きさ・日時、-h: 大きさを 1.2K などで、-1: 1 行に 1 つ
+//   -a: 「.」で始まるものも、-A: 同じだが . と .. は除く、-l: 種類・大きさ・日時、-h: 大きさを 1.2K などで、
+//   -1: 1 行に 1 つ、-d: フォルダは中身でなくそのものを、-t: 新しい順、-S: 大きい順、-r: 逆の順
 // wcwidth（XSI）の宣言のため
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
@@ -34,6 +35,11 @@ static int str_width(const char *s)
     return w;
 }
 
+static struct {
+    bool all, almost_all, longf, human, one, dir_itself, reverse;
+    char sort;      // 't'・'S'（0 なら名前の順）
+} opt;
+
 #define LS_COLOR_DIR    "\x1b[1;34m"
 #define LS_COLOR_END    "\x1b[0m"
 
@@ -47,13 +53,21 @@ typedef struct {
 static int ls_cmp(const void *a, const void *b)
 {
     const LsEntry *x = a, *y = b;
-    int r = strcasecmp(x->name, y->name);
-    return r ? r : strcmp(x->name, y->name);
+    int r = 0;
+    if (opt.sort == 't')
+        r = (y->mtime > x->mtime) - (y->mtime < x->mtime);
+    else if (opt.sort == 'S')
+        r = (y->size > x->size) - (y->size < x->size);
+    if (!r)
+        r = strcasecmp(x->name, y->name);
+    if (!r)
+        r = strcmp(x->name, y->name);
+    return opt.reverse ? -r : r;
 }
 
-static void ls_size(char *buf, size_t n, long size, bool human)
+static void ls_size(char *buf, size_t n, long size)
 {
-    if (!human || size < 1024) {
+    if (!opt.human || size < 1024) {
         snprintf(buf, n, "%ld", size);
         return;
     }
@@ -78,16 +92,16 @@ static void ls_print_name(const LsEntry *e)
         printf("%s", e->name);
 }
 
-static void ls_print(LsEntry *ents, int n, bool longf, bool human, bool one, bool is_dir)
+static void ls_print(LsEntry *ents, int n, bool is_dir)
 {
     qsort(ents, (size_t)n, sizeof(LsEntry), ls_cmp);
-    if (longf) {
+    if (opt.longf) {
         long total = 0;
         int sw = 1;
         char buf[32];
         for (int i = 0; i < n; i++) {
             total += (ents[i].size + 1023) / 1024;
-            ls_size(buf, sizeof(buf), ents[i].size, human);
+            ls_size(buf, sizeof(buf), ents[i].size);
             if ((int)strlen(buf) > sw)
                 sw = (int)strlen(buf);
         }
@@ -95,7 +109,7 @@ static void ls_print(LsEntry *ents, int n, bool longf, bool human, bool one, boo
             printf("total %ld\n", total);  // ディレクトリの中を出すときだけ（GNU と同じ）
         time_t now = time(nullptr);
         for (int i = 0; i < n; i++) {
-            ls_size(buf, sizeof(buf), ents[i].size, human);
+            ls_size(buf, sizeof(buf), ents[i].size);
             // 日時: 半年以内なら「月 日 時:分」、それより前・先なら「月 日  年」（GNU と同じ）
             char when[32] = "            ";
             if (ents[i].mtime) {
@@ -110,7 +124,7 @@ static void ls_print(LsEntry *ents, int n, bool longf, bool human, bool one, boo
         }
         return;
     }
-    if (one || !isatty(1)) {     // ファイルに書くときは 1 行に 1 つ（GNU と同じ）
+    if (opt.one || !isatty(1)) {     // ファイルに書くときは 1 行に 1 つ（GNU と同じ）
         for (int i = 0; i < n; i++) {
             ls_print_name(&ents[i]);
             printf("\n");
@@ -165,7 +179,7 @@ static bool ls_add(LsEntry **ents, int *n, int *cap, const char *name, bool dir,
     return true;
 }
 
-static int ls_dir(const char *dir, bool all, bool longf, bool human, bool one)
+static int ls_dir(const char *dir)
 {
     DIR *d = opendir(dir);
     if (!d) {
@@ -174,7 +188,7 @@ static int ls_dir(const char *dir, bool all, bool longf, bool human, bool one)
     }
     LsEntry *ents = nullptr;
     int n = 0, cap = 0;
-    if (all) {
+    if (opt.all) {
         ls_add(&ents, &n, &cap, ".", true, 0, 0);
         ls_add(&ents, &n, &cap, "..", true, 0, 0);
     }
@@ -182,12 +196,12 @@ static int ls_dir(const char *dir, bool all, bool longf, bool human, bool one)
     while ((e = readdir(d)) != nullptr) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
             continue;   // 上で足した（-l でも大きさ・日時を出さない）
-        if ((e->d_name[0] == '.' || monocs_dirent_hidden(d)) && !all)
+        if ((e->d_name[0] == '.' || monocs_dirent_hidden(d)) && !opt.all && !opt.almost_all)
             continue;   // 「.」で始まるものと、FAT の隠しファイル（System Volume Information など）
         long size = 0;
         time_t mtime = 0;
         bool isdir = e->d_type == DT_DIR;
-        if (longf) {
+        if (opt.longf || opt.sort) {
             char path[1024 + 64];
             struct stat st;
             snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
@@ -199,58 +213,68 @@ static int ls_dir(const char *dir, bool all, bool longf, bool human, bool one)
         ls_add(&ents, &n, &cap, e->d_name, isdir, size, mtime);
     }
     closedir(d);
-    ls_print(ents, n, longf, human, one, true);
+    ls_print(ents, n, true);
     ls_free(ents, n);
     return 0;
 }
 
 int main(int argc, char **argv)
 {
-    bool all = false, longf = false, human = false, one = false;
     int first = 1;
     for (; first < argc && argv[first][0] == '-' && argv[first][1]; first++) {
+        if (!strcmp(argv[first], "--")) {
+            first++;
+            break;
+        }
         for (const char *o = argv[first] + 1; *o; o++) {
             switch (*o) {
-            case 'a': all = true; break;
-            case 'l': longf = true; break;
-            case 'h': human = true; break;
-            case '1': one = true; break;
+            case 'a': opt.all = true; break;
+            case 'A': opt.almost_all = true; break;
+            case 'd': opt.dir_itself = true; break;
+            case 'l': opt.longf = true; break;
+            case 'h': opt.human = true; break;
+            case 'r': opt.reverse = true; break;
+            case 't':
+            case 'S': opt.sort = *o; break;
+            case '1': opt.one = true; break;
             default:
-                fprintf(stderr, "ls: invalid option -- '%c'\nusage: ls [-a] [-l] [-h] [-1] [PATH...]\n", *o);
-                return 1;
+                fprintf(stderr, "ls: invalid option -- '%c'\nusage: ls [-aAdhlrSt1] [PATH...]\n", *o);
+                return 2;
             }
         }
     }
-    if (first == argc)
-        return ls_dir(".", all, longf, human, one);
-    // ファイルを先にまとめて、続けてディレクトリごとに（GNU と同じ）
-    LsEntry *files = nullptr;
-    int nf = 0, cap = 0, ndirs = 0, status = 0;
-    for (int i = first; i < argc; i++) {
+    static char *here[] = {"."};
+    char **names = argv + first;
+    int count = argc - first;
+    if (count == 0) {
+        names = here;
+        count = 1;
+    }
+    // ファイル（-d ならフォルダも）を先にまとめて、続けてフォルダごとに（GNU と同じ）
+    LsEntry *files = nullptr, *dirs = nullptr;
+    int nf = 0, fcap = 0, nd = 0, dcap = 0, status = 0;
+    for (int i = 0; i < count; i++) {
         struct stat st;
-        if (stat(argv[i], &st) != 0) {
-            fprintf(stderr, "ls: cannot access '%s': %s\n", argv[i], strerror(errno));
-            status = 1;
-        } else if (S_ISDIR(st.st_mode)) {
-            ndirs++;
-        } else {
-            ls_add(&files, &nf, &cap, argv[i], false, (long)st.st_size, st.st_mtime);
+        if (stat(names[i], &st) != 0) {
+            fprintf(stderr, "ls: cannot access '%s': %s\n", names[i], strerror(errno));
+            status = 2;
+            continue;
         }
+        bool dir = S_ISDIR(st.st_mode);
+        if (dir && !opt.dir_itself)
+            ls_add(&dirs, &nd, &dcap, names[i], true, 0, st.st_mtime);
+        else
+            ls_add(&files, &nf, &fcap, names[i], dir, dir ? 0 : (long)st.st_size, st.st_mtime);
     }
     if (nf)
-        ls_print(files, nf, longf, human, one, false);
-    ls_free(files, nf);
-    bool header = argc - first > 1;
-    bool printed = nf > 0;
-    for (int i = first; i < argc; i++) {
-        struct stat st;
-        if (stat(argv[i], &st) != 0 || !S_ISDIR(st.st_mode))
-            continue;
-        if (header)
-            printf("%s%s:\n", printed ? "\n" : "", argv[i]);
-        printed = true;
-        status |= ls_dir(argv[i], all, longf, human, one);
+        ls_print(files, nf, false);
+    qsort(dirs, (size_t)nd, sizeof(LsEntry), ls_cmp);
+    for (int i = 0; i < nd; i++) {
+        if (count > 1)
+            printf("%s%s:\n", i || nf ? "\n" : "", dirs[i].name);
+        status |= ls_dir(dirs[i].name);
     }
+    ls_free(files, nf);
+    ls_free(dirs, nd);
     return status;
 }
-

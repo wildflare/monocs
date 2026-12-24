@@ -1,0 +1,27 @@
+head words.txt
+head -n 3 words.txt
+head -n3 words.txt
+head -3 words.txt
+head -n 0 words.txt
+head -n -2 words.txt
+head -n -100 words.txt
+head -c 7 words.txt
+head -c7 words.txt
+head -c -5 words.txt
+head -c 0 words.txt
+head --lines=2 words.txt
+head --bytes=1K words.txt | wc -c
+seq 1 3000 | head -c 2K | wc -c
+seq 1 3000 | head -c 1kB | wc -c
+seq 1 3000 | head -c 1b | wc -c
+head -n 2 a.txt b.txt
+head -q -n 1 a.txt b.txt
+head -v -n 1 a.txt
+cat a.txt | head -n 1 - b.txt
+head -n 1 nosuch a.txt
+head -n x a.txt
+head -c 8 nul.bin | tr '\0' .
+head -n 5 d/zero.txt
+printf 'no newline' | head -n 3
+printf 'a\nb' | head -n -1
+head -n 2 -- a.txt

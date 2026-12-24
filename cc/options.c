@@ -65,8 +65,12 @@ void macrochange_push(MacroChangeArr *arr, const char *arg, bool is_def) {
   m->is_def = is_def;
 }
 
-// -std=c17・gnu17 の、2 桁の数の部分（2y は 29 で渡す）
+// -std=c17・gnu17 の、2 文字の部分。規格が出る前の仮の名前（9x・1x・2x・2y）も GCC と同じに受け付ける
 void set_std(bool is_iso, const char *arg) {
+  static const char draft[][2][3] = {{"9x", "99"}, {"1x", "11"}, {"2x", "23"}, {"2y", "29"}};
+  for (int i = 0; i < 4; i++)
+    if (!strcmp(arg, draft[i][0]))
+      arg = draft[i][1];
   char *end;
   int val = strtoul(arg, &end, 10);
 

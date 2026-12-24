@@ -66,7 +66,7 @@ All of them are kept as C source and compiled the first time you use them.
 
 | Command | Meaning |
 |---|---|
-| `ls [-a] [-l] [-h] [-1] [PATH…]` | List (close to GNU ls) |
+| `ls [-aAdhlrSt1] [PATH…]` | List (close to GNU ls; `-t` newest first, `-S` largest first, `-r` reversed, `-d` the folder itself) |
 | `cat [FILE…]` | Print contents |
 | `cp [-r] SRC… DST`, `mv SRC… DST`, `rm [-rf] PATH…` | Copy, move, delete |
 | `mkdir [-p] DIR…`, `rmdir DIR…`, `touch FILE…` | Create and remove folders, set dates |
@@ -75,7 +75,7 @@ All of them are kept as C source and compiled the first time you use them.
 | `fsck.fat [-n] [-v]` | Check whether the SD card's FAT is damaged (read-only; repairs nothing) |
 | `fsck.fat -a [-v]` | Repair problems that only waste space (clusters that belong to no file, chains longer than the file, a stale second FAT, the free count in FSInfo). If there is any other problem, nothing is repaired (exit status 4; repair it on a PC). File operations wait while it repairs (a few seconds) |
 | `less [+g\|+G] [FILE]` | Page through text (/ and ? search, q quits) |
-| `head [-n N]`, `tail [-n N]`, `wc [-lwc]` | Beginning, end, counts |
+| `head [-n N] [-c N]`, `tail [-n N] [-c N] [-f]`, `wc [-lwc]` | Beginning, end, counts (also `head -n -N`, `tail -n +N`; `tail -f` keeps printing what is appended) |
 | `grep [-EFivwxnclLoqsrHhabz] [-A N] [-B N] [-C N] [-m N] [-e PATTERN] [-f FILE] [--include=GLOB] [--exclude-dir=GLOB] [--color=WHEN] PATTERN [FILE…]` | Search (FreeBSD grep; the folder `/usr/bin/grep`). Used almost exactly like GNU grep (`a\\|b` in the basic form; `a\|b`, `( )` and `{ }` with `-E`; `\w`, `[[:alpha:]]`, `\1` and so on; Japanese is matched character by character). There is no `-P`, `-T` or `-Z` (use `--null`). With `-r` and no FILE, names start with `./` |
 | `sha256sum [-c] [FILE…]` | SHA-256 (same output as GNU; `-c` checks) |
 | `make [-C DIR] [target] [VAR=VALUE]` | Choose how to build from a Makefile and compile (`make clean` forgets it). Since 2026-12-15 it is /usr/bin/make, not a shell built-in (`make --plan DIR` only rewrites .monocs-plan) |

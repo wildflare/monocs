@@ -66,7 +66,7 @@
 
 | コマンド | 意味 |
 |---|---|
-| `ls [-a] [-l] [-h] [-1] [PATH…]` | 一覧（GNU の ls に近い） |
+| `ls [-aAdhlrSt1] [PATH…]` | 一覧（GNU の ls に近い。`-t` 新しい順、`-S` 大きい順、`-r` 逆、`-d` フォルダそのもの） |
 | `cat [FILE…]` | 中身を出す |
 | `cp [-r] SRC… DST`・`mv SRC… DST`・`rm [-rf] PATH…` | 写す・動かす・消す |
 | `mkdir [-p] DIR…`・`rmdir DIR…`・`touch FILE…` | フォルダを作る・消す、日時 |
@@ -75,7 +75,7 @@
 | `fsck.fat [-n] [-v]` | SD カードの FAT が壊れていないか調べる（読むだけ。直さない） |
 | `fsck.fat -a [-v]` | 場所が無駄になるだけの問題（どのファイルにも属さないクラスタ、大きさより長い鎖、2 つ目の FAT の古さ、FSInfo の空きの数）を直す。ほかの問題が 1 つでもあれば何も直さない（終了の値 4。PC で直す）。直す間（数秒）はファイルの操作が待つ |
 | `less [+g\|+G] [FILE]` | 1 画面ずつ見る（/・? で検索、q で終わる） |
-| `head [-n N]`・`tail [-n N]`・`wc [-lwc]` | 頭・終わり・数える |
+| `head [-n N] [-c N]`・`tail [-n N] [-c N] [-f]`・`wc [-lwc]` | 頭・終わり・数える（`head -n -N`・`tail -n +N` も。`tail -f` は書き足されたものを出し続ける） |
 | `grep [-EFivwxnclLoqsrHhabz] [-A N] [-B N] [-C N] [-m N] [-e PATTERN] [-f FILE] [--include=GLOB] [--exclude-dir=GLOB] [--color=WHEN] PATTERN [FILE…]` | 探す（FreeBSD の grep。`/usr/bin/grep` のフォルダ）。書き方は GNU の grep とほぼ同じ（基本形の `a\\|b`、`-E` の `a\|b`・`( )`・`{ }`、`\w`、`[[:alpha:]]`、`\1` など。日本語も 1 文字ずつ）。`-P`・`-T`・`-Z`（`--null` を使う）はない。`-r` で FILE を省くと名前に `./` が付く |
 | `sha256sum [-c] [FILE…]` | SHA-256（GNU と同じ出力。`-c` で確かめる） |
 | `make [-C DIR] [目標] [変数=値]` | Makefile から作り方を選んでコンパイルする（`make clean` で忘れる）。2026-12-15 からシェルの組み込みではなく /usr/bin/make（`make --plan DIR` は .monocs-plan だけを書き直す） |

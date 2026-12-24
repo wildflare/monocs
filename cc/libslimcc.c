@@ -201,7 +201,7 @@ static void set_std_name(const char *s) {
   if (!iso && strncmp(s, "gnu", 3))
     error("unknown c standard '%s'", s);
   s += iso ? 1 : 3;
-  set_std(iso, strcmp(s, "2y") ? s : "29");
+  set_std(iso, s);
 }
 
 static void reset_all(void) {

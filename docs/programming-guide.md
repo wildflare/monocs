@@ -139,7 +139,7 @@ int main(int argc, char **argv)
 
 - /usr/lib のライブラリのフォルダは `compile_flags.txt`（clangd と同じ形式。1 行に 1 つ）を読む（3.6）。アプリのオプションは `cc` のコマンドか Makefile の `CFLAGS` に書く。使えるのは `-std=`・`-D名前[=値]`・`-U名前`・`-Iディレクトリ`（相対パスはフォルダから）・`-l名前`・`-fopenmp`・`-fno-schedule-insns2`・`-fno-unroll-loops`・`-fno-tree-vectorize`・`-fno-strict-aliasing`。ほかのオプション（`-O2`、`-Wall` など）は「unknown option (ignored)」と出して無視する。
 - `cc` のコマンドでも同じものを付けられる: `cc -o prog -std=c17 -DDEBUG -I/usr/lib/x prog.c`。
-- 既定の規格は `gnu23`。`-std=c17`・`c11`・`c99`・`gnu17` なども選べる。
+- 既定の規格は `gnu23`。`-std=c17`・`c11`・`c99`・`gnu17` なども選べる（`c2x`・`gnu2x` のような、規格が出る前の名前も）。
 - アプリには `_POSIX_MONOTONIC_CLOCK` が定義される（`CLOCK_MONOTONIC` を使えるように）。
 - POSIX の関数（`strdup`、`strcasecmp`、`localtime_r`、`getline` など）の宣言は、picolibc のヘッダーでは規格によって隠れる。必要なら `-D_DEFAULT_SOURCE` か `-D_GNU_SOURCE`（`compile_flags.txt` に書く）。
 
@@ -240,7 +240,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
 - **ctype**、**math**（double・float・一部の long double）、`isnan` などのマクロ
 - **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_getres` `clock_settime` `settimeofday` `nanosleep` `clock_nanosleep`
-- **ファイル**: `open` `close` `read` `write` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）、`scandir` `alphasort` `versionsort`（2026-12-13）、フォルダを `open(DIR, O_RDONLY)` で開ける（Linux と同じ。fstat・fsync・fchdir・`openat` などの土台に使える。read は EISDIR、書き込みで開くと EISDIR、フォルダでないものに `O_DIRECTORY` は ENOTDIR。2026-12-18）、`unlinkat`（`AT_REMOVEDIR`。フォルダに付けないと EISDIR。Monocs の `unlink`・`rmdir` はファイルとフォルダのどちらも消す）、`getpriority` `setpriority`（覚えるだけ）
+- **ファイル**: `open` `close` `read` `write` `pread` `pwrite` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）、`scandir` `alphasort` `versionsort`（2026-12-13）、フォルダを `open(DIR, O_RDONLY)` で開ける（Linux と同じ。fstat・fsync・fchdir・`openat` などの土台に使える。read は EISDIR、書き込みで開くと EISDIR、フォルダでないものに `O_DIRECTORY` は ENOTDIR。2026-12-18）、`mkdirat`、`unlinkat`（`AT_REMOVEDIR`。フォルダに付けないと EISDIR。Monocs の `unlink`・`rmdir` はファイルとフォルダのどちらも消す）、`getpriority` `setpriority`（覚えるだけ）
 - **プログラムの実行**: `system`（→ 6.4）
 - **形だけのもの**: `getpid`（動かすたびに変わる番号）、`kill`（今のアプリにだけ送れる。→ 6.5）
 - **プログラムの実行**: `popen` `pclose`（一時ファイルを使う。→ 6.4）

@@ -1,0 +1,18 @@
+ls
+ls d
+ls -a d
+ls -A d
+ls -d d
+ls -d d/*
+ls -d
+ls -d d a.txt
+ls d g
+ls a.txt d b.txt
+ls -r d
+ls -S a.txt colon.txt words.txt
+ls -Sr words.txt a.txt nul.bin
+ls -d nosuch d
+ls -- d
+ls -1 d
+ls d/empty
+ls -Z1x nosuch

@@ -681,6 +681,46 @@ int main(int argc, char **argv)
         printf("getrandom %zd if_nametoindex %u %d indextoname %d names %d\n", gr, ix, ie,
                if_indextoname(9999, nm) == NULL, IF_NAMESIZE);
     }
+    {   // pread・pwrite・mkdirat（2026-12-24）: 位置は動かない。読むだけ（キャッシュから）でも、書ける fd でも
+        char b[32] = "", c[32] = "";
+        int fd = open("prw.txt", O_RDWR | O_CREAT | O_TRUNC, 0644);
+        ssize_t w0 = write(fd, "0123456789", 10);
+        ssize_t w1 = pwrite(fd, "AB", 2, 3), w2 = pwrite(fd, "Z", 1, 14);
+        ssize_t r1 = pread(fd, b, 5, 2), r2 = pread(fd, c, 20, 9);
+        long at = (long)lseek(fd, 0, SEEK_CUR);
+        printf("pwrite %zd %zd %zd pread %zd %.5s %zd %d%d%d%d%d%c at %ld\n", w0, w1, w2, r1, b, r2, c[0], c[1], c[2], c[3],
+               c[4], c[5], at);
+        close(fd);
+        int ro = open("prw.txt", O_RDONLY);
+        lseek(ro, 1, SEEK_SET);
+        ssize_t r3 = pread(ro, b, 3, 3), r4 = pread(ro, b + 8, 3, 100);
+        errno = 0;
+        int e1 = pread(ro, c, 1, -1) == -1 && errno == EINVAL;
+        errno = 0;
+        int e2 = pwrite(ro, "x", 1, 0) == -1 && errno == EBADF;
+        char one = 0;
+        ssize_t r5 = read(ro, &one, 1);
+        close(ro);
+        int ap = open("prw.txt", O_WRONLY | O_APPEND), pp[2], d = open(".", O_RDONLY | O_DIRECTORY);
+        ssize_t w3 = pwrite(ap, "end", 3, 0);     // O_APPEND では、位置を指定しても終わりに足す（Linux の動き）
+        long size = (long)lseek(ap, 0, SEEK_END);
+        close(ap);
+        pipe(pp);
+        errno = 0;
+        int e3 = pread(pp[0], c, 1, 0) == -1 && errno == ESPIPE;
+        errno = 0;
+        int e4 = pread(d, c, 1, 0) == -1 && errno == EISDIR;
+        close(pp[0]);
+        close(pp[1]);
+        int m1 = mkdirat(d, "mkat", 0755);
+        errno = 0;
+        int m2 = mkdirat(d, "mkat", 0755) == -1 && errno == EEXIST;
+        int m3 = unlinkat(d, "mkat", AT_REMOVEDIR);
+        close(d);
+        printf("ro %zd %.3s %zd then %zd %c einval %d ebadf %d append %zd %ld espipe %d eisdir %d mkdirat %d %d %d\n", r3, b, r4,
+               r5, one, e1, e2, w3, size, e3, e4, m1, m2, m3);
+        unlink("prw.txt");
+    }
     {   // fileno・rewinddir・openat・error など（2026-12-04、ncurses・nano）
         int fn = fileno(stdin) * 100 + fileno(stdout) * 10 + fileno(stderr);
         mkdir("lx_dir", 0755);

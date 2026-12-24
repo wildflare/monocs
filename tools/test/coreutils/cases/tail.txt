@@ -1,0 +1,28 @@
+tail words.txt
+tail -n 3 words.txt
+tail -n3 words.txt
+tail -3 words.txt
+tail -n 0 words.txt
+tail -n -2 words.txt
+tail -n +3 words.txt
+tail -n +1 words.txt
+tail -n +0 words.txt
+tail -n +100 words.txt
+tail -c 7 words.txt
+tail -c -5 words.txt
+tail -c +5 words.txt
+tail -c +100 words.txt | wc -c
+tail -c 0 words.txt
+tail --lines=2 words.txt
+seq 1 3000 | tail -c 1K | wc -c
+seq 1 3000 | tail -n 2
+tail -n 2 a.txt b.txt
+tail -q -n 1 a.txt b.txt
+tail -v -n 1 a.txt
+cat a.txt | tail -n 1 - b.txt
+tail -n 1 nosuch a.txt
+tail -n x a.txt
+tail -n 5 d/zero.txt
+printf 'a\nb' | tail -n 1
+printf 'a\n\n\n' | tail -n 2 | tr '\n' .
+printf 'a\nb\nc' | tail -n +2

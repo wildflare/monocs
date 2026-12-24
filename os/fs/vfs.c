@@ -348,6 +348,71 @@ ssize_t write(int fd, const void *buf, size_t count)
     return r;
 }
 
+// pread・pwrite: fd の位置を変えずに、offset から読む・書く。キャッシュにあるファイルは写すだけ、ほかは VFS のロックを
+// 持ったまま位置を動かして戻す（同じ fd をほかのスレッドが使っていても混ざらない）。誤りは Linux と同じ
+static int check_at(int fd, off_t offset)
+{
+    if (offset < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    if ((fd >= 0 && fd < FD_CONSOLE_COUNT) || socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || vfs_fd_is_tty(fd)) {
+        errno = ESPIPE;
+        return -1;
+    }
+    return 0;
+}
+
+static ssize_t rw_at(int fd, void *buf, size_t count, off_t offset, bool writing)
+{
+    klock_acquire(&vfs_lock);
+    ssize_t r = -1;
+    off_t save = lseek_unlocked(fd, 0, SEEK_CUR);
+    if (save >= 0 && lseek_unlocked(fd, offset, SEEK_SET) >= 0) {
+        r = writing ? write_unlocked(fd, buf, count) : read_unlocked(fd, buf, count);
+        int e = errno;
+        lseek_unlocked(fd, save, SEEK_SET);
+        errno = e;
+    }
+    vfs_unlock();
+    return r;
+}
+
+ssize_t pread(int fd, void *buf, size_t count, off_t offset)
+{
+    fd = vfs_fd_slot(fd);
+    if (check_at(fd, offset) != 0)
+        return -1;
+    if (null_fd(fd))
+        return 0;
+    if (dir_fd(fd)) {
+        errno = EISDIR;
+        return -1;
+    }
+    vfs_refresh(fd);
+    struct fcache *c = cached_file(fd);
+    if (!c)
+        return rw_at(fd, buf, count, offset, false);
+    size_t left = (size_t)offset < c->size ? c->size - (size_t)offset : 0;
+    size_t n = count < left ? count : left;
+    memcpy(buf, c->data + (n ? offset : 0), n);
+    return (ssize_t)n;
+}
+
+ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
+{
+    fd = vfs_fd_slot(fd);
+    if (check_at(fd, offset) != 0)
+        return -1;
+    if (null_fd(fd))
+        return (ssize_t)count;
+    if (dir_fd(fd)) {
+        errno = EBADF;      // 読み出し専用でしか開けない
+        return -1;
+    }
+    return rw_at(fd, (void *)buf, count, offset, true);
+}
+
 off_t lseek(int fd, off_t offset, int whence)
 {
     fd = vfs_fd_slot(fd);

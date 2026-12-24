@@ -6,6 +6,7 @@
 //     munmap のときにファイルへ書き戻す（Linux のように書いたそばからファイルに見えるわけではない。同じところを
 //     2 回 mmap すると別々のメモリになる）
 // 確保はふつうの malloc なので、アプリが終わると（munmap しなくても）アプリ用のヒープごと消える。MAP_FIXED はない
+#define _DEFAULT_SOURCE     // pread・pwrite の宣言
 #include <errno.h>
 #include <malloc.h>
 #include <stdint.h>
@@ -30,26 +31,19 @@ typedef struct {
 static Map maps[MMAP_MAX];
 static struct klock mman_lock;
 
-// fd の位置を変えずに、off から読む・書く（pread・pwrite と同じ）
+// off から n バイトを読む・書く（fd の位置は変えない）
 static ssize_t rw_at(int fd, void *buf, size_t n, off_t off, bool write_it)
 {
-    off_t save = lseek(fd, 0, SEEK_CUR);
-    if (save < 0 || lseek(fd, off, SEEK_SET) < 0)
-        return -1;
     size_t done = 0;
     while (done < n) {
-        ssize_t r = write_it ? write(fd, (char *)buf + done, n - done) : read(fd, (char *)buf + done, n - done);
-        if (r < 0) {
-            int e = errno;
-            lseek(fd, save, SEEK_SET);
-            errno = e;
+        char *p = (char *)buf + done;
+        ssize_t r = write_it ? pwrite(fd, p, n - done, off + (off_t)done) : pread(fd, p, n - done, off + (off_t)done);
+        if (r < 0)
             return -1;
-        }
         if (r == 0)
             break;  // ファイルの終わり
         done += (size_t)r;
     }
-    lseek(fd, save, SEEK_SET);
     return (ssize_t)done;
 }
 
