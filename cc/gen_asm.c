@@ -294,6 +294,20 @@ static void asm_eval_operands(Node *node) {
     asm_ops[asm_ops_cnt++] = ap;
 }
 
+// 壊すと書かれたレジスタ（clobber。"cc"・"memory" と知らない名前は飛ばす）に印を付ける
+void asm_clobbers(Node *node, bool clobber[64]) {
+  Token *start = node->gasm.clobbers;
+  if (!start)
+    return;
+  for (Token *t = start; t->kind != TK_COLON && t->kind != TK_COLON2 && t->kind != TK_RPAREN; t = t->next) {
+    if (t != start)
+      t = skip_tk(t, TK_COMMA);
+    int r = equal(t, "\"cc\"") || equal(t, "\"memory\"") ? -1 : asm_reg_no(t->str, NULL);
+    if (r >= 0)
+      clobber[r] = true;
+  }
+}
+
 // 2. 使えないレジスタ（クロバー、x16〜x30、v8〜v15）を除いてレジスタを割り当てる
 static void asm_assign_regs(Node *node, bool clobber[64]) {
   bool used[64] = {0};
@@ -302,20 +316,9 @@ static void asm_assign_regs(Node *node, bool clobber[64]) {
   for (int i = 8; i <= 15; i++)
     used[ASM_FP_BASE + i] = true;
 
-  if (node->gasm.clobbers) {
-    Token *start = node->gasm.clobbers;
-    for (Token *t = start; t->kind != TK_COLON && t->kind != TK_COLON2 && t->kind != TK_RPAREN;
-         t = t->next) {
-      if (t != start)
-        t = skip_tk(t, TK_COMMA);
-      if (equal(t, "\"cc\"") || equal(t, "\"memory\""))
-        continue;
-      int r = asm_reg_no(t->str, NULL);
-      if (r < 0)
-        continue;
-      clobber[r] = used[r] = true;
-    }
-  }
+  asm_clobbers(node, clobber);
+  for (int i = 0; i < 64; i++)
+    used[i] |= clobber[i];
 
   static const int gp_pool[] = {9, 10, 11, 12, 13, 14, 15, 2, 3, 4, 5, 6, 7, 1, 0};
   static const int fp_pool[] = {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,

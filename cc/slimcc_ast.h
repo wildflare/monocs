@@ -127,19 +127,13 @@ struct AsmParam {
   AsmOpKind kind;
   Token *name;
   Token *constraint;
-  char *flag;
   AsmParam *match;
   Node *arg;
   Obj *ptr;
   Obj *var;
   int64_t val;
-  uint64_t reg_constraint;
-  int label_id;
   int reg;
-  int var_asm_reg;
-  bool is_mem_inreg;
   bool is_early_clobber;
-  bool is_clobbered_x87;
   // AArch64
   bool is_fp_reg;    // SIMD レジスタ（w 制約）
   bool use_zero_reg; // 値が 0 の即値を、ゼロレジスタ（xzr/wzr）として渡す（Z 制約）

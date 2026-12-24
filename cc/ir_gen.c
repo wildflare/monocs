@@ -2,6 +2,40 @@
 
 #include "ir_int.h"
 
+// 中間表現の指紋（ir_optimize が、1 回まわして何も変わらなかったかを見る）
+static uint64_t ir_fingerprint(void) {
+  uint64_t h = 1469598103934665603ULL;
+#define IR_FP(x) (h = (h ^ (uint64_t)(x)) * 1099511628211ULL)
+  for (int b = 0; b < ir_nblocks; b++) {
+    IrBlock *bb = ir_blocks[b];
+    if (!bb->reachable)
+      continue;
+    IR_FP(bb->id);
+    IR_FP(bb->nsucc);
+    for (int k = 0; k < bb->nsucc; k++)
+      IR_FP(bb->succ[k]->id);
+    IR_FP(bb->npreds);
+    for (IrInst *in = bb->first; in; in = in->next) {
+      IR_FP(in->op);
+      IR_FP(in->id);
+      IR_FP(in->a ? in->a->id + 1 : 0);
+      IR_FP(in->b ? in->b->id + 1 : 0);
+      IR_FP(in->c ? in->c->id + 1 : 0);
+      IR_FP(in->nargs);
+      for (int i = 0; i < in->nargs; i++)
+        IR_FP(in->args[i] ? in->args[i]->id + 1 : 0);
+      IR_FP(in->imm);
+      IR_FP(in->cond);
+      IR_FP(in->size);
+      IR_FP(in->sign | in->sqrt_nonneg << 1 | in->fp << 2 | in->vol << 3);
+      IR_FP((uintptr_t)in->sym);
+      IR_FP(in->shift);
+    }
+  }
+#undef IR_FP
+  return h;
+}
+
 static bool ir_gen_fn_body(Obj *fn);
 
 static void ir_optimize(void) {
@@ -236,124 +270,6 @@ static void ir_params(Obj *fn) {
   i = 0;
   for (Obj *p = fn->ty->param_list; p; p = p->param_next, i++)
     ir_store_param(p, &pv[i * 4]);
-}
-
-// 条件が頭にあるループ（while (*p) など。メモリを読む条件は反転しない）の頭を、ループの終わりに置く（2026-12-23）:
-//   頭: 条件で外へ; 本体…; b 頭   →   b 頭; 本体…; 頭: 条件で本体へ
-// 命令は増やさず、1 周ごとの b が 1 つ減る。入るときに b が 1 つ増えるが、外へ出る分岐が落ちるだけになるので、
-// 1 周もしなくても、飛ぶ数は変わらない
-#define ROTATE_MAX 400
-
-static void ir_rotate_loops(void) {
-  int *pos = ir_alloc(sizeof(int) * ir_nblocks);
-  int *latch = ir_alloc(sizeof(int) * ir_nblocks);    // 頭の番号 → 戻ってくるブロックのうち、いちばん後ろの位置
-  for (int i = 0; i < ir_norder; i++)
-    pos[ir_order[i]->id] = i;
-  bool any = false;
-  for (int i = 0; i < ir_norder; i++)
-    for (int k = 0; k < ir_order[i]->nsucc; k++) {
-      int id = ir_order[i]->succ[k]->id;
-      if (pos[id] > 0 && pos[id] < i)
-        latch[id] = i, any = true;
-    }
-  if (!any)
-    return;
-  for (int h = ir_norder - 1; h > 0; h--) {     // 内側（後ろ）から。動かすのは h より後ろだけ
-    IrBlock *H = ir_order[h];
-    int t = latch[H->id];
-    if (!t || t - h > ROTATE_MAX || H->last->op != IR_CBR || ir_order[t]->last->op != IR_BR)
-      continue;
-    int a = pos[H->succ[0]->id], b = pos[H->succ[1]->id];
-    if (!((a == h + 1 && b > t) || (b == h + 1 && a > t)))
-      continue;
-    memmove(&ir_order[h], &ir_order[h + 1], sizeof(IrBlock *) * (t - h));
-    ir_order[t] = H;
-    for (int i = h; i <= t; i++)
-      pos[ir_order[i]->id] = i;
-  }
-}
-
-// ループの途中に挟まった、ループの外のブロック（if (見つかった) { …; break; } の中など）を、ループの後ろへ移す（2026-12-23）。
-// 挟まっていると、1 周ごとに飛び越す分岐が 1 つ増える（連結リストを探すループなど）
-static void ir_move_exits(void) {
-  int *pos = ir_alloc(sizeof(int) * ir_nblocks), *latch = ir_alloc(sizeof(int) * ir_nblocks);
-  int *mark = ir_alloc(sizeof(int) * ir_nblocks);     // ループの中のブロックに、頭の番号 + 1
-  for (int i = 0; i < ir_norder; i++)
-    pos[ir_order[i]->id] = i;
-  bool any = false;
-  for (int i = 0; i < ir_norder; i++)
-    for (int k = 0; k < ir_order[i]->nsucc; k++) {
-      int id = ir_order[i]->succ[k]->id;
-      if (pos[id] > 0 && pos[id] < i)
-        latch[id] = i, any = true;
-    }
-  if (!any)
-    return;
-  IrBlock **work = ir_alloc(sizeof(IrBlock *) * (ROTATE_MAX + 2)), **out = ir_alloc(sizeof(IrBlock *) * (ROTATE_MAX + 2));
-  for (int h = ir_norder - 1; h > 0; h--) {     // 内側（後ろ）から
-    IrBlock *H = ir_order[h];
-    int t = latch[H->id], n = 0;
-    if (!t || t - h > ROTATE_MAX)
-      continue;
-    t = 0;
-    for (int p = 0; p < H->npreds; p++)         // 中のループの並べ替えで動いているので、位置を取り直す
-      if (pos[H->preds[p]->id] > t)
-        t = pos[H->preds[p]->id];
-    if (t <= h || t - h > ROTATE_MAX)
-      continue;
-    // 戻ってくるブロックから前任をさかのぼって、頭まで
-    mark[H->id] = H->id + 1;
-    bool ok = true;
-    for (int p = 0; p < H->npreds; p++)
-      if (pos[H->preds[p]->id] > h && mark[H->preds[p]->id] != H->id + 1) {
-        mark[H->preds[p]->id] = H->id + 1;
-        work[n++] = H->preds[p];
-      }
-    for (int i = 0; i < n && ok; i++)
-      for (int p = 0; p < work[i]->npreds; p++) {
-        IrBlock *q = work[i]->preds[p];
-        if (mark[q->id] == H->id + 1)
-          continue;
-        if (pos[q->id] < h || pos[q->id] > t) {
-          ok = false;       // 途中から入れるループ・並びからはみ出したもの
-          break;
-        }
-        mark[q->id] = H->id + 1;
-        work[n++] = q;
-      }
-    if (!ok || n + 1 == t - h + 1)
-      continue;
-    int k = h, no = 0;
-    for (int i = h; i <= t; i++)
-      if (mark[ir_order[i]->id] == H->id + 1)
-        ir_order[k++] = ir_order[i];
-      else
-        out[no++] = ir_order[i];
-    memcpy(ir_order + k, out, sizeof(IrBlock *) * no);
-    for (int i = h; i <= t; i++)
-      pos[ir_order[i]->id] = i;
-  }
-}
-
-// ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
-static void ir_make_order(void) {
-  // ブロックの並び（深さ優先の帰りがけ順の逆）
-  ir_order = ir_alloc(sizeof(IrBlock *) * ir_nblocks);
-  ir_norder = 0;
-  bool *seen = ir_alloc(ir_nblocks);
-  ir_dfs_order(ir_blocks[0], seen);
-  for (int i = 0; i < ir_norder / 2; i++) {
-    IrBlock *t = ir_order[i];
-    ir_order[i] = ir_order[ir_norder - 1 - i];
-    ir_order[ir_norder - 1 - i] = t;
-  }
-  ir_move_exits();
-  ir_rotate_loops();
-
-  ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
-  for (int i = 0; i < ir_norder; i++)
-    for (IrInst *in = ir_order[i]->first; in; in = in->next)
-      ir_vals[in->id] = in;
 }
 
 // 命令の中に書ける定数を、使う数から除く（どこからも使われなければ、レジスタを割り当てない）

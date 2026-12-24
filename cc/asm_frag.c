@@ -433,7 +433,7 @@ void assemble_frag(int id) {
     int pos = 0;
     for (int k = 0; k < r->nop; k++) {
       ops[k] = buf + pos;
-      pos += slimcc_ao_print(buf + pos, &r->op[k]);
+      pos += ao_print(buf + pos, &r->op[k]);
       buf[pos++] = '\0';
     }
     assemble_insn(mn, ops, r->nop);

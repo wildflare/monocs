@@ -2,6 +2,10 @@
 
 #include "ir_int.h"
 
+// 支配木（Cooper, Harvey, Kennedy, "A Simple, Fast Dominance Algorithm"）
+TLS IrBlock **ir_rpo;
+TLS int ir_nrpo;
+
 static void ir_rpo_dfs(IrBlock *bb, bool *seen) {
   seen[bb->id] = true;
   for (int i = 0; i < bb->nsucc; i++)

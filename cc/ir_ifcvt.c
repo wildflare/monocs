@@ -55,101 +55,135 @@ static void ir_ifcvt_hoist(IrBlock *arm, IrInst *pos) {
   }
 }
 
+// 前任が 1 つになった合流 j の phi を、その値に置き換える
+static void ir_single_phis(IrBlock *j) {
+  if (j->npreds != 1)
+    return;
+  for (IrInst *in = j->first; in; in = in->next)
+    if (in->op == IR_PHI && !in->repl) {
+      in->repl = ir_resolve(in->args[0]);
+      ir_repl_pending = true;
+    }
+}
+
+// j の前任のうち p の番号（いくつもあれば最後のもの。なければ -1）
+static int ir_pred_index(IrBlock *j, IrBlock *p) {
+  int k = -1;
+  for (int i = 0; i < j->npreds; i++)
+    if (j->preds[i] == p)
+      k = i;
+  return k;
+}
+
+// b の分岐をやめて、j へまっすぐ飛ぶ（j の前任の edge 番目が b になる）
+static void ir_go_straight(IrBlock *b, IrBlock *j, int edge) {
+  b->last->op = IR_BR;
+  b->last->a = NULL;
+  b->succ[0] = j;
+  b->nsucc = 1;
+  j->preds[edge] = b;
+}
+
+// if の形: 合流 J、腕（なければ NULL）、J の前任のうち真・偽のときに来る辺の番号、B からの辺にする番号
+typedef struct {
+  IrBlock *j, *ta, *fa;
+  int ti, fi, edge;
+} IfShape;
+
+static bool ir_if_shape(IrBlock *b, IfShape *s) {
+  IrInst *br = b->last;
+  if (!b->reachable || !br || br->op != IR_CBR || br->a->fp || b->nsucc != 2)
+    return false;
+  IrBlock *t = b->succ[0], *f = b->succ[1], *j;
+  IrBlock *ta, *fa;           // 腕（なければ NULL）。ta・fa から J に来る値が、真・偽のときの値
+  if (t != f && t->nsucc == 1 && f->nsucc == 1 && t->succ[0] == f->succ[0] && ir_ifcvt_arm(t, b, t->succ[0]) &&
+      ir_ifcvt_arm(f, b, t->succ[0])) {
+    j = t->succ[0], ta = t, fa = f;                       // ひし形
+  } else if (t->nsucc == 1 && t->succ[0] == f && ir_ifcvt_arm(t, b, f)) {
+    j = f, ta = t, fa = NULL;                             // 三角形（真のときだけ T を通る）
+  } else if (f->nsucc == 1 && f->succ[0] == t && ir_ifcvt_arm(f, b, t)) {
+    j = t, ta = NULL, fa = f;                             // 三角形（偽のときだけ F を通る）
+  } else {
+    return false;
+  }
+  if (j == b)
+    return false;
+  // J の前任のうち、真のとき・偽のときに来る辺の番号
+  int ti = ir_pred_index(j, ta ? ta : b), fi = ir_pred_index(j, fa ? fa : b);
+  if (ti < 0 || fi < 0 || ti == fi)
+    return false;
+  // B から J への辺にする番号: B がもう前任ならそれ、なければ B だけから来る腕の辺（どちらの腕もほかから来るならやめる）
+  bool tx = ta && ta->npreds == 1, fx = fa && fa->npreds == 1;
+  int bi2 = !ta || tx ? ti : !fa || fx ? fi : -1;
+  if (!fa)
+    bi2 = fi;
+  if (bi2 < 0)
+    return false;
+  int nphi = 0;
+  bool ok = true;
+  for (IrInst *in = j->first; in && ok; in = in->next)
+    if (in->op == IR_PHI && !in->repl && ir_resolve(in->args[ti]) != ir_resolve(in->args[fi]))
+      ok = !in->fp && ++nphi <= IR_IFCVT_PHIS;
+  if (!ok)
+    return false;
+  *s = (IfShape){j, ta, fa, ti, fi, bi2};
+  return true;
+}
+
+static void ir_if_apply(IrBlock *b, const IfShape *s) {
+  IrInst *br = b->last;
+  IrBlock *j = s->j, *ta = s->ta, *fa = s->fa;
+  int ti = s->ti, fi = s->fi, bi2 = s->edge;
+  // 変える: 腕の計算を B の分岐の前へ（分岐のすぐ前の比較があればその前へ。比較と csel をまとめるため）、
+  // phi を IR_SELECT へ、B を J へまっすぐ
+  IrInst *pos = br->prev && br->prev == br->a && br->a->op == IR_CMP ? br->a : br;
+  while (pos->op == IR_CMP && pos->c && pos->c == pos->prev)
+    pos = pos->c;     // ccmp の続き（ir_ccmp_chain）の頭の前へ（間にフラグを変える命令を入れない）
+  if (ta)
+    ir_ifcvt_hoist(ta, pos);
+  if (fa)
+    ir_ifcvt_hoist(fa, pos);
+  for (IrInst *in = j->first; in; in = in->next) {
+    if (in->op != IR_PHI || in->repl)
+      continue;
+    IrInst *vt = ir_resolve(in->args[ti]), *vf = ir_resolve(in->args[fi]);
+    if (vt == vf) {
+      in->args[bi2] = vt;
+      continue;
+    }
+    IrInst *sel = ir_new(IR_SELECT);
+    sel->a = br->a;
+    sel->b = vt;
+    sel->c = vf;
+    sel->size = in->size;
+    sel->sign = in->sign;
+    ir_insert_before(br, sel);
+    in->args[bi2] = sel;
+  }
+  ir_go_straight(b, j, bi2);
+  for (int i = 0; i < 2; i++) {
+    IrBlock *arm = i ? fa : ta;
+    if (!arm)
+      continue;
+    if (arm->npreds > 1) {
+      ir_remove_edge(b, arm);     // ほかから来る腕（空）は残す
+      continue;
+    }
+    ir_remove_edge(arm, j);       // B の辺にしたものなら、もう前任にいない
+    arm->reachable = false;
+    arm->npreds = 0;
+  }
+  ir_single_phis(j);
+}
+
 static bool ir_if_convert1(void) {
   bool changed = false;
   for (int bi = 0; bi < ir_nblocks; bi++) {
-    IrBlock *b = ir_blocks[bi];
-    IrInst *br = b->last;
-    if (!b->reachable || !br || br->op != IR_CBR || br->a->fp || b->nsucc != 2)
-      continue;
-    IrBlock *t = b->succ[0], *f = b->succ[1], *j;
-    IrBlock *ta, *fa;           // 腕（なければ NULL）。ta・fa から J に来る値が、真・偽のときの値
-    if (t != f && t->nsucc == 1 && f->nsucc == 1 && t->succ[0] == f->succ[0] && ir_ifcvt_arm(t, b, t->succ[0]) &&
-        ir_ifcvt_arm(f, b, t->succ[0])) {
-      j = t->succ[0], ta = t, fa = f;                       // ひし形
-    } else if (t->nsucc == 1 && t->succ[0] == f && ir_ifcvt_arm(t, b, f)) {
-      j = f, ta = t, fa = NULL;                             // 三角形（真のときだけ T を通る）
-    } else if (f->nsucc == 1 && f->succ[0] == t && ir_ifcvt_arm(f, b, t)) {
-      j = t, ta = NULL, fa = f;                             // 三角形（偽のときだけ F を通る）
-    } else {
-      continue;
+    IfShape s;
+    if (ir_if_shape(ir_blocks[bi], &s)) {
+      ir_if_apply(ir_blocks[bi], &s);
+      changed = true;
     }
-    if (j == b)
-      continue;
-    // J の前任のうち、真のとき・偽のときに来る辺の番号
-    int ti = -1, fi = -1;
-    for (int i = 0; i < j->npreds; i++) {
-      if (j->preds[i] == (ta ? ta : b))
-        ti = i;
-      if (j->preds[i] == (fa ? fa : b))
-        fi = i;
-    }
-    if (ti < 0 || fi < 0 || ti == fi)
-      continue;
-    // B から J への辺にする番号: B がもう前任ならそれ、なければ B だけから来る腕の辺（どちらの腕もほかから来るならやめる）
-    bool tx = ta && ta->npreds == 1, fx = fa && fa->npreds == 1;
-    int bi2 = !ta || tx ? ti : !fa || fx ? fi : -1;
-    if (!fa)
-      bi2 = fi;
-    if (bi2 < 0)
-      continue;
-    int nphi = 0;
-    bool ok = true;
-    for (IrInst *in = j->first; in && ok; in = in->next)
-      if (in->op == IR_PHI && !in->repl && ir_resolve(in->args[ti]) != ir_resolve(in->args[fi]))
-        ok = !in->fp && ++nphi <= IR_IFCVT_PHIS;
-    if (!ok)
-      continue;
-    // 変える: 腕の計算を B の分岐の前へ（分岐のすぐ前の比較があればその前へ。比較と csel をまとめるため）、
-    // phi を IR_SELECT へ、B を J へまっすぐ
-    IrInst *pos = br->prev && br->prev == br->a && br->a->op == IR_CMP ? br->a : br;
-    while (pos->op == IR_CMP && pos->c && pos->c == pos->prev)
-      pos = pos->c;     // ccmp の続き（ir_ccmp_chain）の頭の前へ（間にフラグを変える命令を入れない）
-    if (ta)
-      ir_ifcvt_hoist(ta, pos);
-    if (fa)
-      ir_ifcvt_hoist(fa, pos);
-    for (IrInst *in = j->first; in; in = in->next) {
-      if (in->op != IR_PHI || in->repl)
-        continue;
-      IrInst *vt = ir_resolve(in->args[ti]), *vf = ir_resolve(in->args[fi]);
-      if (vt == vf) {
-        in->args[bi2] = vt;
-        continue;
-      }
-      IrInst *sel = ir_new(IR_SELECT);
-      sel->a = br->a;
-      sel->b = vt;
-      sel->c = vf;
-      sel->size = in->size;
-      sel->sign = in->sign;
-      ir_insert_before(br, sel);
-      in->args[bi2] = sel;
-    }
-    br->op = IR_BR;
-    br->a = NULL;
-    b->succ[0] = j;
-    b->nsucc = 1;
-    j->preds[bi2] = b;
-    for (int i = 0; i < 2; i++) {
-      IrBlock *arm = i ? fa : ta;
-      if (!arm)
-        continue;
-      if (arm->npreds > 1) {
-        ir_remove_edge(b, arm);     // ほかから来る腕（空）は残す
-        continue;
-      }
-      ir_remove_edge(arm, j);       // B の辺にしたものなら、もう前任にいない
-      arm->reachable = false;
-      arm->npreds = 0;
-    }
-    if (j->npreds == 1)
-      for (IrInst *in = j->first; in; in = in->next)
-        if (in->op == IR_PHI && !in->repl) {
-          in->repl = ir_resolve(in->args[0]);
-          ir_repl_pending = true;
-        }
-    changed = true;
   }
   if (changed)
     ir_fixup();
@@ -191,13 +225,7 @@ static bool ir_ifcvt_nested1(IrBlock *b) {
   for (IrInst *in = x->first; in != (c2 ? c2 : s); in = in->next)
     if (!ir_ifcvt_ok(in) || in->op == IR_CMP || (in->op != IR_CONST && ++n > IR_IFCVT_OPS))
       return false;
-  int pb = -1, px = -1;
-  for (int i = 0; i < j->npreds; i++) {
-    if (j->preds[i] == (e ? e : b))
-      pb = i;
-    if (j->preds[i] == x)
-      px = i;
-  }
+  int pb = ir_pred_index(j, e ? e : b), px = ir_pred_index(j, x);
   if (pb < 0 || px < 0)
     return false;
   IrInst *phi = NULL;
@@ -244,11 +272,7 @@ static bool ir_ifcvt_nested1(IrBlock *b) {
   ir_insert_before(br, c2);
   ir_insert_before(br, s);
   phi->args[pb] = s;
-  br->op = IR_BR;
-  br->a = NULL;
-  b->succ[0] = j;
-  b->nsucc = 1;
-  j->preds[pb] = b;
+  ir_go_straight(b, j, pb);
   if (e) {
     e->reachable = false;
     e->npreds = 0;
@@ -256,12 +280,7 @@ static bool ir_ifcvt_nested1(IrBlock *b) {
   ir_remove_edge(x, j);
   x->reachable = false;
   x->npreds = 0;
-  if (j->npreds == 1)
-    for (IrInst *in = j->first; in; in = in->next)
-      if (in->op == IR_PHI && !in->repl) {
-        in->repl = ir_resolve(in->args[0]);
-        ir_repl_pending = true;
-      }
+  ir_single_phis(j);
   return true;
 }
 
@@ -329,13 +348,7 @@ bool ir_ccmp_chain(void) {
       if (!x || n == b || n == x || n == s || s == x)
         break;
       // S の phi は、B から来る値と X から来る値が同じこと
-      int pb = -1, px = -1;
-      for (int i = 0; i < s->npreds; i++) {
-        if (s->preds[i] == b)
-          pb = i;
-        if (s->preds[i] == x)
-          px = i;
-      }
+      int pb = ir_pred_index(s, b), px = ir_pred_index(s, x);
       if (pb < 0 || px < 0)
         break;
       bool ok = true;

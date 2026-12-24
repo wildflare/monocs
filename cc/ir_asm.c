@@ -10,22 +10,10 @@ void ir_asm(Node *node) {
   if (node->gasm.labels)
     ir_unsupported();
   bool clob[64] = {0};
-  if (node->gasm.clobbers) {
-    Token *start = node->gasm.clobbers;
-    for (Token *t = start; t->kind != TK_COLON && t->kind != TK_COLON2 && t->kind != TK_RPAREN;
-         t = t->next) {
-      if (t != start)
-        t = skip_tk(t, TK_COMMA);
-      if (equal(t, "\"cc\"") || equal(t, "\"memory\""))
-        continue;
-      int r = asm_reg_no(t->str, NULL);
-      if (r < 0)
-        continue;
-      if (!(r <= 7 || r == 16 || r == 17 || (r >= ASM_FP_BASE && r <= ASM_FP_BASE + 7)))
-        ir_unsupported();
-      clob[r] = true;
-    }
-  }
+  asm_clobbers(node, clob);
+  for (int r = 0; r < 64; r++)
+    if (clob[r] && !(r <= 7 || r == 16 || r == 17 || (r >= ASM_FP_BASE && r <= ASM_FP_BASE + 7)))
+      ir_unsupported();
   IrInst *in = ir_new(IR_ASM);
   in->asm_node = node;
   in->argregs = ir_alloc(sizeof(int) * 32);

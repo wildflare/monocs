@@ -281,6 +281,7 @@ extern TLS int asm_ops_cnt;
 extern TLS int asm_labels_start;
 extern TLS int64_t asm_goto_tramp;
 int asm_reg_no(const char *name, Token *tok);
+void asm_clobbers(Node *node, bool clobber[64]);
 void asm_body(Node *node, int64_t uniq);
 void gen_asm(Node *node);
 

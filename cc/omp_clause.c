@@ -23,17 +23,22 @@ static void omp_var_list(Token **rest, Token *tok, OmpVars *v, const char *op) {
   omp_names(rest, skip_tk(tok, TK_LPAREN), v, op);
 }
 
+// 括弧の中の tok から、対になる ) まで進む
+static Token *omp_paren_end(Token *tok) {
+  int depth = 0;
+  for (; tok->kind != TK_EOF && !(tok->kind == TK_RPAREN && depth == 0); tok = tok->next) {
+    if (tok->kind == TK_LPAREN)
+      depth++;
+    else if (tok->kind == TK_RPAREN)
+      depth--;
+  }
+  return tok;
+}
+
 // 括弧の中の字句の文字（clause(…) の …）
 static char *omp_paren_text(Token **rest, Token *tok) {
   tok = skip_tk(tok, TK_LPAREN);
-  Token *end = tok;
-  int depth = 0;
-  for (; end->kind != TK_EOF && !(end->kind == TK_RPAREN && depth == 0); end = end->next) {
-    if (end->kind == TK_LPAREN)
-      depth++;
-    else if (end->kind == TK_RPAREN)
-      depth--;
-  }
+  Token *end = omp_paren_end(tok);
   char *s = omp_tok_text(tok, end);
   *rest = end->next;
   return s;
@@ -64,14 +69,7 @@ static void omp_clause_schedule(Token **rest, Token *tok, OmpClauses *c) {
   tok = tok->next;
   if (tok->kind == TK_COMMA) {
     Token *start = tok->next;
-    Token *end = start;
-    int depth = 0;
-    for (; end->kind != TK_EOF && !(end->kind == TK_RPAREN && depth == 0); end = end->next) {
-      if (end->kind == TK_LPAREN)
-        depth++;
-      else if (end->kind == TK_RPAREN)
-        depth--;
-    }
+    Token *end = omp_paren_end(start);
     c->chunk = omp_tok_text(start, end);
     tok = end;
   }

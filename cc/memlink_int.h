@@ -28,30 +28,7 @@
 #include "slimcc.h"
 #include "libslimcc.h"
 
-#define R_ABS64 257
-#define R_ABS32 258
-#define R_ABS16 259
-#define R_PREL64 260
-#define R_PREL32 261
-#define R_LD_PREL_LO19 273
-#define R_ADR_PREL_LO21 274
-#define R_ADR_PREL_PG_HI21 275
-#define R_ADD_ABS_LO12_NC 277
-#define R_LDST8_ABS_LO12_NC 278
-#define R_TSTBR14 279
-#define R_CONDBR19 280
-#define R_JUMP26 282
-#define R_CALL26 283
-#define R_LDST16_ABS_LO12_NC 284
-#define R_LDST32_ABS_LO12_NC 285
-#define R_LDST64_ABS_LO12_NC 286
-#define R_LDST128_ABS_LO12_NC 299
-#define R_ADR_GOT_PAGE 311
-#define R_LD64_GOT_LO12_NC 312
-#define R_TLSIE_ADR_GOTTPREL_PAGE21 541
-#define R_TLSIE_LD64_GOTTPREL_LO12_NC 542
-#define R_TLSLE_ADD_TPREL_HI12 549
-#define R_TLSLE_ADD_TPREL_LO12_NC 551
+#include "elf_reloc.h"
 
 #define STUB_SIZE 16   // 中継コード
 

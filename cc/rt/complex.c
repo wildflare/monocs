@@ -10,7 +10,7 @@
 //     （GCC 12 からの形）。a * ratio + b などは積和（fma）。
 //   - float の割り算: double で (a*c + b*d) / (c*c + d*d) を計算して float に丸める（積和あり）。
 //   - long double の割り算: double と同じ手順（積和なし。long double は演算が関数なので）。
-// 試験は cc/test-a64/complex_rt.sh（libgcc と乱数・特別な値で比べる）。
+// 試験は cc/test-a64/complex/rt_test.c（libgcc と乱数・特別な値で比べる。make cc-test の 8g）。
 
 #include <stdint.h>
 

@@ -125,10 +125,6 @@ void slimcc_frag_free_all(void) {
   nfrags = capfrags = 0;
 }
 
-int slimcc_ao_print(char *b, const AOp *o) {
-  return ao_print(b, o);
-}
-
 // frag_order の記録を 1 つのかけらに写す（文字列も同じ塊に）
 static int frag_make(void) {
   size_t strs = 0;
@@ -336,6 +332,23 @@ void ir_pair_stores(void) {
   ir_nrecs = j;
 }
 
+// 並べ替える範囲（ir_recs[i] の IRR_HOT_BEGIN から IRR_HOT_END まで）を並べ替えて書き、終わりの番号を返す。
+// 並べ替えは行の文字列を読むので、型付きの記録は文字列にして渡す
+static int ir_rec_write_hot(int i, FILE *out) {
+  char line[1024];
+  int j = i + 1;
+  while (j < ir_nrecs && ir_recs[j].kind != IRR_HOT_END)
+    j++;
+  for (int k = i + 1; k < j; k++)
+    if (ir_recs[k].kind == IRR_INSN) {
+      int n = ir_rec_print(line, &ir_recs[k]);
+      ir_recs[k].s = ir_rec_store(line, n);
+      ir_recs[k].len = n;
+    }
+  sch_lines(ir_recs + i + 1, j - i - 1, out);
+  return j;
+}
+
 void ir_rec_write(FILE *out) {
   if (!opt_direct) {
     ir_rec_write_text(out);
@@ -347,23 +360,12 @@ void ir_rec_write(FILE *out) {
   frag_order = frag_order_keep;
   capfrag_order = capfrag_keep;
   nfrag_order = 0;
-  char line[1024];
   for (int i = 0; i < ir_nrecs; i++) {
     IrRec *r = &ir_recs[i];
     if (r->kind == IRR_HOT_BEGIN) {
-      int j = i + 1;
-      while (j < ir_nrecs && ir_recs[j].kind != IRR_HOT_END)
-        j++;
-      for (int k = i + 1; k < j; k++)
-        if (ir_recs[k].kind == IRR_INSN) {
-          int n = ir_rec_print(line, &ir_recs[k]);
-          ir_recs[k].s = ir_rec_store(line, n);
-          ir_recs[k].len = n;
-        }
       sch_rec = frag_collect;
-      sch_lines(ir_recs + i + 1, j - i - 1, out);
+      i = ir_rec_write_hot(i, out);
       sch_rec = NULL;
-      i = j;
       continue;
     }
     if (r->kind == IRR_INSN || r->kind == IRR_LINE)
@@ -387,17 +389,7 @@ static void ir_rec_write_text(FILE *out) {
   for (int i = 0; i < ir_nrecs; i++) {
     IrRec *r = &ir_recs[i];
     if (r->kind == IRR_HOT_BEGIN) {
-      int j = i + 1;
-      while (j < ir_nrecs && ir_recs[j].kind != IRR_HOT_END)
-        j++;
-      for (int k = i + 1; k < j; k++)
-        if (ir_recs[k].kind == IRR_INSN) {
-          int n = ir_rec_print(line, &ir_recs[k]);
-          ir_recs[k].s = ir_rec_store(line, n);
-          ir_recs[k].len = n;
-        }
-      sch_lines(ir_recs + i + 1, j - i - 1, out);
-      i = j;
+      i = ir_rec_write_hot(i, out);
       continue;
     }
     if (r->kind == IRR_INSN) {

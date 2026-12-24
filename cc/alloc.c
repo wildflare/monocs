@@ -62,6 +62,15 @@ static void *big_pool(Arena *arena, size_t aligned_sz) {
   return p->buf;
 }
 
+// 今の塊に入らない分: 次の塊から（塊より大きいものは専用の塊に）
+static void *next_pool(Arena *arena, size_t sz) {
+  if (sz > ARENA_POOL_SIZE)
+    return big_pool(arena, sz);
+  arena->cur = arena->cur->next = new_pool();
+  arena->used = sz;
+  return arena->cur->buf;
+}
+
 static void *allocate(Arena *arena, size_t sz, bool clear) {
   size_t aligned_sz = (sz + 15) & -16LL;
 
@@ -69,12 +78,8 @@ static void *allocate(Arena *arena, size_t sz, bool clear) {
   if ((arena->used + aligned_sz) <= ARENA_POOL_SIZE) {
     ptr = &arena->cur->buf[arena->used];
     arena->used += aligned_sz;
-  } else if (aligned_sz > ARENA_POOL_SIZE) {
-    ptr = big_pool(arena, aligned_sz);
   } else {
-    arena->cur = arena->cur->next = new_pool();
-    ptr = &arena->cur->buf;
-    arena->used = aligned_sz;
+    ptr = next_pool(arena, aligned_sz);
   }
 
 #if defined(USE_ASAN)
@@ -113,13 +118,7 @@ char *arena_format(Arena *arena, const char *fmt, ...) {
     return ptr;
   }
   va_end(ap);
-  if (aligned_sz > ARENA_POOL_SIZE) {
-    ptr = big_pool(arena, aligned_sz);
-  } else {
-    arena->cur = arena->cur->next = new_pool();
-    ptr = &arena->cur->buf;
-    arena->used = aligned_sz;
-  }
+  ptr = next_pool(arena, aligned_sz);
 
 #if defined(USE_ASAN)
   __asan_unpoison_memory_region(ptr, aligned_sz);

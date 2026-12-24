@@ -1,6 +1,7 @@
 // OpenMP の target のループを GPU の機械語にする（qpu_*.c）の中だけの宣言
 //
-//   qpu_compile.c  ループ全体（始めと終わり、受け持ちの分け方、読み書きの準備）
+//   qpu_compile.c  ループ全体（2 回の生成、受け持ちの分け方）
+//   qpu_frame.c    本体の前と後ろ（始めの設定、次の塊へ、終わりの書き出し）
 //   qpu_core.c     命令の行、レジスタの割り当て、定数
 //   qpu_mem.c      配列の読み書き（DMA・TMU・ばらばらの番地）
 //   qpu_var.c      変数の置き場所
@@ -232,6 +233,11 @@ int qg_expr(QGen *g, Node *n, int cur);
 // qpu_stmt.c
 void qg_branch(QGen *g, const char *cond, const char *label);
 bool qg_stmts(QGen *g, Node *n, int cur);
+
+// qpu_frame.c
+void qg_receive(QGen *g);
+void qg_prologue(QGen *g, int cnt, int one);
+void qg_epilogue(QGen *g, int cnt, int one);
 
 // qpu_compile.c
 QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, const char *wtext, OmpClauses *c);

@@ -5,7 +5,6 @@
 // bitint.c
 //
 
-int32_t eval_bitint_first_set(int32_t bits, BitBuf *op);
 bool eval_bitint_to_bool(int32_t bits, BitBuf *op);
 void eval_bitint_sign_ext(int32_t bits, BitBuf *op, int32_t bits2, bool is_unsigned);
 void eval_bitint_neg(int32_t bits, BitBuf *op);

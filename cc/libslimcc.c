@@ -58,7 +58,7 @@ static void exist_lock_give(void) {
 TLS static char **absent_paths;
 TLS static int nabsent, capabsent;
 
-void absent_reset(void) {
+static void absent_reset(void) {
   for (int i = 0; i < nabsent; i++)
     free(absent_paths[i]);
   nabsent = 0;

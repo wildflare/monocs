@@ -441,16 +441,14 @@ Node *compound_stmt2(Token **rest, Token *tok, NodeKind kind) {
       continue;
     }
 
-    Node *node;
     if (is_typename(tok)) {
       Node *expr = declaration(&tok, tok);
-      if (!expr)
-        continue;
-      node = new_unary(ND_EXPR_STMT, expr, tok);
-    } else {
-      node = result = stmt(&tok, tok, label_list);
+      if (expr)
+        cur = cur->next = new_unary(ND_EXPR_STMT, expr, tok);
+      continue;
     }
-    cur = cur->next = node;
+    result = stmt(&tok, tok, label_list);
+    cur = cur->next = result;
   }
 
   if (cur->kind == ND_RETURN || cur->kind == ND_GOTO)

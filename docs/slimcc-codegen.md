@@ -7,7 +7,18 @@ GCC 版より遅い分は、slimcc の出すコードを良くして縮める。
 
 コンパイラ自身を速くする方針は `docs/slimcc-compile-speed.md`（2026-11-21）。
 
-## 0. 再開するとき（2026-11-27 時点。まずここを読む）
+## 0. 再開するとき（まずここを読む）
+
+**今の状態（2026-12-24）**: 測っているベンチマーク（`tools/slimcc/bench/`。実機で `tools/slimcc/gccbench.sh`）では、GCC -O2
+（ベクトル化なし）とほぼ同じか速い（47 まで）。作りかけのものはない。残っている候補は `docs/todo.md` の 3。
+コードを直すときの流れ:
+
+1. ファイルを探す: 下の 0.1 の表と、`cc/*_int.h` の頭の一覧。
+2. 直す前のコンパイラを `cc/slimcc` から別の名前で取っておく。
+3. `make -C cc slimcc`。出力を変えないはずの直しなら `sh tools/slimcc/cmp_s.sh`・`cmp_o.sh`、変える直しなら GCC と比べる試験を足す。
+4. `make cc-test`、`sh tools/test/verify.sh`（カーネルとセルフホストの一致）、実機で前後の速さ。
+
+下は 2026-11-27 の時点の記録（数字・候補は古い）。
 
 **2026-12-11 の追記**: アプリの速さ（出すコードの良さ）の続きは下の 27 から（誘導変数の強度の削減・`asr w`・`__builtin_bswap` など。実機で blur -28%、nbody・matmul -6%）。アプリの速さは `tools/slimcc/appcount.sh`（Pi 5 の命令の数）と `tools/slimcc/appbench.sh`（実機のサイクル。分岐の多いコードは `-p 4` 以上で置き場所をずらして比べる）で測る。コンパイルの速さの続きは `docs/slimcc-compile-speed.md`。残っている候補は `docs/todo.md` の 3 にもまとめた。下の数字は 2026-11-27 のもの。
 
@@ -93,10 +104,10 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 | ファイル | ターゲット | 中身 |
 |---|---|---|
-| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop）・割り当て（ir_outssa・ir_live・ir_regalloc）。一覧は ir_int.h の頭 |
+| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop・ir_vec*）・割り当て（ir_outssa・ir_live・ir_regalloc・ir_layout）。一覧は ir_int.h の頭、命令とブロックの形は ir_inst.h |
 | cc/ir_a64.c・ir_a64.h | AArch64 | レジスタの組と順・呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）・即値（ir_imm_operand・ir_mul_shape）・レジスタなしで使える定数（ir_target_free_const） |
 | cc/ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c | AArch64 | 命令の記録とかけら、tbz の書き直し、命令ごとの出力（ir_emit_inst1）、比較と分岐をまとめる印（ir_mark_fused）、フレームの入口と出口（ir_emit_fn） |
-| cc/sched_ops.c・sched_model.c | Cortex-A53 | 命令の並べ替えの模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
+| cc/sched_table.c・sched_ops.c・sched_model.c | Cortex-A53 | 命令の並べ替え: 命令の表、行の読み解き、模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
 | cc/codegen.c・gen_*.c | AArch64 | 今までのコード生成（中間表現で扱えない関数）と、呼び出し規約の分類（classify・calling_convention）。一覧は gen_int.h の頭 |
 | cc/asm_*.c | AArch64 | 内蔵アセンブラ（命令の組み立て asm_insn など、かけらの道 asm_frag.c）。一覧は asm_int.h の頭 |
 | cc/ld*.c・cc/memlink*.c | AArch64 | ELF のリロケーション、範囲外の分岐の中継（AAPCS64 の IP0）、TLS の配置 |
@@ -111,6 +122,12 @@ ir_a64_emit.inc → ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c、sched.inc →
 complex.inc → parse_complex.c、codegen.c → codegen.c・gen_*.c、assembler.c → asm_*.c、parse.c → parse*.c、
 preprocess.c → preprocess.c・pp_*.c、tokenize.c → tokenize.c・tok_*.c、type.c → type*.c。関数がどこにあるかは `grep -n "^[a-zA-Z].*関数名(" cc/*.c`。
 parse.c・codegen.c のサイクルの数字は、分ける前のファイルのもの（今の devbench.sh の数字とは比べられない）。
+
+2026-12-24 に、その後に増えた分をもう一度分けた（出すコードは 1 バイトも変わらない）: ir_simplify.c → ir_cleanup.c（片付け・ブロックを
+つなぐ）・ir_range.c（値の範囲・平方根）、ir_loadelim.c → ir_loadpre.c、ir_loop.c → ir_idiom.c（memset・memcpy に）、
+ir_gen.c → ir_layout.c（ブロックの並び）、ir_presched.c → ir_hoist.c、ir_vec.c → ir_vec_check.c、
+ir_emit_inst.c → ir_emit_int.c・ir_emit_vec.c、sched_ops.c → sched_table.c、parse_eval.c → parse_const.c、
+main_opts.c → main_fopt.c、qpu_compile.c → qpu_frame.c、ir_int.h → ir_inst.h・sched_int.h。
 
 2026-11-27 の分け方は、中身を動かしただけ（出すコードは 1 バイトも変わらない。cmp_s.sh・cmp_o.sh で確かめた）。
 
@@ -977,7 +994,7 @@ fdot    slimcc  6.03  gcc  5.04  gcc-vec  5.79 cyc/elem  slim/vec x1.0
 - **2 つ並べて**: 16 バイトを 2 つずつ計算する（VEC_IL）。A53 の浮動小数点の待ち（4・8 サイクル）が埋まり、GCC より速い。
 - **値の持ち方**: IR_VEC（計算の種類は imm）と、大きさ 16 の読み書き。レジスタは浮動小数点と同じ組（fsz 16）。v8〜v15 は
   下位 64 ビットしか残らないので、呼び出しをまたぐベクトルの値は作らない。
-- **命令の並べ替え**: ベクトルの命令も並べ替える。遅れは実機で測った（sched_ops.c の頭）。
+- **命令の並べ替え**: ベクトルの命令も並べ替える。遅れは実機で測った（sched_table.c・sched_ops.c）。
 - **カーネルの os/ ではしない**（KSLIM_OSFLAGS）: MMU を有効にする前は、境界のそろっていない 16 バイトの読み書きが例外になる。
 - 内蔵アセンブラに fadd・fsub・fmul・fdiv・fmla・fmls・fneg・mul・mla・mls・neg・mvn（ベクトル）。
 
@@ -1224,11 +1241,11 @@ ray が GCC -O2 の 1.24 倍かかっていた。時間の 6 割が、ループ�
 命令を減らしても（ldp・積和にまとめる）速さは変わらず、GCC も slimcc も、前の計算の答えを待つ時間で決まっていた。4 つの球の判定を
 重ねて始められるようにした。
 
-- **まっすぐ続くブロックをつなぐ**（ir_simplify.c の ir_merge_blocks）: 関数をその場に展開した続きなどが細かく分かれたままで、割り当ての
+- **まっすぐ続くブロックをつなぐ**（ir_cleanup.c の ir_merge_blocks）: 関数をその場に展開した続きなどが細かく分かれたままで、割り当ての
   前の並べ替えが 10 命令ずつしか見ていなかった。最適化の前と後の 2 回。コンパイル自体も 1〜1.5% 軽くなった。
 - **何も出さずに飛ぶだけのブロックを並びから外す**（ir_outssa.c の ir_drop_empty_blocks）: 間に挟まると、b が 1 つ余っていた。
 - **ループの外でも、小数の計算が 4 つ以上あるブロックは並べ替える**（ir_fp_block）。
-- **if の合流の後で必ず通る小数の計算を、if の前に寄せる**（ir_presched.c の ir_hoist_joins）: `A; if (a > 0) …; B; if (b > 0) …` を
+- **if の合流の後で必ず通る小数の計算を、if の前に寄せる**（ir_hoist.c の ir_hoist_joins）: `A; if (a > 0) …; B; if (b > 0) …` を
   `A と B; if (a > 0) …; if (b > 0) …` に。必ず通る計算だけなので余分にはならない。読み出しは、if の中の書き込みと重ならないとき
   だけ。分岐を決める比較は分岐のすぐ前に置き直す（離れると cset と cbz になる）。
 - **全部開くループの大きさの数え方**（ir_full_call_size）: sqrtf などは 2、その場に展開する小さな関数はその大きさ。大きな static の関数を

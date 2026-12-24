@@ -83,12 +83,8 @@ static void qg_lin(QGen *g, Node *n, int64_t mul, QLin *L) {
   L->bad = true;
 }
 
-// P[添字] の番地（ND_ADD(P, 添字 * 4)）なら流れの番号、そうでなければ -1
-int qg_index(QGen *g, Node *addr, Type *elem) {
-  if (!(qg_is_f32(elem) || qg_is_i32(elem)))
-    return qg_fail(g, "the GPU reads and writes only 4-byte float, int and unsigned elements"), -1;
-  if (addr->kind != ND_ADD)
-    return qg_fail(g, QG_INDEX_MSG), -1;
+// 番地 addr（ND_ADD）を、配列・ポインタ base と添字 ofs に分ける。戻り値は添字に掛かっている定数（なければ 0）
+static int64_t qg_split_addr(Node *addr, Node **pbase, Node **pofs) {
   Node *base = addr->m.lhs, *ofs = addr->m.rhs;
   add_type(base);
   add_type(ofs);
@@ -104,8 +100,19 @@ int qg_index(QGen *g, Node *addr, Type *elem) {
     ofs = ofs->m.lhs;
   else if (ofs->kind == ND_MUL && is_const_expr(ofs->m.lhs, &scale))
     ofs = ofs->m.rhs;
-  else
-    scale = 1;
+  *pbase = base;
+  *pofs = ofs;
+  return scale;
+}
+
+// P[添字] の番地（ND_ADD(P, 添字 * 4)）なら流れの番号、そうでなければ -1
+int qg_index(QGen *g, Node *addr, Type *elem) {
+  if (!(qg_is_f32(elem) || qg_is_i32(elem)))
+    return qg_fail(g, "the GPU reads and writes only 4-byte float, int and unsigned elements"), -1;
+  if (addr->kind != ND_ADD)
+    return qg_fail(g, QG_INDEX_MSG), -1;
+  Node *base, *ofs;
+  int64_t scale = qg_split_addr(addr, &base, &ofs);
   if (base->kind != ND_VAR || qg_is_body_local(g, base->m.var) || qg_lane(g, base->m.var) >= 0 || scale != 4 ||
       !(base->ty->kind == TY_PTR || base->ty->kind == TY_ARRAY))
     return qg_fail(g, QG_INDEX_MSG), -1;
@@ -194,21 +201,8 @@ int qg_load(QGen *g, int j) {
 static int qg_scat_entry(QGen *g, Node *addr, Type *elem, bool write, Node **ofs_out) {
   if (!(qg_is_f32(elem) || qg_is_i32(elem)) || addr->kind != ND_ADD)
     return qg_fail(g, QG_INDEX_MSG), -1;
-  Node *base = addr->m.lhs, *ofs = addr->m.rhs;
-  add_type(base);
-  add_type(ofs);
-  if (base->ty->kind != TY_PTR && base->ty->kind != TY_ARRAY) {
-    Node *t = base;
-    base = ofs;
-    ofs = t;
-  }
-  while (base->kind == ND_CAST && base->ty->kind == TY_PTR && base->m.lhs->ty->kind == TY_ARRAY)
-    base = base->m.lhs;
-  int64_t scale = 0;
-  if (ofs->kind == ND_MUL && is_const_expr(ofs->m.rhs, &scale))
-    ofs = ofs->m.lhs;
-  else if (ofs->kind == ND_MUL && is_const_expr(ofs->m.lhs, &scale))
-    ofs = ofs->m.rhs;
+  Node *base, *ofs;
+  int64_t scale = qg_split_addr(addr, &base, &ofs);
   ofs = qg_strip_int_casts(ofs);
   if (base->kind != ND_VAR || qg_is_body_local(g, base->m.var) || qg_lane(g, base->m.var) >= 0 || scale != 4 ||
       !qg_is_i32(ofs->ty))

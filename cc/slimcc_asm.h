@@ -39,7 +39,6 @@ void emit_text(Obj *fn);
 #define ASM_STT_OBJECT 1
 #define ASM_STT_FUNC 2
 #define ASM_STT_TLS 6
-#define ASM_STV_DEFAULT 0
 #define ASM_STV_INTERNAL 1
 #define ASM_STV_HIDDEN 2
 #define ASM_STV_PROTECTED 3

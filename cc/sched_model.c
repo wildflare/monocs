@@ -30,7 +30,7 @@
 // primes_mc）は変わらない（ブロックが小さく、動かせる命令がほとんどない）。コンパイルの時間は 2〜3% 増える
 // （ループの外にもかけると 10〜12%）。
 
-#include "ir_int.h"
+#include "sched_int.h"
 
 // SCH_FIXED_BEGIN・SCH_FIXED_END・SCH_FREE_LABEL は ir_*.c にある（ir_emit_inst・ir_emit_fn が出す）
 #define SCH_MAX 64          // 1 回に並べ替える命令の数（長いブロックはここで切る）

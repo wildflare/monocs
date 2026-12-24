@@ -223,6 +223,20 @@ int split_operands(char *s, char **ops) {
   return n;
 }
 
+// レジスタの名前の 1 文字目（x w b h s d q v）→ 種類
+static RegKind reg_kind(char c) {
+  switch (c) {
+  case 'x': return RK_X;
+  case 'w': return RK_W;
+  case 'b': return RK_B;
+  case 'h': return RK_H;
+  case 's': return RK_S;
+  case 'd': return RK_D;
+  case 'q': return RK_Q;
+  default: return RK_V;
+  }
+}
+
 bool parse_reg(const char *s, Reg *r) {
   *r = (Reg){0};
   s = skip_space(s);
@@ -238,15 +252,7 @@ bool parse_reg(const char *s, Reg *r) {
       n = n * 10 + (*e++ - '0');
     if (c != 'v' && *e == '\0' && n <= 31) {
       r->num = n;
-      switch (c) {
-      case 'x': r->kind = RK_X; break;
-      case 'w': r->kind = RK_W; break;
-      case 'b': r->kind = RK_B; break;
-      case 'h': r->kind = RK_H; break;
-      case 's': r->kind = RK_S; break;
-      case 'd': r->kind = RK_D; break;
-      case 'q': r->kind = RK_Q; break;
-      }
+      r->kind = reg_kind(c);
       return !((c == 'x' || c == 'w') && n > 30);
     }
     // v のレジスタ・後ろに続きがあるものは下の今までの読み方で
@@ -283,16 +289,7 @@ bool parse_reg(const char *s, Reg *r) {
   if (n > 31)
     return false;
   r->num = n;
-  switch (c) {
-  case 'x': r->kind = RK_X; break;
-  case 'w': r->kind = RK_W; break;
-  case 'b': r->kind = RK_B; break;
-  case 'h': r->kind = RK_H; break;
-  case 's': r->kind = RK_S; break;
-  case 'd': r->kind = RK_D; break;
-  case 'q': r->kind = RK_Q; break;
-  case 'v': r->kind = RK_V; break;
-  }
+  r->kind = reg_kind(c);
   if ((c == 'x' || c == 'w') && n > 30)
     return false;
   if (c == 'v') {

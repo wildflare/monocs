@@ -1,6 +1,7 @@
 // ループのベクトル化（ir_vec*.c）の中だけの宣言
 //
 // ir_vec.c       流れ: 数えるループを見分け、計画を立て（ir_vec_plan）、ベクトルのループを今のループの前に置く
+// ir_vec_check.c 配列の重なりなどを、実行のときに確かめる命令
 // ir_vec_plan.c  本体の文を調べて計画（VecPlan）にする。扱えなければ false（まだ何も出していない）
 // ir_vec_expr.c  式を計算の節（VecNode）にする。レーンの幅を選ぶ
 // ir_vec_range.c 整数の式の値の範囲
@@ -200,8 +201,12 @@ void ir_vec_check_nest(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no);
 // ir_vec.c
 bool ir_vec_cond(VecPlan *P, Node *cond, VecCond *c);
 IrInst *ir_vec_offset(IrInst *p, int64_t off);
-void ir_vec_require(IrInst *a, IrInst *b, int cond, IrBlock *no);
+
+// ir_vec_check.c
 void ir_vec_extent(VecPlan *P, int g, int64_t *lo, int64_t *hi, bool *store);
+bool ir_vec_static_ok(VecPlan *P);
+void ir_vec_check_overlap(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no);
+void ir_vec_check_invloads(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no);
 
 // ir_vec_plan.c
 bool ir_vec_find_written(VecPlan *P, Node *n, int depth);

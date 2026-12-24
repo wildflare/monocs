@@ -247,7 +247,6 @@ HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, ui
 
 // Represents a deleted hash entry
 #define TOMBSTONE ((void *)-1)
-#define TOMBSTONE_CASE ((uintptr_t)-1)
 
 //
 // strings.c
@@ -323,7 +322,6 @@ void deps_add(const char *path);
 void deps_mark_volatile(void);
 bool deps_is_volatile(void);
 const char *const *deps_get(int *n);
-void absent_reset(void);
 #if defined(SLIMCC_LIBRARY) && !defined(SLIMCC_NO_ZONE)
 # define malloc(n) zone_malloc(n)
 # define calloc(n, sz) zone_calloc(n, sz)
@@ -379,6 +377,6 @@ extern TLS bool opt_direct;       // 中間表現の関数をかけらで内蔵�
 const SlimccFrag *slimcc_frag_get(int id);
 int slimcc_frag_nrecs(void);
 void slimcc_frag_free_all(void);
-int slimcc_ao_print(char *b, const AOp *o);
+int ao_print(char *b, const AOp *o);
 
 #endif

@@ -1,7 +1,8 @@
 // libslimcc（カーネルの中のコンパイラと同じ形）のメモリリークの試験。Linux で動かす（run.sh の 16）
 //   slimcc-leak FILE...
 // ファイルごとに、コンパイル（使い回しあり・なし）・行の表・-g・保存と読み込み・リンク・.o の書き出しを 3 回暖めてから
-// 8 回繰り返し、使っているヒープの量が増えたら知らせる。誤りのあるファイルも同じ（エラーで抜ける道の解放もれを見る）
+// 8 回繰り返し、使っているヒープの量が増えたら知らせる。誤りのあるファイルも同じ（エラーで抜ける道の解放もれを見る）。
+// 読み込みは、メモリが足りないとき（確保を 1 か所ずつ失敗させる）に NULL を返すかも見る
 
 #define SLIMCC_NO_ZONE
 #include "../slimcc.h"
@@ -21,8 +22,11 @@ struct Live {
 };
 static Live live = {&live, &live, 0, NULL};
 static size_t total_live;
+static long fail_at;        // 0 でなければ、これから fail_at 回目の確保を失敗させる
 
 void *malloc(size_t n) {
+  if (fail_at && --fail_at == 0)
+    return NULL;
   Live *l = __libc_malloc(sizeof(Live) + n);
   if (!l)
     return NULL;
@@ -96,6 +100,28 @@ static void link_and_free(SlimccObj *obj) {
   }
 }
 
+// 保存したものの読み込みで、いろいろな所の確保を 1 回だけ失敗させる。NULL が返り、もれないこと
+static bool load_no_memory(const char *path, const char *buf, size_t len) {
+  for (long at = 1;; at += at / 8 + 1) {
+    size_t before = in_use();
+    fail_at = at;
+    SlimccObj *obj = slimcc_obj_load_mem(buf, len);
+    bool failed = fail_at == 0;
+    fail_at = 0;
+    if (!failed) {
+      slimcc_free_obj(obj);
+      return true;
+    }
+    if (obj || in_use() != before) {
+      printf("LOAD %s: allocation %ld failed, but %s\n", path, at, obj ? "it returned an object" : "memory leaked");
+      slimcc_free_obj(obj);
+      return false;
+    }
+  }
+}
+
+static bool load_failed;
+
 static void once(const char *path, int mode) {
   SlimccOptions opt = {.include_paths = incs, .std = "gnu23", .openmp = true};
   opt.line_info = mode == 1;
@@ -118,6 +144,8 @@ static void once(const char *path, int mode) {
   fclose(f);
   SlimccObj *copy = slimcc_obj_load_mem(buf, len);
   slimcc_free_obj(slimcc_obj_load_mem(buf, len / 2)); // 途中で切れたもの
+  if (mode == 1 && !load_no_memory(path, buf, len))
+    load_failed = true;
   free(buf);
   link_and_free(copy);
   slimcc_free_obj(copy);
@@ -145,6 +173,7 @@ int main(int argc, char **argv) {
         bad = 1;
       }
     }
+  bad |= load_failed;
   if (!bad)
     printf("leak: %d files, no growth\n", argc - 1);
   return bad;

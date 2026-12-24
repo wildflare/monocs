@@ -15,6 +15,7 @@
 //   parse_asm.c        asm
 //   parse_label.c      ラベルと goto
 //   parse_eval.c       整数の定数式
+//   parse_const.c      定数かを調べる、定数の値を取り出す
 //   parse_evalfp.c     浮動小数点と _BitInt の定数式
 //   parse_expr.c       代入・条件・二項演算
 //   parse_unary.c      単項・後置の演算と関数呼び出し
@@ -296,6 +297,8 @@ bool eval_non_var_ofs(Node *node, int64_t *ofs);
 Obj *eval_var(Node *node, int *ofs, bool let_volatile);
 char *eval_constexpr_data(Node *node);
 int64_t eval2(Node *node, EvalContext *ctx);
+
+// parse_const.c
 bool int_or_trunc_bitint(Node **node, bool chk_narrow);
 bool is_const_bitint(Node *node, BitBuf **result);
 bool is_const_bitint_strict(Node *node, BitBuf **result);

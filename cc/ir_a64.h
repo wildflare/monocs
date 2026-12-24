@@ -176,14 +176,6 @@ static inline bool ir_shift_x_form(IrInst *s) {
   return !s->wform && !ir_nsw_w(s) && !(s->op == IR_SAR && s->low32 && s->w32);
 }
 
-static inline bool sch_has(const SchSet *s, int r) {
-  return (s->w[r >> 6] >> (r & 63)) & 1;
-}
-
-static inline bool sch_meets(const SchSet *a, const SchSet *b) {
-  return (a->w[0] & b->w[0]) || (a->w[1] & b->w[1]);
-}
-
 static inline void sch_trim(const char **s, int *n) {
   while (*n > 0 && (**s == ' ' || **s == '\t'))
     (*s)++, (*n)--;

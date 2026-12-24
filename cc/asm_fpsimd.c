@@ -395,11 +395,11 @@ bool assemble_neon(const char *mn, char **ops, int n) {
     const char *name;
     uint32_t base;
     uint8_t kind;     // 0: 右、1: 左、2: 広げて左
-  } sh[] = {{"ushr", 0x2F000400, 0}, {"sshr", 0x0F000400, 0}, {"shl", 0x0F005400, 1}, {"ushll", 0x2F00A400, 2},
+  } shifts[] = {{"ushr", 0x2F000400, 0}, {"sshr", 0x0F000400, 0}, {"shl", 0x0F005400, 1}, {"ushll", 0x2F00A400, 2},
             {"sshll", 0x0F00A400, 2}, {"ushll2", 0x2F00A400, 2}, {"sshll2", 0x0F00A400, 2}};
   if ((mn[0] == 'u' || mn[0] == 's') && mn[1] != 'x')
-    for (size_t i = 0; i < sizeof(sh) / sizeof(*sh); i++) {
-      if (strcmp(mn, sh[i].name) || !VEC0())
+    for (size_t i = 0; i < sizeof(shifts) / sizeof(*shifts); i++) {
+      if (strcmp(mn, shifts[i].name) || !VEC0())
         continue;
       if (n != 3)
         asm_error("'%s' needs 3 operands", mn);
@@ -407,12 +407,12 @@ bool assemble_neon(const char *mn, char **ops, int n) {
       uint32_t sz = vec_size(&rn), q = vec_q(&rn);
       int esize = 8 << sz;
       int64_t k = parse_imm(ops[2]);
-      if (sh[i].kind == 2 ? sz == 3 || vec_size(&r0) != sz + 1 || !vec_q(&r0) || q != (mn[5] == '2') : strcmp(rn.arr, r0.arr))
+      if (shifts[i].kind == 2 ? sz == 3 || vec_size(&r0) != sz + 1 || !vec_q(&r0) || q != (mn[5] == '2') : strcmp(rn.arr, r0.arr))
         asm_error("bad arrangement for '%s'", mn);
-      if (sh[i].kind ? k < 0 || k >= esize : k < 1 || k > esize)
+      if (shifts[i].kind ? k < 0 || k >= esize : k < 1 || k > esize)
         asm_error("shift amount out of range");
-      uint32_t immhb = sh[i].kind ? esize + (uint32_t)k : 2 * esize - (uint32_t)k;
-      emit32(sh[i].base | (q << 30) | (immhb << 16) | (rn.num << 5) | r0.num);
+      uint32_t immhb = shifts[i].kind ? esize + (uint32_t)k : 2 * esize - (uint32_t)k;
+      emit32(shifts[i].base | (q << 30) | (immhb << 16) | (rn.num << 5) | r0.num);
       return true;
     }
   // 隣どうしを足して倍の幅に

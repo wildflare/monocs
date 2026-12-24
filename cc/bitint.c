@@ -1,6 +1,6 @@
 #include "slimcc.h"
 
-int32_t eval_bitint_first_set(int32_t bits, BitBuf *op) {
+static int32_t eval_bitint_first_set(int32_t bits, BitBuf *op) {
   int32_t idx = (bits - 1) / 64;
 
   int clr_shft = 63 - (bits - 1) % 64;

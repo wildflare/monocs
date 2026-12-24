@@ -78,130 +78,6 @@ static IrInst *ir_vec_load(IrInst *addr, Type *ty) {
   return in;
 }
 
-// 仲間 i と j の番地の差 D = j - i が、避ける範囲（L < D < H）にあれば no へ。ないとわかっていれば何もしない。
-// 必ず重なる順なら false（仲間の中の読み書きは、差が定数なのでここで決まる）
-static bool ir_vec_overlap(VecPlan *P, int i, int j, int64_t *lo, int64_t *hi) {
-  int64_t W = P->block * P->groups[i].lin.c;    // 1 回に進む量
-  *lo = INT64_MAX;
-  *hi = INT64_MIN;
-  for (int x = 0; x < P->nrefs; x++)
-    for (int y = x + 1; y < P->nrefs; y++) {
-      VecRef *X = &P->refs[x], *Y = &P->refs[y];    // X は Y より前に出てくる
-      if (!X->store && !Y->store)
-        continue;
-      // 型の違う読み書きも調べる（共用体の u.i[i] と u.f[i - 1] は重なる。型の規則で省けるが、比べ 1 つなので省かない）
-      int64_t l;
-      if (X->group == i && Y->group == j)
-        l = X->off - Y->off;            // 0 < D + Y.off - X.off < W
-      else if (X->group == j && Y->group == i)
-        l = Y->off - X->off - W;        // 0 < Y.off - D - X.off < W
-      else
-        continue;
-      if (i == j) {
-        if (l < 0 && 0 < l + W)
-          return false;
-        continue;
-      }
-      *lo = MIN(*lo, l);
-      *hi = MAX(*hi, l + W);
-    }
-  return true;
-}
-
-static bool ir_vec_static_ok(VecPlan *P) {
-  int64_t lo, hi;
-  for (int g = 0; g < P->ngroups; g++)
-    if (P->groups[g].m == 1 && !ir_vec_overlap(P, g, g, &lo, &hi))
-      return false;
-  return true;
-}
-
-void ir_vec_require(IrInst *a, IrInst *b, int cond, IrBlock *no) {
-  IrInst *c = ir_bin(IR_CMP, a, b);
-  c->cond = cond;
-  IrBlock *ok = ir_new_block();
-  ir_branch(c, ok, no);
-  ir_seal(ok);
-  ir_cur = ok;
-}
-
-// 仲間 g の読み書きが、base からどこまで広がるか（最初の要素の始めと終わり）
-void ir_vec_extent(VecPlan *P, int g, int64_t *lo, int64_t *hi, bool *store) {
-  *lo = INT64_MAX;
-  *hi = INT64_MIN;
-  *store = false;
-  for (int i = 0; i < P->nrefs; i++)
-    if (P->refs[i].group == g) {
-      *lo = MIN(*lo, P->refs[i].off);
-      *hi = MAX(*hi, P->refs[i].off);
-      *store |= P->refs[i].store;
-    }
-}
-
-// 重なりを実行のときに調べる。n は回数
-static void ir_vec_check_overlap(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no) {
-  for (int i = 0; i < P->ngroups; i++)
-    for (int j = i + 1; j < P->ngroups; j++) {
-      if (P->groups[i].inner || P->groups[j].inner)
-        continue;       // ir_vec_check_nest が調べる
-      if (ir_vec_distinct(&P->groups[i].lin, &P->groups[j].lin))
-        continue;
-      int64_t lo, hi;
-      if (P->groups[i].lin.c == P->groups[j].lin.c && P->groups[i].m == 1 && P->groups[j].m == 1 && !P->inner) {
-        ir_vec_overlap(P, i, j, &lo, &hi);
-        if (lo > hi)
-          continue;
-        // lo < D < hi なら避ける: (unsigned)(D - lo - 1) < hi - lo - 1
-        ir_vec_require(ir_vec_offset(ir_bin(IR_SUB, base[j], base[i]), -lo - 1), ir_const(hi - lo - 1), CC_HS, no);
-        continue;
-      }
-      // 要素の大きさが違うか、飛び飛び（読み書きをまとめるので、順も変わる）: 全体が離れているときだけ。D = j - i で、D + lo_j >= n * c_i + hi_i か、
-      // -D + lo_i >= n * c_j + hi_j（番地の差は符号つきで比べられる）
-      int64_t li, hi_i, lj, hj;
-      bool si, sj;
-      ir_vec_extent(P, i, &li, &hi_i, &si);
-      ir_vec_extent(P, j, &lj, &hj, &sj);
-      if (!si && !sj)
-        continue;
-      IrInst *d = ir_bin(IR_SUB, base[j], base[i]);
-      IrInst *ei = ir_vec_offset(ir_bin(IR_MUL, n, ir_const(P->groups[i].lin.c)), hi_i - lj);
-      IrInst *ej = ir_vec_offset(ir_bin(IR_MUL, n, ir_const(P->groups[j].lin.c)), hj - li);
-      IrInst *c = ir_bin(IR_CMP, d, ei);
-      c->cond = CC_GE;
-      IrBlock *ok = ir_new_block(), *other = ir_new_block();
-      ir_branch(c, ok, other);
-      ir_seal(other);
-      ir_cur = other;
-      c = ir_bin(IR_CMP, ir_un(IR_NEG, d), ej);
-      c->cond = CC_GE;
-      ir_branch(c, ok, no);
-      ir_seal(ok);
-      ir_cur = ok;
-    }
-}
-
-// 変わらないとみなす読み出しが、書き込みの範囲に入っていないか
-static void ir_vec_check_invloads(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no) {
-  for (int g = 0; g < P->ngroups; g++) {
-    int64_t lo = INT64_MAX, hi = INT64_MIN, c = P->groups[g].lin.c;
-    for (int i = 0; i < P->nrefs; i++)
-      if (P->refs[i].group == g && P->refs[i].store) {
-        lo = MIN(lo, P->refs[i].off);
-        hi = MAX(hi, P->refs[i].off);
-      }
-    for (int i = 0; i < P->ninvload && lo <= hi; i++) {
-      VecLin l;
-      if (ir_vec_lin_addr(P, P->invload[i], &l) && ir_vec_distinct(&l, &P->groups[g].lin))
-        continue;
-      // 重なる: base + lo - size < 番地 < base + hi + n * c。(unsigned)(番地 - base - lo + size - 1) < 幅
-      int size = P->invload[i]->ty->size;
-      IrInst *d = ir_bin(IR_SUB, ir_addr(P->invload[i]), base[g]);
-      ir_vec_require(ir_vec_offset(d, size - 1 - lo),
-                     ir_vec_offset(ir_bin(IR_MUL, n, ir_const(c)), hi - lo + size - 1), CC_HS, no);
-    }
-  }
-}
-
 // ループをまたぐベクトルの変数の型（ir_read_var が作る合流が fsz 16 の値になる）
 static Type *ir_vec_ty(void) {
   Type *ty = ir_alloc(sizeof(Type));
@@ -407,6 +283,52 @@ static void ir_vec_body(VecPlan *P, IrInst **ptr, IrInst **inv, IrInst **iv, Obj
   }
 }
 
+// 残りの回数。least 回より少なければ no（スカラーのループ）へ。*vv は V の今の値（long）
+static IrInst *ir_vec_count(VecPlan *P, VecCond *vc, int64_t least, IrBlock *no, IrInst **vv) {
+  Obj *var = P->var;
+  int64_t step = P->step;
+  if (vc->wide) {
+    IrBlock *b = ir_new_block();
+    ir_cond(P->outer->ctrl.cond, b, no);
+    ir_seal(b);
+    ir_cur = b;
+  }
+  *vv = ir_cast(ir_read_var(var, ir_cur), var->ty, ty_long);
+  IrInst *n = ir_bin(IR_SUB, ir_cast(ir_expr(vc->bound), vc->bound->ty, ty_long), *vv);
+  if (vc->incl)
+    n = ir_bin(IR_ADD, n, ir_const(1));
+  IrInst *c = ir_bin(IR_CMP, n, ir_const((least - 1) * step));     // 回数 = (n + step - 1) / step が least 以上
+  c->cond = vc->wide ? CC_HI : CC_GT;
+  IrBlock *pre = ir_new_block();
+  ir_branch(c, pre, no);
+  ir_seal(pre);
+  ir_cur = pre;
+  if (step > 1)
+    n = ir_bin(IR_UDIV, ir_bin(IR_ADD, n, ir_const(step - 1)), ir_const(step));
+  return n;
+}
+
+// ループの中で変わらない値と 0 を、ベクトルの全部の要素に入れておく
+static void ir_vec_invariants(VecPlan *P, IrInst **inv) {
+  for (int i = 0; i < P->nnodes; i++)
+    if (P->nodes[i].kind == VN_INV)
+      inv[i] = ir_vec_value(VO_DUP, P->nodes[i].w, ir_expr(P->nodes[i].inv), NULL, NULL);
+  for (int i = 0; i < P->nnodes; i++)
+    if (P->nodes[i].kind == VN_ZERO)
+      inv[i] = ir_vec_value(VO_ZERO, P->nodes[i].w, NULL, NULL, NULL);
+}
+
+// V の値: {V, V+1, V+2, V+3} から、1 回ごとに block を足す（*stepv）。*four は次の 4 個までの差
+static void ir_vec_iv_start(VecPlan *P, IrInst *vv, Obj *ivo, IrInst **four, IrInst **stepv) {
+  int64_t step = P->step;
+  *four = ir_vec_value(VO_DUP, 4, ir_const(4 * step), NULL, NULL);
+  *stepv = ir_vec_value(VO_DUP, 4, ir_const(P->block * step), NULL, NULL);
+  IrInst *x = ir_vec_value(VO_ADD, 4, ir_vec_value(VO_DUP, 4, vv, NULL, NULL),
+                           ir_vec_value(VO_PAIR, 8, ir_const(step << 32), ir_const(3 * step << 32 | 2 * step), NULL), NULL);
+  ivo->ty = ir_vec_ty();
+  ir_write_var(ivo, ir_cur, x);
+}
+
 // ループ node（for_init は済んでいる）の前に、ベクトルのループを置く。扱えなければ何もしないで false
 bool ir_vectorize(Node *node) {
   Node *cond = node->ctrl.cond, *inc = node->ctrl.for_inc;
@@ -435,24 +357,7 @@ bool ir_vectorize(Node *node) {
     return true;      // ベクトル化しないときも、浮動小数点の積和は同じところでまとめる（答えが変わらないように）
   int mark = ir_nvals;
   IrBlock *scalar = ir_new_block();
-  if (vc.wide) {
-    IrBlock *b = ir_new_block();
-    ir_cond(cond, b, scalar);
-    ir_seal(b);
-    ir_cur = b;
-  }
-  IrInst *vv = ir_cast(ir_read_var(var, ir_cur), var->ty, ty_long);
-  IrInst *n = ir_bin(IR_SUB, ir_cast(ir_expr(vc.bound), vc.bound->ty, ty_long), vv);
-  if (vc.incl)
-    n = ir_bin(IR_ADD, n, ir_const(1));
-  IrInst *c = ir_bin(IR_CMP, n, ir_const((least - 1) * step));     // 回数 = (n + step - 1) / step が least 以上
-  c->cond = vc.wide ? CC_HI : CC_GT;
-  IrBlock *pre = ir_new_block();
-  ir_branch(c, pre, scalar);
-  ir_seal(pre);
-  ir_cur = pre;
-  if (step > 1)
-    n = ir_bin(IR_UDIV, ir_bin(IR_ADD, n, ir_const(step - 1)), ir_const(step));
+  IrInst *vv, *n = ir_vec_count(P, &vc, least, scalar, &vv);
 
   IrInst *base[VEC_MAX_GROUPS];
   ir_vec_check_trips(P, scalar);
@@ -467,12 +372,7 @@ bool ir_vectorize(Node *node) {
   ir_vec_check_nest(P, base, n, scalar);
 
   IrInst *inv[VEC_MAX_NODES];
-  for (int i = 0; i < P->nnodes; i++)
-    if (P->nodes[i].kind == VN_INV)
-      inv[i] = ir_vec_value(VO_DUP, P->nodes[i].w, ir_expr(P->nodes[i].inv), NULL, NULL);
-  for (int i = 0; i < P->nnodes; i++)
-    if (P->nodes[i].kind == VN_ZERO)
-      inv[i] = ir_vec_value(VO_ZERO, P->nodes[i].w, NULL, NULL, NULL);
+  ir_vec_invariants(P, inv);
   if (P->tail)
     n = ir_bin(IR_SUB, n, ir_const(1));
   IrInst *done = ir_bin(IR_AND, n, ir_const(-block));
@@ -492,17 +392,10 @@ bool ir_vectorize(Node *node) {
     acc[i].ty = vty;
     ir_write_var(&acc[i], ir_cur, ir_vec_red_init(&P->reds[i / VEC_ACC]));
   }
-  // V の値: {V, V+1, V+2, V+3} から、1 回ごとに block を足す
   Obj *ivo = ir_alloc(sizeof(Obj));
   IrInst *four = NULL, *stepv = NULL;
-  if (P->uses_iv) {
-    four = ir_vec_value(VO_DUP, 4, ir_const(4 * step), NULL, NULL);
-    stepv = ir_vec_value(VO_DUP, 4, ir_const(block * step), NULL, NULL);
-    IrInst *x = ir_vec_value(VO_ADD, 4, ir_vec_value(VO_DUP, 4, vv, NULL, NULL),
-                             ir_vec_value(VO_PAIR, 8, ir_const(step << 32), ir_const(3 * step << 32 | 2 * step), NULL), NULL);
-    ivo->ty = vty;
-    ir_write_var(ivo, ir_cur, x);
-  }
+  if (P->uses_iv)
+    ir_vec_iv_start(P, vv, ivo, &four, &stepv);
   IrBlock *loop = ir_new_block(), *out = ir_new_block();
   ir_jump(loop);
   ir_cur = loop;
@@ -522,7 +415,7 @@ bool ir_vectorize(Node *node) {
   for (int g = 0; g < P->ngroups; g++)
     if (!P->groups[g].inner)
       ir_write_var(&pv[g], ir_cur, ir_bin(IR_ADD, ptr[g], ir_const(block * P->groups[g].lin.c)));
-  c = ir_bin(IR_CMP, ir_read_var(&pv[first], ir_cur), end);
+  IrInst *c = ir_bin(IR_CMP, ir_read_var(&pv[first], ir_cur), end);
   c->cond = CC_NE;
   ir_branch(c, loop, out);
   ir_seal(loop);

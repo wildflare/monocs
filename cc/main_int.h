@@ -2,6 +2,7 @@
 //
 //   main.c       入力のファイルごとの流れ、1 つのファイルのコンパイル（cc1）、依存の出力（-M）
 //   main_opts.c  コマンドラインのオプション
+//   main_fopt.c  -f で始まるオプション
 //   main_run.c   ファイルと子のプロセス、アセンブラ
 //   main_link.c  リンカ（ld）を呼ぶ
 #pragma once
@@ -23,7 +24,29 @@ typedef enum {
   FILE_LDARG,
 } FileType;
 
+// オプションを読んでいる間の状態
+typedef struct {
+  char **argv;
+  int i;                     // 今の引数（値を別の引数で取るオプションは進める）
+  StringArray *input_args;   // 入力のファイルと、並びの順が大切なもの（-l・-x など）
+  int non_input_cnt;         // input_args のうち、入力でないものの数
+  const char *opt_B;
+  bool nostdinc;
+  bool has_gnu_keywords_option;
+  StringArray libpaths, isystem, idirafter;
+} ArgState;
+
+typedef struct {
+  const char *name;
+  bool *opt;
+  bool val;
+} BoolOpt;
+
+#define COUNT(tab) ((int)(sizeof(tab) / sizeof((tab)[0])))
+
 // main_opts.c
+bool match_bool(const char *arg, const BoolOpt *tab, int n);
+bool match_name(const char *arg, const char *const *tab, int n);
 extern StringArray opt_imacros;
 extern StringArray opt_include;
 extern bool opt_M;
@@ -54,6 +77,9 @@ bool startswith(const char *arg, const char **p, const char *str);
 FileType parse_opt_x(const char *s);
 char *quote_makefile(const char *s);
 int parse_args(int argc, char **argv, StringArray *input_args);
+
+// main_fopt.c
+bool parse_f_opt(ArgState *st);
 
 // main_run.c
 FILE *open_file(const char *path);

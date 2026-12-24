@@ -160,6 +160,7 @@ static bool get_str(AsmRd *f, char **out) {
   return get_bytes(f, *out, n);
 }
 
+// 読み込みは、入力が壊れているとき・メモリが足りないときに false（asm_obj_load_rd が片付けて NULL を返す）。
 // リロケーションの宛先は、シンボル・セクションを読んでから名前を入れる（番号で覚えておく）
 typedef struct {
   AsmReloc *r;
@@ -174,10 +175,17 @@ typedef struct {
   int npend, cappend;
 } AsmLoader;
 
-static void add_pending(AsmLoader *l, AsmReloc *r, uint32_t idx, bool is_sect) {
-  if (l->npend == l->cappend)
-    l->pend = realloc(l->pend, sizeof(PendingRel) * (l->cappend = l->cappend ? l->cappend * 2 : 64));
+static bool add_pending(AsmLoader *l, AsmReloc *r, uint32_t idx, bool is_sect) {
+  if (l->npend == l->cappend) {
+    int cap = l->cappend ? l->cappend * 2 : 64;
+    PendingRel *p = realloc(l->pend, sizeof(PendingRel) * cap);
+    if (!p)
+      return false;
+    l->pend = p;
+    l->cappend = cap;
+  }
   l->pend[l->npend++] = (PendingRel){r, idx, is_sect};
+  return true;
 }
 
 static bool load_reloc(AsmLoader *l, AsmReloc *r) {
@@ -197,7 +205,12 @@ static bool load_reloc(AsmLoader *l, AsmReloc *r) {
       return false;
     }
     AsmObj *o = l->o;
-    o->strs = realloc(o->strs, sizeof(char *) * (o->nstr + 1));
+    char **strs = realloc(o->strs, sizeof(char *) * (o->nstr + 1));
+    if (!strs) {
+      free(name);
+      return false;
+    }
+    o->strs = strs;
     o->strs[o->nstr++] = name;
     r->sym = name;
     r->is_section = kind & 4;
@@ -206,8 +219,7 @@ static bool load_reloc(AsmLoader *l, AsmReloc *r) {
   if (!get_u32(f, &idx))
     return false;
   r->is_section = kind == 0;    // セクションの番号か、シンボルの番号
-  add_pending(l, r, idx, kind == 0);
-  return true;
+  return add_pending(l, r, idx, kind == 0);
 }
 
 static bool load_section(AsmLoader *l, AsmSection *s) {
@@ -222,13 +234,15 @@ static bool load_section(AsmLoader *l, AsmSection *s) {
   s->size = s->cap = size;
   if (has) {
     s->data = malloc(size ? size : 1);
-    if (!get_bytes(f, s->data, size))
+    if (!s->data || !get_bytes(f, s->data, size))
       return false;
   }
   uint32_t nrel;
   if (!get_u32(f, &nrel) || nrel > ASM_LOAD_MAX / 16)
     return false;
   s->rels = calloc(nrel ? nrel : 1, sizeof(AsmReloc));
+  if (!s->rels)
+    return false;
   s->nrel = s->caprel = nrel;
   for (uint32_t j = 0; j < nrel; j++)
     if (!load_reloc(l, &s->rels[j]))
@@ -264,9 +278,14 @@ static bool load_sections(AsmLoader *l) {
   if (!get_u32(l->f, &n) || n > ASM_LOAD_MAX / 64)
     return false;
   o->sects = calloc(n ? n : 1, sizeof(AsmSection *));
+  if (!o->sects)
+    return false;
   o->capsect = n;
   for (uint32_t i = 0; i < n; i++) {
-    AsmSection *s = o->sects[o->nsect++] = calloc(1, sizeof(AsmSection));
+    AsmSection *s = calloc(1, sizeof(AsmSection));
+    if (!s)
+      return false;
+    o->sects[o->nsect++] = s;
     s->index = i;
     if (!load_section(l, s))
       return false;
@@ -280,10 +299,17 @@ static bool load_symbols(AsmLoader *l) {
   if (!get_u32(l->f, &n) || n > ASM_LOAD_MAX / 64)
     return false;
   o->syms = calloc(n ? n : 1, sizeof(AsmSymbol *));
+  if (!o->syms)
+    return false;
   o->capsym = n;
-  for (uint32_t i = 0; i < n; i++)
-    if (!load_symbol(l, o->syms[o->nsym++] = calloc(1, sizeof(AsmSymbol))))
+  for (uint32_t i = 0; i < n; i++) {
+    AsmSymbol *s = calloc(1, sizeof(AsmSymbol));
+    if (!s)
       return false;
+    o->syms[o->nsym++] = s;
+    if (!load_symbol(l, s))
+      return false;
+  }
   return true;
 }
 
@@ -305,6 +331,8 @@ static bool load_lines(AsmRd *f, AsmObj *o) {
     return false;
   if (nf)
     o->lfiles = calloc(nf, sizeof(char *));
+  if (nf && !o->lfiles)
+    return false;
   for (uint32_t i = 0; i < nf; i++) {
     o->nlfile = i + 1;
     if (!get_str(f, &o->lfiles[i]))
@@ -331,6 +359,8 @@ static AsmObj *asm_obj_load_rd(AsmRd *f) {
   if (!get_bytes(f, magic, 4) || memcmp(magic, "SLMO", 4) || !get_u32(f, &ver) || ver < 1 || ver > ASM_SAVE_VERSION)
     return NULL;
   AsmLoader l = {.f = f, .o = calloc(1, sizeof(AsmObj))};
+  if (!l.o)
+    return NULL;
   bool ok = load_sections(&l) && load_symbols(&l) && resolve_pending(&l) && (ver < 2 || load_lines(f, l.o));
   free(l.pend);
   if (!ok) {
