@@ -123,13 +123,13 @@ static int stat_cached_locked(const char *key, struct stat *st)
 
 static int stat_unlocked(const char *restrict path, struct stat *restrict st)
 {
-    // ルートディレクトリは f_stat で調べられない
-    if (strcmp(path, "/") == 0 || strcmp(path, "") == 0) {
+    char key[FCACHE_PATH];
+    bool have_key = vfs_make_key(path, key);
+    // ルートディレクトリは f_stat で調べられない。書き方は "/" だけではない（/ での "."・".."、"//"、"/etc/.." も）
+    if (!*path || (have_key && strcmp(key, "/") == 0)) {
         fill_stat(st, 0, true, 0, ino_of("/"));
         return 0;
     }
-    char key[FCACHE_PATH];
-    bool have_key = vfs_make_key(path, key);
     // キャッシュ（stat が vfs_lock を取る前にも調べている。待つ間にほかのコアが入れたかもしれない）
     if (have_key) {
         FC_LOCK();

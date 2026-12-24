@@ -837,5 +837,23 @@ int main(int argc, char **argv)
                (unsigned long long)htobe64(v64), (unsigned long long)be64toh(v64), bswap_32(v32), bswap_16(v16),
                (unsigned long long)bswap_64(v64));
     }
+    {   // いちばん上のフォルダの、いろいろな書き方（/ での "." が EINVAL になっていた。2026-12-24）
+        static const char *const names[] = {"/", ".", "./", "..", "../..", "/.", "//", "/tmp/..", "tmp/.."};
+        char before[512];
+        struct stat top, st;
+        getcwd(before, sizeof before);
+        int cd = chdir("/"), ok = 0, same = 0, opened = 0;
+        stat("/", &top);
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+            ok += stat(names[i], &st) == 0 && S_ISDIR(st.st_mode);
+            same += st.st_ino == top.st_ino && st.st_dev == top.st_dev;
+            int fd = open(names[i], O_RDONLY | O_DIRECTORY);
+            opened += fd >= 0 && fstat(fd, &st) == 0 && S_ISDIR(st.st_mode);
+            if (fd >= 0)
+                close(fd);
+        }
+        chdir(before);
+        printf("root cd %d stat %d same %d open %d\n", cd, ok, same, opened);
+    }
     return 0;
 }

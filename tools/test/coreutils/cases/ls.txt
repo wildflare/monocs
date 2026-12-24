@@ -16,3 +16,5 @@ ls -- d
 ls -1 d
 ls d/empty
 ls -Z1x nosuch
+(cd / && ls -d . .. ./ /.)
+(cd / && ls > /dev/null) && echo ok
