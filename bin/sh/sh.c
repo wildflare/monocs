@@ -4294,7 +4294,8 @@ static int run_text(const char *text)
         intr_mark = monocs_interrupt_count();
         status = exec_node(&pd.p, root);
         if (monocs_interrupt_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
-            printf("^C\n");
+            fflush(stdout);
+            fprintf(stderr, "^C\n");   // 画面に（リダイレクトしたファイルに混ぜない）
             status = last_status = 130;
         }
         loop_depth = depth;

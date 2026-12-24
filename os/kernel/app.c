@@ -19,6 +19,7 @@
 #include "../libc/signal_os.h"
 #include "../libc/posix.h"
 #include "cpu.h"
+#include "spin.h"
 
 // atexit で登録された関数（アプリごと。POSIX は 32 個以上を求める）。main から戻ったとき・exit のときに、
 // 登録の逆の順に呼ぶ（例外・Ctrl-C で止まったときは呼ばない。_Exit・abort も呼ばない）。
@@ -43,6 +44,7 @@ static volatile bool interrupt_pending;
 static volatile enum app_result pending_reason = APP_INTERRUPTED;   // interrupt_pending の理由
 static volatile int pending_status;         // APP_EXITED・APP_FAULTED のときの終了の値
 static volatile bool pending_atexit;        // 止める前に atexit の関数を呼ぶ（スレッドの中の exit）
+static atomic_flag intr_lock = ATOMIC_FLAG_INIT;    // cur と interrupt_pending の組（Ctrl-C はコア 3 のサービスからも届く）
 static bool next_is_shell;                  // 次の app_call はシェル（app_call_shell_next）
 
 // シェル（2026-12-15。docs/simplify.md の 7.4）: カーネルが起動の最後に動かす /usr/bin/sh と、ssh の exec の行を
@@ -115,12 +117,20 @@ static void run_atexit(struct app_ctx *c)
 // app_call の中の、アプリが終わった後の共通の片付け（ctx を外して、外側のアプリに戻す）
 static void leave(struct app_ctx *c)
 {
-    cur = c->outer;
-    depth--;
-    smp_abort_level(depth + 1);     // このアプリ（と、その中のアプリ）がほかのコアで動かしている仕事を止める
-    interrupt_pending = false;
     if (c->outer)
         abort_defer_begin();        // system() に戻る（また後回しにする）
+    uint64_t daif = spin_lock_irq(&intr_lock);
+    cur = c->outer;
+    depth--;
+    // Ctrl-C を受けた後、止まる前（次のタイマー割り込みまで 最大 10ms）に自分で終わった: 捨てずに、外側のシェルに
+    // 数えさせて行の残りを止める（Linux では、同じ端末のシェルにも SIGINT が届く）。前は捨てていて、
+    // 「while :; do sleep 1; done」で sleep の終わりと重なった Ctrl-C が効かなかった（2026-12-24）
+    bool missed = interrupt_pending && pending_reason == APP_INTERRUPTED;
+    interrupt_pending = false;
+    spin_unlock_irq(&intr_lock, daif);
+    if (missed)
+        uart_count_shell_interrupt();
+    smp_abort_level(depth + 1);     // このアプリ（と、その中のアプリ）がほかのコアで動かしている仕事を止める
 }
 
 enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
@@ -142,9 +152,13 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
     }
     int r = setjmp(c.jb);
     if (r == 0) {
-        interrupt_pending = false;
+        uint64_t daif = spin_lock_irq(&intr_lock);
+        // system() の中（子の読み込みの間）に届いた Ctrl-C は残し、子を始めてすぐ止める
+        if (!c.outer || c.outer->shell || pending_reason != APP_INTERRUPTED)
+            interrupt_pending = false;
         depth++;
         cur = &c;
+        spin_unlock_irq(&intr_lock, daif);
         // 入れ子のとき、system() は中断を後回しにしている（シェルの解析・コンパイルの途中で外側のアプリが
         // 止まらないように。bin/sh/sh.c の shell_system）。子のアプリの間だけ受け付ける
         if (c.outer)
@@ -247,10 +261,16 @@ bool app_request_interrupt(void)
     // Ctrl-\ はいつも止める
     if (!uart_interrupt_is_quit() && signal_on_interrupt_key())
         return true;
-    if (!interrupt_pending)
-        pending_reason = APP_INTERRUPTED;
-    interrupt_pending = true;
-    return true;
+    uint64_t daif = spin_lock_irq(&intr_lock);
+    struct app_ctx *c = cur;        // 上で見た後に終わったかもしれない
+    bool app = c && !c->shell;
+    if (app) {
+        if (!interrupt_pending)
+            pending_reason = APP_INTERRUPTED;
+        interrupt_pending = true;
+    }
+    spin_unlock_irq(&intr_lock, daif);
+    return app;
 }
 
 bool app_interrupt_pending(void)

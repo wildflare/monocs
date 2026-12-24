@@ -311,7 +311,7 @@ static bool is_interrupt_key(char c)
 }
 
 // アプリが動いていないときに押された Ctrl-C・Ctrl-\\ の数（シェルの for・while を止める。bin/sh/sh.c）
-static volatile uint32_t shell_interrupts;
+static atomic_uint shell_interrupts;
 
 // 止めるキーがアプリに効いたら、まだ読まれていない入力を捨てる（Linux の端末の ISIG と同じ。NOFLSH はない）。
 // 大きな貼り付けの途中でアプリを止めたとき、残りがシェルのコマンドとして流れ込まないように。rx_lock の中で
@@ -321,6 +321,11 @@ static void rx_flush_locked(void);
 uint32_t uart_shell_interrupts(void)
 {
     return shell_interrupts;
+}
+
+void uart_count_shell_interrupt(void)
+{
+    shell_interrupts++;
 }
 
 bool uart_interrupt_is_quit(void)

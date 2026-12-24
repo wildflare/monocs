@@ -36,6 +36,7 @@ void uart_set_raw(bool raw);
 bool uart_get_raw(void);
 // アプリが動いていないときに押された Ctrl-C の数（シェルの繰り返しを止める）
 uint32_t uart_shell_interrupts(void);
+void uart_count_shell_interrupt(void);  // アプリに渡したが、その前にアプリが終わった Ctrl-C（os/kernel/app.c の leave）
 bool uart_interrupt_is_quit(void);  // 最後にアプリを止めるキーとして受けたのが Ctrl-\ か
 // 最後にアプリを止めたキーの表示（"^C" か "^\\"）
 const char *uart_interrupt_key_name(void);

@@ -4,6 +4,7 @@
 #   NOS_HOST=アドレス sh tools/update_bin.sh
 # 1. bin・services を /usr/bin.new・/usr/sbin.new に送る（今のものはそのまま）
 # 2. sftp で /usr/bin・/usr/sbin と入れ替え、/etc/services.txt を置き換える（シェルを通さない名前の変更）
+#    （自分で足したサービスの行 = /usr/sbin の外のものは、終わりに写して残す）
 # 3. 古いものを消して、再起動する（サービスを新しいソースで始める）
 set -eu
 : "${NOS_HOST:?NOS_HOST を設定してください（Wi-Fi のアドレス）}"
@@ -21,12 +22,17 @@ $N pushdir build/curl-bin /usr/bin.new/curl | tail -1
 $N pushdir build/tcpdump-bin /usr/bin.new/tcpdump | tail -1
 $N pushdir services /usr/sbin.new | tail -1
 $N cmd 'rm -f /usr/sbin.new/services.txt' > /dev/null
+LIST=$(mktemp)
+trap 'rm -f "$LIST"' EXIT
+$N cmd ' cat /etc/services.txt' > "$LIST.now"
+{ cat services/services.txt; awk '$1 ~ "^/" && $1 !~ "^/usr/sbin/"' "$LIST.now"; } > "$LIST"
+rm -f "$LIST.now"
 $SFTP <<SFTP
 -rename /usr/bin /usr/bin.old
 rename /usr/bin.new /usr/bin
 -rename /usr/sbin /usr/sbin.old
 rename /usr/sbin.new /usr/sbin
-put services/services.txt /etc/services.txt.tmp
+put $LIST /etc/services.txt.tmp
 -rm /etc/services.txt
 rename /etc/services.txt.tmp /etc/services.txt
 SFTP
