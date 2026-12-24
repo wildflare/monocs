@@ -14,6 +14,7 @@
 #include "usb.h"
 #include "wifi.h"
 #include "net_int.h"
+#include "tcp_int.h"
 #include "capture.h"
 
 struct netif net_usb_if;
@@ -82,6 +83,7 @@ void net_timer(void)
         return;
     uint64_t daif = net_lock();
     sys_check_timeouts();
+    tcp_loss_timer();
     net_unlock(daif);
     wifi_net_poll();        // Wi-Fi のチップから届いたものを読み、待たせている送信を送る（バスが空いていれば）
     if (net_wifi_attached && netif_is_link_up(&net_wifi_if) && !wifi_link_up())

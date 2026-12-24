@@ -140,7 +140,7 @@ application (open, read, fopen …)
 - lwIP (`third_party/lwip`) is called only from inside one lock (`net_lock`, taken with interrupts disabled) (NO_SYS, raw API). It is called from the receive path, the 10 ms timer and sends.
 - There are two interfaces (plus loopback): USB Ethernet (CDC-ECM in `os/board/rpi3/usb_eth.c`) and Wi-Fi (`os/board/rpi3/sdio.c` and `wifi.c`; the chip is a CYW43436s, its firmware is in `/usr/lib/firmware/brcm`).
 - For applications: `os/net/tcp_api.c`, `udp_api.c` and `dns_api.c` (Monocs's API), and on top of them `os/libc/sock*.c`, `select.c`, `epoll.c` and `netdb.c` (Linux-compatible sockets).
-- lwIP alone does not resend several packets lost in a row until a timeout, so `os/net/tcp_loss.c` resends them at once (NewReno).
+- lwIP alone does not resend several packets lost in a row until a timeout, so `os/net/tcp_loss.c` resends them at once (NewReno). It also keeps the timeout from growing too long compared with the dropout.
 
 ## 12.11 How programs are run
 

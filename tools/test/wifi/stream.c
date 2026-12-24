@@ -1,6 +1,8 @@
 // Wi-Fi の止まりの測定（stall.py の STREAM）の送り手: つないだ相手へ、約 300KB/s で送り続けるサービス。
 // ssh で出力を流し続けたときと同じ向き・同じくらいの量。シェルを使わないので、測っている間も実機を使える
 //   svc start /root/stream.c        止める: svc stop stream
+// Linux ではふつうのプログラム（比べる用。compare.py）: gcc -O2 -o stream stream.c && ./stream
+#define _GNU_SOURCE             // accept4
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -56,3 +58,14 @@ int service_poll(void)
         close(fd), fd = -1;
     return n > 0;
 }
+
+#ifndef __MONOCS__
+int main(void)
+{
+    if (service_start(0, NULL))
+        return 1;
+    for (;;)
+        if (!service_poll())
+            usleep(1000);
+}
+#endif

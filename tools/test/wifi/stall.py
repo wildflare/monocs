@@ -126,4 +126,5 @@ def main():
         print(nos("svc stop stream; rm /root/stream.c"))
     print(nos("wifi status; dmesg | grep wifi | tail -n 5"))
 
-main()
+if __name__ == "__main__":
+    main()

@@ -158,9 +158,11 @@ How much power this saves has not been measured yet. Try `wifi pm 2` when runnin
 ## 8.8 Known quirks
 
 - With the developer's home router, the first ARP request right after connecting is sometimes not answered, so the first communication can be about 1 s late.
-- After long use, Wi-Fi occasionally stalls for 1–3 s. A bug that delayed resending packets lost in a row was fixed (2026-12-24), but
-  stalls remain: for about a second, packets handed to the Wi-Fi chip do not reach the other side. Whether they are lost in the chip,
-  on the air or in the router is not known yet (`dmesg` records "no data received for … ms").
+- After long use, Wi-Fi occasionally drops out. The cause appears to be the 2.4 GHz radio environment or the router: another Zero 2 W
+  running Linux, with a different chip revision, stalled in the same periods on the same router (2 hours measured on 2026-12-25: two bad
+  spells of about 30–90 s and a few short ones). Monocs cannot prevent the dropouts themselves. Moving closer to the access point or
+  changing the 2.4 GHz channel may help (not tried). Monocs keeps its resend wait short so that traffic resumes soon after a dropout
+  (`dmesg` records "no data received for … ms").
 
 ## 8.9 Inspecting traffic (tcpdump)
 

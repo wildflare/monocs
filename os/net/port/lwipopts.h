@@ -46,7 +46,7 @@ int net_ip6_filter(struct pbuf *p, struct netif *inp);
 struct tcp_pcb;
 struct tcp_hdr;
 int tcp_api_hook_in(struct tcp_pcb *pcb, const struct tcp_hdr *hdr);
-#define LWIP_TCP_PCB_NUM_EXT_ARGS 3
+#define LWIP_TCP_PCB_NUM_EXT_ARGS 4
 #define LWIP_HOOK_TCP_INPACKET_PCB(pcb, hdr, optlen, opt1len, opt2, p) tcp_api_hook_in((pcb), (hdr))
 #define LWIP_ICMP               1
 #define LWIP_RAW                1       // ping のソケット（os/net/icmp_api.c。2026-11-27）

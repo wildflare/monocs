@@ -40,3 +40,4 @@ static inline bool tcp_valid(int h, int state)
 }
 
 err_t tcp_loss_on_sent(void *arg, struct tcp_pcb *pcb, u16_t len);    // tcp_sent に渡す（tcp_loss.c）
+void tcp_loss_timer(void);         // 10ms ごとに（net.c の net_timer。tcp_loss.c）

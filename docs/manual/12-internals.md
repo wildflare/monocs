@@ -141,7 +141,7 @@ Monocs では、アプリも OS も同じ EL1 で動くので、**OS の関数�
 - lwIP（`third_party/lwip`）は、1 つのロック（`net_lock`。割り込みを止めて取る）の中からだけ呼ぶ（NO_SYS、raw API）。呼ぶのは受信の割り込み、10ms ごとのタイマー割り込み、送信。
 - 口は 2 つ: USB イーサネット（`os/board/rpi3/usb_eth.c` の CDC-ECM）と Wi-Fi（`os/board/rpi3/sdio.c`・`wifi.c`。チップは CYW43436s、ファームウェアは `/usr/lib/firmware/brcm`）。
 - アプリ向け: `os/net/tcp_api.c`・`udp_api.c`・`dns_api.c`（Monocs の API）、その上に `os/libc/sock*.c`・`select.c`・`epoll.c`・`netdb.c`（Linux と同じソケット）。
-- 続けて落ちたパケットは、lwIP だけでは時間切れまで送り直さないので、`os/net/tcp_loss.c` がすぐ送り直す（NewReno）。
+- 続けて落ちたパケットは、lwIP だけでは時間切れまで送り直さないので、`os/net/tcp_loss.c` がすぐ送り直す（NewReno）。時間切れの待ちも、途切れた長さに合わせて延ばしすぎないようにする。
 
 ## 12.11 プログラムを動かす仕組み
 
