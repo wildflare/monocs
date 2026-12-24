@@ -7,16 +7,12 @@
 
 // GPIO（6 章）
 #define GPIO_BASE       (PERIPHERAL_BASE + 0x200000)
-#define GPFSEL1         (GPIO_BASE + 0x04)  // GPIO10〜19 の機能選択
-#define GPFSEL2         (GPIO_BASE + 0x08)  // GPIO20〜29 の機能選択
-#define GPFSEL3         (GPIO_BASE + 0x0C)  // GPIO30〜39 の機能選択
+#define GPFSEL0         (GPIO_BASE + 0x00)  // GPIO0〜9 の機能選択（+4 ずつ、10 本ごと。pins.h）
 #define GPSET0          (GPIO_BASE + 0x1C)  // GPIO0〜31 を High にする
 #define GPSET1          (GPIO_BASE + 0x20)  // GPIO32〜53 を High にする
 #define GPCLR0          (GPIO_BASE + 0x28)  // GPIO0〜31 を Low にする
 #define GPCLR1          (GPIO_BASE + 0x2C)  // GPIO32〜53 を Low にする
 #define GPLEV1          (GPIO_BASE + 0x38)  // GPIO32〜53 の値
-#define GPFSEL4         (GPIO_BASE + 0x10)  // GPIO40〜49 の機能選択
-#define GPFSEL5         (GPIO_BASE + 0x14)  // GPIO50〜53 の機能選択
 #define GPPUD           (GPIO_BASE + 0x94)  // プルアップ／プルダウンの指定
 #define GPPUDCLK0       (GPIO_BASE + 0x98)  // GPIO0〜31 への GPPUD の適用
 #define GPPUDCLK1       (GPIO_BASE + 0x9C)  // GPIO32〜53 への GPPUD の適用
@@ -69,6 +65,9 @@
 #define CORE0_MBOX1_SET         (LOCAL_BASE + 0x84) // メールボックス 1（コア 0 への FIQ。cores.c の board_probe_core0）
 #define CORE0_MBOX1_CLR         (LOCAL_BASE + 0xC4)
 #define MBOX_IRQCNTL_FIQ1       (1U << 5)           // CORE0_MBOX_IRQCNTL: メールボックス 1 を FIQ に（4.7 節。ビット 4〜7）
+// 割り込みの要因（COREn_IRQ_SOURCE のビット。4.10 節）。CNTPNS はタイマーの配送（COREn_TIMER_IRQCNTL）でも同じビット。
+// EL2 から EL1 に降りて非セキュアで動くため、物理タイマーは CNTPNSIRQ
+#define IRQ_SOURCE_CNTPNS       (1U << 1)
 #define IRQ_SOURCE_MBOX0        (1U << 4)
 #define IRQ_SOURCE_GPU          (1U << 8)   // GPU 割り込み（割り込みコントローラの要因。既定でコア 0 に配送）
 #define IRQ_SOURCE_PMU          (1U << 9)   // 性能カウンタ（PMU）のあふれ
@@ -88,14 +87,10 @@
 // EMMC（Arasan SDHCI。SD Host Controller 仕様 3.0 のレジスタ配置を 32 ビット単位で使う）
 // 出典: BCM2835 ARM Peripherals 5 章
 #define EMMC_BASE       (PERIPHERAL_BASE + 0x300000)
-#define EMMC_ARG2       (EMMC_BASE + 0x00)
 #define EMMC_BLKSIZECNT (EMMC_BASE + 0x04)
 #define EMMC_ARG1       (EMMC_BASE + 0x08)
 #define EMMC_CMDTM      (EMMC_BASE + 0x0C)
 #define EMMC_RESP0      (EMMC_BASE + 0x10)
-#define EMMC_RESP1      (EMMC_BASE + 0x14)
-#define EMMC_RESP2      (EMMC_BASE + 0x18)
-#define EMMC_RESP3      (EMMC_BASE + 0x1C)
 #define EMMC_DATA       (EMMC_BASE + 0x20)
 #define EMMC_STATUS     (EMMC_BASE + 0x24)
 #define EMMC_CONTROL0   (EMMC_BASE + 0x28)
@@ -103,5 +98,4 @@
 #define EMMC_INTERRUPT  (EMMC_BASE + 0x30)
 #define EMMC_IRPT_MASK  (EMMC_BASE + 0x34)
 #define EMMC_IRPT_EN    (EMMC_BASE + 0x38)
-#define EMMC_CONTROL2   (EMMC_BASE + 0x3C)
 #define EMMC_SLOTISR_VER (EMMC_BASE + 0xFC)

@@ -42,8 +42,9 @@ void (*wifi_rx_hook)(const uint8_t *frame, uint32_t len);
 
 // ---- データ（チャンネル 2）。lwIP の送信は待てない（割り込みの中のこともある）ので、待ち行列に入れて、バスが
 // 空いていればすぐ送る。届いたフレームは wifi_rx_hook（os/net/net.c）へ ----
+#define ETH_FRAME_MAX 1514
 #define TXQ_LEN 128     // 32 では、小さな TCP の切れ端が続くとあふれて捨てていた（2026-11-20）
-static uint8_t txq[TXQ_LEN][BCDC_HEADER_LEN + 1514];
+static uint8_t txq[TXQ_LEN][BCDC_HEADER_LEN + ETH_FRAME_MAX];
 static uint16_t txq_len[TXQ_LEN];
 static atomic_uint txq_head, txq_tail;   // head: 入れる、tail: 送る
 
@@ -60,7 +61,7 @@ void wifi_flush_tx(void)
 
 bool wifi_send_eth(const uint8_t *frame, uint32_t len)
 {
-    if (!wifi_chip_info.running || len > 1514)
+    if (!wifi_chip_info.running || len > ETH_FRAME_MAX)
         return false;
     static atomic_flag qlock = ATOMIC_FLAG_INIT;
     spin_lock(&qlock);
@@ -80,7 +81,7 @@ bool wifi_send_eth(const uint8_t *frame, uint32_t len)
     }
     spin_unlock(&qlock);
     if (ok && atomic_load_explicit(&offload, memory_order_relaxed) && cpu_id() != SVC_CORE) {
-        __asm__ volatile("dsb sy\n\tsev" ::: "memory");    // サービスのコアが送る
+        cpu_wake_others();      // サービスのコアが送る
         return ok;
     }
     if (ok && wifi_bus_trylock()) {
@@ -95,8 +96,21 @@ void wifi_set_rx_hook(void (*hook)(const uint8_t *frame, uint32_t len))
     wifi_rx_hook = hook;
 }
 
+// 読むものがないのに割り込みが上がり続けたら（続けて IRQ_STORM 回）、割り込みはやめて 10ms ごとのタイマーだけに
+// する。上がり続けると、コア 0 は割り込みから戻れず、シェルが動かなくなる（最初の版で起きた）
 #define IRQ_STORM 16
-static unsigned irq_burst;      // 続けて、読むものがなかった割り込みの数
+
+static void check_irq_storm(bool got)
+{
+    static unsigned burst;      // 続けて、読むものがなかった割り込みの数
+    burst = got ? 0 : burst + 1;
+    if (burst > IRQ_STORM && wifi_chip_info.irq_mode) {
+        wifi_chip_info.irq_mode = false;
+        wifi_chip_info.irq_storms++;
+        sdio_card_irq_off();
+        burst = 0;
+    }
+}
 
 // タイマー割り込みから（10ms ごと。os/net/net.c の net_timer）。バスが空いていれば、届いたものを読み、待たせて
 // いる送信を送る
@@ -122,13 +136,7 @@ void wifi_net_poll(void)
 void wifi_handle_irq(void)
 {
     wifi_chip_info.irqs++;
-    // 読むものがないのに上がり続けたら（続けて IRQ_STORM 回）、割り込みはやめて 10ms ごとのタイマーだけにする。
-    // 上がり続けると、コア 0 は割り込みから戻れず、シェルが動かなくなる（最初の版で起きた）
-    if (!wifi_chip_info.running || !wifi_chip_info.irq_mode || irq_burst > IRQ_STORM) {
-        if (wifi_chip_info.irq_mode) {
-            wifi_chip_info.irq_mode = false;
-            wifi_chip_info.irq_storms++;
-        }
+    if (!wifi_chip_info.running || !wifi_chip_info.irq_mode) {
         sdio_card_irq_off();
         return;
     }
@@ -145,7 +153,7 @@ void wifi_handle_irq(void)
     uint64_t before = wifi_chip_info.rx_frames;
     wifi_poll_rx();
     wifi_flush_tx();
-    irq_burst = wifi_chip_info.rx_frames != before ? 0 : irq_burst + 1;
+    check_irq_storm(wifi_chip_info.rx_frames != before);
     wifi_bus_unlock();
 }
 
@@ -205,19 +213,11 @@ bool wifi_core_poll(void)
     uint64_t before = wifi_chip_info.rx_frames, sent = wifi_chip_info.tx_data;
     wifi_poll_rx();
     wifi_flush_tx();
-    bool work = wifi_chip_info.rx_frames != before || wifi_chip_info.tx_data != sent;
-    if (kick && wifi_chip_info.irq_mode) {
-        irq_burst = wifi_chip_info.rx_frames != before ? 0 : irq_burst + 1;
-        if (irq_burst > IRQ_STORM) {    // 読むものがないのに上がり続けた: 割り込みをやめてタイマーだけに
-            wifi_chip_info.irq_mode = false;
-            wifi_chip_info.irq_storms++;
-            sdio_card_irq_off();
-        }
-    }
+    if (kick && wifi_chip_info.irq_mode)
+        check_irq_storm(wifi_chip_info.rx_frames != before);
     wifi_bus_unlock();   // 届いていれば読み、コントローラに CARD の印を立てさせる（wifi_bus_release）
-    if (wifi_chip_info.rx_frames != before) {
+    bool got = wifi_chip_info.rx_frames != before;
+    if (got)
         irq_wake_core0();   // 届いたものを待っているアプリ（コア 0 は wfi で眠っている）を起こす
-        work = true;
-    }
-    return work;
+    return got || wifi_chip_info.tx_data != sent;
 }

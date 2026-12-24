@@ -14,9 +14,9 @@ mkdir -p "$OUT/lib" "$OUT/cc/platform" "$OUT/cc/rt" "$OUT/build/fatfs"
 cp -r os "$OUT/"
 # slimcc-a64 と slimld
 cp cc/*.c cc/*.h "$OUT/cc/"
-# cc/qpu_asm.c が取り込む QPU のアセンブラ（/usr/lib/qpu と共有）
+# cc/qpu_asm*.c が取り込む QPU のアセンブラ（/usr/lib/qpu と共有）
 mkdir -p "$OUT/lib/qpu"
-cp lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h "$OUT/lib/qpu/"
+cp lib/qpu/qpu_asm* lib/qpu/monocs_qpu.h "$OUT/lib/qpu/"
 cp cc/platform/monocs.c "$OUT/cc/platform/"
 # libgcc の代わり（long double の演算、複素数の掛け算・割り算、__clear_cache）
 cp cc/rt/softfp128.c cc/rt/softfp128_conv.c cc/rt/softfp128_int.h cc/rt/complex.c cc/rt/clear_cache.c "$OUT/cc/rt/"

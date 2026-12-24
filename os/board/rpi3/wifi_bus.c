@@ -3,6 +3,7 @@
 #include <string.h>
 #include "wifi.h"
 #include "sdio.h"
+#include "le.h"
 #include "timer.h"
 #include "wifi_int.h"
 
@@ -25,8 +26,10 @@
 #define BCDC_DCMD_SET           0x02
 #define BCDC_DCMD_ID_SHIFT      16
 #define BCDC_DCMD_LEN           16
+#define DCMD_MAX                1600    // 制御のコマンドの中身の上限
 #define WLC_GET_VAR             262
 #define WLC_SET_VAR             263
+
 // ---- バスのロック: SDIO（EMMC）を使うのは 1 か所ずつ。シェルなどは待って取る（同じコアなら重ねて取れる）。
 // タイマー割り込み（wifi_net_poll）と lwIP の送信（wifi_send_eth）は、空いているときだけ使う（待たない）
 // 受信を割り込みで読むとき（wifi_chip_info.irq_mode）: バスを持っている間は、コントローラに割り込みを上げさせない
@@ -35,7 +38,7 @@
 // （持っているところが外すときに読む）。行き違いで上げさせないまま空いても、10ms ごとのタイマーが拾う。
 atomic_int wifi_bus_owner = -1;
 int wifi_bus_depth;
-static int ioctl_locked(uint32_t cmd, bool set, void *buf, uint32_t len);
+
 
 static void bus_taken(void)
 {
@@ -109,19 +112,6 @@ struct dcmd_reply {
 
 static struct dcmd_reply pending;
 
-uint32_t wifi_le32(const uint8_t *p)
-{
-    return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-void wifi_put32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
 // 機能 2 を n バイト（4 の倍数）読み書きする。512 を超える分はブロックモードと残りに分ける
 static bool f2_rw(bool write, uint8_t *p, uint32_t n)
 {
@@ -134,43 +124,51 @@ static bool f2_rw(bool write, uint8_t *p, uint32_t n)
     return rest == 0 || sdio_rw_extended(write, 2, F2_ADDR, write, p + blocks, rest);
 }
 
-static void handle_frame(uint8_t *f, uint32_t len, uint32_t chan, uint32_t doff)
+// 制御のコマンドの答え（チャンネル 0）: 待っているもの（pending）の番号なら、中身を写して知らせる
+static void handle_control(const uint8_t *d, uint32_t len)
 {
-    if (chan == SDPCM_CONTROL_CHANNEL) {
-        if (len < doff + BCDC_DCMD_LEN)
-            return;
-        uint8_t *d = f + doff;
-        uint32_t flags = wifi_le32(d + 8);
-        if (!pending.waiting || (flags >> BCDC_DCMD_ID_SHIFT) != pending.id)
-            return;
-        pending.status = wifi_le32(d + 12);
-        pending.flags = flags;
-        uint32_t n = len - doff - BCDC_DCMD_LEN;
-        if (n > pending.len)
-            n = pending.len;
-        if (pending.buf)
-            memcpy(pending.buf, d + BCDC_DCMD_LEN, n);
-        pending.done = true;
+    if (len < BCDC_DCMD_LEN)
         return;
-    }
-    if (chan == SDPCM_GLOM_CHANNEL) {
-        wifi_chip_info.rx_glom++;     // まとめた枠（扱わない。bus:txglom を 0 にして、送らせない）
+    uint32_t flags = le32_get(d + 8);
+    if (!pending.waiting || (flags >> BCDC_DCMD_ID_SHIFT) != pending.id)
         return;
-    }
-    if (chan == SDPCM_EVENT_CHANNEL) {
+    pending.status = le32_get(d + 12);
+    pending.flags = flags;
+    uint32_t n = len - BCDC_DCMD_LEN;
+    if (n > pending.len)
+        n = pending.len;
+    if (pending.buf)
+        memcpy(pending.buf, d + BCDC_DCMD_LEN, n);
+    pending.done = true;
+}
+
+// データ（チャンネル 2）: BCDC の頭（4 バイト）と data_offset（4 バイト単位）の後が Ethernet のフレーム
+static void handle_data(const uint8_t *d, uint32_t len)
+{
+    if (len < BCDC_HEADER_LEN)
+        return;
+    uint32_t off = BCDC_HEADER_LEN + d[3] * 4;
+    if (len > off + 14 && wifi_rx_hook)
+        wifi_rx_hook(d + off, len - off);
+}
+
+static void handle_frame(uint32_t chan, const uint8_t *d, uint32_t len)
+{
+    switch (chan) {
+    case SDPCM_CONTROL_CHANNEL:
+        handle_control(d, len);
+        break;
+    case SDPCM_EVENT_CHANNEL:
         wifi_chip_info.rx_events++;
-        wifi_handle_event(f + doff, len - doff);
-        return;
-    }
-    else if (chan == SDPCM_DATA_CHANNEL) {
+        wifi_handle_event(d, len);
+        break;
+    case SDPCM_DATA_CHANNEL:
         wifi_chip_info.rx_data++;
-        // BCDC の頭（4 バイト）と data_offset（4 バイト単位）の後が Ethernet のフレーム
-        if (len < doff + BCDC_HEADER_LEN)
-            return;
-        uint8_t *d = f + doff;
-        uint32_t off = BCDC_HEADER_LEN + d[3] * 4;
-        if (len - doff > off + 14 && wifi_rx_hook)
-            wifi_rx_hook(d + off, len - doff - off);
+        handle_data(d, len);
+        break;
+    case SDPCM_GLOM_CHANNEL:
+        wifi_chip_info.rx_glom++;     // まとめた枠（扱わない。bus:txglom を 0 にして、送らせない）
+        break;
     }
 }
 
@@ -185,7 +183,7 @@ void wifi_poll_rx(void)
     if (st & (I_HMB_SW_MASK | I_CHIPACTIVE))
         wifi_wr(wifi_sdio_core + SD_INTSTATUS, st & (I_HMB_SW_MASK | I_CHIPACTIVE));
     if (st & I_HMB_HOST_INT) {
-        wifi_chip_info.mailbox = wifi_rd(wifi_sdio_core + SD_TOHOSTMAILBOXDATA);
+        wifi_rd(wifi_sdio_core + SD_TOHOSTMAILBOXDATA);     // 知らせの中身は使わない（読んで、受け取ったと返す）
         wifi_wr(wifi_sdio_core + SD_TOSBMAILBOX, SMB_INT_ACK);
     }
     if (!(st & I_HMB_FRAME_IND))
@@ -193,7 +191,7 @@ void wifi_poll_rx(void)
     for (int k = 0; k < 32; k++) {
         if (!f2_rw(false, rxbuf, FIRSTREAD))
             return;
-        uint32_t len = rxbuf[0] | (rxbuf[1] << 8), chk = rxbuf[2] | (rxbuf[3] << 8);
+        uint32_t len = le16_get(rxbuf), chk = le16_get(rxbuf + 2);
         if ((len | chk) == 0)
             return;                         // もうない
         if ((uint16_t)~(len ^ chk) || len < SDPCM_HDRLEN || len > MAX_FRAME) {
@@ -202,7 +200,7 @@ void wifi_poll_rx(void)
         }
         if (len > FIRSTREAD && !f2_rw(false, rxbuf + FIRSTREAD, (len - FIRSTREAD + 3) & ~3U))
             return;
-        uint32_t sw = wifi_le32(rxbuf + 4), sw2 = wifi_le32(rxbuf + 8);
+        uint32_t sw = le32_get(rxbuf + 4), sw2 = le32_get(rxbuf + 8);
         uint32_t chan = (sw >> 8) & 0xF, doff = sw >> 24;
         uint8_t max = (uint8_t)(sw2 >> 8);
         if ((uint8_t)(max - wifi_tx_seq) <= 0x40)
@@ -210,7 +208,7 @@ void wifi_poll_rx(void)
         if (doff < SDPCM_HDRLEN || doff > len)
             continue;
         wifi_chip_info.rx_frames++;
-        handle_frame(rxbuf, len, chan, doff);
+        handle_frame(chan, rxbuf + doff, len - doff);
     }
 }
 
@@ -236,11 +234,9 @@ bool wifi_send_frame(uint32_t chan, const uint8_t *data, uint32_t len, bool wait
     if (padded > F2_BLOCKSIZE)
         padded = (padded + F2_BLOCKSIZE - 1) / F2_BLOCKSIZE * F2_BLOCKSIZE;
     memset(txbuf, 0, padded);
-    txbuf[0] = (uint8_t)total;
-    txbuf[1] = (uint8_t)(total >> 8);
-    txbuf[2] = (uint8_t)~total;
-    txbuf[3] = (uint8_t)(~total >> 8);
-    wifi_put32(txbuf + 4, wifi_tx_seq | (chan << 8) | ((uint32_t)SDPCM_HDRLEN << 24));
+    le16_put(txbuf, total);
+    le16_put(txbuf + 2, ~total);
+    le32_put(txbuf + 4, wifi_tx_seq | (chan << 8) | ((uint32_t)SDPCM_HDRLEN << 24));
     memcpy(txbuf + SDPCM_HDRLEN, data, len);
     if (!f2_rw(true, txbuf, padded))
         return false;
@@ -248,27 +244,18 @@ bool wifi_send_frame(uint32_t chan, const uint8_t *data, uint32_t len, bool wait
     return true;
 }
 
-int wifi_ioctl(uint32_t cmd, bool set, void *buf, uint32_t len)
-{
-    if (!wifi_chip_info.running)
-        return -1;
-    wifi_bus_lock();
-    int r = ioctl_locked(cmd, set, buf, len);
-    wifi_bus_unlock();
-    return r;
-}
-
 static int ioctl_locked(uint32_t cmd, bool set, void *buf, uint32_t len)
 {
-    static uint8_t msg[BCDC_DCMD_LEN + 1600];
+    static uint8_t msg[BCDC_DCMD_LEN + DCMD_MAX];
     if (len > sizeof msg - BCDC_DCMD_LEN)
         return -1;
     uint16_t id = ++dcmd_id;
-    wifi_put32(msg, cmd);
-    wifi_put32(msg + 4, len);
-    wifi_put32(msg + 8, ((uint32_t)id << BCDC_DCMD_ID_SHIFT) | (set ? BCDC_DCMD_SET : 0));
-    wifi_put32(msg + 12, 0);
-    memcpy(msg + BCDC_DCMD_LEN, buf, len);
+    le32_put(msg, cmd);
+    le32_put(msg + 4, len);
+    le32_put(msg + 8, ((uint32_t)id << BCDC_DCMD_ID_SHIFT) | (set ? BCDC_DCMD_SET : 0));
+    le32_put(msg + 12, 0);
+    if (len)
+        memcpy(msg + BCDC_DCMD_LEN, buf, len);
     pending.waiting = true;
     pending.done = false;
     pending.id = id;
@@ -287,34 +274,45 @@ static int ioctl_locked(uint32_t cmd, bool set, void *buf, uint32_t len)
     return (pending.flags & BCDC_DCMD_ERROR) ? (int)pending.status : 0;
 }
 
-// 名前で読み書きする設定（iovar。「名前\0値」を WLC_GET_VAR・WLC_SET_VAR で）
+int wifi_ioctl(uint32_t cmd, bool set, void *buf, uint32_t len)
+{
+    if (!wifi_chip_info.running)
+        return -1;
+    wifi_bus_lock();
+    int r = ioctl_locked(cmd, set, buf, len);
+    wifi_bus_unlock();
+    return r;
+}
+
+// 名前で読み書きする設定（iovar。「名前\0値」を WLC_GET_VAR・WLC_SET_VAR で）。iovar_buf はバスのロックの中で使う
+// （組み立てから答えを写すまで。ほかのコアからも呼ばれる）
+static uint8_t iovar_buf[DCMD_MAX];
+
 int wifi_iovar_get(const char *name, void *out, uint32_t len)
 {
-    static uint8_t buf[1600];
     uint32_t n = (uint32_t)strlen(name) + 1;
     uint32_t total = n > len ? n : len;
-    if (total > sizeof buf)
+    if (total > sizeof iovar_buf)
         return -1;
-    wifi_bus_lock();     // buf を共有するので、組み立てから答えを写すまでロックの中で（ほかのコアからも呼ばれる）
-    memset(buf, 0, total);
-    memcpy(buf, name, n);
-    int r = wifi_ioctl(WLC_GET_VAR, false, buf, total);
+    wifi_bus_lock();
+    memset(iovar_buf, 0, total);
+    memcpy(iovar_buf, name, n);
+    int r = wifi_ioctl(WLC_GET_VAR, false, iovar_buf, total);
     if (r == 0)
-        memcpy(out, buf, len);
+        memcpy(out, iovar_buf, len);
     wifi_bus_unlock();
     return r;
 }
 
 int wifi_iovar_set(const char *name, const void *val, uint32_t len)
 {
-    static uint8_t buf[1600];
     uint32_t n = (uint32_t)strlen(name) + 1;
-    if (n + len > sizeof buf)
+    if (n + len > sizeof iovar_buf)
         return -1;
-    wifi_bus_lock();     // buf を共有するので（wifi_iovar_get と同じ）
-    memcpy(buf, name, n);
-    memcpy(buf + n, val, len);
-    int r = wifi_ioctl(WLC_SET_VAR, true, buf, n + len);
+    wifi_bus_lock();
+    memcpy(iovar_buf, name, n);
+    memcpy(iovar_buf + n, val, len);
+    int r = wifi_ioctl(WLC_SET_VAR, true, iovar_buf, n + len);
     wifi_bus_unlock();
     return r;
 }

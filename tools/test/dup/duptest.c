@@ -29,12 +29,21 @@ static void cat(const char *path)
     printf("%s: [%s]\n", path, buf);
 }
 
+// いちばん小さい空いている番号（Monocs ではサービスが使っている番号が間に入ることがある）
+static int lowest_free(void)
+{
+    int fd = open("/dev/null", O_RDONLY);
+    close(fd);
+    return fd;
+}
+
 int main(void)
 {
     // 1. ファイル: 位置を分け合う。元を閉じても残る
     int a = open("d1.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int want = lowest_free();
     int b = dup(a);
-    printf("dup gives next %d\n", b == a + 1);
+    printf("dup gives next %d\n", b == want);
     write(a, "abc", 3);
     write(b, "def", 3);
     printf("shared offset %ld %ld\n", (long)lseek(a, 0, SEEK_CUR), (long)lseek(b, 0, SEEK_CUR));
@@ -129,8 +138,9 @@ int main(void)
     close(0);
     f = open("in.txt", O_RDONLY);
     show("open after close(0)", f);
+    want = lowest_free();
     int z = dup(f);
-    printf("dup after open %d\n", z == saved_in + 1);
+    printf("dup after open %d\n", z == want);
     n = (int)read(0, rb, 4);
     rb[n > 0 ? n : 0] = '\0';
     printf("read 0 [%s]\n", rb);

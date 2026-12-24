@@ -18,6 +18,34 @@ static void usage(void)
                     "  If provided, FIRST and LAST limit the probing range.\n");
 }
 
+// first〜last のアドレスを 1 つずつ調べて、16 個ずつの表に
+static int print_table(int bus, int first, int last)
+{
+    printf("     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f\n");
+    for (int row = 0; row < 128; row += 16) {
+        printf("%02x: ", row);
+        for (int a = row; a < row + 16; a++) {
+            if (a < first || a > last) {
+                printf("   ");
+                continue;
+            }
+            int r = i2c_probe(bus, a);
+            if (r < 0) {
+                printf("\n");
+                perror("Error: probe");
+                return 1;
+            }
+            if (r)
+                printf("%02x ", a);
+            else
+                printf("-- ");
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     bool yes = false, all = false, list = false;
@@ -55,9 +83,8 @@ int main(int argc, char **argv)
         return 1;
     int first = all ? 0x00 : 0x08, last = all ? 0x7f : 0x77;
     if (i < argc) {
-        char *end;
-        long f = strtol(argv[i++], &end, 0);
-        if (*end || f < first || f > last) {
+        long f, l;
+        if (!i2ct_num(argv[i++], &f) || f < first || f > last) {
             fprintf(stderr, "Error: FIRST argument out of range!\n");
             return 1;
         }
@@ -66,8 +93,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "Error: LAST argument missing!\n");
             return 1;
         }
-        long l = strtol(argv[i++], &end, 0);
-        if (*end || l < first || l > last) {
+        if (!i2ct_num(argv[i++], &l) || l < first || l > last) {
             fprintf(stderr, "Error: LAST argument out of range!\n");
             return 1;
         }
@@ -86,27 +112,5 @@ int main(int argc, char **argv)
         perror("Error: i2c_open");
         return 1;
     }
-    printf("     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f\n");
-    for (int row = 0; row < 128; row += 16) {
-        printf("%02x: ", row);
-        for (int a = row; a < row + 16; a++) {
-            if (a < first || a > last) {
-                printf("   ");
-                continue;
-            }
-            int r = i2c_probe(bus, a);
-            if (r < 0) {
-                printf("\n");
-                perror("Error: probe");
-                return 1;
-            }
-            if (r)
-                printf("%02x ", a);
-            else
-                printf("-- ");
-        }
-        printf("\n");
-        fflush(stdout);
-    }
-    return 0;
+    return print_table(bus, first, last);
 }

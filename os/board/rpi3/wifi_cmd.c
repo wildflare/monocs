@@ -210,8 +210,8 @@ static int cmd_status(int, char **)
     }
     char ip[20], mask[20], gw[20];
     bool bound = net_wifi_address(ip, mask, gw, sizeof ip);
-    uint32_t rate = 0;          // WLC_GET_RATE（12。brcmfmac の BRCMF_C_GET_RATE）: 500kbps 単位
-    wifi_ioctl(12, false, &rate, sizeof rate);
+    uint32_t rate = 0;
+    wifi_ioctl(WLC_GET_RATE, false, &rate, sizeof rate);
     printf("wifi: connected to \"%s\", %d dBm, %u.%u Mbps, %s\n", w->ssid, wifi_rssi(), rate / 2, rate % 2 * 5,
            bound ? "" : "no address yet (DHCP)");
     if (bound)
@@ -246,9 +246,9 @@ static int cmd_log(int, char **)
 static int cmd_events(int, char **)
 {
     const struct wifi_info *w = wifi_get_info();
-    printf("wifi: rx %llu frames (%llu events, %llu data, %llu glom, %llu errors), txglom %d, mcast_list %d\n",
+    printf("wifi: rx %llu frames (%llu events, %llu data, %llu glom, %llu errors), txglom %d\n",
            (unsigned long long)w->rx_frames, (unsigned long long)w->rx_events, (unsigned long long)w->rx_data,
-           (unsigned long long)w->rx_glom, (unsigned long long)w->rx_errors, w->glom_status, w->mcast_status);
+           (unsigned long long)w->rx_glom, (unsigned long long)w->rx_errors, w->glom_status);
     printf("wifi: rx by %s, %llu interrupts%s; reading and sending on core %d now\n",
            w->irq_mode ? "interrupt" : "timer (10 ms)", (unsigned long long)w->irqs,
            w->irq_storms ? " (turned off: too many interrupts)" : "", wifi_offloaded() ? SVC_CORE : 0);
@@ -261,7 +261,7 @@ static int cmd_events(int, char **)
     return 0;
 }
 
-// wifi pm [0|1|2]: チップの省電力（2026-11-22）。WLC_GET_PM（85）・WLC_SET_PM（86）。brcmfmac の値と同じ:
+// wifi pm [0|1|2]: チップの省電力（2026-11-22）。brcmfmac の値と同じ:
 // 0 = 切る（PM_OFF。Monocs の既定）、1 = いちばん省電力（PM_MAX）、2 = 通信があれば起きている（PM_FAST。Linux の既定）
 static int cmd_pm(int argc, char **argv)
 {
@@ -270,12 +270,12 @@ static int cmd_pm(int argc, char **argv)
         v = (uint32_t)strtoul(argv[0], nullptr, 0);
         if (v > 2)
             return -1;
-        int r = wifi_ioctl(86, true, &v, sizeof v);
+        int r = wifi_ioctl(WLC_SET_PM, true, &v, sizeof v);
         if (r)
             printf("wifi: set pm failed (%d)\n", r);
     }
     v = 0;
-    int r = wifi_ioctl(85, false, &v, sizeof v);
+    int r = wifi_ioctl(WLC_GET_PM, false, &v, sizeof v);
     if (r)
         printf("wifi: get pm failed (%d)\n", r);
     else

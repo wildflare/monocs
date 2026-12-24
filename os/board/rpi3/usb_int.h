@@ -4,12 +4,12 @@
 #pragma once
 
 #include "../../kernel/spin.h"
+#include "mmio.h"
 
 #define USB_BASE        0x3F980000UL    // バスアドレス 0x7E980000
 #define GRSTCTL         (USB_BASE + 0x010)
 // 機器側のレジスタ
 #define DCFG            (USB_BASE + 0x800)
-
 #define DAINTMSK        (USB_BASE + 0x81C)
 #define DIEPCTL(n)      (USB_BASE + 0x900 + (n) * 0x20)
 #define DIEPINT(n)      (USB_BASE + 0x908 + (n) * 0x20)
@@ -35,7 +35,6 @@
 // エンドポイント: 0 = 制御。ACM: 1 IN = バルク（送信）、2 OUT = バルク（受信）、3 IN = 割り込み（通知。使わない）。
 // ECM: 4 IN・4 OUT = バルク（イーサネットのフレーム）、5 IN = 割り込み（通知: つながった）
 #define EP_TX           1
-
 #define EP_RX           2
 #define EP_ETH          4
 #define EP_ETH_NOTIFY   5
@@ -44,8 +43,23 @@
 
 #define TXFIFO1_WORDS   1024    // ACM の送信（バルク IN）。1 回の転送はこの大きさまで
 #define ETH_FRAME_MAX   1514
-#define ETH_RQ  4               // 受け取って、まだ net_input に渡していないフレーム
 #define TX_BUF_SIZE (64 * 1024)
+
+// ---- エンドポイントの操作（ctl は DIEPCTL(n) か DOEPCTL(n)） ----
+
+// 転送を始める（大きさは先に DIEPTSIZ・DOEPTSIZ に）
+static inline void usb_ep_start(uintptr_t ctl)
+{
+    mmio_write32(ctl, mmio_read32(ctl) | DXEPCTL_EPENA | DXEPCTL_CNAK);
+}
+
+// 動いていれば止める
+static inline void usb_ep_disable(uintptr_t ctl)
+{
+    if (mmio_read32(ctl) & DXEPCTL_EPENA)
+        mmio_write32(ctl, DXEPCTL_EPDIS | DXEPCTL_SNAK);
+}
+
 // ---- usb.c ----
 extern atomic_flag usb_lock;
 extern bool usb_ready;
@@ -53,6 +67,8 @@ extern bool usb_configured;
 extern uint32_t usb_bulk_mps;
 bool usb_wait_bits(uintptr_t reg, uint32_t mask, uint32_t want, uint32_t timeout_us);
 void usb_fifo_write(int ep, const uint8_t *p, uint32_t len);
+#define USB_TXFIFO_ALL  0x10
+void usb_flush_tx_fifo(uint32_t fifo);      // 送信の FIFO を空にする（番号か USB_TXFIFO_ALL）
 
 // ---- usb_ep0.c ----
 extern uint8_t usb_setup_pkt[8];

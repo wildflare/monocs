@@ -53,31 +53,33 @@ static inline volatile uint32_t *reg(Bus *b, unsigned off)
     return (volatile uint32_t *)(b->base + off);
 }
 
+// 番号のバス（0・1 でなければ NULL、EINVAL）
+static Bus *bus_at(int bus)
+{
+    if (bus == 0 || bus == 1)
+        return &buses[bus];
+    errno = EINVAL;
+    return nullptr;
+}
+
+// 使うバス。まだ開いていなければ 100kHz で開く
 static Bus *get_bus(int bus)
 {
-    if (bus != 0 && bus != 1) {
-        errno = EINVAL;
-        return nullptr;
-    }
-    Bus *b = &buses[bus];
-    if (b->hz == 0 && i2c_open(bus, 0) < 0)
-        return nullptr;
-    return b;
+    Bus *b = bus_at(bus);
+    return b && (b->hz || i2c_open(bus, 0) == 0) ? b : nullptr;
 }
 
 int i2c_open(int bus, int hz)
 {
-    if (bus != 0 && bus != 1) {
-        errno = EINVAL;
+    Bus *b = bus_at(bus);
+    if (!b)
         return -1;
-    }
     if (hz == 0)
         hz = 100000;
     if (hz < 10000 || hz > 1000000) {
         errno = EINVAL;
         return -1;
     }
-    Bus *b = &buses[bus];
     // Linux の bcm2835_i2c_set_divider と同じ: 切り上げて偶数に。立ち下がり・立ち上がりからデータを変える・読むまでの遅れは
     // 分周の 1/16・1/4（DEL の FEDL・REDL）。CLKT は 35ms 分の SCL のクロック
     uint32_t div = (CORE_HZ + (uint32_t)hz - 1) / (uint32_t)hz;
@@ -110,11 +112,9 @@ int i2c_open(int bus, int hz)
 
 int i2c_close(int bus)
 {
-    if (bus != 0 && bus != 1) {
-        errno = EINVAL;
+    Bus *b = bus_at(bus);
+    if (!b)
         return -1;
-    }
-    Bus *b = &buses[bus];
     *reg(b, BSC_C) = C_CLEAR;
     *reg(b, BSC_S) = S_CLKT | S_ERR | S_DONE;
     gpio_mode(b->sda, GPIO_IN);
@@ -245,6 +245,35 @@ int i2c_read(int bus, int addr, void *data, int len)
     return receive(b, data, len);
 }
 
+// w の n バイト（FIFO に入る長さ）を書き始め、書き終わる前に rlen バイトの読みを始める（リピーテッドスタート）。
+// 読みを始められたら true。だめなら（NACK・引き伸ばしの時間切れ・TA を見る前に終わった）false。*s は最後に見た状態。
+// 書きが始まった（TA）のを見てから、終わる前に読みを始めると、STOP の代わりにリピーテッドスタートになる（3.3 の
+// 10 ビットのアドレスの読み出しの手順）。その間に割り込みで遅れて書きが終わってしまわないよう、割り込みを止める
+// （書くものは 16 バイトまでなので FIFO に全部入り、1 バイトでも 18 クロック以上かかる）
+static bool write_then_start_read(Bus *b, int addr, const uint8_t *w, int n, int rlen, uint32_t *s)
+{
+    uint64_t daif;
+    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #2" : "=r"(daif) : : "memory");
+    start(b, addr, n, false);
+    uint64_t t0 = timer_now_us();
+    // 割り込みを止めている間なので短く（10kHz でも 1 クロックは 100µs）
+    while (!((*s = *reg(b, BSC_S)) & (S_ERR | S_CLKT | S_DONE | S_TA)) && timer_now_us() - t0 <= 2000)
+        ;
+    bool ok = (*s & S_TA) && !(*s & (S_ERR | S_CLKT | S_DONE));
+    if (ok) {
+        for (int i = 0; i < n; i++)
+            *reg(b, BSC_FIFO) = w[i];
+        *s = *reg(b, BSC_S);
+        ok = !(*s & S_ERR);
+    }
+    if (ok) {
+        *reg(b, BSC_DLEN) = (uint32_t)rlen;
+        *reg(b, BSC_C) = C_I2CEN | C_ST | C_READ;
+    }
+    __asm__ volatile("msr daif, %0" : : "r"(daif) : "memory");
+    return ok;
+}
+
 int i2c_write_read(int bus, int addr, const void *wdata, int wlen, void *rdata, int rlen)
 {
     Bus *b = get_bus(bus);
@@ -254,48 +283,15 @@ int i2c_write_read(int bus, int addr, const void *wdata, int wlen, void *rdata, 
         errno = EINVAL;
         return -1;
     }
-    const uint8_t *w = wdata;
-    // 書きが始まった（TA）のを見てから、終わる前に読みを始めると、STOP の代わりにリピーテッドスタートになる（3.3 の
-    // 10 ビットのアドレスの読み出しの手順）。その間に割り込みで遅れて書きが終わってしまわないよう、割り込みを止める
-    // （書くものは 16 バイトまでなので FIFO に全部入り、1 バイトでも 18 クロック以上かかる）
-    uint64_t daif;
-    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #2" : "=r"(daif) : : "memory");
-    start(b, addr, wlen, false);
-    uint64_t t0 = timer_now_us();
     uint32_t s;
-    int ok = 0;
-    for (;;) {
+    if (write_then_start_read(b, addr, wdata, wlen, rlen, &s))
+        return receive(b, rdata, rlen);     // 読みの前の書きで NACK だったときも、ERR が立つ
+    // 書きのところで止まった: 終わるのを待って理由を返す
+    const uint32_t over = S_ERR | S_CLKT | S_DONE;
+    uint64_t t0 = timer_now_us();
+    while (!(s & over) && timer_now_us() - t0 < limit_us(b, wlen))
         s = *reg(b, BSC_S);
-        if (s & (S_ERR | S_CLKT | S_DONE))
-            break;              // 相手が応答しない（ERR）か、もう終わってしまった
-        if (s & S_TA) {
-            ok = 1;
-            break;
-        }
-        if (timer_now_us() - t0 > 2000)    // 割り込みを止めている間なので短く（10kHz でも 1 クロックは 100µs）
-            break;
-    }
-    if (ok) {
-        for (int i = 0; i < wlen; i++)
-            *reg(b, BSC_FIFO) = w[i];
-        s = *reg(b, BSC_S);
-        if (s & S_ERR)
-            ok = 0;
-    }
-    if (ok) {
-        *reg(b, BSC_DLEN) = (uint32_t)rlen;
-        *reg(b, BSC_C) = C_I2CEN | C_ST | C_READ;
-    }
-    __asm__ volatile("msr daif, %0" : : "r"(daif) : "memory");
-    if (!ok) {
-        // 書きのところで止まった（NACK・引き伸ばしの時間切れ・TA を見る前に終わった）。終わるのを待って理由を返す
-        uint64_t t1 = timer_now_us();
-        while (!(s & (S_ERR | S_CLKT | S_DONE)) && timer_now_us() - t1 < limit_us(b, wlen))
-            s = *reg(b, BSC_S);
-        return finish(b, s, !(s & (S_ERR | S_CLKT | S_DONE)), 0, rlen);
-    }
-    // 読みの前の書きで NACK だったときも、ERR が立つ
-    return receive(b, rdata, rlen);
+    return finish(b, s, !(s & over), 0, rlen);
 }
 
 int i2c_read_reg(int bus, int addr, int reg_)
@@ -377,47 +373,15 @@ i2c_device *i2c_device_open(const char *bus, int addr, int hz)
     return d;
 }
 
-#define CHECK_DEV(d)                                                                                                   \
-    if (!(d)) {                                                                                                        \
-        errno = EINVAL;                                                                                                \
-        return -1;                                                                                                     \
-    }
+// 番号の関数に渡す番号（NULL は、バス -1 = どの関数も EINVAL）
+#define DEV(d) (d) ? (d)->bus : -1, (d) ? (d)->addr : 0
 
-int i2c_device_read_reg(i2c_device *d, int reg_)
-{
-    CHECK_DEV(d);
-    return i2c_read_reg(d->bus, d->addr, reg_);
-}
-
-int i2c_device_read_regs(i2c_device *d, int reg_, void *buf, int len)
-{
-    CHECK_DEV(d);
-    return i2c_read_regs(d->bus, d->addr, reg_, buf, len);
-}
-
-int i2c_device_write_reg(i2c_device *d, int reg_, int value)
-{
-    CHECK_DEV(d);
-    return i2c_write_reg(d->bus, d->addr, reg_, value);
-}
-
-int i2c_device_write_regs(i2c_device *d, int reg_, const void *buf, int len)
-{
-    CHECK_DEV(d);
-    return i2c_write_regs(d->bus, d->addr, reg_, buf, len);
-}
-
-int i2c_device_write(i2c_device *d, const void *data, int len)
-{
-    CHECK_DEV(d);
-    return i2c_write(d->bus, d->addr, data, len);
-}
-
-int i2c_device_read(i2c_device *d, void *data, int len)
-{
-    CHECK_DEV(d);
-    return i2c_read(d->bus, d->addr, data, len);
-}
+int i2c_device_read_reg(i2c_device *d, int reg_) { return i2c_read_reg(DEV(d), reg_); }
+int i2c_device_read_regs(i2c_device *d, int reg_, void *buf, int len) { return i2c_read_regs(DEV(d), reg_, buf, len); }
+int i2c_device_write_reg(i2c_device *d, int reg_, int value) { return i2c_write_reg(DEV(d), reg_, value); }
+int i2c_device_write_regs(i2c_device *d, int reg_, const void *buf, int len) { return i2c_write_regs(DEV(d), reg_, buf, len); }
+int i2c_device_write(i2c_device *d, const void *data, int len) { return i2c_write(DEV(d), data, len); }
+int i2c_device_read(i2c_device *d, void *data, int len) { return i2c_read(DEV(d), data, len); }
 
 void i2c_device_close(i2c_device *d)
 {

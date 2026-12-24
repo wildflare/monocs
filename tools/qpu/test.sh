@@ -1,5 +1,5 @@
 #!/bin/sh
-# QPU のアセンブラ（lib/qpu/qpu_asm.c）を Linux で試す（GCC の検査付き）:
+# QPU のアセンブラ（lib/qpu/qpu_asm*.c）を Linux で試す（GCC の検査付き）:
 #   1. selftest.qasm が、前のカーネルの qputest（2026-12-15 に消した）が手で組み立てた機械語（selftest.expect）と同じ
 #   2. samples/qpu_*.c のアセンブリが組み立てられる
 #   3. errors.txt の誤りの文
@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-gcc -std=c2x -Wall -Wextra -Werror -g -fsanitize=address,undefined -Ilib/qpu -o "$T/asmtest" tools/qpu/asmtest.c lib/qpu/qpu_asm.c
+gcc -std=c2x -Wall -Wextra -Werror -g -fsanitize=address,undefined -Ilib/qpu -o "$T/asmtest" tools/qpu/asmtest.c lib/qpu/qpu_asm*.c
 ng=0
 if "$T/asmtest" tools/qpu/selftest.qasm | cmp -s - tools/qpu/selftest.expect; then echo "ok: selftest.qasm = qputest"; else echo "NG: selftest.qasm"; ng=$((ng+1)); fi
 for f in samples/qpu_*.c; do

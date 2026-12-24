@@ -2,6 +2,7 @@
 
 #include "wifi.h"
 #include "sdio.h"
+#include "le.h"
 #include "timer.h"
 #include "wifi_int.h"
 
@@ -16,7 +17,8 @@
 #define SBSDIO_FORCE_HW_CLKREQ_OFF  0x20
 #define INIT_CLKCTL1                (SBSDIO_FORCE_HW_CLKREQ_OFF | SBSDIO_ALP_AVAIL_REQ)
 #define F1_BLOCKSIZE                64
-static uint32_t window = 0xFFFFFFFFU;
+
+static uint32_t window = 0xFFFFFFFFU;     // 今の窓の位置（機能 1 の SBADDR に書いたもの）
 
 bool wifi_set_window(uint32_t addr)
 {
@@ -39,13 +41,14 @@ static bool bp_read32(uint32_t addr, uint32_t *val)
     if (!wifi_set_window(addr) ||
         !sdio_rw_extended(false, 1, (addr & SBSDIO_SB_OFT_ADDR_MASK) | SBSDIO_SB_ACCESS_2_4B_FLAG, true, b, 4))
         return false;
-    *val = b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t)b[3] << 24);
+    *val = le32_get(b);
     return true;
 }
 
 static bool bp_write32(uint32_t addr, uint32_t val)
 {
-    uint8_t b[4] = {(uint8_t)val, (uint8_t)(val >> 8), (uint8_t)(val >> 16), (uint8_t)(val >> 24)};
+    uint8_t b[4];
+    le32_put(b, val);
     return wifi_set_window(addr) &&
            sdio_rw_extended(true, 1, (addr & SBSDIO_SB_OFT_ADDR_MASK) | SBSDIO_SB_ACCESS_2_4B_FLAG, true, b, 4);
 }
@@ -100,11 +103,11 @@ struct wifi_info wifi_chip_info;
 uint32_t wifi_sdio_core;          // SDIO のコアのレジスタの番地
 uint8_t wifi_tx_seq, wifi_tx_max;      // SDPCM の送る番号と、送ってよい番号の上限（チップが知らせる）
 static struct core wifi_cores[24];
-int wifi_ncores;
+static int ncores;
 
 struct core *wifi_find_core(uint32_t id)
 {
-    for (int i = 0; i < wifi_ncores; i++)
+    for (int i = 0; i < ncores; i++)
         if (wifi_cores[i].id == id)
             return &wifi_cores[i];
     return nullptr;
@@ -122,49 +125,43 @@ void wifi_wr(uint32_t addr, uint32_t v)
     bp_write32(addr, v);
 }
 
+// EROM の次の語を読んで進む。*type に種類（番地の語は 64 ビットの印を除いて DMP_DESC_ADDRESS に）
+static uint32_t erom_next(uint32_t *ep, uint32_t *type)
+{
+    uint32_t v = wifi_rd(*ep);
+    *ep += 4;
+    *type = v & DMP_DESC_TYPE_MSK;
+    if ((*type & ~DMP_DESC_ADDRSIZE_GT32) == DMP_DESC_ADDRESS)
+        *type = DMP_DESC_ADDRESS;
+    return v;
+}
+
 // コアのレジスタの番地とラッパーの番地を探す（chip.c の brcmf_chip_dmp_get_regaddr）
 static bool erom_regaddr(uint32_t *ep, uint32_t *base, uint32_t *wrap)
 {
     *base = *wrap = 0;
-    uint32_t v = wifi_rd(*ep);
-    *ep += 4;
-    uint32_t desc = v & DMP_DESC_TYPE_MSK;
-    if ((desc & ~DMP_DESC_ADDRSIZE_GT32) == DMP_DESC_ADDRESS)
-        desc = DMP_DESC_ADDRESS;
-    uint32_t wraptype;
-    if (desc == DMP_DESC_MASTER_PORT) {
-        wraptype = DMP_SLAVE_TYPE_MWRAP;
-    } else if (desc == DMP_DESC_ADDRESS) {
+    uint32_t type, wraptype = DMP_SLAVE_TYPE_MWRAP;
+    erom_next(ep, &type);
+    if (type != DMP_DESC_MASTER_PORT) {
         *ep -= 4;
+        if (type != DMP_DESC_ADDRESS)
+            return false;
         wraptype = DMP_SLAVE_TYPE_SWRAP;
-    } else {
-        *ep -= 4;
-        return false;
     }
-    do {
-        do {
-            v = wifi_rd(*ep);
-            *ep += 4;
-            desc = v & DMP_DESC_TYPE_MSK;
-            if ((desc & ~DMP_DESC_ADDRSIZE_GT32) == DMP_DESC_ADDRESS)
-                desc = DMP_DESC_ADDRESS;
-            if (desc == DMP_DESC_EOT) {
-                *ep -= 4;
-                return false;
-            }
-        } while (desc != DMP_DESC_ADDRESS && desc != DMP_DESC_COMPONENT);
-        if (desc == DMP_DESC_COMPONENT) {
+    while (*base == 0 || *wrap == 0) {
+        uint32_t v = erom_next(ep, &type);
+        if (type == DMP_DESC_EOT || type == DMP_DESC_COMPONENT) {   // このコアの終わり
             *ep -= 4;
-            return true;
+            return type == DMP_DESC_COMPONENT;
         }
+        if (type != DMP_DESC_ADDRESS)
+            continue;
         if (v & DMP_DESC_ADDRSIZE_GT32)
-            *ep += 4;
+            *ep += 4;       // 番地の上の 32 ビット
         uint32_t sz = DMP_SLAVE_SIZE_TYPE(v);
         if (sz == DMP_SLAVE_SIZE_DESC) {
             uint32_t szd = wifi_rd(*ep);
-            *ep += 4;
-            if (szd & DMP_DESC_ADDRSIZE_GT32)
-                *ep += 4;
+            *ep += szd & DMP_DESC_ADDRSIZE_GT32 ? 8 : 4;
         }
         if (sz != DMP_SLAVE_SIZE_4K && sz != DMP_SLAVE_SIZE_8K)
             continue;
@@ -173,16 +170,16 @@ static bool erom_regaddr(uint32_t *ep, uint32_t *base, uint32_t *wrap)
             *base = v & DMP_SLAVE_ADDR_BASE;
         if (*wrap == 0 && st == wraptype)
             *wrap = v & DMP_SLAVE_ADDR_BASE;
-    } while (*base == 0 || *wrap == 0);
+    }
     return true;
 }
 
 // EROM をたどってコアを数え上げる（chip.c の brcmf_chip_dmp_erom_scan）
 void wifi_erom_scan(void)
 {
-    wifi_ncores = 0;
+    ncores = 0;
     uint32_t ep = wifi_rd(CHIPCOMMON_BASE + CC_EROMPTR);
-    for (int guard = 0; guard < 4096 && wifi_ncores < (int)(sizeof wifi_cores / sizeof wifi_cores[0]); guard++) {
+    for (int guard = 0; guard < 4096 && ncores < (int)(sizeof wifi_cores / sizeof wifi_cores[0]); guard++) {
         uint32_t v = wifi_rd(ep);
         ep += 4;
         uint32_t type = v & DMP_DESC_TYPE_MSK;
@@ -200,7 +197,7 @@ void wifi_erom_scan(void)
         uint32_t base, wrap;
         if (!erom_regaddr(&ep, &base, &wrap))
             continue;
-        wifi_cores[wifi_ncores++] = (struct core){id, DMP_COMP_REVISION(v2), base, wrap};
+        wifi_cores[ncores++] = (struct core){id, DMP_COMP_REVISION(v2), base, wrap};
     }
 }
 
@@ -309,7 +306,6 @@ bool wifi_probe(void)
 {
     wifi_chip_info = (struct wifi_info){0};
     window = 0xFFFFFFFFU;
-    uint64_t t0 = timer_now_us();
     if (!sdio_init())
         return wifi_fail(sdio_error());
     wifi_chip_info.ocr = sdio_ocr();
@@ -340,7 +336,6 @@ bool wifi_probe(void)
     wifi_chip_info.chipid_reg = id;
     wifi_chip_info.chip = id & 0xFFFF;
     wifi_chip_info.rev = (id >> 16) & 0xF;
-    wifi_chip_info.probe_us = timer_now_us() - t0;
     wifi_chip_info.found = true;
     return true;
 }

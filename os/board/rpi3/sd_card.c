@@ -4,7 +4,7 @@
 #include "sdhost_int.h"
 #include "../../kernel/klog.h"
 #include "mailbox.h"
-#include "mmio.h"
+#include "pins.h"
 #include "timer.h"
 #include "uart.h"
 
@@ -71,27 +71,12 @@ static void reset_host(void)
     mmio_write32(SDHCFG, hcfg);
 }
 
+// SD カードの端子（GPIO48〜53）を ALT0（SDHOST）に。CMD・DAT0〜3（49〜53）はプルアップ
 static void gpio_init(void)
 {
-    // GPIO48〜53 を ALT0（SDHOST）にする。48、49 は GPFSEL4、50〜53 は GPFSEL5
-    const uint32_t alt0 = 4;
-    uint32_t sel4 = mmio_read32(GPFSEL4);
-    sel4 &= ~((7U << 24) | (7U << 27));
-    sel4 |= (alt0 << 24) | (alt0 << 27);
-    mmio_write32(GPFSEL4, sel4);
-    uint32_t sel5 = mmio_read32(GPFSEL5);
-    sel5 &= ~0xFFFU;
-    sel5 |= alt0 | (alt0 << 3) | (alt0 << 6) | (alt0 << 9);
-    mmio_write32(GPFSEL5, sel5);
-
-    // CMD、DAT0〜3（GPIO49〜53）をプルアップする（ペリフェラル資料 6.1 節 GPPUDCLKn の手順）
-    const uint32_t pull_up = 2;
-    mmio_write32(GPPUD, pull_up);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK1, 0x1FU << (49 - 32));
-    delay_cycles(150);
-    mmio_write32(GPPUD, 0);
-    mmio_write32(GPPUDCLK1, 0);
+    for (int pin = 48; pin <= 53; pin++)
+        pin_function(pin, PIN_ALT0);
+    pin_pull(49, 5, PIN_PULL_UP);
 }
 
 static bool fail(const char *what)

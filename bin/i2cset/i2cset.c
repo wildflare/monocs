@@ -22,21 +22,86 @@ static void usage(void)
                     "    i (I2C block data)\n");
 }
 
-static bool parse_num(const char *s, long *v)
+// 書くもの: b・w は value、i は block の n バイト、c は daddr の 1 バイトだけ
+typedef struct {
+    int bus, addr, daddr, mode;
+    long value, mask;           // mask は -1 で全部のビット
+    uint8_t block[32];
+    int n;
+} Job;
+
+// 値の 16 進の桁の数
+static int digits(const Job *j)
 {
-    char *end;
-    *v = strtol(s, &end, 0);
-    return end != s && !*end;
+    return j->mode == 'w' ? 4 : 2;
+}
+
+static bool confirm(const Job *j)
+{
+    fprintf(stderr, "WARNING! This program can confuse your I2C bus, cause data loss and worse!\n");
+    fprintf(stderr, "I will write to device file /dev/i2c-%d, chip address 0x%02x,\n", j->bus, j->addr);
+    if (j->mode == 'c')
+        fprintf(stderr, "data address 0x%02x, no data.\n", j->daddr);
+    else if (j->mode == 'i')
+        fprintf(stderr, "data address 0x%02x, %d bytes, mode i2c block.\n", j->daddr, j->n);
+    else
+        fprintf(stderr, "data address 0x%02x, data 0x%0*lx%s, mode %s.\n", j->daddr, digits(j), j->value,
+                j->mask != -1 ? " (masked)" : "", j->mode == 'w' ? "word" : "byte");
+    return i2ct_confirm(false);
+}
+
+// b・w のレジスタを読む（word は下位のバイトが先）。-1 = 失敗
+static long read_value(const Job *j)
+{
+    uint8_t buf[2] = {0, 0};
+    int n = j->mode == 'w' ? 2 : 1;
+    if (i2c_read_regs(j->bus, j->addr, j->daddr, buf, n) != n)
+        return -1;
+    return buf[0] | buf[1] << 8;
+}
+
+static int do_write(const Job *j)
+{
+    uint8_t buf[2] = {(uint8_t)j->value, (uint8_t)(j->value >> 8)}, d = (uint8_t)j->daddr;
+    switch (j->mode) {
+    case 'c': return i2c_write(j->bus, j->addr, &d, 1);
+    case 'b': return i2c_write_regs(j->bus, j->addr, j->daddr, buf, 1);
+    case 'w': return i2c_write_regs(j->bus, j->addr, j->daddr, buf, 2);
+    default:  return i2c_write_regs(j->bus, j->addr, j->daddr, j->block, j->n);
+    }
+}
+
+// -r: 書いた後に読み直して比べる（c は、次の 1 バイトが書いた番地と同じか。本物と同じ）
+static int check_written(const Job *j)
+{
+    long want = j->value, got;
+    uint8_t b;
+    if (j->mode == 'c') {
+        want = j->daddr;
+        got = i2c_read(j->bus, j->addr, &b, 1) == 1 ? b : -1;
+    } else {
+        got = read_value(j);
+    }
+    if (got < 0) {
+        fprintf(stderr, "Warning - readback failed\n");
+        return 1;
+    }
+    if (got != want) {
+        fprintf(stderr, "Warning - data mismatch - wrote 0x%0*lx, read back 0x%0*lx\n", digits(j), want, digits(j), got);
+        return 1;
+    }
+    fprintf(stderr, "Value 0x%0*lx written, readback matched\n", digits(j), want);
+    return 0;
 }
 
 int main(int argc, char **argv)
 {
     bool yes = false, all = false, readback = false;
-    long mask = -1;
+    Job j = {.mask = -1};
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "-m")) {
-            if (++i >= argc || !parse_num(argv[i], &mask)) {
+            if (++i >= argc || !i2ct_num(argv[i], &j.mask)) {
                 fprintf(stderr, "Error: Data value mask invalid!\n");
                 return 1;
             }
@@ -65,128 +130,70 @@ int main(int argc, char **argv)
         usage();
         return 1;
     }
-    int bus = i2ct_bus(argv[i++]);
-    if (bus < 0)
-        return 1;
-    int addr = i2ct_addr(argv[i++], all);
-    if (addr < 0)
+    if ((j.bus = i2ct_bus(argv[i++])) < 0 || (j.addr = i2ct_addr(argv[i++], all)) < 0)
         return 1;
     long daddr;
-    if (!parse_num(argv[i++], &daddr) || daddr < 0 || daddr > 0xff) {
+    if (!i2ct_num(argv[i++], &daddr) || daddr < 0 || daddr > 0xff) {
         fprintf(stderr, "Error: Data address invalid!\n");
         usage();
         return 1;
     }
+    j.daddr = (int)daddr;
     // 終わりが文字なら MODE
-    int end = argc, mode;
+    int end = argc;
     const char *last = argv[argc - 1];
     if (end - i > 0 && !(last[0] >= '0' && last[0] <= '9')) {
-        if (strlen(last) != 1 || !strchr("cbwi", last[0])) {
-            if (last[0] == 's' || (last[0] && last[1] == 'p'))
-                fprintf(stderr, "Error: Adapter does not have %s capability\n",
-                        last[0] == 's' ? "SMBus block write" : "PEC");
-            else {
-                fprintf(stderr, "Error: Invalid mode '%s'!\n", last);
-                usage();
-            }
-            return 1;
+        bool bad;
+        j.mode = i2ct_mode(last, "cbwi", "write", &bad);
+        if (bad) {
+            fprintf(stderr, "Error: Invalid mode '%s'!\n", last);
+            usage();
         }
-        mode = last[0];
+        if (!j.mode)
+            return 1;
         end--;
     } else {
-        mode = end - i == 0 ? 'c' : 'b';
+        j.mode = end - i == 0 ? 'c' : 'b';
     }
-    int nval = end - i;
-    if ((mode == 'c' && nval != 0) || ((mode == 'b' || mode == 'w') && nval != 1) || (mode == 'i' && (nval < 1 || nval > 32))) {
-        fprintf(stderr, nval == 0 ? "Error: No data value specified!\n" : "Error: Too many arguments!\n");
+    j.n = end - i;
+    if ((j.mode == 'c' && j.n != 0) || ((j.mode == 'b' || j.mode == 'w') && j.n != 1) ||
+        (j.mode == 'i' && (j.n < 1 || j.n > 32))) {
+        fprintf(stderr, j.n == 0 ? "Error: No data value specified!\n" : "Error: Too many arguments!\n");
         usage();
         return 1;
     }
-    long maxv = mode == 'w' ? 0xffff : 0xff;
-    uint8_t blk[32];
-    long value = 0;
-    for (int k = 0; k < nval; k++) {
-        long v;
-        if (!parse_num(argv[i + k], &v) || v < 0 || v > maxv) {
+    long maxv = j.mode == 'w' ? 0xffff : 0xff;
+    for (int k = 0; k < j.n; k++) {
+        if (!i2ct_num(argv[i + k], &j.value) || j.value < 0 || j.value > maxv) {
             fprintf(stderr, "Error: Data value invalid!\n");
             usage();
             return 1;
         }
-        blk[k] = (uint8_t)v;
-        value = v;
+        j.block[k] = (uint8_t)j.value;
     }
-    if (mask != -1 && (mode == 'c' || mode == 'i')) {
+    if (j.mask != -1 && (j.mode == 'c' || j.mode == 'i')) {
         fprintf(stderr, "Error: Mask not supported for this mode!\n");
         return 1;
     }
-    if (mask != -1 && (mask < 0 || mask > maxv)) {
+    if (j.mask != -1 && (j.mask < 0 || j.mask > maxv)) {
         fprintf(stderr, "Error: Data value mask invalid!\n");
         return 1;
     }
-    if (!yes) {
-        static const char *const names[] = {['c'] = "byte", ['b'] = "byte", ['w'] = "word", ['i'] = "i2c block"};
-        fprintf(stderr, "WARNING! This program can confuse your I2C bus, cause data loss and worse!\n");
-        fprintf(stderr, "I will write to device file /dev/i2c-%d, chip address 0x%02x,\n", bus, addr);
-        if (mode == 'c')
-            fprintf(stderr, "data address 0x%02lx, no data.\n", daddr);
-        else if (mode == 'i')
-            fprintf(stderr, "data address 0x%02lx, %d bytes, mode i2c block.\n", daddr, nval);
-        else
-            fprintf(stderr, "data address 0x%02lx, data 0x%0*lx%s, mode %s.\n", daddr, mode == 'w' ? 4 : 2, value,
-                    mask != -1 ? " (masked)" : "", names[mode]);
-        if (!i2ct_confirm(false)) {
-            fprintf(stderr, "Aborting on user request.\n");
-            return 0;
-        }
+    if (!yes && !confirm(&j)) {
+        fprintf(stderr, "Aborting on user request.\n");
+        return 0;
     }
-    uint8_t buf[2];
-    if (mask != -1) {
-        int n = mode == 'w' ? 2 : 1;
-        if (i2c_read_regs(bus, addr, (int)daddr, buf, n) != n) {
+    if (j.mask != -1) {
+        long old = read_value(&j);
+        if (old < 0) {
             fprintf(stderr, "Error: Failed to read old value\n");
             return 1;
         }
-        long old = mode == 'w' ? buf[0] | buf[1] << 8 : buf[0];
-        value = (value & mask) | (old & ~mask);
+        j.value = (j.value & j.mask) | (old & ~j.mask);
     }
-    int r;
-    if (mode == 'c') {
-        uint8_t d = (uint8_t)daddr;
-        r = i2c_write(bus, addr, &d, 1);
-    } else if (mode == 'b') {
-        r = i2c_write_reg(bus, addr, (int)daddr, (int)value);
-    } else if (mode == 'w') {
-        buf[0] = (uint8_t)value;
-        buf[1] = (uint8_t)(value >> 8);
-        r = i2c_write_regs(bus, addr, (int)daddr, buf, 2);
-    } else {
-        r = i2c_write_regs(bus, addr, (int)daddr, blk, nval);
-    }
-    if (r < 0) {
+    if (do_write(&j) < 0) {
         fprintf(stderr, "Error: Write failed\n");
         return 1;
     }
-    if (!readback || mode == 'i')
-        return 0;
-    long got;
-    if (mode == 'c') {
-        r = i2c_read(bus, addr, buf, 1);
-        got = buf[0];
-        value = daddr;
-    } else {
-        int n = mode == 'w' ? 2 : 1;
-        r = i2c_read_regs(bus, addr, (int)daddr, buf, n) == n ? 0 : -1;
-        got = mode == 'w' ? buf[0] | buf[1] << 8 : buf[0];
-    }
-    if (r < 0) {
-        fprintf(stderr, "Warning - readback failed\n");
-        return 1;
-    }
-    if (got != value) {
-        fprintf(stderr, "Warning - data mismatch - wrote 0x%0*lx, read back 0x%0*lx\n", mode == 'w' ? 4 : 2, value,
-                mode == 'w' ? 4 : 2, got);
-        return 1;
-    }
-    fprintf(stderr, "Value 0x%0*lx written, readback matched\n", mode == 'w' ? 4 : 2, value);
-    return 0;
+    return readback && j.mode != 'i' ? check_written(&j) : 0;
 }

@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-bool sdio_init(void);
-void sdio_set_high_speed(bool on);     // 次の sdio_init で High Speed（50MHz）を試すか（既定 true）
-uint32_t sdio_clock_hz(void);           // 今のクロック               // WL_ON でチップをリセットし直し、SDIO の初期化（4 ビット、25MHz）
-const char *sdio_error(void);       // 失敗したところ
-uint32_t sdio_ocr(void);            // CMD5 の応答（機能の数など）
+bool sdio_init(void);                   // WL_ON でチップをリセットし直し、SDIO の初期化（4 ビット、50MHz か 25MHz）
+void sdio_set_high_speed(bool on);      // 次の sdio_init で High Speed（50MHz）を試すか（既定 true）
+uint32_t sdio_clock_hz(void);           // 今のクロック
+const char *sdio_error(void);           // 失敗したところ
+uint32_t sdio_ocr(void);                // CMD5 の応答（機能の数など）
 
 // CMD52（1 バイト）。out は NULL 可（書くときに out を渡すと、書いた後の値を読み返す）
 bool sdio_rw_direct(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out);
@@ -19,8 +19,8 @@ bool sdio_enable_function(int fn, bool on, uint32_t timeout_us);
 // カードの割り込み（チップが「読むものがある」と DAT1 で知らせる。SDIO 仕様 6.9 節の CCCR の Int Enable、8.1 節）
 bool sdio_card_irq_setup(void);         // チップの側（CCCR）で、機能 1・2 と全体の割り込みを有効にする
 void sdio_card_irq_signal(bool on);     // コントローラが割り込みを上げるか（EMMC の IRPT_EN の CARD）
-void sdio_card_irq_off(void);            // 割り込みコントローラでも止める（上がり続けるとき）
-void sdio_card_irq_gate(bool on);        // 割り込みコントローラの EMMC だけを止める・入れる
+void sdio_card_irq_off(void);           // 割り込みコントローラでも止める（上がり続けるとき）
+void sdio_card_irq_gate(bool on);       // 割り込みコントローラの EMMC だけを止める・入れる
 bool sdio_card_irq_raised(void);        // コントローラの CARD の印を読むだけ（offload の間の見回り）
 bool sdio_card_irq_pending(void);       // 今、チップが割り込みを上げているか（EMMC の INTERRUPT の CARD）
 

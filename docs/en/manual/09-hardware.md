@@ -72,6 +72,8 @@ The Zero 2 W-specific way (with BCM numbers; to be removed some day):
 | `gpio_write_mask(mask, value)`, `gpio_read_all()` | Several at once |
 | `gpio_wait_edge(pin, GPIO_EDGE_RISING / FALLING / BOTH, timeout_ms)` | Wait for a change (1: it came, 0: timed out) |
 | `gpio_pin_ok(pin)` | Whether the pin may be changed |
+| `gpio_pin_of(name)` | The number of a name such as `"GPIO17"`, or -1 |
+| `gpio_header_pin(p)` | The GPIO number at pin p of the 40-pin header, or -1 for power and ground |
 
 Example `/usr/share/samples/gpio_blink.c` (blinks an LED on GPIO17 and stops on a button on GPIO27):
 

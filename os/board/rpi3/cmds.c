@@ -7,7 +7,7 @@
 #include "mailbox.h"
 #include "timer.h"
 
-// CPU のサイクルカウンタ（PMCCNTR_EL0）を動かす（ARM ARM D7.10 PMU。PMCR_EL0.E、PMCNTENSET_EL0.C）
+// CPU のサイクルカウンタ（PMCCNTR_EL0）
 static uint64_t read_cycles(void)
 {
     uint64_t v;
@@ -53,7 +53,8 @@ int board_cmd_clock(int argc, char **argv)
     if (mailbox_get_value(MBOX_TAG_GET_VOLTAGE, MBOX_VOLTAGE_CORE, &v))
         printf("core voltage %u.%04u V\n", (unsigned)(v / 1000000), (unsigned)(v % 1000000 / 100));
 
-    // 100ms の間に進んだサイクル数（割り込みを止めて測る）
+    // 100ms の間に進んだサイクル数（割り込みを止めて測る）。カウンタを動かすのは PMCR_EL0.E と PMCNTENSET_EL0.C
+    // （ARM ARM D7.10 PMU）
     __asm__ volatile("msr pmcr_el0, %0; msr pmcntenset_el0, %1; isb" :: "r"(1UL), "r"(1UL << 31));
     uint64_t irq = cpu_irq_save();
     uint64_t t0 = timer_now_us(), c0 = read_cycles();
@@ -64,7 +65,6 @@ int board_cmd_clock(int argc, char **argv)
     printf("cycle counter: %llu MHz\n", (unsigned long long)((c1 - c0) / (t1 - t0)));
     return 0;
 }
-
 
 // watchdog test hang: 割り込みを止めて回り続ける（ウォッチドッグが約 16 秒でリセットする）
 // sec > 0 なら、その秒数で戻る（QEMU で、固まったときの記録を試す）

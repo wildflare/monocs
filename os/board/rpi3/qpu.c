@@ -35,23 +35,14 @@
 #define V3D_DBQITE    0xE2C
 #define V3D_DBQITC    0xE30
 
-#define TAG_ENABLE_QPU 0x00030012
-
 static inline uint32_t v3d_read(uint32_t off) { return *(volatile uint32_t *)(V3D_BASE + off); }
 static inline void v3d_write(uint32_t off, uint32_t v) { *(volatile uint32_t *)(V3D_BASE + off) = v; }
 
 static bool qpu_enable(bool on)
 {
-    alignas(64) volatile uint32_t buf[8];
-    buf[0] = 7 * sizeof(uint32_t);
-    buf[1] = 0;
-    buf[2] = TAG_ENABLE_QPU;
-    buf[3] = 4;
-    buf[4] = 0;
-    buf[5] = on;
-    buf[6] = 0;
     // 答えは 0 が成功（実機。hello_fft は答えをそのまま返す）。QEMU は 1 を返し、V3D もない
-    return mailbox_call(buf) && (buf[4] & 0x80000000U) && buf[5] == 0;
+    uint32_t v = on;
+    return mailbox_property(MBOX_TAG_ENABLE_QPU, &v, 1) && v == 0;
 }
 
 // QPU を nqpu 個動かして、終わるまで待つ（最大 timeout_ms）。code・unifs[q] はバスアドレス。

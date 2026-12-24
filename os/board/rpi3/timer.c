@@ -58,11 +58,16 @@ void cpu_idle(void)
 #define EVNT_BITS   (0xFUL << 4 | 1UL << 3 | 1UL << 2)
 #define EVNT_ON     (13UL << 4 | 1UL << 2)
 
-void cpu_event_stream(bool on)
+static uint64_t read_cntkctl(void)
 {
     uint64_t v;
     __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(v));
-    v = (v & ~EVNT_BITS) | (on ? EVNT_ON : 0);
+    return v;
+}
+
+void cpu_event_stream(bool on)
+{
+    uint64_t v = (read_cntkctl() & ~EVNT_BITS) | (on ? EVNT_ON : 0);
     __asm__ volatile("msr S3_0_C14_C1_0, %0\n\tisb" : : "r"(v));
 }
 
@@ -76,9 +81,7 @@ void cpu_wait(void)
         return;
     if (sched_yield_wait())
         return;     // 同じコアのほかのスレッドに交代した（os/kernel/sched.c）
-    uint64_t v;
-    __asm__ volatile("mrs %0, S3_0_C14_C1_0" : "=r"(v));
-    bool had = (v & EVNT_BITS) == EVNT_ON;
+    bool had = (read_cntkctl() & EVNT_BITS) == EVNT_ON;
     if (!had)
         cpu_event_stream(true);
     uint64_t t0 = read_sysreg(cntpct_el0);
@@ -99,10 +102,16 @@ void cpu_idle_account(uint64_t ticks)
         smp_add_idle(cpu_id(), ticks);
 }
 
-uint64_t timer_idle_us(void)
+// カウントをマイクロ秒に（掛け算であふれないよう、秒とその端数に分けて）
+static uint64_t count_to_us(uint64_t count)
 {
     uint64_t freq = read_sysreg(cntfrq_el0);
-    return idle_count / freq * 1000000 + idle_count % freq * 1000000 / freq;
+    return count / freq * 1000000 + count % freq * 1000000 / freq;
+}
+
+uint64_t timer_idle_us(void)
+{
+    return count_to_us(idle_count);
 }
 
 void timer_handle_irq(void)
@@ -137,9 +146,7 @@ uint64_t timer_freq(void)
 
 uint64_t timer_now_us(void)
 {
-    uint64_t freq = read_sysreg(cntfrq_el0);
-    uint64_t count = read_sysreg(cntpct_el0);
-    return count / freq * 1000000 + count % freq * 1000000 / freq;
+    return count_to_us(read_sysreg(cntpct_el0));
 }
 
 void timer_delay_us(uint64_t us)

@@ -23,7 +23,6 @@
 #include "mmio.h"
 #include "timer.h"
 #include "uart.h"
-#include "../../net/net.h"
 #include "usb_int.h"
 
 // コアのグローバルレジスタ
@@ -52,7 +51,7 @@
 #define GUSBCFG_SRPCAP          (1U << 8)
 #define GUSBCFG_TOUTCAL_MASK    (7U << 0)
 #define GRSTCTL_AHBIDLE         (1U << 31)
-#define GRSTCTL_TXFNUM_ALL      (0x10U << 6)
+#define GRSTCTL_TXFNUM(n)       ((uint32_t)(n) << 6)
 #define GRSTCTL_RXFFLSH         (1U << 4)
 #define GRSTCTL_CSFTRST         (1U << 0)
 #define GINTSTS_OEPINT          (1U << 19)
@@ -79,6 +78,7 @@
 #define TXFIFO2_WORDS   16      // ACM の通知（割り込み IN）
 #define TXFIFO3_WORDS   512     // ECM の送信（フレーム 1 つ、最大 1514 バイト）
 #define TXFIFO4_WORDS   16      // ECM の通知
+
 // 状態。IRQ（コア 0）と送信（どのコアからも）で共有するので、usb_lock（割り込みを止めて取る）で守る
 atomic_flag usb_lock = ATOMIC_FLAG_INIT;
 bool usb_ready;          // usb_init が成功した
@@ -95,11 +95,10 @@ bool usb_wait_bits(uintptr_t reg, uint32_t mask, uint32_t want, uint32_t timeout
     return true;
 }
 
-static void delay_us(uint32_t us)
+void usb_flush_tx_fifo(uint32_t fifo)
 {
-    uint64_t end = timer_now_us() + us;
-    while (timer_now_us() < end)
-        ;
+    mmio_write32(GRSTCTL, GRSTCTL_TXFNUM(fifo) | GRSTCTL_TXFFLSH);
+    usb_wait_bits(GRSTCTL, GRSTCTL_TXFFLSH, 0, 1000);
 }
 
 // FIFO にバイト列を書く（語単位。端数は 0 で埋める）
@@ -125,14 +124,11 @@ static void bus_reset(void)
     usb_tx_stalled = false;
     usb_tx_head = usb_tx_tail = 0;
     mmio_write32(DCFG, mmio_read32(DCFG) & ~DCFG_DEVADDR_MASK);
-    mmio_write32(GRSTCTL, GRSTCTL_TXFNUM_ALL | GRSTCTL_TXFFLSH);
-    usb_wait_bits(GRSTCTL, GRSTCTL_TXFFLSH, 0, 1000);
+    usb_flush_tx_fifo(USB_TXFIFO_ALL);
     usb_eth_set_alt(0);
     for (int n = 1; n <= 5; n++) {
-        if (mmio_read32(DIEPCTL(n)) & DXEPCTL_EPENA)
-            mmio_write32(DIEPCTL(n), DXEPCTL_EPDIS | DXEPCTL_SNAK);
-        if (mmio_read32(DOEPCTL(n)) & DXEPCTL_EPENA)
-            mmio_write32(DOEPCTL(n), DXEPCTL_EPDIS | DXEPCTL_SNAK);
+        usb_ep_disable(DIEPCTL(n));
+        usb_ep_disable(DOEPCTL(n));
     }
     mmio_write32(DAINTMSK, DAINT_IN(0) | DAINT_OUT(0));
     usb_ep0_arm_out();
@@ -195,7 +191,7 @@ static void handle_out(void)
     if (daint & DAINT_OUT(EP_RX)) {
         if (take_int(DOEPINT(EP_RX)) & DXEPINT_XFERCOMPL) {
             mmio_write32(DOEPTSIZ(EP_RX), DXEPTSIZ_PKTCNT(1) | usb_bulk_mps);
-            mmio_write32(DOEPCTL(EP_RX), mmio_read32(DOEPCTL(EP_RX)) | DXEPCTL_EPENA | DXEPCTL_CNAK);
+            usb_ep_start(DOEPCTL(EP_RX));
         }
     }
     if (daint & DAINT_OUT(EP_ETH)) {
@@ -256,10 +252,25 @@ static bool core_reset(void)
     return usb_wait_bits(GRSTCTL, GRSTCTL_AHBIDLE, GRSTCTL_AHBIDLE, 100000);
 }
 
+// FIFO の配置: 受信、EP0 の送信、送信の FIFO 1〜4 の順に、続けて置く
+static void setup_fifos(void)
+{
+    static const uint32_t tx_words[] = { TXFIFO1_WORDS, TXFIFO2_WORDS, TXFIFO3_WORDS, TXFIFO4_WORDS };
+    mmio_write32(GRXFSIZ, RXFIFO_WORDS);
+    mmio_write32(GNPTXFSIZ, TXFIFO0_WORDS << 16 | RXFIFO_WORDS);
+    uint32_t at = RXFIFO_WORDS + TXFIFO0_WORDS;
+    for (uint32_t i = 0; i < sizeof(tx_words) / sizeof(tx_words[0]); i++) {
+        mmio_write32(DPTXFSIZN(i + 1), tx_words[i] << 16 | at);
+        at += tx_words[i];
+    }
+    usb_flush_tx_fifo(USB_TXFIFO_ALL);
+    mmio_write32(GRSTCTL, GRSTCTL_RXFFLSH);
+    usb_wait_bits(GRSTCTL, GRSTCTL_RXFFLSH, 0, 1000);
+}
+
 bool usb_init(void)
 {
-    uint32_t state;
-    if (!mailbox_set_power(MBOX_DEVICE_USB, true, &state) || !(state & 1))
+    if (!mailbox_power_on(MBOX_DEVICE_USB))
         return false;
     if ((mmio_read32(GSNPSID) & 0xFFFF0000) != 0x4F540000)  // "OT"（DWC2）
         return false;
@@ -279,19 +290,7 @@ bool usb_init(void)
     mmio_write32(DCTL, DCTL_SFTDISCON);     // 準備ができるまで切り離しておく
     mmio_write32(DCFG, DCFG_EPMISCNT(1));   // High Speed、アドレス 0
 
-    // FIFO の配置
-    mmio_write32(GRXFSIZ, RXFIFO_WORDS);
-    mmio_write32(GNPTXFSIZ, TXFIFO0_WORDS << 16 | RXFIFO_WORDS);
-    mmio_write32(DPTXFSIZN(1), TXFIFO1_WORDS << 16 | (RXFIFO_WORDS + TXFIFO0_WORDS));
-    mmio_write32(DPTXFSIZN(2), TXFIFO2_WORDS << 16 | (RXFIFO_WORDS + TXFIFO0_WORDS + TXFIFO1_WORDS));
-    mmio_write32(DPTXFSIZN(3), TXFIFO3_WORDS << 16 |
-                                   (RXFIFO_WORDS + TXFIFO0_WORDS + TXFIFO1_WORDS + TXFIFO2_WORDS));
-    mmio_write32(DPTXFSIZN(4), TXFIFO4_WORDS << 16 | (RXFIFO_WORDS + TXFIFO0_WORDS + TXFIFO1_WORDS +
-                                                      TXFIFO2_WORDS + TXFIFO3_WORDS));
-    mmio_write32(GRSTCTL, GRSTCTL_TXFNUM_ALL | GRSTCTL_TXFFLSH);
-    usb_wait_bits(GRSTCTL, GRSTCTL_TXFFLSH, 0, 1000);
-    mmio_write32(GRSTCTL, GRSTCTL_RXFFLSH);
-    usb_wait_bits(GRSTCTL, GRSTCTL_RXFFLSH, 0, 1000);
+    setup_fifos();
 
     mmio_write32(GINTSTS, 0xFFFFFFFF);
     mmio_write32(GINTMSK, GINTSTS_USBRST | GINTSTS_ENUMDONE | GINTSTS_RXFLVL |
@@ -306,7 +305,7 @@ bool usb_init(void)
     mmio_write32(IRQ_ENABLE_1, IRQ_USB);
     usb_ready = true;
     uart_add_tx_mirror(usb_putc, usb_flush);
-    delay_us(3000);
+    timer_delay_us(3000);
     mmio_write32(DCTL, mmio_read32(DCTL) & ~DCTL_SFTDISCON);   // つなぐ（ホストが列挙を始める）
     return true;
 }

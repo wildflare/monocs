@@ -99,6 +99,7 @@ os/shell/ はなくした（perf.c → arch、wifi_cmd.c → board）。今の�
 GPU（qpu.c）は基板へ。段 2 で、PMU の割り込みの配送は irq.c、UART の送り終わりの待ちは uart_wait_sent に。
 残り（今は直さない）: os/libc・os/net の中の、基板のドライバの関数（timer_now_us・uart_putc など）の呼び出しは
 そのまま（名前は基板によらない形。番地は持たない）。
+2026-12-24 に os/board/rpi3 の中を整理した（ピンの設定は pins.h、ファームウェアへの頼みは mailbox_property の 1 か所に）。
 
 見込み: 1 は機械的で小さい。2 は 10 ファイルほどで中くらい。3 はファイルの移動が大きい（git の履歴は追える）。
 行数はほとんど変わらない（減るのは重複したインラインアセンブリだけ）。

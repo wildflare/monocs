@@ -14,11 +14,11 @@ uint64_t timer_count(void);     // 細かい時計（CNTPCT_EL0。timer_freq() �
 // 起動からの経過時間（マイクロ秒）。割り込みなしでも使える
 uint64_t timer_now_us(void);
 void timer_delay_us(uint64_t us);
-// コア 0 を次の割り込みまで眠らせる（省電力。コア 1〜3 では何もしない）。眠っていた時間の合計
+// コア 0 を次の割り込みまで眠らせる（省電力。コア 1〜3 では何もしない）
 void cpu_idle(void);
 // 待つ間に眠る（どのコアでも）: コア 0 は cpu_idle、コア 1〜3（pthread のスレッド）はイベントストリームと wfe
 // （約 0.85ms か sev まで）。select・poll・epoll・ソケット・pipe の待ち（2026-12-04）
 void cpu_wait(void);
-uint64_t timer_idle_us(void);
-void cpu_idle_account(uint64_t ticks);
-void cpu_event_stream(bool on);    // このコアの wfe を約 0.85ms ごとに起こす（タイマーのイベントストリーム）  // wfe などで眠った時間（cntpct のカウント）を、このコアの眠っていた時間に足す
+uint64_t timer_idle_us(void);           // コア 0 が眠っていた時間の合計
+void cpu_idle_account(uint64_t ticks);  // wfe などで眠った時間（CNTPCT の数）を、このコアの眠っていた時間に足す
+void cpu_event_stream(bool on);         // このコアの wfe を約 0.85ms ごとに起こす（タイマーのイベントストリーム）

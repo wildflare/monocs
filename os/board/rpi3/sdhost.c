@@ -20,6 +20,7 @@
 #include "sdhost_int.h"
 #include "board.h"
 #include "cpu.h"
+#include "le.h"
 #include "mmio.h"
 #include "timer.h"
 
@@ -29,11 +30,14 @@
 
 SdCard sdhost_card;
 static struct sd_stats stats;
-// 最後に失敗した転送の様子（記録用）: SDHSTS・SDEDM、止まったブロックとその残りの語数、かかった時間、
-// 読み出しなら CMD13 で聞いたカードの状態（SD 仕様 4.10.1。ビット 12:9 が 4 = 待ち、5 = 送っている、7 = 書いている）
-static uint32_t error_hsts, error_edm, error_blc, error_card;
-static uint32_t error_block, error_words;
-static uint64_t error_us;
+// 最後に失敗した転送の様子（記録用）
+static struct {
+    uint32_t hsts, edm, blc;            // SDHSTS・SDEDM・SDHBLC
+    uint32_t block, words;              // 止まったブロックと、その残りの語数
+    uint64_t us;                        // かかった時間
+    uint32_t card;                      // 読み出しなら CMD13 で聞いたカードの状態（SD 仕様 4.10.1。ビット 12:9 が
+                                        // 4 = 待ち、5 = 送っている、7 = 書いている）
+} last_error;
 static int pio_left;                    // sdhost_pio が途中でやめたときの残りの語数
 static atomic_int busy_core;            // 読み書きの途中のコア + 1（0 = なし）
 static atomic_bool settled;             // リセットの前に落ち着かせた（もう読み書きしない。sd_settle）
@@ -129,15 +133,10 @@ bool sdhost_pio(bool write, uint8_t *buf, int bytes)
             avail = words;
         words -= avail;
         for (; avail > 0; avail--, buf += 4) {
-            if (write) {
-                mmio_write32(SDDATA, buf[0] | (buf[1] << 8) | (buf[2] << 16) | ((uint32_t)buf[3] << 24));
-            } else {
-                uint32_t w = mmio_read32(SDDATA);
-                buf[0] = (uint8_t)w;
-                buf[1] = (uint8_t)(w >> 8);
-                buf[2] = (uint8_t)(w >> 16);
-                buf[3] = (uint8_t)(w >> 24);
-            }
+            if (write)
+                mmio_write32(SDDATA, le32_get(buf));
+            else
+                le32_put(buf, mmio_read32(SDDATA));
         }
     }
     return true;
@@ -191,72 +190,85 @@ bool sdhost_wait_idle(bool write)
     }
 }
 
-static bool transfer1(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
+// 1 回の転送の中身（コマンド → ブロックごとにやりとり → 止める）。*done はやりとりしたブロックの数
+static bool transfer_blocks(bool write, uint32_t sector, uint32_t count, uint8_t *buf, uint32_t *done)
 {
     uint32_t index = write ? (count > 1 ? 25 : 24) : (count > 1 ? 18 : 17);
     uint32_t addr = sdhost_card.high_capacity ? sector : sector * SD_SECTOR_SIZE;
 
     uint64_t t0 = timer_now_us();
-    uint32_t done = 0;      // やりとりしたブロックの数
-    pio_left = 0;
     if (!write)
         sdhost_drain_fifo();
     mmio_write32(SDHSTS, SDHSTS_BLOCK);
     mmio_write32(SDHBCT, SD_SECTOR_SIZE);
     mmio_write32(SDHBLC, count);
     if (!sdhost_command(index, R_SHORT | (write ? SDCMD_WRITE : SDCMD_READ), addr, nullptr))
-        goto error;
+        return false;
     uint64_t t1 = timer_now_us();
     stats.cmd_us += t1 - t0;
 
-    for (uint32_t i = 0; i < count; i++, buf += SD_SECTOR_SIZE) {
-        if (!sdhost_pio(write, buf, SD_SECTOR_SIZE))
-            goto error;
-        if (write && !wait_block())
-            goto error;
-        done++;
-    }
+    for (; *done < count; ++*done, buf += SD_SECTOR_SIZE)
+        if (!sdhost_pio(write, buf, SD_SECTOR_SIZE) || (write && !wait_block()))
+            return false;
     uint64_t t2 = timer_now_us();
     stats.pio_us += t2 - t1;
 
     if (count > 1 && !sdhost_command(12, R_BUSY, 0, nullptr))   // 複数ブロック: 止める（書き込みならビジーも待つ）
-        goto error;
+        return false;
     if (!sdhost_wait_idle(write))
-        goto error;
+        return false;
     if (!write)
         sdhost_drain_fifo();
     if (mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK)
-        goto error;
-    uint64_t t3 = timer_now_us();
-    stats.done_us += t3 - t2;
-    if (!write) {
-        uint64_t us = t3 - t0;
-        if (us > stats.read_max_us)
-            stats.read_max_us = us;
-        if (us > 10000)
-            stats.read_slow[us > 250000 ? 3 : us > 100000 ? 2 : us > 50000 ? 1 : 0]++;
-    }
+        return false;
+    stats.done_us += timer_now_us() - t2;
     return true;
+}
 
-error:
-    error_hsts = mmio_read32(SDHSTS);
-    error_edm = mmio_read32(SDEDM);
-    error_blc = mmio_read32(SDHBLC);
-    error_block = done;
-    error_words = (uint32_t)pio_left;
-    error_us = timer_now_us() - t0;
+// 失敗した転送の様子を記録し、次のコマンドを受けられるように後始末する
+static void recover(bool write, uint32_t count, uint32_t done, uint64_t us)
+{
+    last_error.hsts = mmio_read32(SDHSTS);
+    last_error.edm = mmio_read32(SDEDM);
+    last_error.blc = mmio_read32(SDHBLC);
+    last_error.block = done;
+    last_error.words = (uint32_t)pio_left;
+    last_error.us = us;
+    last_error.card = 0;
     sdhost_clear_errors();
     sdhost_kick_fsm();
     if (!write) {
         uint32_t st[4];
-        error_card = sdhost_command(13, R_SHORT, sdhost_card.rca, st) ? st[0] : 0xFFFFFFFF;
+        last_error.card = sdhost_command(13, R_SHORT, sdhost_card.rca, st) ? st[0] : 0xFFFFFFFF;
     }
     if (count > 1)
         sdhost_command(12, R_BUSY, 0, nullptr);
     sdhost_wait_idle(write);
     sdhost_drain_fifo();
     sdhost_clear_errors();
-    return false;
+}
+
+// 読み出しにかかった時間の数え上げ（mem の slowest read）
+static void note_read_time(uint64_t us)
+{
+    if (us > stats.read_max_us)
+        stats.read_max_us = us;
+    if (us > 10000)
+        stats.read_slow[us > 250000 ? 3 : us > 100000 ? 2 : us > 50000 ? 1 : 0]++;
+}
+
+static bool transfer1(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+    uint64_t t0 = timer_now_us();
+    uint32_t done = 0;
+    pio_left = 0;
+    bool ok = transfer_blocks(write, sector, count, buf, &done);
+    uint64_t us = timer_now_us() - t0;
+    if (!ok)
+        recover(write, count, done, us);
+    else if (!write)
+        note_read_time(us);
+    return ok;
 }
 
 static bool transfer(bool write, uint32_t sector, uint32_t count, uint8_t *buf)
@@ -294,6 +306,31 @@ void sd_get_stats(struct sd_stats *st)
     *st = stats;
 }
 
+// 1 回のコマンドで読み書きする。読み出しは、失敗したら何回かやり直す（Linux と同じ。2026-12-23）: カードの中のデータが
+// 訂正できない所を読むと、データが来ないまま 0.5 秒（SDTOUT・TIMEOUT_DATA_US）たつ（card のビット 21、CARD_ECC_FAILED。
+// ふだんの 1 回は 5ms 未満）。書き込みはやり直さない（どこまで書けたかわからない）。やり直しの間も VFS のロックを
+// 持っているので、長くは続けない
+static bool transfer_retry(bool write, uint32_t sector, uint32_t count, uint8_t *p)
+{
+    uint64_t start = timer_now_us();
+    for (int t = 1;; t++) {
+        if (transfer(write, sector, count, p))
+            return true;
+        if (atomic_load(&settled))
+            return false;
+        if (write)
+            stats.write_errors++;
+        else
+            stats.read_errors++;
+        klog_printf("sd: %s error at sector %u (%u sectors), try %d (hsts 0x%x, edm 0x%x, blc %u; block %u, "
+                    "%u words left, %llu us; card 0x%x)", write ? "write" : "read", (unsigned)sector, (unsigned)count, t,
+                    (unsigned)last_error.hsts, (unsigned)last_error.edm, (unsigned)last_error.blc, (unsigned)last_error.block,
+                    (unsigned)last_error.words, (unsigned long long)last_error.us, (unsigned)last_error.card);
+        if (write || t == READ_TRIES || timer_now_us() - start >= READ_RETRY_US)
+            return false;
+    }
+}
+
 static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
 {
     if (!sdhost_card.ready)
@@ -307,32 +344,8 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
         stats.read_sectors += count;
     }
     while (count > 0) {
-        if (atomic_load(&settled))
-            return false;
         uint32_t n = count > MAX_BLOCKS_PER_CMD ? MAX_BLOCKS_PER_CMD : count;
-        // 読み出しは何回かやり直す（Linux と同じ。2026-12-23）: カードの中のデータが訂正できない所を読むと、データが
-        // 来ないまま 0.5 秒（SDTOUT・TIMEOUT_DATA_US）たつ（card のビット 21、CARD_ECC_FAILED。ふだんの 1 回は 5ms 未満）。
-        // 書き込みはやり直さない（どこまで書けたかわからない）。やり直しの間も VFS のロックを持っているので、
-        // 長くは続けない
-        bool ok = false;
-        uint64_t start = timer_now_us();
-        for (int t = 1; !ok && t <= (write ? 1 : READ_TRIES) && (t == 1 || timer_now_us() - start < READ_RETRY_US); t++) {
-            ok = transfer(write, sector, n, p);
-            if (ok)
-                break;
-            if (atomic_load(&settled))
-                return false;
-            if (write)
-                stats.write_errors++;
-            else
-                stats.read_errors++;
-            klog_printf("sd: %s error at sector %u (%u sectors), try %d (hsts 0x%x, edm 0x%x, blc %u; block %u, "
-                        "%u words left, %llu us; card 0x%x)", write ? "write" : "read",
-                        (unsigned)sector, (unsigned)n, t, (unsigned)error_hsts, (unsigned)error_edm, (unsigned)error_blc,
-                        (unsigned)error_block, (unsigned)error_words, (unsigned long long)error_us,
-                        write ? 0 : (unsigned)error_card);
-        }
-        if (!ok)
+        if (!transfer_retry(write, sector, n, p))
             return false;
         sector += n;
         count -= n;

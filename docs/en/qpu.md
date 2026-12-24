@@ -122,5 +122,5 @@ The detailed instruction formats are in Broadcom's "VideoCore IV 3D Architecture
 - The power is turned on with mailbox tag 0x30012 (based on mailbox.c in hello_fft from raspberrypi/userland; it is not in the firmware's official list).
 - Programs are run directly through the V3D registers (0x3FC00000): requests for each QPU go into SRQUL, SRQUA and SRQPC, and the "finished count" in SRQCS is waited on (the same steps as gpu_fft_base_exec_direct in hello_fft). The OS functions are `monocs_qpu_open`, `close` and `execute` (os/board/rpi3/qpu.c).
 - Memory is the ARM's RAM as it is. Addresses seen by the GPU are an alias that bypasses the cache (physical address | 0xC0000000).
-- The assembler (`lib/qpu/qpu_asm.c`) is C that runs inside Monocs, and can be tested on Linux too (`sh tools/qpu/test.sh`).
+- The assembler (`lib/qpu/qpu_asm.c` and `qpu_asm_opnd.c`) is C that runs inside Monocs, and can be tested on Linux too (`sh tools/qpu/test.sh`).
 - Checks are `samples/qpu_vec.c`, `qpu_mandel.c` and the OpenMP target tests (`tools/test/openmp/target.c`) (the shell command `qputest` was removed on 2026-12-15).

@@ -29,7 +29,7 @@ void board_core_irq_init(int core)
     // このコアのメールボックス 0 の割り込みを許可する（中断の知らせ）
     mmio_write32(CORE0_MBOX_IRQCNTL + 4 * core, 1);
     // このコアのタイマー（CNTPNS）の割り込みも、このコアに（スレッドを時間で交代するとき。os/kernel/sched.c）
-    mmio_write32(CORE0_TIMER_IRQCNTL + 4 * core, 1U << 1);
+    mmio_write32(CORE0_TIMER_IRQCNTL + 4 * core, IRQ_SOURCE_CNTPNS);
 }
 
 void board_ipi_send(int core, uint32_t bits)
@@ -63,7 +63,7 @@ unsigned board_core_irq_source(int core)
         r |= BOARD_IRQ_IPI;
     if (src & IRQ_SOURCE_PMU)
         r |= BOARD_IRQ_PMU;
-    if (src & (1U << 1))    // CNTPNSIRQ
+    if (src & IRQ_SOURCE_CNTPNS)
         r |= BOARD_IRQ_TIMER;
     if (src & IRQ_SOURCE_GPU)
         r |= BOARD_IRQ_DEVICE;

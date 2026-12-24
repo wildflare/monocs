@@ -12,6 +12,7 @@
 #define EP_NOTIFY       3
 #define EP0_MPS         64
 #define IF_ETH_DATA     3
+
 // 記述子（USB 2.0 9.6 節、CDC 1.2 5.2.3 節、PSTN 1.2 5.3 節）
 static const uint8_t device_desc[18] = {
     18, 1, 0x00, 0x02,      // bLength, DEVICE, bcdUSB 2.00
@@ -70,8 +71,8 @@ static uint32_t build_config(uint32_t mps)
 uint8_t usb_setup_pkt[8];
 uint8_t usb_ep0_buf[64];
 uint32_t usb_ep0_out_len;
-static bool usb_ep0_line_coding;    // 制御転送の OUT のデータ（SET_LINE_CODING）を待っている
-static bool usb_ep0_out_discard;    // 制御転送の OUT のデータを受け取って捨てる（使わないクラスのリクエスト）
+static bool ep0_wait_coding;    // 制御転送の OUT のデータ（SET_LINE_CODING）を待っている
+static bool ep0_discard;    // 制御転送の OUT のデータを受け取って捨てる（使わないクラスのリクエスト）
 
 // 制御転送の IN のデータ（64 バイトのパケットに分けて送る）
 static uint8_t ep0_tx_buf[256];
@@ -172,12 +173,57 @@ static void activate_endpoints(void)
     // バルク OUT（受信）
     mmio_write32(DOEPCTL(EP_RX), DXEPCTL_USBACTEP | DXEPCTL_EPTYPE_BULK | DXEPCTL_SETD0PID | usb_bulk_mps);
     mmio_write32(DOEPTSIZ(EP_RX), DXEPTSIZ_PKTCNT(1) | usb_bulk_mps);
-    mmio_write32(DOEPCTL(EP_RX), mmio_read32(DOEPCTL(EP_RX)) | DXEPCTL_EPENA | DXEPCTL_CNAK);
-    // ECM の通知（割り込み IN）。データのエンドポイントは代替設定 1 にされたとき（eth_activate）
+    usb_ep_start(DOEPCTL(EP_RX));
+    // ECM の通知（割り込み IN）。データのエンドポイントは代替設定 1 にされたとき（usb_eth_set_alt）
     mmio_write32(DIEPCTL(EP_ETH_NOTIFY), DXEPCTL_USBACTEP | DXEPCTL_EPTYPE_INTR | DXEPCTL_TXFNUM(4) |
                                          DXEPCTL_SETD0PID | DXEPCTL_SNAK | 16);
     mmio_write32(DAINTMSK, DAINT_IN(0) | DAINT_OUT(0) | DAINT_IN(EP_TX) | DAINT_OUT(EP_RX) |
                                DAINT_IN(EP_ETH) | DAINT_OUT(EP_ETH));
+}
+
+// GET_DESCRIPTOR: value の上の 8 ビットが種類、下が番号。max はホストが求めた長さ
+static void send_descriptor(uint16_t value, uint32_t max)
+{
+    switch (value >> 8) {
+    case 1:
+        ep0_reply(device_desc, sizeof(device_desc), max);
+        return;
+    case 2:
+        ep0_reply(config_desc, build_config(usb_bulk_mps), max);
+        return;
+    case 3:
+        send_string(value & 0xFF, max);
+        return;
+    case 6:
+        ep0_reply(qualifier_desc, sizeof(qualifier_desc), max);
+        return;
+    default:
+        ep0_stall();
+        return;
+    }
+}
+
+static void set_configuration(uint16_t value)
+{
+    if ((value == 1) != usb_configured)
+        klog_printf("usb: %s by the host", value == 1 ? "configured" : "unconfigured");
+    usb_configured = value == 1;
+    if (usb_configured)
+        activate_endpoints();
+    usb_tx_busy = false;
+    usb_eth_set_alt(0);
+}
+
+// ホストが端末を開いた・閉じた
+static void set_dtr(bool on)
+{
+    usb_dtr = on;
+    if (on) {
+        usb_start_tx();
+    } else {        // 送っていない分と、コントローラに渡した送信の残りを捨てる
+        usb_tx_head = usb_tx_tail = 0;
+        usb_abort_tx();
+    }
 }
 
 static void handle_setup(void)
@@ -187,37 +233,18 @@ static void handle_setup(void)
     uint16_t index = usb_setup_pkt[4] | usb_setup_pkt[5] << 8;
     uint16_t length = usb_setup_pkt[6] | usb_setup_pkt[7] << 8;
 
-    usb_ep0_line_coding = false;
-    usb_ep0_out_discard = false;
+    ep0_wait_coding = false;
+    ep0_discard = false;
     switch (type << 8 | req) {
-    case 0x8006: { // GET_DESCRIPTOR
-        const void *d = nullptr;
-        uint32_t len = 0;
-        switch (value >> 8) {
-        case 1: d = device_desc; len = sizeof(device_desc); break;
-        case 2:
-            len = build_config(usb_bulk_mps);
-            d = config_desc;
-            break;
-        case 3: send_string(value & 0xFF, length); return;
-        case 6: d = qualifier_desc; len = sizeof(qualifier_desc); break;
-        default: ep0_stall(); return;
-        }
-        ep0_reply(d, len, length);
+    case 0x8006: // GET_DESCRIPTOR
+        send_descriptor(value, length);
         return;
-    }
     case 0x0005: // SET_ADDRESS（状態のステージより前に設定してよい。コントローラが扱う）
         mmio_write32(DCFG, (mmio_read32(DCFG) & ~DCFG_DEVADDR_MASK) | (uint32_t)(value & 0x7F) << 4);
         ep0_send(nullptr, 0);
         return;
     case 0x0009: // SET_CONFIGURATION
-        if ((value == 1) != usb_configured)
-            klog_printf("usb: %s by the host", value == 1 ? "configured" : "unconfigured");
-        usb_configured = value == 1;
-        if (usb_configured)
-            activate_endpoints();
-        usb_tx_busy = false;
-        usb_eth_set_alt(0);
+        set_configuration(value);
         ep0_send(nullptr, 0);
         return;
     case 0x8008: { // GET_CONFIGURATION
@@ -245,25 +272,19 @@ static void handle_setup(void)
         ep0_send(nullptr, 0);
         return;
     case 0x2120: // SET_LINE_CODING（OUT のデータ 7 バイトを待つ）
-        usb_ep0_line_coding = true;
+        ep0_wait_coding = true;
         return;
     case 0xA121: // GET_LINE_CODING
         ep0_send(line_coding, length < 7 ? length : 7);
         return;
     case 0x2122: // SET_CONTROL_LINE_STATE
-        usb_dtr = value & 1;
-        if (!usb_dtr) { // 端末が閉じた: 送っていない分と、コントローラに渡した送信の残りを捨てる
-            usb_tx_head = usb_tx_tail = 0;
-            usb_abort_tx();
-        } else {
-            usb_start_tx();
-        }
+        set_dtr(value & 1);
         ep0_send(nullptr, 0);
         return;
     case 0x2123: // SEND_BREAK
     case 0x2143: // SET_ETHERNET_PACKET_FILTER（ECM 6.2.4。フィルターはしない）
         if (length) {
-            usb_ep0_out_discard = true;
+            ep0_discard = true;
             return;
         }
         ep0_send(nullptr, 0);
@@ -271,7 +292,7 @@ static void handle_setup(void)
     default:
         if ((type & 0x60) == 0x20 && !(type & 0x80) && length) {
             // そのほかのクラスのリクエスト（OUT のデータあり）: 受け取って捨てる
-            usb_ep0_out_discard = true;
+            ep0_discard = true;
             return;
         }
         ep0_stall();
@@ -284,14 +305,14 @@ void usb_ep0_out_done(uint32_t i)
 {
     if (i & DXEPINT_SETUP) {
         handle_setup();
-    } else if ((i & DXEPINT_XFERCOMPL) && usb_ep0_line_coding) {
+    } else if ((i & DXEPINT_XFERCOMPL) && ep0_wait_coding) {
         // SET_LINE_CODING のデータ。状態のステージ（長さ 0 の IN）を返す
         if (usb_ep0_out_len >= 7)
             memcpy(line_coding, usb_ep0_buf, 7);
-        usb_ep0_line_coding = false;
+        ep0_wait_coding = false;
         ep0_send(nullptr, 0);
-    } else if ((i & DXEPINT_XFERCOMPL) && usb_ep0_out_discard) {
-        usb_ep0_out_discard = false;
+    } else if ((i & DXEPINT_XFERCOMPL) && ep0_discard) {
+        ep0_discard = false;
         ep0_send(nullptr, 0);
     }
     usb_ep0_arm_out();

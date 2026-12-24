@@ -36,10 +36,18 @@
 | rpi3/usb.c・usb_ep0・serial・eth.c | USB の機器側: 割り込み、制御転送、シリアル、イーサネット |
 | rpi3/sdhost.c・sd_card.c | SD カード: 読み書き・やり直し・リセットの前の待ち、初期化と High Speed |
 | rpi3/sdio.c | Wi-Fi のチップとの SDIO |
-| rpi3/wifi.c・wifi_bus・chip・fw・join.c | Wi-Fi のドライバ: 送り受け、バス、チップ、ファームウェア、スキャンと接続 |
+| rpi3/wifi.c・wifi_bus・chip・fw・scan・join.c | Wi-Fi のドライバ: 送り受け、バス、チップ、ファームウェア、スキャン、イベントと接続 |
 | rpi3/wifi_auto.c・wifi_conf.c・wifi_cmd.c | 自動の接続、設定ファイル、wifi コマンド |
 | rpi3/timer・irq・mailbox・led・rng・qpu.c | タイマー、割り込みの振り分け、ファームウェアへの頼み、LED、乱数、GPU |
 | rpi3/cores.c・power.c・info.c・cmds.c | コアを起こす・知らせる、リセットとウォッチドッグ、温度など、clock などのコマンド |
+| rpi3/bcm2837.h・mmio.h・pins.h・le.h | 番地の一覧、レジスタの読み書き、ピンの機能とプル、バイト列と 16・32 ビットの値 |
+
+カーネルの外のドライバ（アプリと一緒にコンパイルする。`/usr/lib/名前`、`-l名前`）は `lib/`:
+
+| フォルダ | 中身 |
+|---|---|
+| lib/gpio・i2c・spi・pwm・softuart | それぞれ 1 つの .c。名前で選ぶ関数（後ろの短い関数）が、番号の関数を呼ぶ。ピンの名前と番号の表は gpio だけが持つ |
+| lib/qpu | qpu.c（メモリ・キャッシュ・実行）、qpu_asm.c・qpu_asm_opnd.c（アセンブラ。cc/ のコンパイラも同じものを使う） |
 
 ## os/kernel
 

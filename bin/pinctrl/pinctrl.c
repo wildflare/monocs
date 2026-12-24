@@ -57,18 +57,12 @@ static const char *const alt_name[28][6] = {
     {"SD0_DAT3", "TE1", "DPI_D23", "SD1_DAT3", "ARM_TMS", "-"},
 };
 
-// 40 ピンのヘッダーのピン → GPIO（-1 は電源・GND）
-static const int header_gpio[41] = {
-    -1, -1, -1, 2, -1, 3, -1, 4, 14, -1, 15, 17, 18, 27, -1, 22, 23, -1, 24, 10, -1,
-    9, 25, 11, 8, -1, 7, 0, 1, 5, -1, 6, 12, 13, -1, 19, 16, 26, 20, -1, 21,
-};
-
 static bool opt_pin, opt_echo;
 
 static int gpio_to_header(int g)
 {
     for (int p = 1; p <= 40; p++)
-        if (header_gpio[p] == g)
+        if (gpio_header_pin(p) == g)
             return p;
     return -1;
 }
@@ -136,7 +130,7 @@ static int parse_list(const char *s, bool sel[NPINS])
         for (int n = lo; n <= hi; n++) {
             int g = n;
             if (opt_pin)
-                g = n <= 40 ? header_gpio[n] : -1;
+                g = gpio_header_pin(n);
             if (g < 0 || g >= NPINS) {
                 if (opt_pin && n <= 40)
                     continue;   // 電源・GND のピンは飛ばす
@@ -154,8 +148,8 @@ static int select_pins(int argc, char **argv, int i, bool sel[NPINS])
     if (i >= argc) {
         if (opt_pin) {
             for (int p = 1; p <= 40; p++)
-                if (header_gpio[p] >= 0)
-                    sel[header_gpio[p]] = true;
+                if (gpio_header_pin(p) >= 0)
+                    sel[gpio_header_pin(p)] = true;
         } else {
             for (int g = 0; g < NPINS; g++)
                 sel[g] = true;
@@ -168,9 +162,11 @@ static int select_pins(int argc, char **argv, int i, bool sel[NPINS])
 static void each(bool sel[NPINS], void (*fn)(int))
 {
     if (opt_pin) {
-        for (int p = 1; p <= 40; p++)
-            if (header_gpio[p] >= 0 && sel[header_gpio[p]])
-                fn(header_gpio[p]);
+        for (int p = 1; p <= 40; p++) {
+            int g = gpio_header_pin(p);
+            if (g >= 0 && sel[g])
+                fn(g);
+        }
     } else {
         for (int g = 0; g < NPINS; g++)
             if (sel[g])
@@ -184,6 +180,15 @@ static void print_funcs(int g)
     for (int a = 0; a < 6; a++)
         printf(", %s", g < 28 ? alt_name[g][a] : "-");
     printf("\n");
+}
+
+// OS が使うピンなら、そう言って false
+static bool usable(int g)
+{
+    if (gpio_pin_ok(g))
+        return true;
+    fprintf(stderr, "pinctrl: GPIO%d (%s) is used by Monocs\n", g, line_name[g]);
+    return false;
 }
 
 static int cmd_set(int argc, char **argv, int i)
@@ -220,10 +225,8 @@ static int cmd_set(int argc, char **argv, int i)
         }
     }
     for (int g = 0; g < NPINS; g++)
-        if (sel[g] && !gpio_pin_ok(g)) {
-            fprintf(stderr, "pinctrl: GPIO%d (%s) is used by Monocs\n", g, line_name[g]);
+        if (sel[g] && !usable(g))
             return 1;
-        }
     for (int g = 0; g < NPINS; g++) {
         if (!sel[g])
             continue;
@@ -254,10 +257,12 @@ static int cmd_poll(int argc, char **argv, int i)
             }
             g = n;
         }
-    if (!gpio_pin_ok(g)) {
-        fprintf(stderr, "pinctrl: GPIO%d (%s) is used by Monocs\n", g, line_name[g]);
+    if (g < 0) {
+        fprintf(stderr, "pinctrl: poll takes one GPIO\n");
         return 1;
     }
+    if (!usable(g))
+        return 1;
     int n = opt_pin ? gpio_to_header(g) : g;
     printf("%2d: %s\n", n, gpio_read(g) ? "hi" : "lo");
     fflush(stdout);

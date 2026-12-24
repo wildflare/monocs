@@ -44,65 +44,44 @@ static int unescape(const char *s, char *out)
     return n;
 }
 
-int main(int argc, char **argv)
+// 受けたものを出す（表示できない文字は \\xNN で、CR は飛ばす）
+static void print_text(const char *p, int n)
 {
-    long baud = 9600, wait_ms = 500;
-    const char *text = nullptr;
-    int i = 1;
-    for (; i < argc; i++) {
-        const char *o = argv[i];
-        if (!strcmp(o, "-b") && i + 1 < argc)
-            baud = atol(argv[++i]);
-        else if (!strcmp(o, "-x") && i + 1 < argc)
-            text = argv[++i];
-        else if (!strcmp(o, "-w") && i + 1 < argc)
-            wait_ms = atol(argv[++i]);
-        else if (!strcmp(o, "-h") || !strcmp(o, "--help")) {
-            usage();
-            return 0;
-        } else
-            break;      // TX（-1 もある）から後は番号
+    for (int k = 0; k < n; k++) {
+        unsigned char c = (unsigned char)p[k];
+        if (c == '\n' || c == '\t' || (c >= 0x20 && c != 0x7f))
+            putchar(c);
+        else if (c != '\r')
+            printf("\\x%02x", c);
     }
-    if (argc - i != 2) {
-        usage();
+    fflush(stdout);
+}
+
+// -x: text を送り、返ってきたものを出す（最初の 1 バイトまでは wait_ms、その後は 50ms 途切れたら終わり）
+static int send_text(int u, int tx, int rx, const char *text, int wait_ms)
+{
+    char *buf = malloc(strlen(text) + 1);
+    if (!buf) {
+        perror("softuart");
         return 1;
     }
-    int tx = atoi(argv[i]), rx = atoi(argv[i + 1]);
-    int u = softuart_open(tx, rx, (int)baud);
-    if (u < 0) {
-        perror("softuart: open");
-        return 1;
+    int n = unescape(text, buf);
+    if (tx >= 0)
+        softuart_write(u, buf, n);
+    free(buf);
+    if (rx >= 0) {
+        char r[256];
+        int got;
+        for (int t = wait_ms; (got = softuart_read(u, r, sizeof r, t)) > 0; t = 50)
+            print_text(r, got);
+        putchar('\n');
     }
-    if (text) {
-        char *buf = malloc(strlen(text) + 1);
-        int n = unescape(text, buf);
-        if (tx >= 0)
-            softuart_write(u, buf, n);
-        if (rx >= 0) {
-            char r[256];
-            int got;
-            // 最初の 1 バイトまでは wait_ms、その後は 50ms 途切れたら終わり
-            int t = (int)wait_ms;
-            while ((got = softuart_read(u, r, sizeof r, t)) > 0) {
-                for (int k = 0; k < got; k++) {
-                    unsigned char c = (unsigned char)r[k];
-                    if (c == '\n' || c == '\t' || (c >= 0x20 && c != 0x7f))
-                        putchar(c);
-                    else if (c != '\r')
-                        printf("\\x%02x", c);
-                }
-                fflush(stdout);
-                t = 50;
-            }
-            putchar('\n');
-        }
-        unsigned e = softuart_errors(u);
-        if (e)
-            fprintf(stderr, "softuart: %u receive errors\n", e);
-        softuart_close(u);
-        return 0;
-    }
-    // 端末: 1 文字ずつ、エコーなし、Ctrl-C もそのまま送る
+    return 0;
+}
+
+// 端末: 1 文字ずつ、エコーなし、Ctrl-C もそのまま送る。Ctrl-] で終わる
+static void terminal(int u, int tx, int rx, long baud)
+{
     struct termios old, raw;
     tcgetattr(0, &old);
     raw = old;
@@ -135,9 +114,41 @@ int main(int argc, char **argv)
     }
     tcsetattr(0, TCSANOW, &old);
     fprintf(stderr, "\r\n");
+}
+
+int main(int argc, char **argv)
+{
+    long baud = 9600, wait_ms = 500;
+    const char *text = nullptr;
+    int i = 1;
+    for (; i < argc; i++) {
+        const char *o = argv[i];
+        if (!strcmp(o, "-b") && i + 1 < argc)
+            baud = atol(argv[++i]);
+        else if (!strcmp(o, "-x") && i + 1 < argc)
+            text = argv[++i];
+        else if (!strcmp(o, "-w") && i + 1 < argc)
+            wait_ms = atol(argv[++i]);
+        else if (!strcmp(o, "-h") || !strcmp(o, "--help")) {
+            usage();
+            return 0;
+        } else
+            break;      // TX（-1 もある）から後は番号
+    }
+    if (argc - i != 2) {
+        usage();
+        return 1;
+    }
+    int tx = atoi(argv[i]), rx = atoi(argv[i + 1]);
+    int u = softuart_open(tx, rx, (int)baud);
+    if (u < 0) {
+        perror("softuart: open");
+        return 1;
+    }
+    int r = text ? send_text(u, tx, rx, text, (int)wait_ms) : (terminal(u, tx, rx, baud), 0);
     unsigned e = softuart_errors(u);
     if (e)
         fprintf(stderr, "softuart: %u receive errors\n", e);
     softuart_close(u);
-    return 0;
+    return r;
 }

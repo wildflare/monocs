@@ -11,19 +11,14 @@ struct wifi_info {
     const char *sdio_fallback;  // High Speed（50MHz）で始められず 25MHz にしたときの理由（なければ NULL）
     uint32_t chipid_reg;    // ChipCommon の chipid レジスタ
     uint32_t chip, rev;     // チップの番号（43430 など）と版
-    uint64_t probe_us;
     // wifi_start
     bool running;
-    int cores;              // バックプレーンのコアの数
     uint32_t ramsize;       // チップの RAM
     uint32_t fw_size, nvram_size;
     uint32_t shared_addr;   // ファームウェアが RAM の最後に書く、自分の情報の番地
-    uint32_t shared_flags;  // その中の flags（下位 8 ビットが版。0x400 はファームウェアの例外）
-    uint64_t download_us, start_us;
-    uint32_t mailbox;       // チップからの知らせ（tohostmailboxdata）
+    uint64_t start_us;      // 読み込みから動くまでの時間
     uint64_t rx_frames, rx_events, rx_data, rx_errors, rx_glom;
-    uint32_t last_event;
-    int clm_status, event_status, country_status, up_status, glom_status, mcast_status;   // wifi_setup の各段の答え
+    int clm_status, event_status, country_status, up_status, glom_status;   // wifi_setup の各段の答え
     bool connected;
     char ssid[33];
     uint64_t tx_data, tx_dropped;
@@ -49,6 +44,9 @@ bool wifi_start(const char *fw_path, const char *nvram_path);
 uint32_t wifi_read_console(char *out, uint32_t size);  // ファームウェアのログ（古いものから）
 
 // 制御のコマンド（ファームウェアの WLC_*）と、名前の設定（iovar）。0 で成功
+#define WLC_GET_RATE    12      // 500kbps 単位
+#define WLC_GET_PM      85      // 省電力（0 切る、1 いちばん省電力、2 通信があれば起きている）
+#define WLC_SET_PM      86
 int wifi_ioctl(uint32_t cmd, bool set, void *buf, uint32_t len);
 int wifi_iovar_get(const char *name, void *out, uint32_t len);
 int wifi_iovar_set(const char *name, const void *val, uint32_t len);

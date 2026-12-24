@@ -26,7 +26,6 @@
 static char rx_buf[RX_BUF_SIZE];
 static uint32_t rx_head, rx_tail;
 static uint64_t rx_dropped;
-static uint64_t rx_errors;
 static atomic_flag rx_lock = ATOMIC_FLAG_INIT;
 
 static bool (*ctrl_c_handler)(void);
@@ -153,8 +152,8 @@ static void rx_drain(void)
     while (!(mmio_read32(UART0_FR) & FR_RXFE)) {
         uint32_t dr = mmio_read32(UART0_DR);
         if (dr & DR_ERRORS)
-            rx_errors++;    // フレーミング・パリティ・ブレーク・オーバーラン（線を外したときの雑音など）は捨てる
-        else if (!rx_put_locked((char)(dr & 0xFF)))
+            continue;       // フレーミング・パリティ・ブレーク・オーバーラン（線を外したときの雑音など）は捨てる
+        if (!rx_put_locked((char)(dr & 0xFF)))
             rx_dropped++;   // あふれた分は捨てる
     }
 }

@@ -13,13 +13,13 @@
 #include "../../kernel/contap.h"
 #include "uart.h"
 #include "cpu.h"
-#include "bcm2837.h"
-#include "mmio.h"
+#include "pins.h"
 #include "../../kernel/spin.h"
 
 #include <stdatomic.h>
 
 // UART0_FR のビット
+#define FR_BUSY         (1U << 3)   // 線の上に送っている途中
 #define FR_TXFF         (1U << 5)   // 送信 FIFO が満杯
 
 // UART0_LCRH のビット
@@ -40,9 +40,6 @@
 #define CR_TXE          (1U << 8)
 #define CR_RXE          (1U << 9)
 
-// GPFSEL の機能番号（6.2 節 表 6-2）
-#define GPFSEL_ALT0     4U
-
 // UART の基準クロック。config.txt の init_uart_clock=48000000 に合わせる。
 // QEMU はボーレート設定を無視するので、この値は実機向け。
 #define UART_CLOCK_HZ   48000000U
@@ -51,49 +48,28 @@
 // 動いている途中で変えるシェルの baud コマンドは、2026-12-15 に消した（docs/simplify.md の C5）。変えるならここ
 #define UART_BAUD       3000000U
 
-// ボーレートの分周比を設定する（UART を止めた状態で呼ぶ）。
-// 分周比 = UART_CLOCK_HZ / (16 * baud)。小数部は 1/64 単位で四捨五入する（13.4 節 UART_IBRD・FBRD）。
-// 例: 115200bps は IBRD = 26、FBRD = 3。上限は 1 倍（UART_CLOCK_HZ / 16 = 3Mbps）
-static bool set_divisor(uint32_t baud)
-{
-    uint64_t div64 = ((uint64_t)UART_CLOCK_HZ * 4 + baud / 2) / baud;
-    if (div64 < 64 || (div64 >> 6) > 0xFFFF)
-        return false;
-    mmio_write32(UART0_IBRD, (uint32_t)(div64 >> 6));
-    mmio_write32(UART0_FBRD, (uint32_t)(div64 & 0x3F));
-    return true;
-}
+// ボーレートの分周比（1/64 単位、四捨五入）= UART_CLOCK_HZ / (16 * baud)。整数部を IBRD、小数部を FBRD に
+// （13.4 節）。例: 115200bps は IBRD = 26、FBRD = 3。上限は 1 倍（UART_CLOCK_HZ / 16 = 3Mbps）
+#define UART_DIV64      ((UART_CLOCK_HZ * 4 + UART_BAUD / 2) / UART_BAUD)
+_Static_assert(UART_DIV64 >= 64 && UART_DIV64 >> 6 <= 0xFFFF, "UART_BAUD is out of range");
 
 void uart_init(void)
 {
     // 設定中は UART を止める
     mmio_write32(UART0_CR, 0);
 
-    // GPIO14（TXD0）、GPIO15（RXD0）を ALT0 にする。GPFSEL1 は 1 ピン 3 ビット。
-    uint32_t sel = mmio_read32(GPFSEL1);
-    sel &= ~((7U << 12) | (7U << 15));
-    sel |= (GPFSEL_ALT0 << 12) | (GPFSEL_ALT0 << 15);
-    mmio_write32(GPFSEL1, sel);
-
-    // GPIO14（TXD0）のプルアップ／プルダウンを無効にし、GPIO15（RXD0）はプルアップにする
-    // （6.1 節 GPPUD・GPPUDCLKn の手順。GPPUD は 0 = なし、2 = プルアップ）。線を外して USB だけで
-    // 使うとき、受信の端子が浮いて雑音を文字として受け取らないように（送らないときの線の状態は High）
-    mmio_write32(GPPUD, 0);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK0, 1U << 14);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK0, 0);
-    mmio_write32(GPPUD, 2);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK0, 1U << 15);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK0, 0);
-    mmio_write32(GPPUD, 0);
+    // GPIO14（TXD0）はプルなし、GPIO15（RXD0）はプルアップ。線を外して USB だけで使うとき、受信の端子が
+    // 浮いて雑音を文字として受け取らないように（送らないときの線の状態は High）
+    pin_function(14, PIN_ALT0);
+    pin_function(15, PIN_ALT0);
+    pin_pull(14, 1, PIN_PULL_OFF);
+    pin_pull(15, 1, PIN_PULL_UP);
 
     // 保留中の割り込みをすべてクリアする
     mmio_write32(UART0_ICR, 0x7FF);
 
-    set_divisor(UART_BAUD);
+    mmio_write32(UART0_IBRD, UART_DIV64 >> 6);
+    mmio_write32(UART0_FBRD, UART_DIV64 & 0x3F);
 
     mmio_write32(UART0_LCRH, LCRH_FEN | LCRH_WLEN_8);
     mmio_write32(UART0_IMSC, 0);
@@ -121,6 +97,13 @@ static void tx_fill_fifo(void)
         mmio_write32(UART0_DR, (uint8_t)tx_buf[tx_tail]);
         tx_tail = (tx_tail + 1) % TX_BUF_SIZE;
     }
+}
+
+// バッファの中身を、その場で全部 FIFO に書く（tx_lock の中で）
+static void tx_drain(void)
+{
+    while (tx_tail != tx_head)
+        tx_fill_fifo();
 }
 
 // UART に出す文字を、ほかの出力先（USB のコンソール、telnet）にも送る。fn はその出力先が使われている
@@ -167,11 +150,7 @@ void uart_putc(char c)
     }
     if (next == tx_tail) {
         // バッファがいっぱい: その場で FIFO に書いて空ける（割り込みを止めた場所から書いていることがある）
-        while (tx_tail != tx_head) {
-            while (tx_fifo_full())
-                ;
-            tx_fill_fifo();
-        }
+        tx_drain();
     }
     tx_buf[tx_head] = c;
     tx_head = next;
@@ -217,7 +196,7 @@ void uart_enable_irq(void)
 // 線の上に送り終わるまで待つ（リセットの前）
 void uart_wait_sent(void)
 {
-    while (mmio_read32(UART0_FR) & (1U << 3))  // FR の BUSY
+    while (mmio_read32(UART0_FR) & FR_BUSY)
         ;
 }
 
@@ -227,11 +206,7 @@ void uart_flush(void)
     if (!tx_buffered)
         return;
     uint64_t daif = spin_lock_irq(&tx_lock);
-    while (tx_tail != tx_head) {
-        while (tx_fifo_full())
-            ;
-        tx_fill_fifo();
-    }
+    tx_drain();
     spin_unlock_irq(&tx_lock, daif);
     for (int i = 0; i < n_mirrors; i++)
         if (tx_mirror_flush[i])

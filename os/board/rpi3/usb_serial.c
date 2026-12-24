@@ -5,9 +5,9 @@
 #include "timer.h"
 #include "usb_int.h"
 
-#define GRSTCTL_TXFNUM(n)       ((uint32_t)(n) << 6)
 #define DXEPINT_INEPNAKEFF      (1U << 6)   // IN: SNAK が効いた（dwc2 の hw.h の DXEPINT_INEPNAKEFF）
 #define DXEPINT_EPDISBLD        (1U << 1)   // エンドポイントを止めた
+
 bool usb_dtr;                // ホストが端末を開いている（SET_CONTROL_LINE_STATE の DTR）
 static uint8_t tx_buf[TX_BUF_SIZE];
 uint32_t usb_tx_head, usb_tx_tail;
@@ -31,8 +31,7 @@ void usb_abort_tx(void)
         usb_wait_bits(DIEPINT(EP_TX), DXEPINT_EPDISBLD, DXEPINT_EPDISBLD, 1000);
         mmio_write32(DIEPINT(EP_TX), DXEPINT_INEPNAKEFF | DXEPINT_EPDISBLD | DXEPINT_XFERCOMPL);
     }
-    mmio_write32(GRSTCTL, GRSTCTL_TXFNUM(1) | GRSTCTL_TXFFLSH);     // EP_TX の TX FIFO（activate_endpoints の TXFNUM(1)）
-    usb_wait_bits(GRSTCTL, GRSTCTL_TXFFLSH, 0, 1000);
+    usb_flush_tx_fifo(1);       // EP_TX の TX FIFO（activate_endpoints の TXFNUM(1)）
     usb_tx_busy = false;
     usb_tx_stalled = false;
 }
@@ -47,7 +46,7 @@ void usb_start_tx(void)
         n = TXFIFO1_WORDS * 4;
     uint32_t pkts = (n + usb_bulk_mps - 1) / usb_bulk_mps;
     mmio_write32(DIEPTSIZ(EP_TX), DXEPTSIZ_PKTCNT(pkts) | n);
-    mmio_write32(DIEPCTL(EP_TX), mmio_read32(DIEPCTL(EP_TX)) | DXEPCTL_EPENA | DXEPCTL_CNAK);
+    usb_ep_start(DIEPCTL(EP_TX));
     for (uint32_t i = 0; i < n; i += 4) {
         uint32_t w = 0;
         for (uint32_t k = 0; k < 4 && i + k < n; k++) {

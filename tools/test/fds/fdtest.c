@@ -1,5 +1,6 @@
 // 同時に開ける fd（ファイルとソケットで番号を分け合う。os/fs/vfs.h の VFS_MAX_FILES）の試験。
 // Monocs の実機で: nos.py run tools/test/fds/fdtest.c。Linux でも同じ出力になる（ulimit -n が 256 のとき。2026-11-21 に 64 から）
+// Monocs ではサービスが開いている番号をアプリは使えないので、番号そのものではなく「いちばん小さい空きを取るか」を見る
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -23,11 +24,11 @@ int main(void)
         snprintf(name, sizeof name, "/tmp/fdtest%d", n);
         int fd = open(name, O_CREAT | O_WRONLY | O_TRUNC, 0644);
         if (fd < 0) {
-            printf("opened %d files, then %s\n", n, errno == EMFILE ? "EMFILE" : strerror(errno));
+            printf("opened %s files, then %s\n", n > 200 && n <= 253 ? "201-253" : "too few", errno == EMFILE ? "EMFILE" : strerror(errno));
             break;
         }
-        if (fd != n + 3)
-            printf("file %d got fd %d (want %d)\n", n, fd, n + 3);
+        if (fd <= (n ? fds[n - 1] : 2) || fd >= 256)
+            printf("file %d got fd %d\n", n, fd);
         fds[n++] = fd;
         if (n == 300)
             break;
@@ -37,7 +38,7 @@ int main(void)
     close(fds[20]);
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     int f = open("/tmp/fdtest0", O_RDONLY);
-    printf("socket got fd %d, file got fd %d\n", s, f);
+    printf("socket got the first hole %d, file got the second %d\n", s == fds[10], f == fds[20]);
     int s2 = socket(AF_INET, SOCK_DGRAM, 0);
     printf("one more socket: %d (%s)\n", s2, s2 < 0 && errno == EMFILE ? "EMFILE" : "?");
     // いちばん大きい番号のソケットで select
@@ -48,11 +49,11 @@ int main(void)
     FD_SET(big, &w);
     struct timeval tv = {0, 0};
     int r = select(big + 1, NULL, &w, NULL, &tv);
-    printf("socket fd %d, select -> %d, writable %d\n", big, r, FD_ISSET(big, &w) ? 1 : 0);
+    printf("socket got the last fd %d, select -> %d, writable %d\n", big == fds[n - 1], r, FD_ISSET(big, &w) ? 1 : 0);
     // 閉じたソケットの番号はファイルに使える
     close(s);
     int f2 = open("/tmp/fdtest1", O_RDONLY);
-    printf("file after closing socket %d: fd %d\n", s, f2);
+    printf("file reuses the closed socket's fd %d\n", f2 == s);
     char buf[4];
     ssize_t rd = read(s == f2 ? 999 : s, buf, 1);
     printf("read on a socket fd closed: %zd (%s)\n", rd, errno == EBADF ? "EBADF" : "?");

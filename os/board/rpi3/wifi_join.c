@@ -1,74 +1,30 @@
-// Wi-Fi のイベント・スキャン・接続（ファームウェアの中の WPA2 の認証 sup_wpa を使う）
+// Wi-Fi のイベントと接続（ファームウェアの中の WPA2 の認証 sup_wpa を使う）
 
 #include <string.h>
 #include "wifi.h"
+#include "le.h"
 #include "timer.h"
 #include "wifi_int.h"
 
 // ---- イベント（チャンネル 1。BCDC の頭、Ethernet の頭（型 0x886C）、Broadcom の頭、イベントの本体。fweh.h）----
 #define ETHERTYPE_BRCM          0x886C
 #define EVENT_MSG_LEN           48
-#define E_DEAUTH                5
-#define E_DEAUTH_IND            6
-#define E_DISASSOC              11
-#define E_DISASSOC_IND          12
 #define WLC_SUP_KEYED           6
+
+// 接続のようす（イベントで変わる）
 struct join_state {
     bool set_ssid_done, link, psk_done, keyed;
     uint32_t set_ssid_status;
 };
-
 static struct join_state join;
 
 // 接続の間に届いたイベントの記録（うまくいかないときに `wifi connect` が表示する）
 static struct wifi_event_rec join_trace[WIFI_TRACE_MAX];
 static int join_trace_count;
-#define ESCAN_STATUS_PARTIAL    8
 
 static uint32_t be32(const uint8_t *p)
 {
     return ((uint32_t)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
-}
-
-static struct wifi_bss bss_list[WIFI_MAX_BSS];
-static int bss_count;
-static bool scan_done;
-
-static void add_bss(const uint8_t *b, uint32_t blen)
-{
-    if (blen < 128)
-        return;
-    struct wifi_bss x = {0};
-    memcpy(x.bssid, b + 8, 6);
-    uint32_t sl = b[18] > 32 ? 32 : b[18];
-    memcpy(x.ssid, b + 19, sl);
-    x.ssid[sl] = 0;
-    uint16_t cap = b[16] | (b[17] << 8);
-    uint16_t chanspec = b[72] | (b[73] << 8);
-    x.rssi = (int16_t)(b[78] | (b[79] << 8));
-    x.channel = b[81] ? b[88] : (chanspec & 0xFF);
-    x.chanspec = chanspec;
-    uint32_t ie_off = b[116] | (b[117] << 8), ie_len = wifi_le32(b + 120);
-    x.privacy = (cap & 0x10) != 0;
-    // 情報要素: RSN（48）は WPA2、ベンダー固有（221）の 00:50:F2:01 は WPA
-    if (ie_off + ie_len <= blen) {
-        const uint8_t *ie = b + ie_off, *end = ie + ie_len;
-        while (ie + 2 <= end && ie + 2 + ie[1] <= end) {
-            if (ie[0] == 48)
-                x.wpa2 = true;
-            if (ie[0] == 221 && ie[1] >= 4 && ie[2] == 0x00 && ie[3] == 0x50 && ie[4] == 0xF2 && ie[5] == 1)
-                x.wpa = true;
-            ie += 2 + ie[1];
-        }
-    }
-    for (int i = 0; i < bss_count; i++)
-        if (!memcmp(bss_list[i].bssid, x.bssid, 6)) {
-            if (x.rssi > bss_list[i].rssi)
-                bss_list[i] = x;
-            return;
-        }
-    if (bss_count < WIFI_MAX_BSS)
-        bss_list[bss_count++] = x;
 }
 
 void wifi_handle_event(const uint8_t *d, uint32_t len)
@@ -86,11 +42,14 @@ void wifi_handle_event(const uint8_t *d, uint32_t len)
     const uint8_t *data = m + EVENT_MSG_LEN;
     if (data + dlen > d + len)
         dlen = (uint32_t)(d + len - data);
-    wifi_chip_info.last_event = type;
     if (type < WIFI_EVENT_TYPES)
         wifi_chip_info.event_counts[type]++;
+    if (type == E_ESCAN_RESULT) {
+        wifi_scan_event(status, data, dlen);
+        return;
+    }
     uint32_t eflags = (m[2] << 8) | m[3];
-    if (type != E_ESCAN_RESULT && join_trace_count < WIFI_TRACE_MAX)
+    if (join_trace_count < WIFI_TRACE_MAX)
         join_trace[join_trace_count++] = (struct wifi_event_rec){type, status, reason, eflags};
     switch (type) {
     case E_SET_SSID:
@@ -114,79 +73,6 @@ void wifi_handle_event(const uint8_t *d, uint32_t len)
         join.keyed = false;
         break;
     }
-    if (type == E_ESCAN_RESULT) {
-        if (status == ESCAN_STATUS_PARTIAL && dlen >= 12 + 128) {
-            uint32_t n = data[10] | (data[11] << 8);
-            const uint8_t *b = data + 12;
-            for (uint32_t i = 0; i < n && b + 8 <= data + dlen; i++) {
-                uint32_t bl = wifi_le32(b + 4);
-                if (bl < 128 || b + bl > data + dlen)
-                    break;
-                add_bss(b, bl);
-                b += bl;
-            }
-        } else if (status != ESCAN_STATUS_PARTIAL) {
-            scan_done = true;
-        }
-    }
-}
-
-static void wifi_poll(void)
-{
-    if (!wifi_chip_info.running)
-        return;
-    wifi_bus_lock();
-    wifi_poll_rx();
-    wifi_bus_unlock();
-}
-
-// 周りのアクセスポイントを探す（escan。結果は E_ESCAN_RESULT で届く）。見つけた数。負は誤り
-// 始めるだけ（待たない）。終わったかは wifi_scan_poll で
-int wifi_scan_begin(void)
-{
-    if (!wifi_chip_info.running)
-        return -1;
-    bss_count = 0;
-    scan_done = false;
-    static uint8_t p[76];
-    memset(p, 0, sizeof p);
-    wifi_put32(p, 1);                // version
-    p[4] = 1;                   // action = start
-    p[6] = 0x34;                // sync_id
-    p[6 + 1] = 0x12;
-    memset(p + 44, 0xFF, 6);    // bssid = すべて
-    p[50] = 2;                  // bss_type = any
-    p[51] = 0;                  // scan_type = 能動（既定）
-    wifi_put32(p + 52, 0xFFFFFFFFU); // nprobes = 既定
-    wifi_put32(p + 56, 0xFFFFFFFFU);
-    wifi_put32(p + 60, 0xFFFFFFFFU);
-    wifi_put32(p + 64, 0xFFFFFFFFU);
-    wifi_put32(p + 68, 0);           // すべてのチャンネル
-    int r = wifi_iovar_set("escan", p, sizeof p);
-    return r > 0 ? -r : r;
-}
-
-// 終わっていれば見つけた数（list に一覧）、まだなら -1。結果はタイマー割り込み（wifi_net_poll）か wifi_poll が読む
-int wifi_scan_poll(const struct wifi_bss **list)
-{
-    *list = bss_list;
-    return scan_done ? bss_count : -1;
-}
-
-int wifi_scan(const struct wifi_bss **list, uint32_t timeout_ms)
-{
-    int r = wifi_scan_begin();
-    if (r)
-        return r;
-    uint64_t end = timer_now_us() + (uint64_t)timeout_ms * 1000;
-    while (!scan_done && timer_now_us() < end) {
-        wifi_poll();
-        timer_delay_us(1000);
-    }
-    *list = bss_list;
-    if (!scan_done)
-        return -10;
-    return bss_count;
 }
 
 // ---- 接続（ファームウェアの中の WPA2 の認証 sup_wpa を使う。cfg80211.c の brcmf_cfg80211_connect と同じ設定）----
@@ -194,6 +80,7 @@ int wifi_scan(const struct wifi_bss **list, uint32_t timeout_ms)
 #define WLC_SET_AUTH            22
 #define WLC_SET_SSID            26
 #define WLC_DISASSOC            52
+#define WLC_GET_RSSI            127
 #define WLC_SET_WSEC_PMK        268
 #define TKIP_ENABLED            0x0002
 #define AES_ENABLED             0x0004
@@ -228,14 +115,45 @@ static bool hexkey(const char *s, uint8_t out[32])
     return s[64] == 0;
 }
 
-// pass が空なら暗号なし。8〜63 文字ならパスフレーズ、16 進の 64 文字なら PSK そのもの（wpa_supplicant.conf と同じ）
-// 始めるだけ（待たない）。結果は wifi_connect_poll で
+// 暗号の鍵を渡す: パスフレーズ（8〜63 文字）か、PSK そのもの（32 バイト）。brcmf_wsec_pmk_le: 長さ、種類、鍵
+static int set_key(const void *key, size_t len, bool passphrase)
+{
+    uint8_t pmk[4 + WSEC_PMK_KEYLEN] = {0};
+    le16_put(pmk, (uint32_t)len);
+    le16_put(pmk + 2, passphrase ? WSEC_PASSPHRASE : 0);
+    memcpy(pmk + 4, key, len);
+    int r = wifi_ioctl(WLC_SET_WSEC_PMK, true, pmk, sizeof pmk);
+    memset(pmk, 0, sizeof pmk);
+    return r;
+}
+
+// つなぎ始める。Linux の brcmfmac（cfg80211.c の brcmf_cfg80211_connect）と同じ struct brcmf_join_params: SSID（長さ
+// u32 と 32 バイト）に続けて、スキャンでわかっている相手の BSSID とチャンネル（assoc_params: bssid[6]・詰め物 2・
+// chanspec_num u32・chanspec_list u16）。渡すとファームウェアが自分でスキャンし直さない（2026-11-17。SSID だけの
+// ときは、つなぐのに 2.8 秒かかっていた）。hint がなければ SSID だけ
+static int send_join(const char *ssid, size_t len, const struct wifi_bss *hint)
+{
+    uint8_t jp[52] = {0};
+    le32_put(jp, (uint32_t)len);
+    memcpy(jp + 4, ssid, len);
+    uint32_t n = 36;
+    if (hint && hint->chanspec) {
+        memcpy(jp + 36, hint->bssid, 6);
+        le32_put(jp + 44, 1);
+        le16_put(jp + 48, hint->chanspec);
+        n = 50;
+    }
+    return wifi_ioctl(WLC_SET_SSID, true, jp, n);
+}
+
 static struct {
     bool active, secured;
     uint64_t end;
     char ssid[33];
 } joining;
 
+// pass が空なら暗号なし。8〜63 文字ならパスフレーズ、16 進の 64 文字なら PSK そのもの（wpa_supplicant.conf と同じ）
+// 始めるだけ（待たない）。結果は wifi_connect_poll で
 int wifi_connect_begin(const char *ssid, const char *pass, int security, const struct wifi_bss *hint, uint32_t timeout_ms)
 {
     if (!wifi_chip_info.running)
@@ -243,8 +161,8 @@ int wifi_connect_begin(const char *ssid, const char *pass, int security, const s
     size_t sl = strlen(ssid), pl = pass ? strlen(pass) : 0;
     if (sl == 0 || sl > 32)
         return WIFI_ERR_BAD_SSID;
-    uint8_t pmk_raw[32];
-    bool raw = pl == 64 && hexkey(pass, pmk_raw);
+    uint8_t psk[32];
+    bool raw = pl == 64 && hexkey(pass, psk);
     if (pl && !raw && (pl < 8 || pl > 63))
         return WIFI_ERR_BAD_PASS;
 
@@ -256,44 +174,15 @@ int wifi_connect_begin(const char *ssid, const char *pass, int security, const s
     // brcmf_cfg80211_connect と同じく、WPA2 なら WPA2 の PSK と AES だけ、WPA なら WPA の PSK と TKIP・AES
     uint32_t wsec = !pl ? 0 : security == WIFI_SEC_WPA ? TKIP_ENABLED | AES_ENABLED : AES_ENABLED;
     uint32_t wpa_auth = !pl ? WPA_AUTH_DISABLED : security == WIFI_SEC_WPA ? WPA_AUTH_PSK : WPA2_AUTH_PSK;
-    int r = ioctl_int(WLC_SET_INFRA, 1);
-    if (!r) r = ioctl_int(WLC_SET_AUTH, 0);                         // オープンシステム認証
-    if (!r) r = set_int("wsec", wsec);
-    if (!r) r = set_int("wpa_auth", wpa_auth);
-    if (!r) r = set_int("sup_wpa", pl ? 1 : 0);
-    if (!r && pl) {
-        static uint8_t pmk[4 + WSEC_PMK_KEYLEN];
-        memset(pmk, 0, sizeof pmk);
-        uint16_t klen = raw ? 32 : (uint16_t)pl, flags = raw ? 0 : WSEC_PASSPHRASE;
-        pmk[0] = (uint8_t)klen;
-        pmk[1] = (uint8_t)(klen >> 8);
-        pmk[2] = (uint8_t)flags;
-        pmk[3] = (uint8_t)(flags >> 8);
-        memcpy(pmk + 4, raw ? pmk_raw : (const uint8_t *)pass, klen);
-        r = wifi_ioctl(WLC_SET_WSEC_PMK, true, pmk, sizeof pmk);
-        memset(pmk, 0, sizeof pmk);
-    }
-    if (r)
+    if (ioctl_int(WLC_SET_INFRA, 1) ||
+        ioctl_int(WLC_SET_AUTH, 0) ||           // オープンシステム認証
+        set_int("wsec", wsec) ||
+        set_int("wpa_auth", wpa_auth) ||
+        set_int("sup_wpa", pl ? 1 : 0) ||
+        (pl && (raw ? set_key(psk, sizeof psk, false) : set_key(pass, pl, true))) ||
+        send_join(ssid, sl, hint))
         return WIFI_ERR_SETUP;
-    // Linux の brcmfmac（cfg80211.c の brcmf_cfg80211_connect）と同じ struct brcmf_join_params: SSID（長さ u32 と
-    // 32 バイト）に続けて、スキャンでわかっている相手の BSSID とチャンネル（assoc_params: bssid[6]・詰め物 2・
-    // chanspec_num u32・chanspec_list u16）。渡すとファームウェアが自分でスキャンし直さない（2026-11-17。SSID だけの
-    // ときは、つなぐのに 2.8 秒かかっていた）。hint がなければ SSID だけ（今までどおり）
-    uint8_t jp[52] = {0};
-    wifi_put32(jp, (uint32_t)sl);
-    memcpy(jp + 4, ssid, sl);
-    size_t jlen = 36;
-    if (hint && hint->chanspec) {
-        memcpy(jp + 36, hint->bssid, 6);
-        wifi_put32(jp + 44, 1);
-        jp[48] = (uint8_t)hint->chanspec;
-        jp[49] = (uint8_t)(hint->chanspec >> 8);
-        jlen = 50;
-    }
-    if (wifi_ioctl(WLC_SET_SSID, true, jp, jlen))
-        return WIFI_ERR_SETUP;
-    memcpy(joining.ssid, ssid, sl);
-    joining.ssid[sl] = 0;
+    memcpy(joining.ssid, ssid, sl + 1);
     joining.secured = pl != 0;
     joining.end = timer_now_us() + (uint64_t)timeout_ms * 1000;
     joining.active = true;
@@ -356,5 +245,5 @@ bool wifi_link_up(void)
 int wifi_rssi(void)
 {
     int32_t v = 0;
-    return wifi_ioctl(127 /* WLC_GET_RSSI */, false, &v, 4) == 0 ? v : 0;
+    return wifi_ioctl(WLC_GET_RSSI, false, &v, 4) == 0 ? v : 0;
 }

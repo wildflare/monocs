@@ -158,10 +158,12 @@ bool wifi_net_up(void)
     if (wifi_iovar_get("cur_etheraddr", mac, 6) != 0)
         return false;
     net_wifi_attach(mac);
-    // 受け取るマルチキャスト（数（4 バイト）と MAC アドレスの並び。IPv6 のアドレスで決まるので、口を作ってから）
+    // 受け取るマルチキャスト（brcmfmac の mcast_list と同じ形: 数（4 バイト）と MAC アドレスの並び。IPv6 のアドレスで決まるので、口を作ってから）
     uint8_t mc[4 + 8 * 6] = {0};
     mc[0] = (uint8_t)net_wifi_multicast((uint8_t (*)[6])(mc + 4), 8);
-    wifi_iovar_set("mcast_list", mc, 4 + (uint32_t)mc[0] * 6);
+    int r = wifi_iovar_set("mcast_list", mc, 4 + (uint32_t)mc[0] * 6);
+    if (r)
+        klog_printf("wifi: mcast_list failed (%d); no mDNS or IPv6 on Wi-Fi", r);
     net_wifi_link(true);
     return true;
 }

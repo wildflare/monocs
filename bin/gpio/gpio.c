@@ -14,11 +14,7 @@
 #include <string.h>
 #include <monocs_gpio.h>
 
-// ヘッダーのピン（1〜40）の BCM の番号（-1 は電源・GND）と、WiringPi の名前
-static const int phys_bcm[41] = {
-    -1, -1, -1, 2, -1, 3, -1, 4, 14, -1, 15, 17, 18, 27, -1, 22, 23, -1, 24, 10, -1,
-    9, 25, 11, 8, -1, 7, 0, 1, 5, -1, 6, 12, 13, -1, 19, 16, 26, 20, -1, 21,
-};
+// ヘッダーのピン（1〜40）の、WiringPi の名前
 static const char *const phys_name[41] = {
     "",        "3.3v",    "5v",      "SDA.1",   "5v",      "SCL.1",   "0v",      "GPIO. 7", "TxD",
     "0v",      "RxD",     "GPIO. 0", "GPIO. 1", "GPIO. 2", "0v",      "GPIO. 3", "GPIO. 4", "3.3v",
@@ -56,7 +52,7 @@ static void header(void)
 // ピンの欄（左は右寄せ、右は左寄せ）
 static void cells(int phys, char *bcm, char *wpi, const char **mode, char *v)
 {
-    int b = phys_bcm[phys];
+    int b = gpio_header_pin(phys);
     bcm[0] = wpi[0] = v[0] = '\0';
     *mode = "";
     if (b < 0)
@@ -106,9 +102,28 @@ static int to_bcm(const char *s, char numbering)
         return -1;
     switch (numbering) {
     case 'g': return n <= GPIO_PIN_MAX ? (int)n : -1;
-    case '1': return n >= 1 && n <= 40 ? phys_bcm[n] : -1;
+    case '1': return n <= 40 ? gpio_header_pin((int)n) : -1;
     default:  return n < 32 ? wpi_bcm[n] : -1;
     }
+}
+
+// mode PIN MODE。-1 = 失敗、-2 = 知らない MODE
+static int set_mode(int pin, const char *name)
+{
+    static const struct { const char *name; int mode; } modes[] = {
+        {"in", GPIO_IN}, {"input", GPIO_IN}, {"out", GPIO_OUT}, {"output", GPIO_OUT},
+        {"alt0", GPIO_ALT0}, {"alt1", GPIO_ALT1}, {"alt2", GPIO_ALT2}, {"alt3", GPIO_ALT3},
+        {"alt4", GPIO_ALT4}, {"alt5", GPIO_ALT5},
+    }, pulls[] = {
+        {"up", GPIO_PULL_UP}, {"down", GPIO_PULL_DOWN}, {"tri", GPIO_PULL_OFF}, {"off", GPIO_PULL_OFF},
+    };
+    for (size_t k = 0; k < sizeof modes / sizeof modes[0]; k++)
+        if (!strcmp(name, modes[k].name))
+            return gpio_mode(pin, modes[k].mode);
+    for (size_t k = 0; k < sizeof pulls / sizeof pulls[0]; k++)
+        if (!strcmp(name, pulls[k].name))
+            return gpio_pull(pin, pulls[k].mode);
+    return -2;
 }
 
 int main(int argc, char **argv)
@@ -143,59 +158,23 @@ int main(int argc, char **argv)
         fprintf(stderr, "gpio: no such pin: %s\n", argv[i - 1]);
         return 1;
     }
+    const char *arg = i < argc ? argv[i] : "";
+    int r = -2;         // -1 = 失敗（errno）、-2 = 書き方の誤り
     if (!strcmp(cmd, "read")) {
-        int v = gpio_read(pin);
-        if (v < 0) {
-            perror("gpio");
-            return 1;
-        }
-        printf("%d\n", v);
-        return 0;
-    }
-    if (!strcmp(cmd, "toggle")) {
-        if (gpio_toggle(pin) < 0) {
-            perror("gpio");
-            return 1;
-        }
-        return 0;
-    }
-    if (i >= argc) {
-        usage();
-        return 1;
-    }
-    const char *arg = argv[i];
-    int r;
-    if (!strcmp(cmd, "write")) {
-        if (strcmp(arg, "0") && strcmp(arg, "1")) {
-            usage();
-            return 1;
-        }
-        r = gpio_write(pin, arg[0] == '1');
+        r = gpio_read(pin);
+        if (r >= 0)
+            printf("%d\n", r);
+    } else if (!strcmp(cmd, "toggle")) {
+        r = gpio_toggle(pin);
+    } else if (!strcmp(cmd, "write")) {
+        if (!strcmp(arg, "0") || !strcmp(arg, "1"))
+            r = gpio_write(pin, arg[0] == '1');
     } else if (!strcmp(cmd, "mode")) {
-        static const struct { const char *name; int mode; } modes[] = {
-            {"in", GPIO_IN}, {"input", GPIO_IN}, {"out", GPIO_OUT}, {"output", GPIO_OUT},
-            {"alt0", GPIO_ALT0}, {"alt1", GPIO_ALT1}, {"alt2", GPIO_ALT2}, {"alt3", GPIO_ALT3},
-            {"alt4", GPIO_ALT4}, {"alt5", GPIO_ALT5},
-        };
-        if (!strcmp(arg, "up") || !strcmp(arg, "down") || !strcmp(arg, "tri") || !strcmp(arg, "off")) {
-            r = gpio_pull(pin, arg[0] == 'u' ? GPIO_PULL_UP : arg[0] == 'd' ? GPIO_PULL_DOWN : GPIO_PULL_OFF);
-        } else {
-            r = -2;
-            for (size_t k = 0; k < sizeof modes / sizeof modes[0]; k++)
-                if (!strcmp(arg, modes[k].name))
-                    r = gpio_mode(pin, modes[k].mode);
-            if (r == -2) {
-                usage();
-                return 1;
-            }
-        }
-    } else {
+        r = set_mode(pin, arg);
+    }
+    if (r == -2)
         usage();
-        return 1;
-    }
-    if (r < 0) {
+    else if (r < 0)
         perror("gpio");
-        return 1;
-    }
-    return 0;
+    return r < 0;
 }

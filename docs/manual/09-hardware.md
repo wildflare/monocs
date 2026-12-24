@@ -72,6 +72,8 @@ Zero 2 W のための書き方（BCM の番号で。いつか外します）:
 | `gpio_write_mask(mask, value)`、`gpio_read_all()` | まとめて |
 | `gpio_wait_edge(pin, GPIO_EDGE_RISING / FALLING / BOTH, timeout_ms)` | 変化を待つ（1: 来た、0: 時間切れ） |
 | `gpio_pin_ok(pin)` | 変えてよいピンか |
+| `gpio_pin_of(name)` | 名前（`"GPIO17"`）の番号。なければ -1 |
+| `gpio_header_pin(p)` | 40 ピンのヘッダーの p 番につながる GPIO の番号。電源・GND は -1 |
 
 例 `/usr/share/samples/gpio_blink.c`（GPIO17 の LED を点滅、GPIO27 のボタンで止める）:
 

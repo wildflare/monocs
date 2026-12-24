@@ -257,7 +257,7 @@ $(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/platform/*.c)
 
 # 中のコンパイラの識別（run のコンパイルのキャッシュの鍵。os/slimcc/cache.c が読む）。コンパイラの出力に効くものから作る
 COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h)) $(SLIMCC)/platform/monocs.c \
-                    lib/qpu/qpu_asm.c lib/qpu/monocs_qpu.h \
+                    $(sort $(wildcard lib/qpu/qpu_asm*)) lib/qpu/monocs_qpu.h \
                     os/slimcc/cache.c os/slimcc/cache.h os/slimcc/flags.c os/slimcc/build.c os/slimcc/run_int.h
 COMPILER_ID      := $(BUILD)/gen/compiler_id.h
 $(COMPILER_ID): $(COMPILER_ID_SRCS) tools/compiler_id.sh

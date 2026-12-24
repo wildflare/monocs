@@ -51,12 +51,26 @@ static inline volatile uint32_t *reg(unsigned off)
     return (volatile uint32_t *)(SPI0_BASE + off);
 }
 
+// 番号の Dev（0・1 でなければ NULL、EINVAL）
+static Dev *dev_at(int cs)
+{
+    if (cs == 0 || cs == 1)
+        return &devs[cs];
+    errno = EINVAL;
+    return nullptr;
+}
+
+// 実際の分周（CDIV の 0 は 65536）
+static uint32_t divider(const Dev *d)
+{
+    return d->cdiv ? d->cdiv : 65536;
+}
+
 int spi_open(int cs, int hz, int mode)
 {
-    if (cs != 0 && cs != 1) {
-        errno = EINVAL;
+    Dev *d = dev_at(cs);
+    if (!d)
         return -1;
-    }
     if (hz == 0)
         hz = 1000000;
     if (hz < SPI_HZ_MIN || hz > SPI_HZ_MAX || (mode & ~(SPI_MODE_3 | SPI_CS_HIGH | SPI_NO_CS))) {
@@ -73,7 +87,6 @@ int spi_open(int cs, int hz, int mode)
         if (cdiv >= 65536)
             cdiv = 0;
     }
-    Dev *d = &devs[cs];
     d->mode = mode;
     d->cdiv = cdiv;
     d->open = 1;
@@ -93,11 +106,9 @@ int spi_open(int cs, int hz, int mode)
 
 int spi_close(int cs)
 {
-    if (cs != 0 && cs != 1) {
-        errno = EINVAL;
+    Dev *d = dev_at(cs);
+    if (!d)
         return -1;
-    }
-    Dev *d = &devs[cs];
     if (d->open && !(d->mode & SPI_NO_CS))
         gpio_mode(cs ? PIN_CE1 : PIN_CE0, GPIO_IN);
     d->open = 0;
@@ -111,22 +122,23 @@ int spi_close(int cs)
 
 int spi_get_hz(int cs)
 {
-    if ((cs != 0 && cs != 1) || !devs[cs].open) {
+    Dev *d = dev_at(cs);
+    if (!d)
+        return -1;
+    if (!d->open) {
         errno = EINVAL;
         return -1;
     }
-    return (int)(CORE_HZ / (devs[cs].cdiv ? devs[cs].cdiv : 65536));
+    return (int)(CORE_HZ / divider(d));
 }
 
 // total バイトをやりとりする。k バイト目は、k < txn なら tx[k]（tx が NULL なら 0）を送り、受けたものは
 // k >= rxskip なら rx[k - rxskip] に入れる（rx が NULL なら捨てる）。10.6.1 のポーリングの手順
 static int xfer(int cs, const uint8_t *tx, int txn, uint8_t *rx, int rxskip, int total)
 {
-    if (cs != 0 && cs != 1) {
-        errno = EINVAL;
+    Dev *d = dev_at(cs);
+    if (!d)
         return -1;
-    }
-    Dev *d = &devs[cs];
     if (!d->open && spi_open(cs, 0, SPI_MODE_0) < 0)
         return -1;
     // CE の極性は両方の cs のものを残す（つかっていない側がつかないように）
@@ -140,8 +152,7 @@ static int xfer(int cs, const uint8_t *tx, int txn, uint8_t *rx, int rxskip, int
     *reg(SPI_CLK) = d->cdiv;
     *reg(SPI_CS) = c | CS_CLEAR;    // TA の前に CPOL を決める（SCLK の休みの値を先に）
     *reg(SPI_CS) = c | CS_TA;
-    uint32_t div = d->cdiv ? d->cdiv : 65536;
-    uint64_t limit = (uint64_t)total * 8 * 2 * div / (CORE_HZ / 1000000) + 50000;
+    uint64_t limit = (uint64_t)total * 8 * 2 * divider(d) / (CORE_HZ / 1000000) + 50000;
     uint64_t t0 = timer_now_us();
     int ti = 0, ri = 0;
     while (ri < total) {

@@ -56,14 +56,18 @@ uint32_t qpu_float(float f)
     return u;
 }
 
+#define PAGE 4096
+static size_t page_round(size_t n)
+{
+    return (n + PAGE - 1) & ~(size_t)(PAGE - 1);
+}
+
 void *qpu_alloc(size_t size)
 {
-    size = (size + 4095) & ~(size_t)4095;
-    if (!size)
-        size = 4096;
+    size = size ? page_round(size) : PAGE;
     for (int i = 0; i < MAX_ALLOCS; i++)
         if (!allocs[i].p) {
-            void *p = aligned_alloc(4096, size);
+            void *p = aligned_alloc(PAGE, size);
             if (!p)
                 return nullptr;
             memset(p, 0, size);
@@ -181,7 +185,7 @@ int qpu_execute(QpuProgram *p, int nqpu, const uint32_t *uniforms, int nunif, in
     if (need > unif_cap) {
         qpu_free(unif_mem);
         unif_mem = qpu_alloc(need);
-        unif_cap = unif_mem ? (need + 4095) & ~(size_t)4095 : 0;
+        unif_cap = unif_mem ? page_round(need) : 0;
         if (!unif_mem) {
             snprintf(err_buf, sizeof err_buf, "out of memory");
             return -1;

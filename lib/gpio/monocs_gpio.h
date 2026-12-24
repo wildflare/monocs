@@ -80,6 +80,10 @@ const char *gpio_line_name(int i);
 
 // pin を使えるか（1 = 使える、0 = 使えない（範囲の外・OS が使っている））
 int gpio_pin_ok(int pin);
+// 名前（"GPIO17"。大文字・小文字は問わない）の番号。GPIO0〜27 でなければ -1（OS が使うピンかは gpio_pin_ok で）
+int gpio_pin_of(const char *name);
+// 40 ピンのヘッダーの p 番（1〜40）につながる GPIO の番号。電源・GND は -1
+int gpio_header_pin(int p);
 
 // 機能を決める（GPIO_IN・GPIO_OUT・GPIO_ALTn）。0 = 成功、-1 = 失敗
 int gpio_mode(int pin, int mode);

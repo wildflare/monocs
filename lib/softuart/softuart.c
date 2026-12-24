@@ -73,21 +73,22 @@ static void push(Port *p, uint8_t v)
     atomic_store_explicit(&p->head, h + 1, memory_order_release);
 }
 
+// 受ける線が level になるまで待つ。until（カウント。use_until のとき）を過ぎた・止めると言われたら false
+static bool rx_wait_level(Port *p, int level, uint64_t until, bool use_until)
+{
+    while (gpio_read(p->rx) != level)
+        if ((use_until && (int64_t)(ticks() - until) >= 0) || atomic_load_explicit(&p->stop, memory_order_relaxed))
+            return false;
+    return true;
+}
+
 // 1 バイト受ける。until（カウント）までにスタートビットが来なければ 0。受けたら 1
 static int rx_byte(Port *p, uint64_t until, bool use_until)
 {
     int pin = p->rx;
     // 休み（High）を見てから、立ち下がりを待つ
-    while (gpio_read(pin) == 0) {
-        if ((use_until && (int64_t)(ticks() - until) >= 0) || atomic_load_explicit(&p->stop, memory_order_relaxed))
-            return 0;
-    }
-    for (;;) {
-        if (gpio_read(pin) == 0)
-            break;
-        if ((use_until && (int64_t)(ticks() - until) >= 0) || atomic_load_explicit(&p->stop, memory_order_relaxed))
-            return 0;
-    }
+    if (!rx_wait_level(p, 1, until, use_until) || !rx_wait_level(p, 0, until, use_until))
+        return 0;
     uint64_t t0 = ticks();
     wait_until(at(p, t0, 1));                // スタートビットの真ん中
     if (gpio_read(pin) != 0)
@@ -234,13 +235,10 @@ int softuart_read(int u, void *buf, int len, int timeout_ms)
             atomic_store_explicit(&p->tail, t, memory_order_release);
             return n;
         }
-        bool timed_out = timeout_ms >= 0 && ticks() - start >= limit;
-        if (timed_out)
+        if (timeout_ms >= 0 && ticks() - start >= limit)
             return 0;
-        if (p->core < 0) {
-            // 裏のコアがない: ここで受ける（時間切れまで）
+        if (p->core < 0)    // 裏のコアがない: ここで受ける（時間切れまで）
             rx_byte(p, start + limit, timeout_ms >= 0);
-        }
     }
 }
 
@@ -276,21 +274,13 @@ struct softuart_port {
     int u;
 };
 
-// "GPIO17" → 17（lib/gpio/gpio.c の pin_of と同じ読み方）。NULL は使わない（-1）。ない名前は -2
+// 名前の番号。NULL は使わない（-1）。ない名前・OS が使うピンは -2
 static int pin_of(const char *name)
 {
     if (!name)
         return -1;
-    if ((name[0] | 32) != 'g' || (name[1] | 32) != 'p' || (name[2] | 32) != 'i' || (name[3] | 32) != 'o')
-        return -2;
-    const char *q = name + 4;
-    if (*q < '0' || *q > '9' || (q[0] == '0' && q[1]))
-        return -2;
-    int n = 0;
-    for (; *q >= '0' && *q <= '9'; q++)
-        if ((n = n * 10 + (*q - '0')) > 99)
-            return -2;
-    return *q || !gpio_pin_ok(n) ? -2 : n;
+    int pin = gpio_pin_of(name);
+    return gpio_pin_ok(pin) ? pin : -2;
 }
 
 softuart_port *softuart_port_open(const char *tx, const char *rx, int baud)

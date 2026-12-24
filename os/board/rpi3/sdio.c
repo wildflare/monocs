@@ -7,12 +7,10 @@
 // レジスタの書き方（書いた後に SD クロック 2 周期待つ）とクロックの決め方は、前の SD カードの EMMC のドライバ
 // （os/board/rpi3/sd.c。2026-12-15 に消した。git の履歴にある）と同じ。
 
-#include <string.h>
 #include "sdio.h"
-#include "sd.h"
-#include "bcm2837.h"
+#include "le.h"
 #include "mailbox.h"
-#include "mmio.h"
+#include "pins.h"
 #include "timer.h"
 
 #define INT_CMD_DONE        (1U << 0)
@@ -66,7 +64,7 @@
 // CCCR（機能 0。SDIO 仕様 6.9 節）
 #define CCCR_IOEN           0x02
 #define CCCR_IORDY          0x03
-#define CCCR_IENX            0x04        // Int Enable: ビット 0 = 全体、ビット n = 機能 n
+#define CCCR_IENX           0x04        // Int Enable: ビット 0 = 全体、ビット n = 機能 n
 #define CCCR_IEN_MASTER     0x01
 #define CCCR_IEN_FN(n)      (1U << (n))
 #define CCCR_BUS_IF         0x07
@@ -86,17 +84,13 @@
 #define TIMEOUT_RESET_US    100000
 #define TIMEOUT_INIT_US     1000000
 
-static uint32_t base_clock;
-static bool want_high_speed = true;  // 2026-11-22: High Speed（50MHz）を試す。失敗したら wifi.c が切ってやり直す
-static uint32_t clock_hz;
-void sdio_set_high_speed(bool on) { want_high_speed = on; }
-uint32_t sdio_clock_hz(void) { return clock_hz; }
-static uint32_t write_gap_us = 10;
-static uint32_t rca;
-static bool ready;
-static uint32_t blksize[8];
-static uint32_t ocr_resp;
-
+static bool ready;                  // 初期化が済んだ（sdio_rw_direct などを使ってよい）
+static const char *init_error;      // 初期化で失敗したところ
+static uint32_t ocr_resp;           // CMD5 の応答
+static uint32_t base_clock, clock_hz;       // EMMC の元のクロックと、今の SDIO のクロック
+static uint32_t write_gap_us = 10;          // レジスタに書いた後に待つ時間（SD クロック 2 周期）
+static uint32_t blksize[8];                 // 機能ごとのブロックの大きさ
+static bool want_high_speed = true; // 2026-11-22: High Speed（50MHz）を試す。失敗したら wifi_fw.c が切ってやり直す
 
 static void emmc_write(uintptr_t reg, uint32_t value)
 {
@@ -187,63 +181,39 @@ static bool set_clock(uint32_t hz)
     return true;
 }
 
-static void set_pull(uint32_t pud, uint32_t mask1)
-{
-    mmio_write32(GPPUD, pud);
-    delay_cycles(150);
-    mmio_write32(GPPUDCLK1, mask1);
-    delay_cycles(150);
-    mmio_write32(GPPUD, 0);
-    mmio_write32(GPPUDCLK1, 0);
-}
-
 static void gpio_init(void)
 {
-    // GPIO34〜39 を ALT3（EMMC）に。GPFSEL3 の 3 ビットずつ（34 は 12 ビット目から）
-    const uint32_t alt3 = 7;
-    uint32_t sel3 = mmio_read32(GPFSEL3);
-    for (int pin = 34; pin <= 39; pin++) {
-        int sh = (pin - 30) * 3;
-        sel3 = (sel3 & ~(7U << sh)) | (alt3 << sh);
-    }
-    mmio_write32(GPFSEL3, sel3);
-    // CLK（34）はプルなし、CMD・DAT0〜3（35〜39）はプルアップ（デバイスツリーの sdio_ovl_pins と同じ）
-    set_pull(0, 1U << (34 - 32));
-    set_pull(2, 0x1FU << (35 - 32));
+    // GPIO34〜39 を ALT3（EMMC）に。CLK（34）はプルなし、CMD・DAT0〜3（35〜39）はプルアップ
+    // （デバイスツリーの sdio_ovl_pins と同じ）
+    for (int pin = 34; pin <= 39; pin++)
+        pin_function(pin, PIN_ALT3);
+    pin_pull(34, 1, PIN_PULL_OFF);
+    pin_pull(35, 5, PIN_PULL_UP);
 
     // WL_ON（GPIO41）を出力にして、いったん Low にしてから High にする（チップをリセットし直す）
-    uint32_t sel4 = mmio_read32(GPFSEL4);
-    sel4 = (sel4 & ~(7U << 3)) | (1U << 3);
-    mmio_write32(GPFSEL4, sel4);
+    pin_function(WL_ON_GPIO, PIN_OUTPUT);
     mmio_write32(GPCLR1, 1U << (WL_ON_GPIO - 32));
     timer_delay_us(20000);
     mmio_write32(GPSET1, 1U << (WL_ON_GPIO - 32));
     timer_delay_us(150000);     // Linux の mmc-pwrseq-simple の post-power-on-delay-ms（Pi のデバイスツリー）
 }
 
-bool sdio_rw_direct(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out)
+static bool rw_direct(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out)
 {
-    if (!ready)
-        return false;
     uint32_t arg = (write ? 1U << 31 : 0) | ((uint32_t)fn << 28) | ((addr & 0x1FFFF) << 9) | in;
     if (write && out)
         arg |= 1U << 27;    // RAW: 書いた後の値を読み返す
     uint32_t r;
-    bool ok = command(CMD_IO_RW_DIRECT, arg, &r) && !(r & R5_ERRORS);
-    if (!ok)
+    if (!command(CMD_IO_RW_DIRECT, arg, &r) || (r & R5_ERRORS))
         return false;
     if (out)
         *out = (uint8_t)r;
     return true;
 }
 
-static bool cmd52_init(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out)
+bool sdio_rw_direct(bool write, int fn, uint32_t addr, uint8_t in, uint8_t *out)
 {
-    bool saved = ready;
-    ready = true;
-    bool ok = sdio_rw_direct(write, fn, addr, in, out);
-    ready = saved;
-    return ok;
+    return ready && rw_direct(write, fn, addr, in, out);
 }
 
 // CMD53。len がその機能のブロックの大きさより大きければブロックモード（len はその倍数）、そうでなければ
@@ -274,15 +244,10 @@ bool sdio_rw_extended(bool write, int fn, uint32_t addr, bool incr, void *buf, u
         if (!wait_interrupt(write ? INT_WRITE_RDY : INT_READ_RDY, TIMEOUT_CMD_US))
             goto error;
         for (uint32_t i = 0; i < size; i += 4, p += 4) {
-            if (write) {
-                mmio_write32(EMMC_DATA, p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24));
-            } else {
-                uint32_t w = mmio_read32(EMMC_DATA);
-                p[0] = (uint8_t)w;
-                p[1] = (uint8_t)(w >> 8);
-                p[2] = (uint8_t)(w >> 16);
-                p[3] = (uint8_t)(w >> 24);
-            }
+            if (write)
+                mmio_write32(EMMC_DATA, le32_get(p));
+            else
+                le32_put(p, mmio_read32(EMMC_DATA));
         }
     }
     if (!wait_interrupt(INT_DATA_DONE, TIMEOUT_CMD_US))
@@ -325,23 +290,15 @@ bool sdio_enable_function(int fn, bool on, uint32_t timeout_us)
     }
 }
 
-static const char *init_error;
-
 static bool fail(const char *what)
 {
     init_error = what;
     return false;
 }
 
-bool sdio_init(void)
+// コントローラをリセットし、初期化のための遅いクロック（400kHz）にする
+static bool reset_host(void)
 {
-    ready = false;
-    init_error = nullptr;
-    base_clock = mailbox_get_clock_rate(MBOX_CLOCK_EMMC);
-    if (base_clock == 0)
-        return fail("get EMMC clock");
-    gpio_init();
-
     write_gap_us = 10;
     emmc_write(EMMC_CONTROL0, 0);
     emmc_write(EMMC_CONTROL1, C1_SRST_HC);
@@ -354,9 +311,14 @@ bool sdio_init(void)
     emmc_write(EMMC_IRPT_MASK, 0xFFFFFFFF);
     emmc_write(EMMC_INTERRUPT, 0xFFFFFFFF);
     timer_delay_us(1000);
+    return true;
+}
 
+// チップを見つけて選ぶ（SDIO 仕様 3.1）
+static bool select_chip(void)
+{
     command(CMD_GO_IDLE_STATE, 0, nullptr);
-    // CMD5 を引数 0 で送って OCR を聞き、3.3V を指定して準備ができるまで繰り返す（SDIO 仕様 3.1）
+    // CMD5 を引数 0 で送って OCR を聞き、3.3V を指定して準備ができるまで繰り返す
     uint32_t r;
     if (!command(CMD_IO_SEND_OP_COND, 0, &r))
         return fail("CMD5 (no SDIO card)");
@@ -374,28 +336,60 @@ bool sdio_init(void)
     ocr_resp = r;
     if (!command(CMD_SEND_RCA, 0, &r))
         return fail("CMD3");
-    rca = r & 0xFFFF0000;
-    if (!command(CMD_SELECT_CARD, rca, &r))
+    if (!command(CMD_SELECT_CARD, r & 0xFFFF0000, &r))
         return fail("CMD7");
+    return true;
+}
 
-    // 4 ビットのバス（CCCR の Bus Interface Control）、25MHz
+// 4 ビットのバス（CCCR の Bus Interface Control）にし、クロックを 25MHz か 50MHz に上げる
+static bool speed_up_bus(void)
+{
     uint8_t bus;
-    if (!cmd52_init(false, 0, CCCR_BUS_IF, 0, &bus) ||
-        !cmd52_init(true, 0, CCCR_BUS_IF, (bus & ~3) | CCCR_BUS_WIDTH_4, nullptr))
+    if (!rw_direct(false, 0, CCCR_BUS_IF, 0, &bus) ||
+        !rw_direct(true, 0, CCCR_BUS_IF, (bus & ~3) | CCCR_BUS_WIDTH_4, nullptr))
         return fail("bus width");
     emmc_write(EMMC_CONTROL0, mmio_read32(EMMC_CONTROL0) | C0_HCTL_DWIDTH);
     // チップが対応していれば High Speed（EHS）にして 50MHz（2026-11-22）。コントローラの High Speed の印
     // （CONTROL0 の HCTL_HS_EN）は立てない（Linux の sdhci-iproc の bcm2835 は SDHCI_QUIRK_NO_HISPD_BIT）。
-    // 誤りがあれば、wifi.c がファームウェアを読み直して確かめたところで気づき、25MHz でやり直す
+    // 誤りがあれば、wifi_fw.c がファームウェアを読み直して確かめたところで気づき、25MHz でやり直す
     uint32_t hz = CLOCK_NORMAL_HZ;
     uint8_t speed;
-    if (want_high_speed && cmd52_init(false, 0, CCCR_SPEED, 0, &speed) && (speed & CCCR_SPEED_SHS) &&
-        cmd52_init(true, 0, CCCR_SPEED, speed | CCCR_SPEED_EHS, nullptr))
+    if (want_high_speed && rw_direct(false, 0, CCCR_SPEED, 0, &speed) && (speed & CCCR_SPEED_SHS) &&
+        rw_direct(true, 0, CCCR_SPEED, speed | CCCR_SPEED_EHS, nullptr))
         hz = CLOCK_HIGH_HZ;
-    if (!set_clock(hz))
-        return fail("set clock");
-    ready = true;
-    return true;
+    return set_clock(hz) || fail("set clock");
+}
+
+bool sdio_init(void)
+{
+    ready = false;
+    init_error = nullptr;
+    base_clock = mailbox_get_clock_rate(MBOX_CLOCK_EMMC);
+    if (base_clock == 0)
+        return fail("get EMMC clock");
+    gpio_init();
+    ready = reset_host() && select_chip() && speed_up_bus();
+    return ready;
+}
+
+void sdio_set_high_speed(bool on)
+{
+    want_high_speed = on;
+}
+
+uint32_t sdio_clock_hz(void)
+{
+    return clock_hz;
+}
+
+const char *sdio_error(void)
+{
+    return init_error;
+}
+
+uint32_t sdio_ocr(void)
+{
+    return ocr_resp;
 }
 
 // ---- カードの割り込み ----
@@ -455,14 +449,4 @@ bool sdio_card_irq_pending(void)
 bool sdio_card_irq_raised(void)
 {
     return (mmio_read32(EMMC_INTERRUPT) & INT_CARD) != 0;
-}
-
-const char *sdio_error(void)
-{
-    return init_error;
-}
-
-uint32_t sdio_ocr(void)
-{
-    return ocr_resp;
 }

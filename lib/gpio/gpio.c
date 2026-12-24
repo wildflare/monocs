@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <monocs.h>
 
 #define GPIO_BASE   0x3F200000UL    // 周辺機器 0x3F000000 + 0x200000（バスアドレス 0x7E200000）
@@ -166,31 +167,39 @@ int gpio_wait_edge(int pin, int edge, int timeout_ms)
     return got;
 }
 
+int gpio_header_pin(int p)
+{
+    static const signed char bcm[41] = {
+        -1, -1, -1, 2, -1, 3, -1, 4, 14, -1, 15, 17, 18, 27, -1, 22, 23, -1, 24, 10, -1,
+        9, 25, 11, 8, -1, 7, 0, 1, 5, -1, 6, 12, 13, -1, 19, 16, 26, 20, -1, 21,
+    };
+    return p >= 1 && p <= 40 ? bcm[p] : -1;
+}
+
 // ---- 名前で選ぶ形 ----
 
 struct gpio_line {
     int pin;
 };
 
-// "GPIO17" → 17（大文字・小文字は問わない）。ない名前は -1
-static int pin_of(const char *name)
+int gpio_pin_of(const char *name)
 {
-    if (!name || (name[0] | 32) != 'g' || (name[1] | 32) != 'p' || (name[2] | 32) != 'i' || (name[3] | 32) != 'o')
+    if (!name || strncasecmp(name, "gpio", 4))
         return -1;
     const char *p = name + 4;
     if (*p < '0' || *p > '9' || (p[0] == '0' && p[1]))
         return -1;
     int n = 0;
     for (; *p >= '0' && *p <= '9'; p++)
-        if ((n = n * 10 + (*p - '0')) > 99)
+        if ((n = n * 10 + (*p - '0')) > GPIO_PIN_MAX)
             return -1;
     return *p ? -1 : n;
 }
 
 gpio_line *gpio_open(const char *name, int flags)
 {
-    int pin = pin_of(name);
-    if (pin < 0 || pin > GPIO_PIN_MAX) {
+    int pin = gpio_pin_of(name);
+    if (pin < 0) {
         errno = ENOENT;
         return nullptr;
     }
@@ -217,32 +226,12 @@ gpio_line *gpio_open(const char *name, int flags)
     return l;
 }
 
-int gpio_set(gpio_line *l, int value)
-{
-    if (!l) {
-        errno = EINVAL;
-        return -1;
-    }
-    return gpio_write(l->pin, value);
-}
+// 番号の関数に渡す番号（NULL は -1 = どの関数も EINVAL）
+#define LINE_PIN(l) ((l) ? (l)->pin : -1)
 
-int gpio_get(gpio_line *l)
-{
-    if (!l) {
-        errno = EINVAL;
-        return -1;
-    }
-    return gpio_read(l->pin);
-}
-
-int gpio_wait(gpio_line *l, int edge, int timeout_ms)
-{
-    if (!l) {
-        errno = EINVAL;
-        return -1;
-    }
-    return gpio_wait_edge(l->pin, edge, timeout_ms);
-}
+int gpio_set(gpio_line *l, int value) { return gpio_write(LINE_PIN(l), value); }
+int gpio_get(gpio_line *l) { return gpio_read(LINE_PIN(l)); }
+int gpio_wait(gpio_line *l, int edge, int timeout_ms) { return gpio_wait_edge(LINE_PIN(l), edge, timeout_ms); }
 
 void gpio_close(gpio_line *l)
 {

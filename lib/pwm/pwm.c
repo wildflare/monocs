@@ -6,8 +6,6 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
-#include <strings.h>
 #include <monocs.h>
 #include <monocs_gpio.h>
 
@@ -197,36 +195,22 @@ struct pwm_channel {
 
 pwm_channel *pwm_open(const char *name)
 {
-    static const struct { const char *name; int pin; } pins[] = {
-        {"GPIO12", 12}, {"GPIO13", 13}, {"GPIO18", 18}, {"GPIO19", 19}};
-    for (size_t i = 0; name && i < sizeof pins / sizeof pins[0]; i++)
-        if (!strcasecmp(name, pins[i].name)) {
-            pwm_channel *c = malloc(sizeof *c);
-            if (c)
-                c->pin = pins[i].pin;
-            return c;
-        }
-    errno = ENOENT;
-    return nullptr;
+    int pin = gpio_pin_of(name);
+    if (channel(pin) < 0) {
+        errno = ENOENT;
+        return nullptr;
+    }
+    pwm_channel *c = malloc(sizeof *c);
+    if (c)
+        c->pin = pin;
+    return c;
 }
 
-int pwm_set_period(pwm_channel *c, uint64_t period_ns, uint64_t duty_ns)
-{
-    if (!c) {
-        errno = EINVAL;
-        return -1;
-    }
-    return pwm_set_ns(c->pin, period_ns, duty_ns);
-}
+// 番号の関数に渡す番号（NULL は -1 = EINVAL）
+#define CH_PIN(c) ((c) ? (c)->pin : -1)
 
-int pwm_servo_us(pwm_channel *c, int pulse_us)
-{
-    if (!c) {
-        errno = EINVAL;
-        return -1;
-    }
-    return pwm_servo(c->pin, pulse_us);
-}
+int pwm_set_period(pwm_channel *c, uint64_t period_ns, uint64_t duty_ns) { return pwm_set_ns(CH_PIN(c), period_ns, duty_ns); }
+int pwm_servo_us(pwm_channel *c, int pulse_us) { return pwm_servo(CH_PIN(c), pulse_us); }
 
 void pwm_close(pwm_channel *c)
 {
