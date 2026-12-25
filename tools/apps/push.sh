@@ -3,7 +3,7 @@
 # 名前で打てば、その場でコンパイルして動く。2 回目からはキャッシュ）。
 #   sh tools/apps/push.sh [-c] [-a] DIR [NAME]
 # NAME を省くと、Makefile が作るプログラムの名前（Monocs と同じ解釈器 tools/make/make_eval.c で決める。
-# file-dir-manager → fd）。Makefile がなければフォルダの名前。実機では  NAME 引数...  で動く（PATH の /root/apps）。
+# filedeck → fd）。Makefile がなければフォルダの名前。実機では  NAME 引数...  で動く（PATH の /root/apps）。
 # 送るもの: .c・.h（サブフォルダも）、Makefile・makefile・GNUmakefile、compile_flags.txt、.runignore。
 # 送らないもの: .git などの「.」で始まるフォルダ、build、.o・.d・実行ファイルなど。DIR は読むだけで書き換えない。
 # Monocs の run は、Makefile があれば、そこに書かれた .c だけをコンパイルする（テスト用の .c なども送ってよい）。

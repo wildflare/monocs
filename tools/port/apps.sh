@@ -123,7 +123,7 @@ own() {   # own NAME DIR
         echo "$0: $1 ($2) has no Makefile or committed LICENSE; not included" >&2
     fi
 }
-app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/file-dir-manager}"; }
+app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/filedeck}"; }
 app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/mini-editor}"; }
 app_own() { app_fd; app_mi; }
 
