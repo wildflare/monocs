@@ -18,7 +18,7 @@ python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:c
     'keys:echo console""-ok; echo done""-1\r' 'until:done-1:30' 'rawtail:3000' > "$T/log" 2>&1 || true
 mcopy -n -i "$P" ::/root/test/tty.out "$T/raw" || { echo "NG: 出力がない"; tail -20 "$T/log"; exit 1; }
 # 行の終わりは、端末なら CR LF、端末でなければ LF
-[ "$(grep -ac "^P: .*$(printf '\r')\$" "$T/raw")" = 16 ] || { echo "NG: 端末の行の終わりが CR LF でない"; fail=1; }
+[ "$(grep -ac "^P: .*$(printf '\r')\$" "$T/raw")" = 17 ] || { echo "NG: 端末の行の終わりが CR LF でない"; fail=1; }
 grep -a '^P: \|^S: ' "$T/raw" | tr -d '\r' > "$T/got"
 grep -aq 'console-ok' "$T/log" || { echo "NG: 終わった後のコンソール"; fail=1; }
 diff "$T/want" "$T/got" && [ -z "${fail:-}" ] && echo "ok: ssh -t の行の端末 = Linux（$(wc -l < "$T/want") 行）"

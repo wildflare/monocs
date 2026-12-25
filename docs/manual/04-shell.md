@@ -114,7 +114,7 @@ hello() { echo "hello $1"; }      # 関数（local・return も）
 hello world
 ```
 
-`test` と `[` は POSIX と同じです（`-e -f -d -s -n -z -r -w -x`、`= !=`、`-eq -ne -lt -le -gt -ge`、`-nt -ot`、`! -a -o`）。
+`test` と `[` は POSIX と同じです（`-e -f -d -s -n -z -r -w -x`、端末かの `-t 0`、`= !=`、`-eq -ne -lt -le -gt -ge`、`-nt -ot`、`! -a -o`）。
 
 ### スクリプト
 

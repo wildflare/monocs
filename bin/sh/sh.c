@@ -4335,6 +4335,8 @@ static bool test_unary(const char *op, const char *arg, int *err)
         return *arg != '\0';
     if (!strcmp(op, "-z"))
         return *arg == '\0';
+    if (!strcmp(op, "-t"))
+        return *arg >= '0' && *arg <= '9' && isatty(atoi(arg));   // その番号が端末か
     bool ok = stat(arg, &st) == 0;
     if (!strcmp(op, "-e") || !strcmp(op, "-r") || !strcmp(op, "-x"))
         return ok;
@@ -4347,7 +4349,7 @@ static bool test_unary(const char *op, const char *arg, int *err)
     if (!strcmp(op, "-w"))
         return ok && (st.st_mode & 0200);
     if (!strcmp(op, "-L") || !strcmp(op, "-h") || !strcmp(op, "-b") || !strcmp(op, "-c") || !strcmp(op, "-p") ||
-        !strcmp(op, "-S") || !strcmp(op, "-t"))
+        !strcmp(op, "-S"))
         return false;
     *err = 1;
     return false;

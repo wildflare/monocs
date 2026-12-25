@@ -12,7 +12,7 @@ static const Step steps[] = {
     {.wait = "P: ready size\r\n", .rows = 40, .cols = 120},
     {.wait = "P: ready int\r\n", .send = "junk\x03"},
     {.wait = "P: ready last\r\n", .send = "ok\r"},
-    {.cmd = "echo P: start; sleep 30; echo P: not here", .tty = true},
+    {.cmd = "[ -t 0 ] && [ -t 1 ] && echo P: tty; echo P: start; sleep 30; echo P: not here", .tty = true},
     {.wait = "P: start\r\n", .send = "\x03"},
     {.cmd = "[ -t 0 ] || echo P: in notty; [ -t 1 ] || echo P: out notty", .tty = false},
 };

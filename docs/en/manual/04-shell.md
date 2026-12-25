@@ -114,7 +114,7 @@ hello() { echo "hello $1"; }      # functions (local and return too)
 hello world
 ```
 
-`test` and `[` are the same as in POSIX (`-e -f -d -s -n -z -r -w -x`, `= !=`, `-eq -ne -lt -le -gt -ge`, `-nt -ot`, `! -a -o`).
+`test` and `[` are the same as in POSIX (`-e -f -d -s -n -z -r -w -x`, `-t 0` for a terminal, `= !=`, `-eq -ne -lt -le -gt -ge`, `-nt -ot`, `! -a -o`).
 
 ### Scripts
 

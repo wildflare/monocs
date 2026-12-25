@@ -44,7 +44,7 @@ def main():
         (sys.argv[-1] if ssh else "exec " + sys.argv[-1], (31, 101), [
             (b"P: ready line\r\n", "あいう\x7f\x7fx\r".encode()), (b"P: ready raw\r\n", "あ\x03\x13\r".encode()),
             (b"P: ready size\r\n", (40, 120)), (b"P: ready int\r\n", b"junk\x03"), (b"P: ready last\r\n", b"ok\r")]),
-        ("echo P: start; sleep 30; echo P: not here", (31, 101), [(b"P: start\r\n", b"\x03")]),
+        ("[ -t 0 ] && [ -t 1 ] && echo P: tty; echo P: start; sleep 30; echo P: not here", (31, 101), [(b"P: start\r\n", b"\x03")]),
     ]:
         lines, st = run(argv(cmd), size, script)
         sys.stdout.write(b"".join(lines).decode().replace("\r\n", "\n"))

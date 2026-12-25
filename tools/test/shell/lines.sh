@@ -165,3 +165,4 @@ cat <<EOF1 2>&1 >> o.txt
 here $((1+1))
 EOF1
 echo gone 2>&- > r10.txt; cat r10.txt >> o.txt; echo a2>r11.txt; cat r11.txt >> o.txt
+[ -t 0 ] < /dev/null; echo $? >> o.txt; [ -t 1 ] > /dev/null; echo $? >> o.txt; [ -t 9 ]; echo $? >> o.txt
