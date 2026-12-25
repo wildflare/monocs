@@ -216,12 +216,13 @@ static void plot4(const Ellipse *e, int dx, int dy)
 static void outline(const Ellipse *e)
 {
     double rx2 = e->rx * e->rx, ry2 = e->ry * e->ry, edge = sqrt(rx2 + ry2);
-    // 傾きが 45 度より浅い所は x を、深い所は y を 1 つずつ進める（点が抜けず、重ならない）
-    int nx = edge > 0 ? (int)(rx2 / edge) : 0, ny = edge > 0 ? (int)(ry2 / edge) : 0;
+    // 傾きが 45 度より浅い所は x を、深い所は y を 1 つずつ進める。
+    // 境目は切り上げて両方で描く（切り捨てると、半径 14 などで 1 点抜けて、PAINT が外へ漏れる）
+    int nx = edge > 0 ? (int)ceil(rx2 / edge) : 0, ny = edge > 0 ? (int)ceil(ry2 / edge) : 0;
     for (int x = 0; x <= nx; x++)
-        plot4(e, x, (int)lround(e->ry * sqrt(1 - (e->rx > 0 ? x * x / rx2 : 0))));
+        plot4(e, x, (int)lround(e->ry * sqrt(fmax(0, 1 - (e->rx > 0 ? x * x / rx2 : 0)))));
     for (int y = 0; y <= ny; y++)
-        plot4(e, (int)lround(e->rx * sqrt(1 - (e->ry > 0 ? y * y / ry2 : 0))), y);
+        plot4(e, (int)lround(e->rx * sqrt(fmax(0, 1 - (e->ry > 0 ? y * y / ry2 : 0)))), y);
 }
 
 static void fill_ellipse(const Ellipse *e, int c)

@@ -297,4 +297,4 @@ void show_clear_text(void);                         // 端末の画面を消し�
 void show_color(int fg, int bg);                    // -1 は変えない
 void show_unknown(void);                            // 画面がどうなっているかわからなくなった（SHELL など）
 void cursor_pos(int *x, int *y);
-bool show_end(void);                                // 絵を出していたら true（終わるときカーソルを下へ）
+int show_end(void);                                 // 絵を出していたら、その下の行の番号。なければ -1

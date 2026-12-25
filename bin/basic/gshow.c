@@ -249,9 +249,18 @@ void cursor_pos(int *x, int *y)
     *y = cy;
 }
 
-bool show_end(void)
+int show_end(void)
 {
-    return memchr(shown, 1, sizeof(shown)) != NULL;
+    int last = -1;                      // 絵か文字のある、いちばん下の行
+    bool picture = false;
+    for (int y = 0; known && y < rows; y++) {
+        bool here = y < grows && memchr(shown[y], 1, gcols);
+        picture |= here;
+        for (int x = 0; x < cols && !here; x++)
+            here = cells[y * cols + x].c && cells[y * cols + x].c != ' ';
+        last = here ? y : last;
+    }
+    return picture ? last + 1 : -1;
 }
 
 // ---- 変わった所 ----
@@ -322,7 +331,7 @@ static int source(int i, int n, int size) { return i / n * size + i % n * size /
 
 static void sixel_rect(int x0, int y0, int x1, int y1)      // ますの範囲（両端を含む）
 {
-    // 帯が画面の下にはみ出すと、端末は画面を上に送ってしまう。いちばん下の行は、収まる帯だけを別に送る
+    // 帯が画面の下にはみ出すと、端末は画面を上に送ってしまう。いちばん下の行は、収まる高さに縮めて別に送る
     bool bottom = y1 == rows - 1;
     if (bottom && y1 > y0) {
         sixel_rect(x0, y0, x1, y1 - 1);
@@ -332,7 +341,8 @@ static void sixel_rect(int x0, int y0, int x1, int y1)      // ますの範囲�
     static uint16_t *sx;
     static int size;
     int w = (x1 - x0 + 1) * cell_w, h = (y1 - y0 + 1) * cell_h, th = gheight / grows;
-    h -= bottom ? h % 6 : 0;
+    int row_h = bottom && cell_h >= 6 ? cell_h / 6 * 6 : cell_h;     // 1 行の高さ
+    h = bottom ? row_h : h;
     if (w >= size) {
         size = w + 1;
         sx = realloc(sx, size * sizeof(*sx));
@@ -348,7 +358,7 @@ static void sixel_rect(int x0, int y0, int x1, int y1)      // ますの範囲�
         for (int c = 0; c < 8; c++)
             memset(bits[c], 0, w);
         for (int r = 0; r < 6 && y + r < h; r++) {
-            int a = y0 * th + source(y + r, cell_h, th), b = y0 * th + source(y + r + 1, cell_h, th);
+            int a = y0 * th + source(y + r, row_h, th), b = y0 * th + source(y + r + 1, row_h, th);
             for (int x = 0; x < w; x++) {
                 int c = palette[vrow(a)[sx[x]]];
                 // 縮めるときは、細い線が消えないように、重なる点のうち黒でないものを取る

@@ -270,8 +270,11 @@ void term_exit(void)
 {
     fresh_line();
     show_flush(true);
-    if (show_end())
-        fputs("\033[999;1H\n", stdout);      // 絵の上にシェルのプロンプトを書かない
+    int y = show_end(), w, h;           // 絵の上にシェルのプロンプトを書かない。下に空きがなければ 1 行送る
+    if (y >= 0) {
+        show_window(&w, &h);
+        printf("\033[%d;1H%s", y + 1, y >= h ? "\n" : "");
+    }
     if (colored)
         fputs("\033[0m", stdout);
     fputs(have_term && isatty(1) ? "\033[?25h" : "", stdout);
