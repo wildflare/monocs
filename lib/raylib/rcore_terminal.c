@@ -7,7 +7,7 @@
 
 extern CoreData CORE;
 
-static unsigned int *pixels;
+static uint64_t *touched;                 // 描かれた所の印（swTakeChanged）
 static bool interrupted;                // Ctrl-C が 1 回押された
 
 int InitPlatform(void);
@@ -41,11 +41,11 @@ void SetWindowSize(int width, int height)
 {
     if (!CORE.Window.ready || width < 1 || height < 1 || (width == (int)CORE.Window.screen.width && height == (int)CORE.Window.screen.height))
         return;
-    unsigned int *p = RL_CALLOC((size_t)width * height, sizeof(*p));
+    uint64_t *p = RL_CALLOC(height, sizeof(*p));
     if (!p)
         return;
-    RL_FREE(pixels);
-    pixels = p;
+    RL_FREE(touched);
+    touched = p;
     rlResizeFramebuffer(width, height);
     CORE.Window.screen = CORE.Window.render = CORE.Window.currentFbo = CORE.Window.display = (Size){width, height};
     SetupViewport(width, height);
@@ -175,8 +175,9 @@ void SwapScreenBuffer(void)
         return;
     while (!term_ready())
         term_wait(100);
-    rlCopyFramebuffer(0, 0, CORE.Window.render.width, CORE.Window.render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
-    term_show(pixels, CORE.Window.render.width, CORE.Window.render.height);
+    int w, h, shift = swTakeChanged(touched);
+    const void *pixels = swGetColorBuffer(&w, &h);
+    term_show(pixels, w, h, touched, shift);
 }
 
 // ---- キーとマウス ----
@@ -376,8 +377,8 @@ int InitPlatform(void)
         CORE.Window.screen.width = w;
     if (CORE.Window.screen.height == 0)
         CORE.Window.screen.height = h;
-    pixels = RL_CALLOC((size_t)CORE.Window.screen.width * CORE.Window.screen.height, sizeof(*pixels));
-    if (!pixels) {
+    touched = RL_CALLOC(CORE.Window.screen.height, sizeof(*touched));
+    if (!touched) {
         term_close();
         return -1;
     }
@@ -395,6 +396,6 @@ void ClosePlatform(void)
     if (traceLog == keep_log)
         traceLog = NULL;
     show_log();
-    RL_FREE(pixels);
-    pixels = NULL;
+    RL_FREE(touched);
+    touched = NULL;
 }

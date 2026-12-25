@@ -42,8 +42,8 @@ monocs | hw)        # Linux で描いたものと比べる（計算は最後の�
     exit $bad ;;
 esac
 export ASAN_OPTIONS=detect_leaks=0
-for p in picture1 picture2 picture3 picture4 input ends; do python3 "$T/test.py" "$D" $p > "$D/$p.log" 2>&1 || echo $p >> "$D/failed" & done
+for p in picture1 picture2 picture3 picture4 direct input ends; do python3 "$T/test.py" "$D" $p > "$D/$p.log" 2>&1 || echo $p >> "$D/failed" & done
 wait
-cat "$D"/picture1.log "$D"/picture2.log "$D"/picture3.log "$D"/picture4.log "$D"/input.log "$D"/ends.log
+cat "$D"/picture1.log "$D"/picture2.log "$D"/picture3.log "$D"/picture4.log "$D"/direct.log "$D"/input.log "$D"/ends.log
 if [ -f "$D/failed" ]; then rm "$D/failed"; bad=1; fi
 exit $bad

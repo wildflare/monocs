@@ -6,6 +6,7 @@ a, b = (np.fromfile(p, np.uint8) for p in sys.argv[1:3])
 at = bad = 0
 if len(a) != len(b): sys.exit(f'FAIL  sizes {len(a)} {len(b)}')
 for line in open(sys.argv[3]):
+    if line.startswith('all frames'): continue
     name, w, h = re.match(r'(.*) (\d+)x(\d+) ', line).groups()
     n = int(w) * int(h)
     d = np.abs(a[at:at + n * 4].astype(int) - b[at:at + n * 4]).reshape(n, 4).max(1); at += n * 4

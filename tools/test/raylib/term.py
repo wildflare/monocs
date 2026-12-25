@@ -7,14 +7,14 @@ import numpy as np
 class Term(sixterm.Term):
     def __init__(s, cols, rows, cw, ch, sixel=True, pixel_mouse=True):
         super().__init__(cols, rows, cw, ch, sixel)
-        s.fgc = s.bgc = 0; s.modes = {}; s.done = []; s.pixel_mouse = pixel_mouse; s.frames = 0
+        s.fgc = s.bgc = 0; s.modes = {}; s.done = []; s.pixel_mouse = pixel_mouse; s.frames = 0; s.times = []
     def csi(s, pre, arg, f):
         if pre == '?' and f in 'hl':
             for m in arg.split(';'): s.modes[int(m)] = f == 'h'
             if arg == '1049': s.img[:] = -1
             return
         a = [int(v or 0) for v in arg.split(';')] if arg else []
-        if f == 'n' and a == [5]: s.frames += 1; s.done.append(time.time()); return
+        if f == 'n' and a == [5]: s.frames += 1; s.times.append(time.time()); s.done.append(time.time()); return
         if f == 'm' and len(a) == 5 and a[0] in (38, 48):
             c = a[2] << 16 | a[3] << 8 | a[4]
             if a[0] == 38: s.fgc = c

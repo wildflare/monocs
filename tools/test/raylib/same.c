@@ -2,6 +2,8 @@
 #include "raylib.h"
 #include <stdio.h>
 
+#include "scribble.h"
+
 static FILE *out, *raw;
 
 static void keep_image(const char *name, Image a)
@@ -14,14 +16,16 @@ static void keep_image(const char *name, Image a)
     UnloadImage(a);
 }
 
-static void keep(const char *name)
+static Image screen(void)
 {
     Image a = LoadImageFromScreen();
 #ifdef UPSIDE_DOWN                      // 無改造の raylib は、CPU で描くとき上下が逆の絵を返す
     ImageFlipVertical(&a);
 #endif
-    keep_image(name, a);
+    return a;
 }
+
+static void keep(const char *name) { keep_image(name, screen()); }
 
 int main(int argc, char **argv)
 {
@@ -61,6 +65,21 @@ int main(int argc, char **argv)
     Camera3D cam = {{5, 4, 6}, {0, 0.5f, 0}, {0, 1, 0}, 45, CAMERA_PERSPECTIVE};
     SCENE("three", BeginMode3D(cam); DrawGrid(8, 1); DrawCube((Vector3){0, 1, 0}, 2, 2, 2, RED); DrawCubeWires((Vector3){0, 1, 0}, 2, 2, 2, WHITE); DrawSphere((Vector3){2, 0.5f, 1}, 0.8f, SKYBLUE);
         DrawPlane((Vector3){-2, 0, 0}, (Vector2){2, 2}, LIME); EndMode3D(); DrawText("3D", 5, 5, 20, WHITE));
+    SetRandomSeed(5);
+    unsigned sum = 2166136261u;             // 何コマも続けて（前のコマの消し残しがないか）
+    for (int i = 0; i < 400; i++) {
+        BeginDrawing();
+        scribble(320, 240);
+        rlFlush();
+        Image a = screen();
+        for (int k = 0; k < 320 * 240; k++)
+            sum = (sum ^ (((unsigned *)a.data)[k] & 0xFFFFFF)) * 16777619u;
+        if (i % 100 == 99)
+            keep("frames");
+        UnloadImage(a);
+        EndDrawing();
+    }
+    fprintf(out, "all frames 0x0 %08x\n", sum);
     CloseWindow();
     fclose(out);
     fclose(raw);

@@ -5,7 +5,7 @@
 int main(void)
 {
     InitWindow(640, 400, "cube");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     float angle = 0, height = 4, distance = 7;
     while (!WindowShouldClose()) {
         float t = GetFrameTime();

@@ -70,7 +70,7 @@ The real raylib 6.2 draws inside the terminal you are connected from over ssh. T
 int main(void)
 {
     InitWindow(640, 400, "hello");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     while (!WindowShouldClose()) {
         BeginDrawing();
         ClearBackground(DARKBLUE);

@@ -1,6 +1,7 @@
-// 乱数で少しずつ描き変え、最後の絵を残す（random.c SEED FRAMES W H [photo]）。端末に出ている絵と比べる
+// 乱数で少しずつ描き変え、最後の絵を残す（random.c SEED FRAMES W H [photo|direct]）。端末に出ている絵と比べる
 #include "raylib.h"
 #include <stdlib.h>
+#include "scribble.h"
 
 int main(int argc, char **argv)
 {
@@ -12,14 +13,15 @@ int main(int argc, char **argv)
     RenderTexture2D paper = LoadRenderTexture(w, h);
     BeginTextureMode(paper);
     ClearBackground(BLACK);
-    if (argc > 5)
+    bool direct = argc > 5 && argv[5][0] == 'd';      // 画面に直接描く
+    if (argc > 5 && !direct)
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
                 DrawPixel(x, y, (Color){x * 255 / w, y * 255 / h, (x + y) * 2 & 255, 255});
     EndTextureMode();
 #define R(a, b) GetRandomValue(a, b)
     for (int i = 0; !WindowShouldClose(); i++) {
-        if (i < frames) {
+        if (i < frames && !direct) {
             BeginTextureMode(paper);
             for (int n = R(0, 4); n > 0; n--) {
                 Color c = {R(0, 5) * 51, R(0, 5) * 51, R(0, 5) * 51, 255};
@@ -34,8 +36,12 @@ int main(int argc, char **argv)
             EndTextureMode();
         }
         BeginDrawing();
-        ClearBackground(BLACK);
-        DrawTextureRec(paper.texture, (Rectangle){0, 0, w, -h}, (Vector2){0, 0}, WHITE);
+        if (direct && i <= frames)
+            scribble(w, h);
+        if (!direct)
+            ClearBackground(BLACK);
+        if (!direct)
+            DrawTextureRec(paper.texture, (Rectangle){0, 0, w, -h}, (Vector2){0, 0}, WHITE);
         if (i == frames) {
             BeginMode2D((Camera2D){.zoom = 1});
             EndMode2D();

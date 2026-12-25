@@ -6,7 +6,7 @@ int main(void)
     static const Color colors[] = {BLACK, RED, ORANGE, GOLD, GREEN, SKYBLUE, BLUE, PURPLE, BROWN};
     enum { N = sizeof(colors) / sizeof(colors[0]) };
     InitWindow(640, 400, "paint");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     RenderTexture2D paper = LoadRenderTexture(640, 400);    // 描いたものを残しておく紙
     BeginTextureMode(paper);
     ClearBackground(RAYWHITE);

@@ -73,7 +73,7 @@ void term_send(void)
 
 // ---- 絵の置き場所 ----
 
-static uint32_t *shown, *next;              // 端末に出ている絵と、次に出す絵（0xBBGGRR）
+static uint32_t *shown;                     // 端末に出ている絵（0xBBGGRR）
 static bool all_dirty;
 static bool *dirty;                          // 変わったます（tw × th 個）
 static int cut_x[4097], cut_y[4097];      // 縮めるとき: 出す点 i は、もとの絵の [cut[i], cut[i + 1])
@@ -99,9 +99,7 @@ static void place(int w, int h)             // もとの絵が w×h のときの
     for (int i = 0; i <= term.pic_h; i++)
         cut_y[i] = (int64_t)i * h / term.pic_h;
     free(shown);
-    free(next);
     shown = malloc(term.pic_w * term.pic_h * sizeof(*shown));
-    next = malloc(term.pic_w * term.pic_h * sizeof(*next));
     free(dirty);
     dirty = malloc(term.cols * term.rows);
     all_dirty = true;
@@ -113,31 +111,69 @@ void term_size(int *w, int *h)
     *h = term.rows * term.cell_h - (mode == SIXEL ? 6 : 0);
 }
 
-// もとの絵を、出す大きさにして next に（縮めるときは、重なる点の平均）
-static void shrink(const uint32_t *p)
+// 1 ますの幅の点 x〜x + w - 1 を、もとの絵の行 rows（出す 1 行に重なる n 行）から新しくする。変わったか
+static bool update_run(uint32_t *to, const uint32_t *p, int j0, int j1, int x, int w)
 {
+    uint32_t diff = 0;
     if (term.pic_w == term.src_w && term.pic_h == term.src_h) {
-#pragma omp parallel for if (term.pic_w * term.pic_h > 40000)
-        for (int i = 0; i < term.pic_w * term.pic_h; i++)
-            next[i] = p[i] & 0xFFFFFF;
-        return;
+        const uint32_t *q = p + (size_t)(term.src_h - 1 - j0) * term.src_w;
+        for (int e = x + w; x < e; x++) {
+            uint32_t c = q[x] & 0xFFFFFF;
+            diff |= c ^ to[x];
+            to[x] = c;
+        }
+        return diff;
     }
-#pragma omp parallel for
-    for (int y = 0; y < term.pic_h; y++) {
-        for (int x = 0; x < term.pic_w; x++) {
-            uint32_t r = 0, g = 0, b = 0, n = 0;
-            for (int j = cut_y[y]; j < cut_y[y + 1]; j++) {
-                const uint32_t *q = p + (size_t)j * term.src_w;
-                for (int i = cut_x[x]; i < cut_x[x + 1]; i++, n++) {
-                    r += q[i] & 255;
-                    g += q[i] >> 8 & 255;
-                    b += q[i] >> 16 & 255;
-                }
+    for (int e = x + w; x < e; x++) {                       // 縮めるときは、重なる点の平均
+        uint32_t r = 0, g = 0, b = 0, n = 0;
+        for (int j = j0; j < j1; j++) {
+            const uint32_t *q = p + (size_t)(term.src_h - 1 - j) * term.src_w;
+            for (int i = cut_x[x]; i < cut_x[x + 1]; i++, n++) {
+                r += q[i] & 255;
+                g += q[i] >> 8 & 255;
+                b += q[i] >> 16 & 255;
             }
-            next[y * term.pic_w + x] = r / n | g / n << 8 | b / n << 16;
+        }
+        uint32_t c = r / n | g / n << 8 | b / n << 16;
+        diff |= c ^ to[x];
+        to[x] = c;
+    }
+    return diff;
+}
+
+// 新しい絵を shown に写し、変わったますに印を付ける。rows は、もとの絵の行ごとの描かれた所（1 ビットが 1 << shift 点）
+static void update(const uint32_t *p, const uint64_t *rows, int shift, int tw, int th)
+{
+    static uint64_t tile[4096];                             // ますに重なるビット
+    for (int x = 0; x < tw; x++) {
+        int a = x * term.tile_w, b = a + term.tile_w;
+        a = cut_x[a] >> shift;
+        b = (cut_x[b < term.pic_w ? b : term.pic_w] - 1) >> shift;
+        tile[x] = ~0ull << a & ~0ull >> (63 - b);
+    }
+    int touched = 0;
+    for (int y = 0; y < term.src_h; y++)
+        touched += rows[y] != 0;
+    memset(dirty, all_dirty, tw * th);
+#pragma omp parallel for schedule(dynamic, 1) if (all_dirty || touched * term.src_w > 60000)
+    for (int ty = 0; ty < th; ty++) {
+        for (int y = ty * term.tile_h; y < (ty + 1) * term.tile_h && y < term.pic_h; y++) {
+            uint64_t m = all_dirty ? ~0ull : 0;
+            for (int j = cut_y[y]; j < cut_y[y + 1]; j++)
+                m |= rows[term.src_h - 1 - j];
+            for (int tx = 0; m && tx < tw; tx++) {
+                if (!(m & tile[tx]))
+                    continue;
+                int x = tx * term.tile_w, w = term.pic_w - x < term.tile_w ? term.pic_w - x : term.tile_w;
+                if (update_run(shown + (size_t)y * term.pic_w, p, cut_y[y], cut_y[y + 1], x, w))
+                    dirty[ty * tw + tx] = true;
+            }
         }
     }
 }
+
+typedef struct __attribute__((packed, may_alias)) { uint64_t v; } Eight;
+#define load8(p) (((const Eight *)(p))->v)      // slimcc は 8 バイトの memcpy を関数呼び出しにするので
 
 // ---- 色を 256 色までに ----
 
@@ -172,38 +208,78 @@ static uint32_t round_color(uint32_t c, int bits)   // 上の bits だけにし�
 }
 
 // 四角の中の色に番号を付けて idx に。そのままで入らなければ、似た色をまとめ、それでも多ければ決まった 252 色を点々に混ぜる
+// x0・y0 から w×h の点の色を表に入れ、番号を idx に。256 色を超えたら false
+static bool index_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, int bits)
+{
+    uint32_t last = ~0u;
+    int at = 0;
+    p->n = 0;
+    memset(p->key, 0, sizeof(p->key));
+    for (int y = 0; y < h; y++) {
+        const uint32_t *q = shown + (size_t)(y0 + y) * term.pic_w + x0;
+        uint8_t *d = idx + (size_t)y * w;
+        for (int x = 0, e; x < w; x = e) {
+            if (q[x] != last) {
+                last = q[x];
+                at = find_color(p, bits == 8 ? last : round_color(last, bits));
+                if (at < 0)
+                    return false;
+            }
+            uint64_t two = last | (uint64_t)last << 32;
+            for (e = x + 1; e + 2 <= w && load8(q + e) == two;)
+                e += 2;
+            while (e < w && q[e] == last)
+                e++;
+            if (e - x < 16)
+                for (int i = x; i < e; i++)
+                    d[i] = at;
+            else
+                memset(d + x, at, e - x);
+        }
+    }
+    return true;
+}
+
+#define PARTS 3
+static uint8_t part_map[PARTS][256];        // 分担した表の番号 → まとめた表の番号
+
+// 大きな四角を PARTS に分け（1 つが rows 行。帯の 6 行の倍数）、色を別々に選んでからまとめる。入りきらなければ false
+static bool pick_in_parts(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, int rows)
+{
+    static Palette part[PARTS];
+    bool ok[PARTS];
+#pragma omp parallel for
+    for (int i = 0; i < PARTS; i++) {
+        int y = i * rows, n = h - y < rows ? h - y : rows;
+        ok[i] = index_colors(&part[i], idx + (size_t)y * w, x0, y0 + y, w, n, 8);
+    }
+    p->n = 0;
+    memset(p->key, 0, sizeof(p->key));
+    for (int i = 0; i < PARTS; i++) {
+        for (int c = 0; ok[i] && c < part[i].n; c++) {
+            int at = find_color(p, part[i].color[c]);
+            if (at < 0)
+                return false;
+            part_map[i][c] = at;
+        }
+        if (!ok[i])
+            return false;
+    }
+    return true;
+}
+
 static void pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h)
 {
     static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
     for (int bits = 8; bits >= 4; bits -= bits == 8 ? 2 : 1) {
-        p->n = 0;
-        memset(p->key, 0, sizeof(p->key));
-        bool ok = true;
-        uint32_t last = ~0u;
-        int at = 0;
-        for (int y = 0; y < h && ok; y++) {
-            const uint32_t *q = next + (size_t)(y0 + y) * term.pic_w + x0;
-            uint8_t *d = idx + (size_t)y * w;
-            for (int x = 0; x < w; x++) {
-                if (q[x] != last) {
-                    last = q[x];
-                    at = find_color(p, bits == 8 ? last : round_color(last, bits));
-                    if (at < 0) {
-                        ok = false;
-                        break;
-                    }
-                }
-                d[x] = at;
-            }
-        }
-        if (ok)
+        if (index_colors(p, idx, x0, y0, w, h, bits))
             return;
     }
     p->n = 252;
     for (int i = 0; i < 252; i++)
         p->color[i] = i / 42 * 51 | (i / 6 % 7 * 255 / 6) << 8 | (i % 6 * 51) << 16;
     for (int y = 0; y < h; y++) {
-        const uint32_t *q = next + (size_t)(y0 + y) * term.pic_w + x0;
+        const uint32_t *q = shown + (size_t)(y0 + y) * term.pic_w + x0;
         for (int x = 0; x < w; x++) {
             int t = bayer[(y0 + y) & 3][(x0 + x) & 3] * 16 + 8;
             int r = ((q[x] & 255) * 5 + t) >> 8, g = ((q[x] >> 8 & 255) * 6 + t) >> 8, b = ((q[x] >> 16 & 255) * 5 + t) >> 8;
@@ -234,40 +310,61 @@ static char *put_run(char *o, int bits, int n)
     return o;
 }
 
-typedef struct { int16_t x, bits; int next; } Dot;     // 色ごとに、x の順のつながり
+typedef struct { int16_t x, bits, len; int next; } Dot;        // 色ごとに、x の順のつながり（len は同じ形が続く列の数）
 
-static void encode_band(Text *t, const uint8_t *p, int w, int h, Dot *e)
+static void encode_band(Text *t, const uint8_t *p, int w, int h, const uint8_t *map, Dot *e)     // map: 番号の読み替え（なければ NULL）
 {
     int head[256], tail[256], n = 0;
     memset(head, -1, sizeof(head));
-    for (int x = 0; x < w; x++) {
-        int start = n;
+    for (int x = 0, start = 0; x < w;) {
+        if (x > 0) {                                        // 左どなりと同じ列は、8 列ずつまとめて飛ばす
+            int same = 0;
+            for (; x + same + 8 <= w; same += 8) {
+                uint64_t diff = 0;
+                for (int y = 0; y < h; y++)
+                    diff |= load8(p + y * w + x + same) ^ load8(p + y * w + x + same - 1);
+                if (diff) {
+                    for (; !(diff & 255); diff >>= 8)       // 下のバイトが左の点
+                        same++;
+                    break;
+                }
+            }
+            if (same) {
+                for (int i = start; i < n; i++)
+                    e[i].len += same;
+                x += same;
+                if (x == w)
+                    break;
+            }
+        }
+        start = n;
         for (int y = 0; y < h; y++) {
             int c = p[y * w + x];
             if (head[c] >= 0 && tail[c] >= start) {
                 e[tail[c]].bits |= 1 << y;
                 continue;
             }
-            e[n] = (Dot){.x = x, .bits = 1 << y, .next = -1};
+            e[n] = (Dot){.x = x, .bits = 1 << y, .len = 1, .next = -1};
             if (head[c] < 0)
                 head[c] = n;
             else
                 e[tail[c]].next = n;
             tail[c] = n++;
         }
+        x++;
     }
     t->len = 0;
     bool first = true;
     for (int c = 0; c < 256; c++) {
         if (head[c] < 0)
             continue;
-        t->len += sprintf(room(t, 16), first ? "#%d" : "$#%d", c);
+        t->len += sprintf(room(t, 16), first ? "#%d" : "$#%d", map ? map[c] : c);
         first = false;
         int at = 0;
         for (int i = head[c]; i >= 0;) {
-            int j = e[i].next, len = 1;
+            int j = e[i].next, len = e[i].len;
             for (; j >= 0 && e[j].x == e[i].x + len && e[j].bits == e[i].bits; j = e[j].next)
-                len++;
+                len += e[j].len;
             char *o = room(t, 16), *s = o;
             o = put_run(o, 0, e[i].x - at);
             o = put_run(o, e[i].bits, len);
@@ -300,13 +397,16 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
         memset(bands + band_cap, 0, (nb - band_cap) * sizeof(*bands));
         band_cap = nb;
     }
-    pick_colors(&pal, idx, x0, y0, w, h);
+    int part = (nb + PARTS - 1) / PARTS;                    // 帯の数
+    bool parts = w * h > 40000 && pick_in_parts(&pal, idx, x0, y0, w, h, part * 6);
+    if (!parts)
+        pick_colors(&pal, idx, x0, y0, w, h);
 #pragma omp parallel if (w * h > 40000)
     {
         Dot *e = malloc(w * 6 * sizeof(*e));
 #pragma omp for schedule(dynamic, 2)
         for (int b = 0; b < nb; b++)
-            encode_band(&bands[b], idx + (size_t)b * 6 * w, w, h - b * 6 < 6 ? h - b * 6 : 6, e);
+            encode_band(&bands[b], idx + (size_t)b * 6 * w, w, h - b * 6 < 6 ? h - b * 6 : 6, parts ? part_map[b / part] : NULL, e);
         free(e);
     }
     putf("\033[%d;%dH\033P0;1q\"1;1;%d;%d", term.pic_y + ty0 + 1, term.pic_x + tx0 + 1, w, h);
@@ -321,28 +421,6 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
             out.p[out.len++] = '-';
     }
     term_put("\033\\");
-}
-
-// ---- 変わった所 ----
-
-static void find_dirty(int tw, int th)
-{
-    memset(dirty, all_dirty, tw * th);
-    if (all_dirty)
-        return;
-#pragma omp parallel for if (term.pic_w * term.pic_h > 40000)
-    for (int ty = 0; ty < th; ty++) {
-        bool *d = dirty + ty * tw;
-        for (int y = ty * term.tile_h; y < (ty + 1) * term.tile_h && y < term.pic_h; y++) {
-            const uint32_t *a = next + (size_t)y * term.pic_w, *b = shown + (size_t)y * term.pic_w;
-            if (!memcmp(a, b, term.pic_w * sizeof(*a)))          // ほとんどの行は変わらない
-                continue;
-            for (int tx = 0; tx < tw; tx++) {
-                int x = tx * term.tile_w, w = term.pic_w - x < term.tile_w ? term.pic_w - x : term.tile_w;
-                d[tx] = d[tx] || memcmp(a + x, b + x, w * sizeof(*a));
-            }
-        }
-    }
 }
 
 // 変わったますを四角にまとめて送る（横に続くもの、上の行と同じ幅のもの）。多すぎれば全部を囲む 1 つに
@@ -390,7 +468,7 @@ static void show_blocks(int tw, int th)
         for (int x = 0; x < tw; x++) {
             if (!dirty[y * tw + x])
                 continue;
-            uint32_t a = next[(size_t)y * 2 * term.pic_w + x], b = y * 2 + 1 < term.pic_h ? next[(size_t)(y * 2 + 1) * term.pic_w + x] : 0;
+            uint32_t a = shown[(size_t)y * 2 * term.pic_w + x], b = y * 2 + 1 < term.pic_h ? shown[(size_t)(y * 2 + 1) * term.pic_w + x] : 0;
             if (x != at_x || y != at_y)
                 putf("\033[%d;%dH", term.pic_y + y + 1, term.pic_x + x + 1);
             if (a != fg)
@@ -414,29 +492,25 @@ bool term_ready(void)
     return term.waiting < WAITING_MAX;
 }
 
-void term_show(const uint32_t *rgba, int w, int h)
+void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shift)
 {
     if (!term.is_open || mode == NONE)
         return;
     if (w != term.src_w || h != term.src_h || !shown)
         place(w, h);
-    if (!shown || !next || !dirty)
+    if (!shown || !dirty)
         return;
-    shrink(rgba);
     int tw = (term.pic_w + term.tile_w - 1) / term.tile_w, th = (term.pic_h + term.tile_h - 1) / term.tile_h;
     term_put("\033[?2026h");                     // 終わるまで画面を変えない印（知らない端末は無視する）
     int start = out.len;
     if (all_dirty)
         term_put("\033[2J");
-    find_dirty(tw, th);
+    update(rgba, rows, shift, tw, th);
     if (mode == SIXEL)
         show_sixel(tw, th);
     else
         show_blocks(tw, th);
     all_dirty = false;
-    uint32_t *t = shown;
-    shown = next;
-    next = t;
     if (out.len == start) {
         out.len = 0;
         return;

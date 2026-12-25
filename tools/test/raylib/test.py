@@ -28,12 +28,12 @@ def expected(a, size, cell, sixel):             # term_show の置き方・縮�
     o[y:y + a.shape[0], x:x + a.shape[1]] = a
     return o
 
-def picture(seed, w, h, size=(80, 24), cell=(10, 20), sixel=True, photo=False, delay=0, frames=60, limit=3, mean=None):
+def picture(seed, w, h, size=(80, 24), cell=(10, 20), sixel=True, photo=False, direct=False, delay=0, frames=60, limit=3, mean=None):
     with tempfile.TemporaryDirectory() as d:
-        t = run([DIR + '/random', str(seed), str(frames), str(w), str(h)] + ['photo'] * photo, size, cell, 12, [(1.6 + frames / 60 + delay * 8 + (1.5 if photo else 0), b'\x1b')], sixel, delay=delay, cwd=d)
+        t = run([DIR + '/random', str(seed), str(frames), str(w), str(h)] + ['photo'] * photo + ['direct'] * direct, size, cell, 12, [(1.6 + frames / 60 + delay * 8 + (1.5 if photo else 0), b'\x1b')], sixel, delay=delay, cwd=d)
         if not w: w, h = size[0] * cell[0], size[1] * cell[1] - (6 if sixel else 0)
         diff = np.abs(expected(raw(d + '/last.raw', w, h), size, cell, sixel).astype(int) - t.shot)
-    name = f'picture seed {seed} {w}x{h} on {size} {cell} {"sixel" if sixel else "blocks"}{" photo" if photo else ""}{" slow" if delay else ""}'
+    name = f'picture seed {seed} {w}x{h} on {size} {cell} {"sixel" if sixel else "blocks"}{" photo" if photo else ""}{" direct" if direct else ""}{" slow" if delay else ""}'
     ok = t.status == 0 and (diff.mean() < mean if mean else diff.max() <= limit)
     check(name, ok, f'status {t.status} max {diff.max()} mean {diff.mean():.2f} points {(diff.max(2) > limit).sum()}')
 
@@ -57,6 +57,10 @@ elif PART == 'picture3':
     picture(13, 800, 450, size=(60, 20), cell=(10, 20), mean=3.5)           # 縮める（色が増えるので、近ければよい）
     picture(14, 1280, 720, size=(80, 24), cell=(7, 15), mean=3.5)
     picture(15, 400, 300, photo=True, frames=5, mean=14)                    # 256 色を超える絵
+elif PART == 'direct':                          # 消して直接描く（描いた所の印だけで、消す所・送る所を決めている）
+    for s in range(21, 25): picture(s, 640, 400, direct=True, frames=90)
+    picture(25, 640, 400, direct=True, sixel=False)
+    picture(26, 1500, 300, direct=True, size=(90, 24), mean=3.5)
 elif PART == 'input':
     U = lambda s: s.encode()
     keys('letters', [(1, b'a'), (1.4, b'B'), (1.8, b' ')],

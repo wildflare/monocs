@@ -29,7 +29,19 @@ diff -ru a/src/config.h b/src/config.h
 diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
 --- a/src/external/rlsw.h
 +++ b/src/external/rlsw.h
-@@ -768,12 +768,15 @@
+@@ -672,6 +672,11 @@
+ //------------------------------------------------------------------------------------
+ // Functions Declaration - Public API
+ //------------------------------------------------------------------------------------
++#if defined(PLATFORM_TERMINAL)
++// Monocs: get what was written to the default framebuffer since the last call, and forget it
++// rows has one element per row, in memory order (bottom row first), with one bit per (1 << returned value) pixels
++SWAPI int swTakeChanged(uint64_t *rows);
++#endif
+ SWAPI bool swInit(int w, int h);
+ SWAPI void swClose(void);
+ 
+@@ -768,12 +773,15 @@
  #undef RLSW_IMPLEMENTATION  // Undef to allow template expanding without implementation redefinition
  
  #include <stdlib.h>         // Required for: malloc(), free()
@@ -45,7 +57,100 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  #if defined(RLSW_SUPPORT_LOG_INFO)
      #include <stdio.h>
      #define SW_LOG(...) printf(__VA_ARGS__)
-@@ -2449,6 +2452,33 @@
+@@ -1109,6 +1117,92 @@
+ //----------------------------------------------------------------------------------
+ static sw_context_t RLSW = { 0 };
+ 
++#if defined(PLATFORM_TERMINAL)
++// Monocs: remember where the default framebuffer was written, one bit per block of pixels,
++// to clear only those blocks (when the color is the same) and to send only those blocks to the terminal
++typedef struct {
++    uint64_t color;             // Color written since it was last cleared
++    uint64_t depth;             // Depth written since it was last cleared
++    uint64_t changed;           // Color written since swTakeChanged()
++} sw_touch_row_t;
++
++static struct {
++    sw_touch_row_t *rows;       // One per row
++    uint32_t *clearColor;       // A row of cleared pixels
++    uint32_t *clearDepth;
++    uint64_t all;               // The bits of a whole row
++    int shift, width, height;
++    bool colorCleared, depthCleared;
++} SW_TOUCH = { 0 };
++
++static inline uint64_t sw_touch_bits(int xMin, int xMax)    // For xMin <= x < xMax
++{
++    return (~(uint64_t)0 << (xMin >> SW_TOUCH.shift)) & (~(uint64_t)0 >> (63 - ((xMax - 1) >> SW_TOUCH.shift)));
++}
++
++static inline void sw_touch_row(int y, uint64_t bits)
++{
++    if ((unsigned int)y >= (unsigned int)SW_TOUCH.height) return;
++    SW_TOUCH.rows[y].color |= bits;
++    SW_TOUCH.rows[y].depth |= bits;
++    SW_TOUCH.rows[y].changed |= bits;
++}
++
++static inline bool sw_touch_enabled(void) { return (RLSW.colorBuffer == &RLSW.framebuffer.color); }
++
++static void sw_touch_free(void)
++{
++    SW_FREE(SW_TOUCH.rows);
++    SW_FREE(SW_TOUCH.clearColor);
++    SW_FREE(SW_TOUCH.clearDepth);
++    memset(&SW_TOUCH, 0, sizeof(SW_TOUCH));
++}
++
++static bool sw_touch_alloc(int w, int h)
++{
++    sw_touch_free();
++    SW_TOUCH.rows = (sw_touch_row_t *)SW_CALLOC(h, sizeof(sw_touch_row_t));
++    SW_TOUCH.clearColor = (uint32_t *)SW_CALLOC(w, sizeof(uint32_t));
++    SW_TOUCH.clearDepth = (uint32_t *)SW_CALLOC(w, sizeof(uint32_t));
++    if ((SW_TOUCH.rows == NULL) || (SW_TOUCH.clearColor == NULL) || (SW_TOUCH.clearDepth == NULL)) return false;
++    SW_TOUCH.width = w;
++    SW_TOUCH.height = h;
++    while (((w - 1) >> SW_TOUCH.shift) > 63) SW_TOUCH.shift++;
++    SW_TOUCH.all = sw_touch_bits(0, w);
++    for (int y = 0; y < h; y++) sw_touch_row(y, SW_TOUCH.all);
++    return true;
++}
++
++// Write a row of cleared pixels over the blocks of a row
++static void sw_touch_clear_row(uint32_t *dst, const uint32_t *line, uint64_t bits)
++{
++    if (bits == SW_TOUCH.all)
++    {
++        memcpy(dst, line, SW_TOUCH.width*sizeof(uint32_t));
++        return;
++    }
++    for (int b = 0; bits != 0; )
++    {
++        for (; !(bits & 1); bits >>= 1) b++;
++        int first = b << SW_TOUCH.shift;
++        for (; bits & 1; bits >>= 1) b++;
++        int last = b << SW_TOUCH.shift;
++        if (last > SW_TOUCH.width) last = SW_TOUCH.width;
++        memcpy(dst + first, line + first, (last - first)*sizeof(uint32_t));
++    }
++}
++
++int swTakeChanged(uint64_t *rows)
++{
++    for (int y = 0; y < SW_TOUCH.height; y++)
++    {
++        rows[y] = SW_TOUCH.rows[y].changed;
++        SW_TOUCH.rows[y].changed = 0;
++    }
++    return SW_TOUCH.shift;
++}
++#endif
++
+ #if RLSW_USE_COLOR_LUT
+ static float SW_LUT_UINT8_TO_FLOAT[256] = { 0 };
+ #endif
+@@ -2449,6 +2543,33 @@
  }
  
  // Resolves which sample function to use from the texel-to-pixel derivative magnitude
@@ -79,7 +184,56 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  static sw_texture_sampler_f sw_texture_pick_sampler(const sw_texture_t *tex, const float dTdx[2], const float dTdy[2])
  {
      // NOTE: Commented there is the previous method used
-@@ -2529,13 +2559,11 @@
+@@ -2471,6 +2592,9 @@
+ //-------------------------------------------------------------------------------------------
+ static bool sw_default_framebuffer_alloc(sw_default_framebuffer_t *fb, int w, int h)
+ {
++#if defined(PLATFORM_TERMINAL)
++    if (!sw_touch_alloc(w, h)) return false;
++#endif
+     if (!sw_texture_alloc(&fb->color, NULL, w, h, SW_FRAMEBUFFER_COLOR_FORMAT))
+     {
+         return false;
+@@ -2509,6 +2633,38 @@
+ 
+     uint8_t *dst = (uint8_t *)colorBuffer->pixels;
+ 
++#if defined(PLATFORM_TERMINAL)
++    if (sw_touch_enabled())
++    {
++        if (RLSW.userState & SW_STATE_SCISSOR_TEST)
++        {
++            uint64_t bits = sw_touch_bits(sw_clamp_int(RLSW.scMin[0], 0, colorBuffer->width - 1), sw_clamp_int(RLSW.scMax[0], 0, colorBuffer->width - 1) + 1);
++            int yMax = sw_clamp_int(RLSW.scMax[1], 0, colorBuffer->height - 1);
++            for (int y = sw_clamp_int(RLSW.scMin[1], 0, colorBuffer->height - 1); y <= yMax; y++) sw_touch_row(y, bits);
++        }
++        else
++        {
++            uint32_t value;
++            memcpy(&value, pixel, sizeof(value));
++            if (!SW_TOUCH.colorCleared || (value != SW_TOUCH.clearColor[0]))
++            {
++                for (int x = 0; x < SW_TOUCH.width; x++) SW_TOUCH.clearColor[x] = value;
++                for (int y = 0; y < SW_TOUCH.height; y++) SW_TOUCH.rows[y].color = SW_TOUCH.all;
++                SW_TOUCH.colorCleared = true;
++            }
++            for (int y = 0; y < SW_TOUCH.height; y++)
++            {
++                sw_touch_row_t *row = &SW_TOUCH.rows[y];
++                if (row->color == 0) continue;
++                sw_touch_clear_row((uint32_t *)dst + (size_t)y*SW_TOUCH.width, SW_TOUCH.clearColor, row->color);
++                row->changed |= row->color;
++                row->color = 0;
++            }
++            return;
++        }
++    }
++#endif
++
+     if (RLSW.userState & SW_STATE_SCISSOR_TEST)
+     {
+         int xMin = sw_clamp_int(RLSW.scMin[0], 0, colorBuffer->width - 1);
+@@ -2529,13 +2685,11 @@
      else
      {
          int size = colorBuffer->width*colorBuffer->height;
@@ -98,7 +252,44 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      }
  }
  
-@@ -2568,13 +2596,11 @@
+@@ -2548,6 +2702,36 @@
+ 
+     uint8_t *dst = (uint8_t *)depthBuffer->pixels;
+ 
++#if defined(PLATFORM_TERMINAL)
++    if (sw_touch_enabled())
++    {
++        if (RLSW.userState & SW_STATE_SCISSOR_TEST)
++        {
++            uint64_t bits = sw_touch_bits(sw_clamp_int(RLSW.scMin[0], 0, depthBuffer->width - 1), sw_clamp_int(RLSW.scMax[0], 0, depthBuffer->width - 1) + 1);
++            int yMax = sw_clamp_int(RLSW.scMax[1], 0, depthBuffer->height - 1);
++            for (int y = sw_clamp_int(RLSW.scMin[1], 0, depthBuffer->height - 1); y <= yMax; y++) SW_TOUCH.rows[y].depth |= bits;
++        }
++        else
++        {
++            uint32_t value;
++            memcpy(&value, pixel, sizeof(value));
++            if (!SW_TOUCH.depthCleared || (value != SW_TOUCH.clearDepth[0]))
++            {
++                for (int x = 0; x < SW_TOUCH.width; x++) SW_TOUCH.clearDepth[x] = value;
++                for (int y = 0; y < SW_TOUCH.height; y++) SW_TOUCH.rows[y].depth = SW_TOUCH.all;
++                SW_TOUCH.depthCleared = true;
++            }
++            for (int y = 0; y < SW_TOUCH.height; y++)
++            {
++                if (SW_TOUCH.rows[y].depth == 0) continue;
++                sw_touch_clear_row((uint32_t *)dst + (size_t)y*SW_TOUCH.width, SW_TOUCH.clearDepth, SW_TOUCH.rows[y].depth);
++                SW_TOUCH.rows[y].depth = 0;
++            }
++            return;
++        }
++    }
++#endif
++
+     if (RLSW.userState & SW_STATE_SCISSOR_TEST)
+     {
+         int xMin = sw_clamp_int(RLSW.scMin[0], 0, depthBuffer->width - 1);
+@@ -2568,13 +2752,11 @@
      else
      {
          int size = depthBuffer->width*depthBuffer->height;
@@ -117,7 +308,62 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      }
  }
  
-@@ -5675,6 +5701,30 @@
+@@ -3958,6 +4140,9 @@
+     sw_pool_destroy(&RLSW.texturePool);
+     sw_pool_destroy(&RLSW.framebufferPool);
+     sw_default_framebuffer_free(&RLSW.framebuffer);
++#if defined(PLATFORM_TERMINAL)
++    sw_touch_free();
++#endif
+ 
+     RLSW = SW_CURLY_INIT(sw_context_t) { 0 };
+ }
+@@ -5340,6 +5525,9 @@
+     int xLoopStart = (xStart >= 0)? xStart : 0;
+     int xLoopEnd = (xEnd <= RLSW.colorBuffer->width)? xEnd : RLSW.colorBuffer->width;
+     if (xLoopStart >= xLoopEnd) return; // Nothing to draw
++#if defined(PLATFORM_TERMINAL)
++    if (sw_touch_enabled()) sw_touch_row(y, sw_touch_bits(xLoopStart, xLoopEnd));
++#endif
+ 
+     // Compute the subpixel distance to traverse before the first pixel
+     // Also step further into them to move away from the colorbuffer edge
+@@ -5368,6 +5556,11 @@
+     // Flat: constant across the whole triangle, computed once for the whole span
+     const float *srcColor = ctx->flatColor;
+ #endif
++#if defined(PLATFORM_TERMINAL) && !((SW_RASTER_TRIANGLE_FLAGS) & (SW_STATE_COLOR_INTERP | SW_STATE_TEXTURE_2D | SW_STATE_BLEND))
++    // Monocs: one color for the whole span, converted once
++    uint32_t flatPixel;
++    SW_FRAMEBUFFER_COLOR_SET(&flatPixel, srcColor, 0);
++#endif
+ #if (SW_RASTER_TRIANGLE_FLAGS) & SW_STATE_TEXTURE_2D
+     float texcoord[2];
+     SW_VEC_OP(texcoord[i] = start->texcoord[i] + ctx->dTdx[i]*xOffset, i, 2);
+@@ -5434,6 +5627,8 @@
+                 RLSW.blendFunc(dstColor, SW_FINAL_COLOR);
+                 SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
+             }
++            #elif defined(PLATFORM_TERMINAL) && !((SW_RASTER_TRIANGLE_FLAGS) & (SW_STATE_COLOR_INTERP | SW_STATE_TEXTURE_2D))
++                *(uint32_t *)cPtr = flatPixel;
+             #else
+                 SW_FRAMEBUFFER_COLOR_SET(cPtr, SW_FINAL_COLOR, 0);
+             #endif
+@@ -5630,6 +5825,13 @@
+     float w = (float)(xMax - xMin);
+     float h = (float)(yMax - yMin);
+     if ((w <= 0) || (h <= 0)) return;
++#if defined(PLATFORM_TERMINAL)
++    if (sw_touch_enabled())
++    {
++        uint64_t bits = sw_touch_bits(xLoopMin, xLoopMax);
++        for (int y = yLoopMin; y < yLoopMax; y++) sw_touch_row(y, bits);
++    }
++#endif
+ 
+     // Per-quad setup, independent of pipeline state
+     float wRcp = sw_rcp(w);
+@@ -5675,6 +5877,70 @@
      sw_texture_sampler_f sample = sw_texture_pick_sampler(RLSW.boundTexture, dTdx, dTdy);
  #endif
  
@@ -145,9 +391,90 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
 +    }
 +#endif
 +
++#if defined(PLATFORM_TERMINAL) && ((SW_RASTER_QUAD_FLAGS) & SW_STATE_TEXTURE_2D) && ((SW_RASTER_QUAD_FLAGS) & SW_STATE_BLEND) && !((SW_RASTER_QUAD_FLAGS) & (SW_STATE_COLOR_INTERP | SW_STATE_DEPTH_TEST))
++    // Monocs: text. The same texel covers several pixels (read it once), and most of them are fully transparent or opaque
++    float uLast = tcRow[0] + dTdx[0]*(xLoopMax - xLoopMin - 1), vLast = tcRow[1] + dTdy[1]*(yLoopMax - yLoopMin - 1);
++    if ((sample == sw_texture_sample_nearest) && (dTdx[1] == 0.0f) && (dTdy[0] == 0.0f) && (RLSW.blendFunc == sw_blend_SRC_ALPHA_ONE_MINUS_SRC_ALPHA) &&
++        (fminf(tcRow[0], uLast) >= 0.0f) && (fmaxf(tcRow[0], uLast) < 0.999f) && (fminf(tcRow[1], vLast) >= 0.0f) && (fmaxf(tcRow[1], vLast) < 0.999f))
++    {
++        const sw_texture_t *tex = RLSW.boundTexture;
++        for (int y = yLoopMin; y < yLoopMax; y++)
++        {
++            uint8_t *cPtr = cPixels + (y*stride + xLoopMin)*SW_FRAMEBUFFER_COLOR_SIZE;
++            float u = tcRow[0];
++            int row = (int)(tcRow[1]*tex->height)*tex->width, last = -1;
++            float srcColor[4] = { 0 };
++            uint32_t opaque = 0;
++            for (int x = xLoopMin; x < xLoopMax; x++, u += dTdx[0], cPtr += SW_FRAMEBUFFER_COLOR_SIZE)
++            {
++                int column = (int)(u*tex->width);
++                if (column != last)
++                {
++                    last = column;
++                    tex->readColor(srcColor, tex->pixels, row + column);
++                    SW_VEC_OP(srcColor[i] *= flatColor[i], i, 4);
++                    SW_FRAMEBUFFER_COLOR_SET(&opaque, srcColor, 0);
++                }
++                if (srcColor[3] == 0.0f) continue;
++                if (srcColor[3] == 1.0f) *(uint32_t *)cPtr = opaque;
++                else
++                {
++                    float dstColor[4];
++                    SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
++                    RLSW.blendFunc(dstColor, srcColor);
++                    SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
++                }
++            }
++            tcRow[1] += dTdy[1];
++        }
++        return;
++    }
++#endif
++
      for (int y = yLoopMin; y < yLoopMax; y++)
      {
          int baseOffset = y*stride + xLoopMin;
+@@ -5832,10 +6098,21 @@
+     const float *srcColor = v0->color;
+ #endif
+ 
++#if defined(PLATFORM_TERMINAL)
++    const bool touch = sw_touch_enabled();
++  #if !((SW_RASTER_LINE_FLAGS) & (SW_STATE_COLOR_INTERP | SW_STATE_BLEND))
++    uint32_t flatPixel;
++    SW_FRAMEBUFFER_COLOR_SET(&flatPixel, srcColor, 0);
++  #endif
++#endif
++
+     for (int i = 0; i < numPixels; i++)
+     {
+         int px = x;
+         int py = y;
++    #if defined(PLATFORM_TERMINAL)
++        if (touch) sw_touch_row(py, (uint64_t)1 << ((px >> SW_TOUCH.shift) & 63));
++    #endif
+ 
+         int baseOffset = py*fbWidth + px;
+         uint8_t *cPtr = cPixels + baseOffset*SW_FRAMEBUFFER_COLOR_SIZE;
+@@ -5861,6 +6138,8 @@
+             SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
+             RLSW.blendFunc(dstColor, srcColor);
+             SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
++        #elif defined(PLATFORM_TERMINAL) && !((SW_RASTER_LINE_FLAGS) & SW_STATE_COLOR_INTERP)
++            *(uint32_t *)cPtr = flatPixel;
+         #else
+             SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0);
+         #endif
+@@ -5949,6 +6228,9 @@
+ static void SW_RASTER_POINT_PIXEL(int x, int y, float z, const float color[4])
+ {
+     int offset = y*RLSW.colorBuffer->width + x;
++    #if defined(PLATFORM_TERMINAL)
++    if (sw_touch_enabled()) sw_touch_row(y, (uint64_t)1 << ((x >> SW_TOUCH.shift) & 63));
++    #endif
+ 
+     #if (SW_RASTER_POINT_FLAGS) & SW_STATE_DEPTH_TEST
+     {
 diff -ru a/src/rcore.c b/src/rcore.c
 --- a/src/rcore.c
 +++ b/src/rcore.c

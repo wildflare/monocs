@@ -70,7 +70,7 @@ run hello.c
 int main(void)
 {
     InitWindow(640, 400, "hello");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     while (!WindowShouldClose()) {
         BeginDrawing();
         ClearBackground(DARKBLUE);

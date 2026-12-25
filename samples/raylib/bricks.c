@@ -88,7 +88,7 @@ int main(void)
 {
     static const Color colors[ROWS] = {RED, ORANGE, GOLD, GREEN, SKYBLUE};
     InitWindow(W, H, "bricks");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     new_wall();
     while (!WindowShouldClose()) {
         update(GetFrameTime());

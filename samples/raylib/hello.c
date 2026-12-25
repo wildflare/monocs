@@ -4,7 +4,7 @@
 int main(void)
 {
     InitWindow(640, 400, "hello");
-    SetTargetFPS(30);
+    SetTargetFPS(60);
     Vector2 ball = {320, 200}, speed = {180, 140};
     while (!WindowShouldClose()) {
         float t = GetFrameTime();
