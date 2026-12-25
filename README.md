@@ -12,16 +12,6 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-It also has BASIC:
-
-```
-/root> basic
-10 FOR I=1 TO 3
-20 PRINT "HELLO";I
-30 NEXT
-RUN
-```
-
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
 ## Features
@@ -34,7 +24,6 @@ The manual, the tutorial and the guides are available in English (see [Documents
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
-| **BASIC** | `basic`, in the style of N88-BASIC: line-numbered programs, and lines and circles drawn in the terminal with Sixel. Programs that run for long are turned into machine code while they run ([guide](docs/en/manual/basic.md), [reference](docs/en/manual/basic-reference.md)) |
 | **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |

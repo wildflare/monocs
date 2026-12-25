@@ -12,16 +12,6 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 Hello, Monocs!
 ```
 
-BASIC も入っています。
-
-```
-/root> basic
-10 FOR I=1 TO 3
-20 PRINT "HELLO";I
-30 NEXT
-RUN
-```
-
 ## 特徴
 
 | 特徴 | 中身 |
@@ -32,7 +22,6 @@ RUN
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
 | **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
-| **BASIC** | N88-BASIC 風の `basic`。行番号のプログラム、円や線の絵（端末に Sixel で出す）。長く動くプログラムは機械語にして続きを動かす（[使い方](docs/manual/basic.md)、[リファレンス](docs/manual/basic-reference.md)） |
 | **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
