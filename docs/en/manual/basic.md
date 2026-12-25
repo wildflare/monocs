@@ -27,7 +27,7 @@ Ok
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
 - Every statement and function is explained with an example in the [BASIC reference](basic-reference.md).
-- Examples are in `/usr/share/samples/basic` (graph: pictures, ball: a bouncing ball, guess: a number game, stars: a star field, led: blink an LED, mandel: the Mandelbrot set, bench: speed).
+- Examples are in `/usr/share/samples/basic` (`graph`, `ball`, `guess`, `stars`, `led`, `mandel`).
 
 ## Statements
 
@@ -39,7 +39,7 @@ Ok
 | Data | `DATA`, `READ`, `RESTORE` |
 | Errors | `ON ERROR GOTO`, `RESUME`, `ERROR` |
 | Screen | `CLS` (1 text, 2 graphics, 3 both), `LOCATE column,row` (from 0), `COLOR text[,background[,,graphics]]`, `BEEP` |
-| Graphics | `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`, `PAINT`, `GET@`, `PUT@`, `COLOR=(number,color)` (see "Graphics" below) |
+| Graphics | `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`, `PAINT`, `GET@`, `PUT@`, `COLOR=(number,color)` |
 | Files | `OPEN "name" FOR INPUT (OUTPUT, APPEND) AS #1`, `PRINT #1`, `INPUT #1`, `LINE INPUT #1`, `CLOSE` |
 | Program | `LIST`, `RUN`, `NEW`, `SAVE`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `AUTO`, `EDIT`, `CONT`, `TRON`, `TROFF` |
 | Folders | `FILES`, `KILL`, `NAME … AS …`, `CHDIR` |
@@ -64,20 +64,10 @@ Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `M
 30 CIRCLE (400,200),80,6:PAINT (400,200),2,6
 ```
 
-| Statement | What it does |
-|---|---|
-| `SCREEN 0`, `SCREEN 3` | 640×200 (at the start) or 640×400 dots, 8 colors |
-| `SCREEN 4` | As large as the terminal window (8×16 dots per character: 960×640 for 120 columns by 40 rows). `GWIDTH` and `GHEIGHT` give the size |
-| `PSET (x,y)[,color]`, `PRESET (x,y)` | Draw or clear a dot |
-| `LINE (x0,y0)-(x1,y1)[,color][,B or BF][,pattern]` | A line, a box with `B`, a filled box with `BF`. Without the first point it starts from the last one |
-| `CIRCLE (x,y),radius[,color][,start][,end][,ratio][,F[,color]]` | A circle, arc or ellipse. Angles are in radians; a negative one also draws the line from the center (a pie slice). `F` fills it |
-| `PAINT (x,y)[,color][,border color]` | Fill up to the border color |
-| `GET@ (x0,y0)-(x1,y1),array`, `PUT@ (x,y),array[,mode]` | Cut out and paste. The mode is `PSET`, `PRESET`, `OR`, `AND` or `XOR` (the default: pasting twice restores the picture) |
-
-- `STEP(dx,dy)` gives a point relative to the last one. The picture lies over the 80×25 text screen (`SCREEN 0` to `3`) or the whole window (`SCREEN 4`), so `LOCATE` can label it.
-- An integer array for `GET@` needs `((width+7)\8)*height*3/2+2` elements.
-- If the terminal supports **Sixel**, pictures appear with real dots (Windows Terminal 1.22 or later, for example; `basic` asks the terminal). Otherwise they are drawn with braille characters. Set the environment variable `BASIC_GRAPHICS` to `sixel`, `braille` or `none` to choose.
-- The picture is sent at most once every 30 ms, and before `SLEEP`, `INPUT` and other waits. For smooth animation, draw a frame and then `SLEEP .03`.
+- `SCREEN 0` is 640×200, `SCREEN 3` is 640×400, and `SCREEN 4` fits the window (`GWIDTH`, `GHEIGHT`).
+- On terminals that support Sixel (Windows Terminal 1.22 or later, for example) pictures use real dots, elsewhere braille characters.
+- The environment variable `BASIC_GRAPHICS` (`sixel`, `braille`, `none`) selects how pictures appear, and `BASIC_COMPILE` (`0`, `1`) whether programs are turned into machine code.
+- For smooth animation, wait with `SLEEP .03` after each frame.
 
 ## Number types
 
@@ -88,24 +78,13 @@ Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `M
 | `#` | Double precision | Shown with 16 digits |
 | `$` | String | No fixed limit on the length |
 
-Make loop variables integers with `DEFINT I` and the like. Use `#` for large numbers.
-
 ## Speed
 
-A program starts in the interpreter. Once it has kept running for a while (about 20,000 statements), `basic` translates it to C, compiles it with slimcc and continues in machine code. There is nothing to do beyond the usual `RUN`, and results and errors are the same as in the interpreter.
-
-- Arithmetic, arrays, `IF`, `FOR`, `GOSUB` and string expressions become faster. Statements such as `PRINT`, `LINE` and `INPUT` are still carried out by the interpreter's own code, so they change little.
-- Examples on the Zero 2 W, compile time included: sorting 2,000 numbers takes 0.13 s instead of 3.6 s, and the calculation in `mandel` (without drawing) 0.23 s instead of 5.1 s.
-- To gain more, make loop variables and array subscripts integers, for example with `DEFINT I-N`.
-- After you edit a line, the program is compiled again the next time it runs.
-- Set the environment variable `BASIC_COMPILE` to `0` to always interpret, or to `1` to compile from the start. `BASIC_DUMP=FILE` writes out the generated C.
+A program that runs for long is turned into machine code on the way. You do not have to do anything. Making loop variables integers, for example with `DEFINT I-N`, makes it faster.
 
 ## Differences from N88-BASIC
 
-- It has not been compared with the real one. Details that could not be confirmed (how many digits a single-precision number shows, the file error numbers) follow memory and similar BASICs.
-- There is no sound (`PLAY`), machine code (`POKE`, `USR`), random-access files, `WINDOW`, `VIEW` or graphics pages (the later arguments of `SCREEN`). `CONSOLE` and `WIDTH` are read and ignored.
-- Text written over a picture hides the picture in that character cell (the real one shows it between the strokes).
-- You cannot move the cursor up the screen to change an earlier line; use `EDIT`.
-- `SCREEN 4`, `GWIDTH` and `GHEIGHT` exist only on Monocs, not in the original.
-- Text is UTF-8. `LEN("日本")` is 2: a Japanese character counts as one. `ASC` and `CHR$` use Unicode numbers.
-- Program files are plain text (you can edit them with any editor). A name without a `.` gets `.bas`.
+- There is no sound, `POKE`, `USR`, random-access files, `WINDOW` or `VIEW`.
+- Change an earlier line with `EDIT`, not on the screen.
+- Text is UTF-8. `LEN("日本")` is 2.
+- `SCREEN 4`, `GWIDTH` and `GHEIGHT` exist only on Monocs.
