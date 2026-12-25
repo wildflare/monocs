@@ -1,4 +1,4 @@
-// 絵を端末に出す。画面を 80×25 のます目に分け、変わったますだけを、Sixel（本物の点）か点字の文字で送る
+// 絵を端末に出す。画面をます目（1 文字ずつ）に分け、変わったますだけを、Sixel（本物の点）か点字の文字で送る
 //
 // N88-BASIC の画面は文字と絵が別々で、文字が手前に重なる。端末は 1 枚なので、
 //   - 端末に文字を書くと、そのますの絵は消える → 空白を書いたますは、絵を出し直す
@@ -12,9 +12,6 @@
 #include <unistd.h>
 #include <wchar.h>
 
-#define TW 80
-#define TH 25
-
 typedef struct { uint32_t c; uint8_t fg, bg; } Cell;    // c: 0 は何もない、WIDE は全角の右半分
 #define WIDE 0xFFFFFFFF
 
@@ -23,7 +20,7 @@ static int cols, rows, cx, cy;
 static bool known;                      // cells とカーソルの位置が端末と合っている
 static uint8_t fg = 7, bg;
 
-static bool dirty[TH][TW], shown[TH][TW];       // 出し直すます、端末に絵が出ているます
+static bool dirty[ROWS_MAX][COLS_MAX], shown[ROWS_MAX][COLS_MAX];       // 出し直すます、端末に絵が出ているます
 static bool any_dirty, used;                    // used: 絵の文を使った（それまでは何もしない）
 static enum { ASK, NONE, SIXEL, BRAILLE } mode;
 static int cell_w = 10, cell_h = 20;            // 端末の 1 文字の大きさ（Sixel の点で）
@@ -69,16 +66,16 @@ static void line_feed(void)
     }
     memmove(cells, cells + cols, (rows - 1) * cols * sizeof(Cell));
     memset(cells + (rows - 1) * cols, 0, cols * sizeof(Cell));
-    memmove(shown[0], shown[1], sizeof(shown) - TW);
-    if (rows <= TH)
-        memset(shown[rows - 1], 0, TW);
+    memmove(shown[0], shown[1], (grows - 1) * COLS_MAX);
+    if (rows <= grows)
+        memset(shown[rows - 1], 0, COLS_MAX);
     mark_all();
 }
 
 static void write_cell(int x, int y, uint32_t c)
 {
     cells[y * cols + x] = (Cell){c, fg, bg};
-    if (x < TW && y < TH && used) {
+    if (x < gcols && y < grows && used) {
         shown[y][x] = false;
         if (c == ' ')
             dirty[y][x] = any_dirty = true;
@@ -181,16 +178,24 @@ static void ask_cursor(void)
         cx = x - 1, cy = y - 1;
 }
 
-// 端末の大きさ・カーソルの位置を合わせる。変わっていなければ何もしない
-static void sync_screen(void)
+void show_window(int *w, int *h)
 {
     struct winsize ws = {0};
     if (ioctl(1, TIOCGWINSZ, &ws) < 0 || ws.ws_col < 2 || ws.ws_row < 2)
-        ws = (struct winsize){.ws_row = TH, .ws_col = TW};
-    if (known && ws.ws_col == cols && ws.ws_row == rows)
+        ws = (struct winsize){.ws_row = 25, .ws_col = 80};
+    *w = ws.ws_col;
+    *h = ws.ws_row;
+}
+
+// 端末の大きさ・カーソルの位置を合わせる。変わっていなければ何もしない
+static void sync_screen(void)
+{
+    int w, h;
+    show_window(&w, &h);
+    if (known && w == cols && h == rows)
         return;
-    cols = ws.ws_col;
-    rows = ws.ws_row;
+    cols = w;
+    rows = h;
     free(cells);
     cells = calloc(cols * rows, sizeof(Cell));
     ask_cursor();
@@ -253,17 +258,17 @@ bool show_end(void)
 
 void show_dirty(int x0, int y0, int x1, int y1)
 {
-    int h = gheight / TH, t;
+    int h = gheight / grows, t;
     if (x0 > x1)
         t = x0, x0 = x1, x1 = t;
     if (y0 > y1)
         t = y0, y0 = y1, y1 = t;
-    if (x1 < 0 || y1 < 0 || x0 >= GW || y0 >= gheight)
+    if (x1 < 0 || y1 < 0 || x0 >= gwidth || y0 >= gheight)
         return;
     x0 = x0 < 0 ? 0 : x0 / 8;
     y0 = y0 < 0 ? 0 : y0 / h;
-    x1 = x1 >= GW ? TW - 1 : x1 / 8;
-    y1 = y1 >= gheight ? TH - 1 : y1 / h;
+    x1 = x1 >= gwidth ? gcols - 1 : x1 / 8;
+    y1 = y1 >= gheight ? grows - 1 : y1 / h;
     for (int y = y0; y <= y1; y++)
         memset(&dirty[y][x0], 1, x1 - x0 + 1);
     any_dirty = true;
@@ -273,21 +278,25 @@ void show_dirty(int x0, int y0, int x1, int y1)
     }
 }
 
-void show_dirty_all(void) { show_dirty(0, 0, GW - 1, gheight - 1); }
+void show_dirty_all(void) { show_dirty(0, 0, gwidth - 1, gheight - 1); }
+
+static bool erasing;
 
 static bool tile_blank(int tx, int ty)
 {
-    int h = gheight / TH;
+    if (erasing)
+        return true;
+    int h = gheight / grows;
     uint64_t or = 0, v;
     for (int y = 0; y < h; y++) {
-        memcpy(&v, &vram[ty * h + y][tx * 8], 8);
+        memcpy(&v, vrow(ty * h + y) + tx * 8, 8);
         or |= v;
     }
     if (!or)
         return palette[0] == 0;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < 8; x++)
-            if (palette[vram[ty * h + y][tx * 8 + x]])
+            if (palette[vrow(ty * h + y)[tx * 8 + x]])
                 return false;
     return true;
 }
@@ -313,25 +322,40 @@ static int source(int i, int n, int size) { return i / n * size + i % n * size /
 
 static void sixel_rect(int x0, int y0, int x1, int y1)      // ますの範囲（両端を含む）
 {
-    static uint8_t bits[8][TW * 60 + 1];
-    static uint16_t sx[TW * 60 + 1];
-    int w = (x1 - x0 + 1) * cell_w, h = (y1 - y0 + 1) * cell_h, th = gheight / TH;
+    // 帯が画面の下にはみ出すと、端末は画面を上に送ってしまう。いちばん下の行は、収まる帯だけを別に送る
+    bool bottom = y1 == rows - 1;
+    if (bottom && y1 > y0) {
+        sixel_rect(x0, y0, x1, y1 - 1);
+        y0 = y1;
+    }
+    static uint8_t *bits[8];
+    static uint16_t *sx;
+    static int size;
+    int w = (x1 - x0 + 1) * cell_w, h = (y1 - y0 + 1) * cell_h, th = gheight / grows;
+    h -= bottom ? h % 6 : 0;
+    if (w >= size) {
+        size = w + 1;
+        sx = realloc(sx, size * sizeof(*sx));
+        for (int c = 0; c < 8; c++)
+            bits[c] = realloc(bits[c], size);
+    }
     for (int i = 0; i <= w; i++)
         sx[i] = x0 * 8 + source(i, cell_w, 8);
     putf("\033[%d;%dH\033P0;1q\"1;1;%d;%d", y0 + 1, x0 + 1, w, h);
     int defined = 0;
     for (int y = 0; y < h; y += 6) {
         int seen = 0;
-        memset(bits, 0, sizeof(bits));
+        for (int c = 0; c < 8; c++)
+            memset(bits[c], 0, w);
         for (int r = 0; r < 6 && y + r < h; r++) {
             int a = y0 * th + source(y + r, cell_h, th), b = y0 * th + source(y + r + 1, cell_h, th);
             for (int x = 0; x < w; x++) {
-                int c = palette[vram[a][sx[x]]];
+                int c = palette[vrow(a)[sx[x]]];
                 // 縮めるときは、細い線が消えないように、重なる点のうち黒でないものを取る
                 if (!c && (b > a + 1 || sx[x + 1] > sx[x] + 1))
                     for (int j = a; j < b && !c; j++)
                         for (int i = sx[x]; i < sx[x + 1] && !c; i++)
-                            c = palette[vram[j][i]];
+                            c = palette[vrow(j)[i]];
                 bits[c][x] |= 1 << r;
                 seen |= 1 << c;
             }
@@ -364,17 +388,17 @@ static void sixel_rect(int x0, int y0, int x1, int y1)      // ますの範囲�
 }
 
 // need のますを四角にまとめて出す（横に続くもの、上の行と同じ幅のもの）。多すぎれば全部を囲む 1 つに
-static void sixel_tiles(bool need[TH][TW])
+static void sixel_tiles(bool need[ROWS_MAX][COLS_MAX])
 {
     enum { MAX = 24 };
-    struct { int x0, y0, x1, y1; } r[MAX + 1], all = {TW, TH, -1, -1};
+    struct { int x0, y0, x1, y1; } r[MAX + 1], all = {gcols, grows, -1, -1};
     int n = 0;
-    for (int y = 0; y < TH; y++) {
-        for (int x = 0; x < TW; x++) {
+    for (int y = 0; y < grows; y++) {
+        for (int x = 0; x < gcols; x++) {
             if (!need[y][x])
                 continue;
             int e = x;
-            while (e + 1 < TW && need[y][e + 1])
+            while (e + 1 < gcols && need[y][e + 1])
                 e++;
             all.x0 = x < all.x0 ? x : all.x0;
             all.x1 = e > all.x1 ? e : all.x1;
@@ -407,10 +431,10 @@ static void sixel_tiles(bool need[TH][TW])
 static uint32_t braille(int tx, int ty, int *color)     // 1 ますを横 2 × 縦 4 の点に。色はいちばん多いもの
 {
     static const uint8_t dot[4][2] = {{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}};
-    int h = gheight / TH, count[8] = {0}, bits = 0;
+    int h = gheight / grows, count[8] = {0}, bits = 0;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < 8; x++) {
-            int c = palette[vram[ty * h + y][tx * 8 + x]];
+            int c = palette[vrow(ty * h + y)[tx * 8 + x]];
             if (c) {
                 bits |= dot[y * 4 / h][x / 4];
                 count[c]++;
@@ -472,15 +496,15 @@ void show_flush(bool now)
     if (!ready())
         return;
     any_dirty = false;
-    static bool need[TH][TW], text[TH][TW];         // Sixel で出すます、文字で出すます
+    static bool need[ROWS_MAX][COLS_MAX], text[ROWS_MAX][COLS_MAX];         // Sixel で出すます、文字で出すます
     bool picture = false;
     out_len = 0;
     // カーソルの位置と色を覚えて、終わったら戻す。?2026 は、終わるまで画面を変えない印（知らない端末は無視する）
     put("\033[?2026h\0337");
     memset(need, 0, sizeof(need));
     memset(text, 0, sizeof(text));
-    for (int y = 0; y < TH && y < rows; y++) {
-        for (int x = 0; x < TW && x < cols; x++) {
+    for (int y = 0; y < grows && y < rows; y++) {
+        for (int x = 0; x < gcols && x < cols; x++) {
             if (!dirty[y][x])
                 continue;
             bool blank = tile_blank(x, y);
@@ -497,8 +521,8 @@ void show_flush(bool now)
     if (picture)
         sixel_tiles(need);
     pen_x = pen_y = pen_fg = pen_bg = -1;
-    for (int y = 0; y < TH && y < rows; y++) {
-        for (int x = 0; x < TW && x < cols; x++) {
+    for (int y = 0; y < grows && y < rows; y++) {
+        for (int x = 0; x < gcols && x < cols; x++) {
             uint32_t c = cells[y * cols + x].c;
             if (text[y][x] || (need[y][x] && c && c != ' '))
                 put_tile(x, y, text[y][x] && shown[y][x]);
@@ -511,4 +535,12 @@ void show_flush(bool now)
         fflush(stdout);
     clock_gettime(CLOCK_MONOTONIC, &ts);            // 送るのを待った時間も含めて、次まで空ける
     last = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+void show_erase(void)
+{
+    erasing = true;
+    mark_all();
+    show_flush(true);
+    erasing = false;
 }

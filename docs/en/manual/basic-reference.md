@@ -11,7 +11,7 @@ Every statement and function of `basic`, with its form, an explanation and an ex
 ## Index
 
 <!-- index -->
-[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files-1) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input-1) [INPUT$](#input-2) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
+[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files-1) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GHEIGHT](#gwidth-gheight) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [GWIDTH](#gwidth-gheight) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input-1) [INPUT$](#input-2) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
 <!-- /index -->
 
 ## Basics
@@ -810,13 +810,35 @@ hello
 
 ## Graphics
 
-The drawing area is 640×200 dots with `SCREEN 0` and 640×400 with `SCREEN 3`. The top left is (0,0), and the colors are 0 to 7. Anything outside is not drawn.
+The drawing area is 640×200 dots with `SCREEN 0`, 640×400 with `SCREEN 3`, and as large as the terminal window with `SCREEN 4`. The top left is (0,0), and the colors are 0 to 7. Anything outside is not drawn.
 
 Any `(x,y)` can also be written `STEP(dx,dy)`, the distance from the last point. How the picture reaches the terminal is described under ["Graphics" in BASIC](basic.md#graphics).
 
 ### SCREEN
 
-`SCREEN number`: 0 or 1 for 640×200 (the default), 2 or 3 for 640×400. Changing the size clears the graphics. Later arguments are not used.
+`SCREEN number`: 0 or 1 for 640×200 (the default), 2 or 3 for 640×400, 4 for the size of the terminal window. Changing the size clears the graphics. Later arguments are not used.
+
+- `SCREEN 4` counts 8×16 dots per character, so a window of 120 columns by 40 rows gives 960×640 (up to 512 columns by 160 rows). Pictures line up with the columns and rows of `LOCATE` just as in `SCREEN 3`.
+- The size is taken when `SCREEN 4` runs. After resizing the window, run `SCREEN 4` again to match it.
+- Without a terminal (when the output goes to a file, for example), the window counts as 80 columns by 25 rows.
+- N88-BASIC has no `SCREEN 4`.
+
+### GWIDTH, GHEIGHT
+
+`GWIDTH`, `GHEIGHT`: the width and height of the drawing area in dots. The bottom right dot is `(GWIDTH-1,GHEIGHT-1)`. N88-BASIC does not have them. The example draws a circle in the middle, half as high as the drawing area.
+
+```basic
+10 PRINT GWIDTH;GHEIGHT
+20 SCREEN 3:CLS 3:PRINT GWIDTH;GHEIGHT
+30 CIRCLE (GWIDTH/2,GHEIGHT/2),GHEIGHT/4,6
+40 PRINT POINT(420,200)
+```
+
+```text
+ 640  200
+ 640  400
+ 6
+```
 
 ### PSET, PRESET
 

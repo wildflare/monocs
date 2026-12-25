@@ -155,6 +155,7 @@ static const struct { uint8_t min, max; } arity[T_LAST - F_FIRST] = {
 #define A(op, lo, hi) [op - F_FIRST] = {lo + 1, hi + 1}
     A(F_LEFT, 2, 2), A(F_RIGHT, 2, 2), A(F_MID, 2, 3), A(F_INSTR, 2, 3), A(F_STRING, 2, 2), A(F_RND, 0, 1),
     A(F_INKEY, 0, 0), A(F_TIME, 0, 0), A(F_DATE, 0, 0), A(F_TIMER, 0, 0), A(F_ERR, 0, 0), A(F_ERL, 0, 0), A(F_CSRLIN, 0, 0),
+    A(F_GWIDTH, 0, 0), A(F_GHEIGHT, 0, 0),
 #undef A
 };
 
@@ -233,6 +234,8 @@ Value builtin(int op, const Value *a, int n)
         cursor_pos(&x, &y);
         return num(y, VT_INT);
     }
+    case F_GWIDTH: return num(gwidth, VT_INT);
+    case F_GHEIGHT: return num(gheight, VT_INT);
     case F_EOF: return num(file_eof(get_file((int)number(a[0]))) ? -1 : 0, VT_INT);
     case F_LOF: {
         FILE *f = get_file((int)number(a[0]))->f;

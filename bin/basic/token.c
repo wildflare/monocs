@@ -10,7 +10,7 @@ static const struct { const char *s; uint16_t op; } words[] = {
     {"DEFINT", K_DEFINT}, {"DEFSNG", K_DEFSNG}, {"DEFSTR", K_DEFSTR}, {"DELETE", K_DELETE}, {"DIM", K_DIM},
     {"EDIT", K_EDIT}, {"ELSE", K_ELSE}, {"END", K_END}, {"EOF", F_EOF}, {"EQV", K_EQV}, {"ERASE", K_ERASE},
     {"ERL", F_ERL}, {"ERR", F_ERR}, {"ERROR", K_ERROR}, {"EXIT", K_SYSTEM}, {"EXP", F_EXP}, {"FILES", K_FILES}, {"FIX", F_FIX},
-    {"FOR", K_FOR}, {"FRE", F_FRE}, {"GET", K_GET}, {"GOSUB", K_GOSUB}, {"GOTO", K_GOTO}, {"GPIO", F_GPIO}, {"HEX$", F_HEX},
+    {"FOR", K_FOR}, {"FRE", F_FRE}, {"GET", K_GET}, {"GHEIGHT", F_GHEIGHT}, {"GOSUB", K_GOSUB}, {"GOTO", K_GOTO}, {"GPIO", F_GPIO}, {"GWIDTH", F_GWIDTH}, {"HEX$", F_HEX},
     {"IF", K_IF}, {"IMP", K_IMP}, {"INKEY$", F_INKEY}, {"INPUT", K_INPUT}, {"INPUT$", F_INPUT}, {"INSTR", F_INSTR},
     {"INT", F_INT}, {"KILL", K_KILL}, {"LEFT$", F_LEFT}, {"LEN", F_LEN}, {"LET", K_LET}, {"LINE", K_LINE},
     {"LIST", K_LIST}, {"LOAD", K_LOAD}, {"LOCATE", K_LOCATE}, {"LOF", F_LOF}, {"LOG", F_LOG}, {"MERGE", K_MERGE},

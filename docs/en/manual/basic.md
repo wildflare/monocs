@@ -67,13 +67,14 @@ Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `M
 | Statement | What it does |
 |---|---|
 | `SCREEN 0`, `SCREEN 3` | 640×200 (at the start) or 640×400 dots, 8 colors |
+| `SCREEN 4` | As large as the terminal window (8×16 dots per character: 960×640 for 120 columns by 40 rows). `GWIDTH` and `GHEIGHT` give the size |
 | `PSET (x,y)[,color]`, `PRESET (x,y)` | Draw or clear a dot |
 | `LINE (x0,y0)-(x1,y1)[,color][,B or BF][,pattern]` | A line, a box with `B`, a filled box with `BF`. Without the first point it starts from the last one |
 | `CIRCLE (x,y),radius[,color][,start][,end][,ratio][,F[,color]]` | A circle, arc or ellipse. Angles are in radians; a negative one also draws the line from the center (a pie slice). `F` fills it |
 | `PAINT (x,y)[,color][,border color]` | Fill up to the border color |
 | `GET@ (x0,y0)-(x1,y1),array`, `PUT@ (x,y),array[,mode]` | Cut out and paste. The mode is `PSET`, `PRESET`, `OR`, `AND` or `XOR` (the default: pasting twice restores the picture) |
 
-- `STEP(dx,dy)` gives a point relative to the last one. The picture lies over the 80×25 text screen, so `LOCATE` can label it.
+- `STEP(dx,dy)` gives a point relative to the last one. The picture lies over the 80×25 text screen (`SCREEN 0` to `3`) or the whole window (`SCREEN 4`), so `LOCATE` can label it.
 - An integer array for `GET@` needs `((width+7)\8)*height*3/2+2` elements.
 - If the terminal supports **Sixel**, pictures appear with real dots (Windows Terminal 1.22 or later, for example; `basic` asks the terminal). Otherwise they are drawn with braille characters. Set the environment variable `BASIC_GRAPHICS` to `sixel`, `braille` or `none` to choose.
 - The picture is sent at most once every 30 ms, and before `SLEEP`, `INPUT` and other waits. For smooth animation, draw a frame and then `SLEEP .03`.
@@ -105,5 +106,6 @@ A program starts in the interpreter. Once it has kept running for a while (about
 - There is no sound (`PLAY`), machine code (`POKE`, `USR`), random-access files, `WINDOW`, `VIEW` or graphics pages (the later arguments of `SCREEN`). `CONSOLE` and `WIDTH` are read and ignored.
 - Text written over a picture hides the picture in that character cell (the real one shows it between the strokes).
 - You cannot move the cursor up the screen to change an earlier line; use `EDIT`.
+- `SCREEN 4`, `GWIDTH` and `GHEIGHT` exist only on Monocs, not in the original.
 - Text is UTF-8. `LEN("日本")` is 2: a Japanese character counts as one. `ASC` and `CHR$` use Unicode numbers.
 - Program files are plain text (you can edit them with any editor). A name without a `.` gets `.bas`.

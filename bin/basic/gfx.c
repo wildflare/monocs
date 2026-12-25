@@ -2,7 +2,9 @@
 #include "comp.h"
 #include <math.h>
 
-uint8_t vram[GH][GW];
+static uint8_t standard[640 * 400];     // SCREEN 0〜3 の分
+uint8_t *vram = standard;
+int gcols = 80, grows = 25, gwidth = 640;
 int gheight = 200;
 uint8_t palette[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 int gfx_fg = 7, gfx_bg;
@@ -10,33 +12,55 @@ static int last_x, last_y;          // 最後の点（STEP と、始点を省い
 
 static inline void plot(int x, int y, int c)
 {
-    if ((unsigned)x < GW && (unsigned)y < (unsigned)gheight)
-        vram[y][x] = c;
+    if ((unsigned)x < (unsigned)gwidth && (unsigned)y < (unsigned)gheight)
+        vrow(y)[x] = c;
 }
 
 static void hline(int x0, int x1, int y, int c)     // x0 <= x1
 {
     x0 = x0 < 0 ? 0 : x0;
-    x1 = x1 >= GW ? GW - 1 : x1;
+    x1 = x1 >= gwidth ? gwidth - 1 : x1;
     if ((unsigned)y < (unsigned)gheight && x0 <= x1)
-        memset(&vram[y][x0], c, x1 - x0 + 1);
+        memset(&vrow(y)[x0], c, x1 - x0 + 1);
 }
 
 void gfx_clear(void)
 {
-    memset(vram, gfx_bg, sizeof(vram));
+    memset(vram, gfx_bg, gwidth * gheight);
     show_dirty_all();
 }
 
-// SCREEN 番号: 0・1 は 640×200、2・3 は 640×400。ほかの引数（ページなど）は使わない
+static void set_size(int cols, int rows, int tile)      // tile: 1 ますの縦の点の数
+{
+    static uint8_t *large;
+    if (cols == gcols && rows == grows && rows * tile == gheight)
+        return;
+    show_erase();
+    free(large);
+    large = NULL;
+    size_t size = (size_t)cols * 8 * rows * tile;
+    bool ok = size <= sizeof(standard) || (large = malloc(size));
+    if (!ok)
+        cols = 80, rows = 25;
+    vram = large ? large : standard;
+    gcols = cols;
+    grows = rows;
+    gwidth = cols * 8;
+    gheight = rows * tile;
+    gfx_clear();
+    if (!ok)
+        err(E_MEMORY);
+}
+
+// SCREEN 番号: 0・1 は 640×200、2・3 は 640×400、4 は端末の大きさ（1 文字が 8×16 点。N88-BASIC にはない）。
+// ほかの引数（ページなど）は使わない
 void stmt_screen(void)
 {
     if (ip->op != ',' && !at_end()) {
-        int h = expr_range(0, 3) >= 2 ? 400 : 200;
-        if (h != gheight) {
-            gheight = h;
-            gfx_clear();
-        }
+        int n = expr_range(0, 4), cols = 80, rows = 25;
+        if (n == 4)
+            show_window(&cols, &rows);
+        set_size(cols < COLS_MAX ? cols : COLS_MAX, rows < ROWS_MAX ? rows : ROWS_MAX, n >= 2 ? 16 : 8);
     }
     while (accept(','))
         if (ip->op != ',' && !at_end())
@@ -103,7 +127,7 @@ void rt_pset(int x, int y, int c)
     set_point(x, y, c == -1 ? gfx_fg : c == -2 ? gfx_bg : c & 7);
 }
 
-static int point(int x, int y) { return (unsigned)x < GW && (unsigned)y < (unsigned)gheight ? vram[y][x] : -1; }
+static int point(int x, int y) { return (unsigned)x < (unsigned)gwidth && (unsigned)y < (unsigned)gheight ? vrow(y)[x] : -1; }
 int rt_point(int x, int y) { return point(x, y); }
 
 int gfx_point(void)
@@ -224,7 +248,7 @@ void stmt_circle(void)                  // CIRCLE (x,y),半径[,色][,始め][,�
     if (!(r >= 0 && r <= 32767))
         err(E_ILLEGAL);
     e.color = opt_color(gfx_fg);
-    double none = -100, from = opt_num(none), to = opt_num(none), ratio = opt_num(gheight == 400 ? 1 : 0.5);
+    double none = -100, from = opt_num(none), to = opt_num(none), ratio = opt_num(gheight == grows * 16 ? 1 : 0.5);
     if (!(ratio > 0))
         err(E_ILLEGAL);
     int fill = -1;
@@ -259,24 +283,25 @@ void stmt_paint(void)                   // PAINT (x,y)[,塗る色][,境の色]
     int x, y;
     coord(&x, &y);
     int c = opt_color(gfx_fg), border = opt_color(c);
-    if ((unsigned)x >= GW || (unsigned)y >= (unsigned)gheight || vram[y][x] == border)
+    if ((unsigned)x >= (unsigned)gwidth || (unsigned)y >= (unsigned)gheight || vrow(y)[x] == border)
         return;
     // 横に続く範囲ごとに塗り、上下の行の新しい範囲を積む。塗った所は done で見分ける（もとから塗る色の所も通るため）
-    static uint8_t done[GH][GW];
-    memset(done, 0, sizeof(done));
+    uint8_t *done = calloc(gwidth, gheight);
+    if (!done)
+        err(E_MEMORY);
     typedef struct { int16_t x, y; } Seed;
     int cap = 1024, n = 0, x0 = x, x1 = x, y0 = y, y1 = y;
     Seed *s = malloc(cap * sizeof(Seed));
     s[n++] = (Seed){x, y};
     while (n) {
         Seed p = s[--n];
-        if (done[p.y][p.x])
+        if (done[p.y * gwidth + p.x])
             continue;
-        uint8_t *v = vram[p.y], *d = done[p.y];
+        uint8_t *v = vrow(p.y), *d = done + p.y * gwidth;
         int a = p.x, b = p.x;
         while (a > 0 && v[a - 1] != border && !d[a - 1])
             a--;
-        while (b < GW - 1 && v[b + 1] != border && !d[b + 1])
+        while (b < gwidth - 1 && v[b + 1] != border && !d[b + 1])
             b++;
         for (int k = -1; k <= 1; k += 2) {
             int q = p.y + k;
@@ -284,7 +309,7 @@ void stmt_paint(void)                   // PAINT (x,y)[,塗る色][,境の色]
                 continue;
             bool in = false;
             for (int i = a; i <= b; i++) {
-                bool open = vram[q][i] != border && !done[q][i];
+                bool open = vrow(q)[i] != border && !done[q * gwidth + i];
                 if (open && !in) {
                     if (n == cap)
                         s = realloc(s, (cap *= 2) * sizeof(Seed));
@@ -302,8 +327,9 @@ void stmt_paint(void)                   // PAINT (x,y)[,塗る色][,境の色]
     free(s);
     for (int j = y0; j <= y1; j++)
         for (int i = x0; i <= x1; i++)
-            if (done[j][i])
-                vram[j][i] = c;
+            if (done[j * gwidth + i])
+                vrow(j)[i] = c;
+    free(done);
     show_dirty(x0, y0, x1, y1);
 }
 
@@ -369,7 +395,7 @@ void stmt_get(void)                     // GET[@] (x0,y0)-(x1,y1),配列
     expect(',');
     Buffer b = array_arg();
     int x = x0 < x1 ? x0 : x1, y = y0 < y1 ? y0 : y1, w = abs(x1 - x0) + 1, h = abs(y1 - y0) + 1;
-    if (x < 0 || y < 0 || x + w > GW || y + h > gheight)
+    if (x < 0 || y < 0 || x + w > gwidth || y + h > gheight)
         err(E_ILLEGAL);
     int row = (w + 7) / 8, len = 4 + row * 3 * h;
     uint8_t *p = calloc(1, len);
@@ -378,7 +404,7 @@ void stmt_get(void)                     // GET[@] (x0,y0)-(x1,y1),配列
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
             for (int k = 0; k < 3; k++)
-                if (vram[y + j][x + i] >> k & 1)
+                if (vrow(y + j)[x + i] >> k & 1)
                     p[4 + (j * 3 + k) * row + i / 8] |= 0x80 >> i % 8;
     int size = b.type == VT_INT ? 2 : b.type == VT_SNG ? 4 : 8;
     bool fits = (len + size - 1) / size <= b.n;
@@ -404,18 +430,21 @@ void stmt_put(void)                     // PUT[@] (x,y),配列[,PSET・PRESET・
     int16_t head[2];
     buffer_io(&b, (uint8_t *)head, 4, false);
     int w = head[0], h = head[1], row = (w + 7) / 8;
-    if (w < 1 || h < 1 || w > GW || h > GH)
+    if (w < 1 || h < 1 || w > COLS_MAX * 8 || h > ROWS_MAX * 16)
         err(E_ILLEGAL);
-    static uint8_t p[4 + GW / 8 * 3 * GH + 8];
-    buffer_io(&b, p, 4 + row * 3 * h, false);
+    int len = 4 + row * 3 * h;
+    static uint8_t *p;                  // エラーで抜けても残るように
+    if (!(p = realloc(p, len)))
+        err(E_MEMORY);
+    buffer_io(&b, p, len, false);
     for (int j = 0; j < h; j++) {
         for (int i = 0; i < w; i++) {
-            if ((unsigned)(x + i) >= GW || (unsigned)(y + j) >= (unsigned)gheight)
+            if ((unsigned)(x + i) >= (unsigned)gwidth || (unsigned)(y + j) >= (unsigned)gheight)
                 continue;
             int c = 0;
             for (int k = 0; k < 3; k++)
                 c |= (p[4 + (j * 3 + k) * row + i / 8] >> (7 - i % 8) & 1) << k;
-            uint8_t *v = &vram[y + j][x + i];
+            uint8_t *v = &vrow(y + j)[x + i];
             *v = op == K_PSET ? c : op == K_PRESET ? c ^ 7 : op == K_OR ? *v | c : op == K_AND ? *v & c : *v ^ c;
         }
     }

@@ -8,10 +8,10 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sixterm
 
-def program(r):
-    s, h = ['SCREEN %d:CLS 3' % r.choice([0, 3]), 'DIM B%(6000)'], 0
-    h = 400 if '3:' in s[0] else 200
-    pt = lambda: '(%d,%d)' % (r.randint(-20, 660), r.randint(-20, h + 20))
+def program(r, size):
+    n = r.choice([0, 3, 4, 4]); s = ['SCREEN %d:CLS 3' % n, 'DIM B%(6000)']
+    w, h = {0: (640, 200), 3: (640, 400), 4: (size[0] * 8, size[1] * 16)}[n]; s.append(f'IF GWIDTH<>{w} OR GHEIGHT<>{h} THEN PRINT "SIZE":END')
+    pt = lambda: '(%d,%d)' % (r.randint(-20, w + 20), r.randint(-20, h + 20))
     for _ in range(r.randint(8, 25)):
         k = r.randrange(13); c = r.randrange(8)
         if k == 0: s.append(f'LINE {pt()}-{pt()},{c}')
@@ -22,14 +22,16 @@ def program(r):
         elif k == 5: s.append('LOCATE 0,%d:PRINT "line":PRINT "two"' % r.randint(20, 29))
         elif k == 6: s.append(r.choice(['CLS', 'CLS 2', 'CLS 3', 'COLOR=(%d,%d)' % (c, r.randrange(8))]))
         elif k in (7, 8):
-            x, y = r.randint(0, 560), r.randint(0, h - 70)
+            x, y = r.randint(0, w - 80), r.randint(0, h - 70)
             s.append(f'GET@ ({x},{y})-({x + r.randint(0, 70)},{y + r.randint(0, 60)}),B%:PUT@ {pt()},B%' + r.choice(['', ',PSET', ',OR', ',AND', ',PRESET']))
         elif k == 9: s.append(f'PSET {pt()},{c}')
+        elif k == 10 and r.random() < 0.3:      # 広さを変える（出ていた絵は全部消える）
+            n = r.choice([0, 3, 4]); w, h = {0: (640, 200), 3: (640, 400), 4: (size[0] * 8, size[1] * 16)}[n]; s.append('SCREEN %d' % n)
         else: s.append(f'LINE -{pt()},{c}')
     return s
 
 def one(basic, seed):
-    r = random.Random(seed); s = program(r); size = r.choice([(100, 30), (80, 25), (120, 40), (80, 24), (60, 20)]); cell = r.choice([(10, 20), (8, 16), (9, 19), (6, 12)]); sixel = r.random() < 0.75
+    r = random.Random(seed); size = r.choice([(100, 30), (80, 25), (120, 40), (80, 24), (60, 20)]); s = program(r, size); cell = r.choice([(10, 20), (8, 16), (9, 19), (6, 12)]); sixel = r.random() < 0.75
     got = []
     for wait in ('SLEEP .04', ''):
         with tempfile.NamedTemporaryFile('w', suffix='.bas') as f:
@@ -37,7 +39,7 @@ def one(basic, seed):
             f.write('900 COLOR 7:SLEEP 9\n'); f.flush()
             got.append(sixterm.run([basic, f.name], size, cell, 2.6, [], sixel))
     a, b = got
-    ok = np.array_equal(np.maximum(a.img, 0), np.maximum(b.img, 0)) and a.text == b.text
+    ok = np.array_equal(np.maximum(a.img, 0), np.maximum(b.img, 0)) and a.text == b.text and 'SIZE' not in ''.join(a.text[0])
     return seed, ok, '\n'.join(s), size, cell, sixel, a, b
 
 if __name__ == '__main__':

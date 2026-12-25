@@ -10,7 +10,7 @@
 //   stmt.c   ほかの文（DIM・READ・DEF FN など）
 //   io.c     PRINT・INPUT・ファイル、using.c  PRINT USING
 //   term.c   画面・キー・GPIO、edit.c  行の編集（シェルと同じもの）
-//   gfx.c    絵を描く（LINE・CIRCLE・PAINT など。640×400 の配列に）
+//   gfx.c    絵を描く（LINE・CIRCLE・PAINT など。点の配列 vram に）
 //   gshow.c  絵を端末に出す（Sixel か点字）。そのために、画面にどの文字があるかも覚えておく
 //   native.c 長く動くプログラムを C に直して、コンパイルして動かす。comp.c が文を、cexpr.c が式を C にする
 //   main.c   Ok の画面と、直接打った行
@@ -98,7 +98,7 @@ enum {
     K_AND, K_EQV, K_IMP, K_MOD, K_NOT, K_OR, K_XOR,
     // 関数（F_FIRST から後ろ）
     F_ABS, F_ASC, F_ATN, F_CDBL, F_CHR, F_CINT, F_COS, F_CSNG, F_CSRLIN, F_DATE, F_EOF, F_ERL, F_ERR, F_EXP, F_FIX,
-    F_FRE, F_GPIO, F_HEX, F_INKEY, F_INPUT, F_INSTR, F_INT, F_LEFT, F_LEN, F_LOF, F_LOG, F_MID, F_OCT, F_POINT, F_POS, F_RIGHT,
+    F_FRE, F_GHEIGHT, F_GPIO, F_GWIDTH, F_HEX, F_INKEY, F_INPUT, F_INSTR, F_INT, F_LEFT, F_LEN, F_LOF, F_LOG, F_MID, F_OCT, F_POINT, F_POS, F_RIGHT,
     F_RND, F_SGN, F_SIN, F_SPACE, F_SPC, F_SQR, F_STR, F_STRING, F_TAB, F_TAN, F_TIME, F_TIMER, F_VAL,
     T_LAST,
 };
@@ -270,10 +270,13 @@ int gpio_value(int pin);
 
 // ---- 絵 ----
 
-#define GW 640
-#define GH 400
-extern uint8_t vram[GH][GW];                        // 色の番号（0〜7）。200 行の画面では上の半分だけ使う
-extern int gheight;                                 // 200 か 400
+// 端末の画面は gcols×grows のます目で考える。1 ますが絵の 8×16 点（SCREEN 0・1 は 8×8 点）
+#define COLS_MAX 512                                // SCREEN 4 で使う端末の大きさの上限
+#define ROWS_MAX 160
+extern int gcols, grows;                            // SCREEN 0〜3 は 80×25、4 は端末の大きさ
+extern int gwidth, gheight;                         // 絵の広さ（点）。GWIDTH・GHEIGHT
+extern uint8_t *vram;                               // 色の番号（0〜7）が gwidth×gheight 個
+static inline uint8_t *vrow(int y) { return vram + y * gwidth; }
 extern uint8_t palette[8];                          // 番号 → 実際の色
 void stmt_pset(bool set), stmt_line(void), stmt_circle(void), stmt_paint(void), stmt_get(void), stmt_put(void);
 void stmt_screen(void);
@@ -281,9 +284,10 @@ int gfx_point(void);                                // POINT(x,y)
 void gfx_clear(void);
 extern int gfx_fg, gfx_bg;
 
-// 端末の画面は 80×25 のます目（1 ますが絵の 8×16 点か 8×8 点）で考える
 void show_dirty(int x0, int y0, int x1, int y1);    // 絵のこの範囲（点の座標、両端を含む）が変わった
 void show_dirty_all(void);
+void show_erase(void);                              // 端末に出ている絵を全部消す（広さを変える前に）
+void show_window(int *w, int *h);                   // 端末の大きさ（文字の数）
 void show_flush(bool now);                          // 変わったますを端末に出す（now でなければ 30ms に 1 回まで）
 // 文字の画面の写し
 void show_text(const char *s, int len);             // カーソルの位置に書く（端末に送る前に呼ぶ）

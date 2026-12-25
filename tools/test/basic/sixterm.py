@@ -72,13 +72,16 @@ class Term:
         m = re.match(r'"(\d+);(\d+);(\d+);(\d+)', body); w, h = int(m[3]), int(m[4]); body = body[m.end():]
         x0, y0 = s.x * s.cw, s.y * s.ch
         assert x0 + w <= s.cols * s.cw and y0 + h <= s.rows * s.ch, '絵が画面からはみ出した'
-        pal, col, x, y = {}, 0, 0, 0
+        pal, col, x, y = {}, 0, 0, 0; room = s.rows * s.ch - y0       # 縦 6 点の帯が収まらないと、端末は画面を送る
+        assert room >= 6, '絵の帯で画面が送られる'
         for m in re.finditer(r'#(\d+)((?:;\d+)*)|!(\d+)([?-~])|([?-~])|([$-])', body):
             if m[1]:
                 col = int(m[1])
                 if m[2]:
                     v = [int(q) for q in m[2][1:].split(';')]; pal[col] = sum(v[1 + i] * 255 // 100 << (16 - 8 * i) for i in range(3))
-            elif m[6]: x, y = 0, y + (6 if m[6] == '-' else 0)
+            elif m[6]:
+                x, y = 0, y + (6 if m[6] == '-' else 0)
+                assert y + 6 <= room, '絵の帯で画面が送られる'
             else:
                 n, bits = (int(m[3]), ord(m[4]) - 63) if m[3] else (1, ord(m[5]) - 63)
                 assert x + n <= w
