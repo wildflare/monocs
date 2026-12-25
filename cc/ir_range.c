@@ -37,6 +37,7 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
   case IR_CALL:
   case IR_XCHG:
     return v->size > 0 && v->size < 8 && ir_known_fits(v->size * 8, v->sign, bits, sign);
+  case IR_F2B:
   case IR_BSWAP:     // size の幅でゼロ拡張された値
     return v->size < 8 && ir_known_fits(v->size * 8, false, bits, sign);
   case IR_CAS:

@@ -326,6 +326,18 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_finish_fdstA(in);
     return;
   }
+  case IR_F2B: {
+    AOp d = ir_dstA(in), a = ir_fsrcA(in->a, 30);
+    E2("fmov", in->size == 4 ? aWof(d) : d, a);
+    ir_finish_dstA(in);
+    return;
+  }
+  case IR_B2F: {
+    AOp d = ir_fdstA(in), a = ir_srcA(in->a, aX(16));
+    E2("fmov", d, in->fsz == 4 ? aWof(a) : a);
+    ir_finish_fdstA(in);
+    return;
+  }
   case IR_F2I: {
     AOp d = ir_dstA(in);
     E2(in->sign ? "fcvtzs" : "fcvtzu", d, ir_fsrcA(in->a, 30));

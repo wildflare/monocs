@@ -150,6 +150,8 @@ IrInst *ir_funcall(Node *node) {
   if (struct_rtn && !node->call.rtn_buf)
     ir_unsupported();
   IrInst *builtin = ir_math_builtin(node);
+  if (!builtin)
+    builtin = ir_libc_inline(node);
   if (builtin)
     return builtin;
   if (ir_can_inline(node))

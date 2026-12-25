@@ -380,6 +380,7 @@ static bool ir_gen_fn_body(Obj *fn) {
     ir_hoist_joins();
   ir_mark_low32();
   ir_fold_shifted();
+  ir_drop_frame();
   ir_out_of_ssa();
   ir_count_uses();
   ir_make_order();

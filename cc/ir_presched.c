@@ -40,6 +40,7 @@ bool ps_fixed(IrInst *in) {
   case IR_NEG: case IR_NOT: case IR_MULH: case IR_ROR: case IR_MADD: case IR_MSUB: case IR_BSWAP: case IR_EXT:
   case IR_CONST: case IR_FCONST: case IR_LADDR: case IR_GADDR: case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
   case IR_FMADD: case IR_FMSUB: case IR_FNMSUB: case IR_FNEG: case IR_FABS: case IR_I2F: case IR_F2I: case IR_F2F:
+  case IR_F2B: case IR_B2F:
     return in->fp && in->fsz == VEC_FSZ;
   case IR_LOAD: case IR_STORE:
     return in->vol || in->acq || (in->fp && in->fsz == VEC_FSZ) || in->size > 8;

@@ -122,7 +122,8 @@ static IrInst *ir_expr_not(Node *node) {
     return ir_fcmp(ir_expr(node->m.lhs), ir_fzero(node->m.lhs->ty->size), CC_EQ);
   if (!ir_scalar_ty(node->m.lhs->ty))
     ir_unsupported();
-  IrInst *in = ir_bin(IR_CMP, ir_expr(node->m.lhs), ir_const(0));
+  IrInst *differs = ir_memcmp_differs(node->m.lhs);
+  IrInst *in = ir_bin(IR_CMP, differs ? differs : ir_expr(node->m.lhs), ir_const(0));
   in->cond = CC_EQ;
   return in;
 }
@@ -267,6 +268,15 @@ IrInst *ir_expr(Node *node) {
   case ND_STMT_EXPR:
     return ir_expr_stmt_expr(node);
   default:
+    if (node->kind == ND_EQ || node->kind == ND_NE) {
+      int64_t zero;
+      IrInst *differs = is_const_expr(node->m.rhs, &zero) && !zero ? ir_memcmp_differs(node->m.lhs) : NULL;
+      if (differs) {
+        IrInst *in = ir_bin(IR_CMP, differs, ir_const(0));
+        in->cond = node->kind == ND_EQ ? CC_EQ : CC_NE;
+        return in;
+      }
+    }
     if (ir_is_binary(node->kind)) {
       Type *opty = node->m.lhs->ty;
       if (!ir_value_ty(opty) || !ir_value_ty(node->m.rhs->ty) || !ir_value_ty(node->ty))
@@ -418,5 +428,6 @@ void ir_cond(Node *node, IrBlock *t, IrBlock *f) {
   }
   if (!ir_scalar_ty(node->ty))
     ir_unsupported();
-  ir_branch(ir_expr(node), t, f);
+  IrInst *differs = ir_memcmp_differs(node);
+  ir_branch(differs ? differs : ir_expr(node), t, f);
 }

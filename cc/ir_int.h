@@ -20,7 +20,7 @@
 // フレーム（x29 から下）: [x29 - 8k] 退避したレジスタ、その下にメモリに置く局所変数、逃がした値
 //
 // 作る:      ir_gen.c（全体の流れ）、ir_core.c（ブロックと命令）、ir_ssa.c（SSA と局所変数）、ir_mem.c（番地・読み書き）、
-//            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_expr.c（式・条件）、ir_stmt.c（文）、
+//            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_libc.c（小さな memcpy・memset・memcmp）、ir_expr.c（式・条件）、ir_stmt.c（文）、
 //            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開）、ir_idiom.c（memset・memcpy に）、ir_unroll_full.c（小さなループを全部開く）、ir_asm.c（インラインアセンブリ）
 // 最適化:    ir_cleanup.c（片付け）、ir_simplify.c（簡約）、ir_range.c（値の範囲・平方根）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
 //            ir_loadelim.c・ir_loadpre.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_strength.c、ir_licm.c、
@@ -220,6 +220,10 @@ IrInst *ir_va_arg(Node *node);
 bool ir_ckd_ok(Node *node);
 IrInst *ir_ckd_arith(Node *node);
 
+// ir_libc.c
+IrInst *ir_libc_inline(Node *node);
+IrInst *ir_memcmp_differs(Node *node);
+
 // ir_expr.c
 IrInst *ir_expr(Node *node);
 void ir_cond(Node *node, IrBlock *t, IrBlock *f);
@@ -304,6 +308,7 @@ void ir_div_const(void);
 
 // ir_mem2reg.c
 bool ir_mem2reg(void);
+void ir_drop_frame(void);
 
 // ir_rotate.c
 bool ir_rotate_mem_loops(void);

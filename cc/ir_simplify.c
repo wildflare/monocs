@@ -311,6 +311,12 @@ static IrInst *ir_simplify(IrInst *in) {
     return NULL;
   case IR_I2F:
     return ir_simplify_i2f(in);
+  case IR_F2B:      // 読み替えて戻しただけなら元の値
+    return a->op == IR_B2F && in->size == 8 ? a->a : NULL;
+  case IR_B2F:
+    while (a->op == IR_EXT && a->size >= in->fsz)
+      a = in->a = a->a;
+    return a->op == IR_F2B && a->size == in->fsz ? a->a : NULL;
   case IR_BOOL:
     a = in->a = ir_simplify_test(in, a);
     if (a->op == IR_CONST)

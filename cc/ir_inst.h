@@ -41,6 +41,8 @@ typedef enum {
   IR_FCMP,              // cond（CC_EQ、CC_NE、CC_FLT〜CC_FGE）で比べた 0/1（整数）
   IR_I2F,               // 整数 a を浮動小数点に（sign なら符号つき）
   IR_F2I,               // 浮動小数点 a を 64 ビットの整数に（sign なら符号つき。0 の方へ切り捨て）
+  IR_F2B,               // 浮動小数点 a のビットの並びを整数に（size は 4・8。4 ならゼロ拡張）
+  IR_B2F,               // 整数 a のビットの並びを浮動小数点に
   IR_F2F,               // 浮動小数点の幅を変える
   IR_MEMZERO,           // [a] から imm バイトを 0 にする（初期化子）
   IR_MEMCPY,            // [a] に [b] から imm バイトをコピーする（構造体の代入など）

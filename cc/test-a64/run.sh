@@ -423,6 +423,22 @@ for s in 1 2 3 4; do
     if [ -f "$TMP/step$s/ok" ]; then ok "種 $s: 80 個の関数"; else ng "種 $s"; fi
 done
 
+echo "8A. 小さな memcpy・memset・memcmp と型の読み替え（test-a64/memop_gen.py）: GCC と、並べ替えをしないときと同じ結果"
+memopgen() {
+    d="$TMP/memop$1"; mkdir -p "$d"
+    python3 test-a64/memop_gen.py "$1" 300 > "$d/v.c"
+    gcc -O0 -ffp-contract=off -fno-strict-aliasing -w -o "$d/g" "$d/v.c" && "$d/g" > "$d/g.out" || return
+    $CC -w -ffp-contract=off -o "$d/s" "$d/v.c" && "$d/s" > "$d/s.out" && cmp -s "$d/g.out" "$d/s.out" || return
+    $CC -w -ffp-contract=off -fno-schedule-insns2 -o "$d/n" "$d/v.c" && "$d/n" > "$d/n.out" && cmp -s "$d/g.out" "$d/n.out" && echo ok > "$d/ok"
+}
+for s in 1 2 3 4; do
+    memopgen $s &
+done
+wait
+for s in 1 2 3 4; do
+    if [ -f "$TMP/memop$s/ok" ]; then ok "種 $s: 300 個の関数"; else ng "種 $s"; fi
+done
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }
