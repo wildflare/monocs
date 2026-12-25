@@ -57,7 +57,7 @@
 | app.c・apptls.c | アプリの実行と戻り（終わり・例外・Ctrl-C・入れ子）、アプリの `_Thread_local` |
 | smp.c・sched.c・lock.c・spin.h | コア 1〜3 の仕事、コアより多いスレッドの交代、ロック |
 | svc.c・svc_run.c | サービス: 始める・止める・一覧、コア 3 で回す側と見張り |
-| contap.c・termtrack.c・term.c・rexec.c | telnet・ssh へのコンソールの写し、端末のモードとマウスの覚え、画面の大きさ、ssh のコマンド |
+| contap.c・termtrack.c・term.c・rexec.c・ttydev.c | telnet・ssh へのコンソールの写し、端末のモードとマウスの覚え、画面の大きさ、ssh のコマンド、端末の相手（コンソールか `ssh -t`） |
 | kcmd.c・kcmd_run・sys・boot・app・date.c | カーネルのコマンドの表と中身、sh を支える関数 |
 | klog.c・klog_file.c・watchdog.c・tryboot.c | 記録（dmesg）、ウォッチドッグと固まりの調べ、試しの起動 |
 | memory.c・clock.c・sysstat.c・ksym.c・version.c | ヒープの領域、日時、top の数字、カーネルの関数名、版 |

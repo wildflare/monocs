@@ -55,6 +55,8 @@ curl -6 https://example.com/
   （起動から約 17 秒以内）。合うまでは、前に覚えた時刻（`/etc/fake-hwclock.data`）を仮に使います（`date` が「推定」と出す）。
 - タイムゾーンは `-z +0900`（`/etc/services.txt` の sntp の行）。`date -z +0900` でも変えられます。
 - HTTPS は、時刻が合うまでつなぎません（証明書の期限を確かめられないため）。
+- **ssh でコマンドを直接動かす**: `ssh monocs.local 'ls /'` は出力と終わりの値を返します。画面を使うもの（mi・fd・top など）は、
+  Linux と同じく `-t` を付けます: `ssh -t monocs.local 'mi FILE'`（日本語の入力、画面の大きさの変更、Ctrl-C も、ログインしたときと同じ）。
 - **mDNS（2026-12-18）**: PC・Pi 5 から `monocs.local` の名前でつながります（`ssh monocs.local`、`http://monocs.local/`）。
   Wi-Fi のアドレスが DHCP で変わっても、名前は同じです。USB と Wi-Fi のどちらの口でも、その口のアドレスを答えます。
   ssh（`_ssh._tcp`）と HTTP（`_http._tcp`）のサービスも知らせます（avahi-browse などに出る）。

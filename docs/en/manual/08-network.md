@@ -54,6 +54,8 @@ curl -6 https://example.com/
   (within about 17 s of boot). Until then, the last remembered time (`/etc/fake-hwclock.data`) is used provisionally (`date` marks it as an estimate).
 - The time zone is `-z +0900` (on the sntp line in `/etc/services.txt`). You can also change it with `date -z +0900`.
 - HTTPS does not connect until the clock is set (certificate validity cannot be checked otherwise).
+- **Running a command directly over ssh**: `ssh monocs.local 'ls /'` returns the output and the exit status. For programs that use the
+  screen (mi, fd, top and so on), add `-t` as on Linux: `ssh -t monocs.local 'mi FILE'` (typing non-ASCII text, resizing and Ctrl-C work as in a login).
 - **mDNS (2026-12-18)**: from a PC or Pi 5 you can reach Monocs by the name `monocs.local` (`ssh monocs.local`, `http://monocs.local/`).
   The name stays the same even when the Wi-Fi address changes through DHCP. Monocs answers on both the USB and the Wi-Fi interface with that interface's address.
   It also announces the ssh (`_ssh._tcp`) and HTTP (`_http._tcp`) services (they show up in avahi-browse and the like).

@@ -280,6 +280,8 @@ API_AS(monocs_qpu_close, qpu_close)
 API_AS(monocs_qpu_execute, qpu_execute)
 API_AS(monocs_sysstat, sysstat_get)           // システムの様子（/bin/top。os/kernel/sysstat.c）
 API_AS(monocs_rexec_start, rexec_start)       // シェルの 1 行を頼む（sshd の exec。os/kernel/rexec.c）
+API_AS(monocs_rexec_start_tty, rexec_start_tty)   // ssh -t
+API_AS(monocs_rexec_set_size, rexec_set_size)
 API_AS(monocs_rexec_read, rexec_read)
 API_AS(monocs_rexec_write, rexec_write)
 API_AS(monocs_rexec_write_eof, rexec_write_eof)

@@ -17,6 +17,7 @@
 #include "../kernel/lock.h"
 #include "../kernel/rexec.h"
 #include "../kernel/svc.h"
+#include "../kernel/ttydev.h"
 
 #define REDIR_BUF   4096
 
@@ -95,8 +96,8 @@ static int screen_putc(char c)
             cpu_idle();
     }
     if (c == '\n' && term_onlcr())    // termios の OPOST・ONLCR（既定はあり。os/libc/termios.c）
-        uart_putc('\r');
-    uart_putc(c);
+        ttydev_putc('\r');
+    ttydev_putc(c);
     return (unsigned char)c;
 }
 
@@ -431,7 +432,8 @@ bool console_err_is_file(void)
 void console_redirect_rexec(void)
 {
     fflush(stdout);
-    out_rexec = in_rexec = err_rexec = true;
+    if (!rexec_on_tty())        // ssh -t の行は端末のまま（相手を替えるのは os/kernel/ttydev.c）
+        out_rexec = in_rexec = err_rexec = true;
     clearerr(stdin);
 }
 

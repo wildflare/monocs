@@ -38,6 +38,7 @@ int wcwidth(wchar_t c);    // os/libc/wcwidth.c（picolibc の wchar.h は POSIX
 #include "timer.h"
 #include "uart.h"
 #include "../kernel/term.h"
+#include "../kernel/ttydev.h"
 
 #define CTRL(c)     ((c) & 0x1F)
 #define LINE_MAX_T  4096        // 1 行の上限（Linux の n_tty と同じ）
@@ -125,8 +126,8 @@ void termios_reset(void)
 static void echo_char(char c)
 {
     if (c == '\n' && (tio.c_oflag & (OPOST | ONLCR)) == (OPOST | ONLCR))
-        uart_putc('\r');
-    uart_putc(c);
+        ttydev_putc('\r');
+    ttydev_putc(c);
 }
 
 static void echo_str(const char *s)
@@ -209,11 +210,11 @@ static bool wait_input(int64_t ms, bool *intr)
     uint64_t start = timer_now_us();
     uint32_t seen = signal_delivered_norestart();
     *intr = false;
-    while (!uart_has_input()) {
+    while (!ttydev_has_input()) {
         if (ms >= 0 && timer_now_us() - start >= (uint64_t)ms * 1000)
             return false;
-        uart_wait_input();      // 次の割り込み（文字・タイマー）まで眠る（コア 0）。シグナルの関数もここで呼ばれる
-        if (signal_delivered_norestart() != seen && !uart_has_input()) {
+        ttydev_wait_input();      // 次の割り込み（文字・タイマー）まで眠る（コア 0）。シグナルの関数もここで呼ばれる
+        if (signal_delivered_norestart() != seen && !ttydev_has_input()) {
             *intr = true;
             return false;
         }
@@ -235,7 +236,7 @@ static bool read_canonical(void)
             line_pos = line_len;        // まだ読めるものはない（tty_input_ready）
             return false;
         }
-        int c = input_map((unsigned char)uart_getc());
+        int c = input_map((unsigned char)ttydev_getc());
         if (c < 0)
             continue;
         const cc_t *cc = tio.c_cc;
@@ -286,7 +287,7 @@ bool term_input_ready(void)
 
 bool tty_input_ready(void)
 {
-    return line_pos < line_len || line_eof || uart_has_input();
+    return line_pos < line_len || line_eof || ttydev_has_input();
 }
 
 // 端末から読む。-1 は EINTR（SA_RESTART のないシグナルの関数が呼ばれた。何も読んでいないとき）
@@ -326,18 +327,18 @@ int term_read(void *buf, int count)
     while (n < count) {
         bool got, intr = false;
         if (n == 0)
-            got = vmin == 0 ? (vtime ? wait_input(vtime * 100, &intr) : uart_has_input()) : wait_input(-1, &intr);
+            got = vmin == 0 ? (vtime ? wait_input(vtime * 100, &intr) : ttydev_has_input()) : wait_input(-1, &intr);
         else if (n < target)
             got = vtime ? wait_input(vtime * 100, &intr) : wait_input(-1, &intr);
         else
-            got = uart_has_input();     // そろった: 今ある分だけ足して返す
+            got = ttydev_has_input();     // そろった: 今ある分だけ足して返す
         if (!got && intr && n == 0) {
             errno = EINTR;
             return -1;
         }
         if (!got)
             break;
-        int c = input_map((unsigned char)uart_getc());
+        int c = input_map((unsigned char)ttydev_getc());
         if (c < 0)
             continue;
         out[n++] = (char)c;
@@ -366,8 +367,8 @@ static bool is_term(int fd)
 
 static void discard_input(void)
 {
-    while (uart_has_input())
-        uart_getc();
+    while (ttydev_has_input())
+        ttydev_getc();
     line_len = line_pos = 0;
     line_eof = false;
 }

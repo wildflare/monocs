@@ -1,5 +1,5 @@
 #!/bin/sh
-# ssh の exec の標準入力を poll・select で待つ試験（実機。NOS_HOST に Wi-Fi のアドレス）
+# ssh の exec の試験: 標準入力を poll・select で待つ、-t の行の端末が Linux と同じ（実機。NOS_HOST に実機のアドレス）
 #   sh tools/test/sshexec/run.sh
 # 入力が届く前は poll・select が 0（前はいつも読めると答え、`ssh HOST telescope` が止まった）、
 # 1 秒後に届いた入力を読み、終わりで EOF になる
@@ -18,3 +18,11 @@ if [ "$OUT" = "$EXP" ]; then
 else
     echo "FAILED: ssh exec stdin poll"; echo "$OUT"; exit 1
 fi
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+cc -Wall -o "$T/ttyprobe" tools/test/sshexec/ttyprobe.c
+python3 tools/uart/nos.py push tools/test/sshexec/ttyprobe.c /tmp/sshexec/ttyprobe.c > /dev/null
+python3 tools/uart/nos.py --timeout 300 cmd 'cd /tmp/sshexec && make ttyprobe > /dev/null' > /dev/null
+python3 tools/test/sshexec/ttyrun.py local "$T/ttyprobe" > "$T/want"
+python3 tools/test/sshexec/ttyrun.py ssh "$NOS_HOST" /tmp/sshexec/ttyprobe > "$T/got"
+diff "$T/want" "$T/got" && echo "ok: ssh -t の行の端末 = Linux（$(wc -l < "$T/want") 行）"

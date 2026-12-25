@@ -14,6 +14,7 @@
 #include "lock.h"
 #include "timer.h"
 #include "uart.h"
+#include "../libc/signal_os.h"
 
 #define CMD_MAX     8192
 #define OUT_SIZE    (64 * 1024)
@@ -28,10 +29,13 @@ static atomic_int exit_status;
 static char cmd_buf[CMD_MAX];
 static uint8_t out_ring[OUT_SIZE], in_ring[IN_SIZE];
 static atomic_uint out_head, out_tail, in_head, in_tail;
+static atomic_uint in_flushed;          // 止めるキーで捨てた所（ここまでの入力は読まない。書く側だけが進める）
 static atomic_bool in_eof;
+static atomic_bool on_tty;              // 端末を付けて頼まれた（ssh -t）
+static atomic_int tty_rows, tty_cols;   // その大きさ（0 は知らない）
 static _Atomic uint64_t last_read_us;   // サービスが最後に出力を読んだ時刻
 
-int rexec_start(const char *cmd)
+static int start(const char *cmd, bool tty, int rows, int cols)
 {
     size_t n = strlen(cmd);
     if (n >= CMD_MAX)
@@ -45,11 +49,47 @@ int rexec_start(const char *cmd)
     atomic_store(&out_tail, 0);
     atomic_store(&in_head, 0);
     atomic_store(&in_tail, 0);
+    atomic_store(&in_flushed, 0);
+    atomic_store(&on_tty, tty);
+    atomic_store(&tty_rows, rows);
+    atomic_store(&tty_cols, cols);
     atomic_store(&in_eof, false);
     atomic_store(&cancelled, false);
     atomic_store(&last_read_us, timer_now_us());
     atomic_store(&state, QUEUED);
     return 0;
+}
+
+int rexec_start(const char *cmd)
+{
+    return start(cmd, false, 0, 0);
+}
+
+int rexec_start_tty(const char *cmd, int rows, int cols)
+{
+    return start(cmd, true, rows, cols);
+}
+
+bool rexec_on_tty(void)
+{
+    return atomic_load(&on_tty) && atomic_load(&state) == RUNNING;
+}
+
+void rexec_set_size(int rows, int cols)
+{
+    int r = atomic_exchange(&tty_rows, rows), c = atomic_exchange(&tty_cols, cols);
+    if ((r != rows || c != cols) && rexec_on_tty())
+        signal_post_winch();
+}
+
+bool rexec_tty_size(int *rows, int *cols)
+{
+    int r = atomic_load(&tty_rows), c = atomic_load(&tty_cols);
+    if (r <= 0 || c <= 0)
+        return false;
+    *rows = r;
+    *cols = c;
+    return true;
 }
 
 int rexec_read(void *buf, int n)
@@ -65,8 +105,31 @@ int rexec_read(void *buf, int n)
     return k;
 }
 
+// 端末の入力: 止めるキー（Ctrl-C・Ctrl-\\）と Ctrl-S・Ctrl-Q は、コンソールと同じくここで効かせる。行が始まるまでは
+// 受け取らない（コンソールで動いているほかのアプリに効かないように）
+static int write_tty(const uint8_t *s, int n)
+{
+    int st = atomic_load(&state);
+    if (st != RUNNING)
+        return 0;
+    unsigned h = atomic_load_explicit(&in_head, memory_order_relaxed);
+    int k = 0;
+    for (; k < n && h - atomic_load_explicit(&in_tail, memory_order_acquire) < IN_SIZE; k++) {
+        int key = uart_control_key((char)s[k]);
+        if (key == UART_KEY_STOPPED)
+            atomic_store(&in_flushed, h);   // アプリに効いた: まだ読まれていない入力を捨てる
+        if (key != UART_KEY_PLAIN)
+            continue;
+        in_ring[h++ % IN_SIZE] = s[k];
+        atomic_store_explicit(&in_head, h, memory_order_release);
+    }
+    return k;
+}
+
 int rexec_write(const void *p, int n)
 {
+    if (atomic_load(&on_tty))
+        return write_tty(p, n);
     unsigned h = atomic_load_explicit(&in_head, memory_order_relaxed);
     unsigned t = atomic_load_explicit(&in_tail, memory_order_acquire);
     int k = 0;
@@ -122,6 +185,8 @@ const char *rexec_take(void)
 
 void rexec_done(int status)
 {
+    if (atomic_exchange(&on_tty, false))
+        uart_output_resume();
     atomic_store(&exit_status, status & 0xFF);
     atomic_store(&state, atomic_load(&cancelled) ? IDLE : DONE);
 }
@@ -172,6 +237,28 @@ int rexec_read_in(void *buf, int n)
         p[k++] = in_ring[t++ % IN_SIZE];
     atomic_store_explicit(&in_tail, t, memory_order_release);
     return k;
+}
+
+// 次に読む位置（止めるキーで捨てた分は飛ばす）
+static unsigned tty_tail(void)
+{
+    unsigned t = atomic_load_explicit(&in_tail, memory_order_relaxed), f = atomic_load(&in_flushed);
+    return (int)(f - t) > 0 ? f : t;
+}
+
+bool rexec_has_input(void)
+{
+    return tty_tail() != atomic_load_explicit(&in_head, memory_order_acquire);
+}
+
+int rexec_try_getc(void)
+{
+    unsigned t = tty_tail();
+    if (t == atomic_load_explicit(&in_head, memory_order_acquire))
+        return -1;
+    int c = in_ring[t % IN_SIZE];
+    atomic_store_explicit(&in_tail, t + 1, memory_order_release);
+    return c;
 }
 
 bool rexec_input_ready(void)

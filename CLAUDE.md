@@ -1347,4 +1347,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 見つけて直した不具合（読んで見つけたもの）: (1) USB イーサネットで受け取ったフレームを渡す所（usb_eth_deliver）が、1 つの静的なバッファをロックの外で使っていた。割り込みの処理は、シリアルの送信待ちの間にほかのコアや net_input の中からも呼ばれるので、重なるとフレームが壊れえた。渡すのは同時に 1 か所だけにし、待ち行列から直接渡す（写しも 1 回減った）。(2) `pinctrl -p poll` に電源・GND のピンを渡すと、表の外を読んだ。
   - 確かめ方: QEMU は USB の機器側と Wi-Fi を真似ないので、ドライバは実機でしか確かめられない。GPU のアセンブラと nvram の読み方は、前の版と乱数の入力で突き合わせた（同じ）。
   - fd の試験（tools/test/fds・dup）は、サービスが fd を開いていても通る形に直した（web_terminal が 3 つ使い続けるため、実機で番号の決め打ちが外れていた。カーネルの不具合ではない）。
+- `ssh -t HOST コマンド` を端末として扱う（2026-12-25）: 前は -t でも「端末ではない」と答えていて、ncurses が 8 ビット目を捨てて読み（`_use_meta` が偽）、mi で「あい」と打つと c・Ctrl-A・Ctrl-B… になって本文が消えた。行の間だけ、端末の読み書きの相手を ssh の輪に替える（os/kernel/ttydev.c。termios.c・console.c の screen_putc・kcmd_wait_input が通る）。大きさは pty-req・window-change から（SIGWINCH も）、止めるキーは uart_control_key で効かせる。-t なし（nos.py など）は今までどおりファイルと同じ。**端末を読み書きするコードは uart_* でなく ttydev_* を使う**（例外の表示などカーネルの中のものは uart_puts のまま）。sshd が monocs_rexec_start_tty を使うので、**sshd より先にカーネルを入れ替える**。試験 tools/test/sshexec/qemu.sh（Linux の pty と 21 行が同じ）・run.sh（実機）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

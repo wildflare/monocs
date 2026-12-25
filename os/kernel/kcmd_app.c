@@ -10,6 +10,7 @@
 #include "svc.h"
 #include "contap.h"
 #include "rexec.h"
+#include "ttydev.h"
 #include "klog_file.h"
 #include "app.h"
 #include "lock.h"
@@ -135,7 +136,7 @@ void kcmd_wait_input(void)
         vfs_sync(false);
         svc_check();
         kcmd_rexec_poll();
-        uart_wait_input();      // 次の割り込み（キー入力か、タイマー）まで眠る
+        ttydev_wait_input();    // 次の割り込み（キー入力か、タイマー）まで眠る
     }
 }
 

@@ -14,6 +14,8 @@
 #include "timer.h"
 #include "uart.h"
 #include "contap.h"
+#include "rexec.h"
+#include "svc.h"
 
 #define REPLY_TIMEOUT_US    300000  // 答えを待つ時間
 #define EXTRA_WAIT_US       50000   // 2 つ目の答えを読み捨てる時間
@@ -96,6 +98,10 @@ static int known_cols;  // 最後にわかった桁数（0 はまだ）
 int term_cols(void)
 {
     int rows, cols;
+    if (rexec_on_tty() && svc_owner() <= 0) {
+        term_size(&rows, &cols);
+        return cols;
+    }
     if (contap_size(&rows, &cols))
         return cols;
     if (!known_cols) {
@@ -107,6 +113,12 @@ int term_cols(void)
 
 bool term_size(int *rows, int *cols)
 {
+    // ssh -t の行: その ssh が知らせた大きさ（問い合わせない）
+    if (rexec_on_tty() && svc_owner() <= 0) {
+        *rows = 24;
+        *cols = 80;
+        return rexec_tty_size(rows, cols);
+    }
     // telnet でつながっていれば、知らされた大きさ（NAWS。ウィンドウの大きさを変えるたびに届く）
     if (contap_size(rows, cols))
         return true;

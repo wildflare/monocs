@@ -221,6 +221,18 @@ int monocs_rexec_start(const char *cmd)
     return 0;
 }
 
+// ssh -t: Linux の代わりでは端末を付けない（実機で試す: tools/test/sshexec/run.sh）
+int monocs_rexec_start_tty(const char *cmd, int rows, int cols)
+{
+    (void)rows, (void)cols;
+    return monocs_rexec_start(cmd);
+}
+
+void monocs_rexec_set_size(int rows, int cols)
+{
+    (void)rows, (void)cols;
+}
+
 int monocs_rexec_read(void *buf, int n)
 {
     if (exec_out < 0)

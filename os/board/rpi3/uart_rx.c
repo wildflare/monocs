@@ -60,6 +60,11 @@ bool uart_output_paused(void)
     return out_paused;
 }
 
+void uart_output_resume(void)
+{
+    out_paused = false;
+}
+
 // 流れの止め・再開のキーなら扱って true（受信バッファに入れない）
 static bool flow_key(char c)
 {
@@ -124,19 +129,32 @@ void uart_set_ctrl_c_handler(bool (*handler)(void))
     ctrl_c_handler = handler;
 }
 
+// 端末から届いた 1 文字が、止める・再開するキーなら効かせる（ssh -t の行の入力も。os/kernel/rexec.c）
+int uart_control_key(char c)
+{
+    if (flow_key(c))
+        return UART_KEY_TAKEN;
+    if (!is_interrupt_key(c))
+        return UART_KEY_PLAIN;
+    out_paused = false;
+    if (ctrl_c_handler && ctrl_c_handler())
+        return UART_KEY_STOPPED;
+    shell_interrupts++;
+    return UART_KEY_PLAIN;
+}
+
 // 届いた 1 文字を受信バッファに入れる（rx_lock の中で）。止める・再開するキーは、ここで効かせて入れない。
 // いっぱいで入らなければ false（アプリに効いた中断のキーは、いっぱいでも受け取る: たまった分を捨てるので空く）
 static bool rx_put_locked(char c)
 {
-    if (flow_key(c))
+    switch (uart_control_key(c)) {
+    case UART_KEY_TAKEN:
         return true;
-    if (is_interrupt_key(c)) {
-        out_paused = false;
-        if (ctrl_c_handler && ctrl_c_handler()) {
-            rx_flush_locked();  // アプリに効いたときだけ（シェルの recv のデータは捨てない）
-            return true;
-        }
-        shell_interrupts++;
+    case UART_KEY_STOPPED:
+        rx_flush_locked();      // アプリに効いたときだけ（シェルの recv のデータは捨てない）
+        return true;
+    default:
+        break;
     }
     uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
     if (next == rx_tail)

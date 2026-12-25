@@ -343,6 +343,7 @@ typedef struct {
     // exec（ssh host コマンド。シェルの 1 行を monocs_rexec_* で動かしてもらう。同時に動かせるのは 1 つなので、ほかの
     // 接続の exec が動いていれば、終わるまで待ってから始める）。相手から届いた標準入力は、行が受け取るまで exec_in
     // （exec の間だけ確保する。CHAN_WINDOW バイト）にためる（受け取った分だけ窓を足し直すので、窓の大きさを超えない）
+    bool has_pty;               // 端末を頼まれた（ログインと ssh -t）
     bool chan_exec, exec_started, exec_in_eof, exec_eof_sent, exec_told;
     bool stop_app;                  // 環境変数 MONOCS_STOP_APP=1 を受けた: 待たせているコンソールのアプリを止める
     int stops;                      // 止めた回数（system() で重なったアプリは、内側から 1 つずつ止まる）
@@ -1081,6 +1082,7 @@ static void handle_channel_open(const uint8_t *payload, int len)
     C->peer_max_packet = maxp;
     C->my_window = CHAN_WINDOW;
     C->pty_rows = C->pty_cols = 0;
+    C->has_pty = false;
     put_u8(&b, MSG_CHANNEL_OPEN_CONFIRMATION);
     put_u32(&b, sender);
     put_u32(&b, 0);             // こちらのチャンネルの番号
@@ -1102,6 +1104,7 @@ static void handle_channel_request(const uint8_t *payload, int len)
     if (str_is(type, tn, "pty-req") || str_is(type, tn, "window-change")) {
         if (type[0] == 'p') {
             int n;
+            C->has_pty = true;
             get_str(&r, &n);    // TERM（使わない。Monocs の curses は xterm の形で送る）
         }
         uint32_t cols = get_u32(&r), rows = get_u32(&r);
@@ -1112,6 +1115,8 @@ static void handle_channel_request(const uint8_t *payload, int len)
                 C->pty_rows = (int)rows;
                 if (C->chan_shell)
                     monocs_console_set_size(C->pty_rows, C->pty_cols);
+                else if (C->exec_started && C->has_pty)
+                    monocs_rexec_set_size(C->pty_rows, C->pty_cols);
             }
         }
     } else if (str_is(type, tn, "shell")) {
@@ -1642,7 +1647,9 @@ static bool pump_exec(void)
     if (!C->chan_exec || C->rekeying || C->phase != P_OPEN)
         return false;
     if (!C->exec_started) {
-        if (monocs_rexec_start(C->exec_cmd) != 0) {
+        // ssh -t なら端末を付けて（画面を使うアプリが、ログインしたときと同じに動く）
+        if ((C->has_pty ? monocs_rexec_start_tty(C->exec_cmd, C->pty_rows, C->pty_cols)
+                        : monocs_rexec_start(C->exec_cmd)) != 0) {
             // ほかの接続の exec が動いている: 終わるのを待つ
             // コア 0 のいる番地も知らせる（シェルが止まったときの調べ。Pi 5 で /boot/kernel8.sym・kernel.map と比べる）
             uint64_t pc, lr;
@@ -1685,6 +1692,11 @@ static bool pump_exec(void)
             snprintf(msg, sizeof msg, "Monocs: waiting for the shell on the console to finish a command... "
                      "(core 0 at %#llx, x30 %#llx)\r\n", (unsigned long long)pc, (unsigned long long)lr);
         exec_tell_waiting(msg);
+        if (C->has_pty && memchr(C->exec_in, 0x03, C->exec_in_len)) {
+            exec_end();             // ssh -t で待っている間の Ctrl-C: やめる
+            chan_close();
+            return true;
+        }
     }
     bool work = false;
     if (C->exec_in_len > 0) {

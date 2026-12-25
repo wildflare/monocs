@@ -6,6 +6,9 @@
 // ---- サービスの側（OS API の monocs_rexec_*） ----
 // 動かす行を頼む。0 = 受け付けた、-1 = ほかの行を動かしている・長すぎる
 int rexec_start(const char *cmd);
+// 端末を付けて頼む（ssh -t）。行の中では 0〜2 が端末になる（os/kernel/ttydev.c）。大きさが 0 なら知らない
+int rexec_start_tty(const char *cmd, int rows, int cols);
+void rexec_set_size(int rows, int cols);    // 相手の端末の大きさが変わった（SIGWINCH）
 // 行の出力（標準出力と標準エラー）を最大 n バイト読む（待たない）。読んだバイト数
 int rexec_read(void *buf, int n);
 // 行の標準入力に渡す（待たない）。受け取ったバイト数（入れ物がいっぱいなら少ない）。eof で終わりを知らせる
@@ -29,4 +32,8 @@ void rexec_putc_locked(char c, struct klock *lock);
 int rexec_getc(void);           // 行の標準入力（届くまで待つ。終わりは -1）
 bool rexec_input_ready(void);  // 行の標準入力が待たずに読めるか（届いている・終わり・取り消し。select・poll）
 int rexec_read_in(void *buf, int n);    // 行の標準入力のうち、届いている分（待たない）
+bool rexec_on_tty(void);        // 端末を付けて頼まれた行を動かしている
+bool rexec_tty_size(int *rows, int *cols);  // その端末の大きさ（知らされていなければ false）
+bool rexec_has_input(void);     // 届いている文字があるか（端末のとき）
+int rexec_try_getc(void);       // 届いている 1 文字（なければ -1）
 void rexec_drain(int ms);       // 行の出力を、サービスが読み終えるまで待つ（ms まで。reboot・poweroff の表示を届ける）

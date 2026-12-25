@@ -118,6 +118,8 @@ int monocs_qpu_execute(uint32_t code, const uint32_t *unifs, int nqpu, int timeo
 // シェルの 1 行を動かしてもらう（サービスから。sshd の exec。os/kernel/rexec.c）。シェルがプロンプトで入力を待つ間に
 // 動かす（コマンドの実行中なら、終わるまで待つ）。同時に 1 つ。cd・変数は終わったら戻る
 int monocs_rexec_start(const char *cmd);  // 頼む（0 = 受け付けた、-1 = ほかの行を動かしている・長すぎる（8KB まで））
+int monocs_rexec_start_tty(const char *cmd, int rows, int cols);  // 端末を付けて頼む（ssh -t。大きさが 0 なら知らない）
+void monocs_rexec_set_size(int rows, int cols);   // その端末の大きさが変わった
 int monocs_rexec_read(void *buf, int n);  // 行の標準出力・標準エラーを読む（待たない。読んだバイト数）
 int monocs_rexec_write(const void *p, int n);  // 行の標準入力に渡す（待たない。受け取ったバイト数）
 void monocs_rexec_write_eof(void);        // 標準入力の終わり

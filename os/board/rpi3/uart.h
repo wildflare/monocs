@@ -30,6 +30,10 @@ void uart_rx_unread(const char *p, size_t n);
 void uart_poll_rx(void);
 // Ctrl-C を受けたときに呼ぶ関数を登録する。関数が true を返したら、Ctrl-C は受信バッファに入れない
 void uart_set_ctrl_c_handler(bool (*handler)(void));
+// 端末から届いた 1 文字が、止めるキー（Ctrl-C・Ctrl-\）・出力の止めと再開（Ctrl-S・Ctrl-Q）なら効かせる
+enum { UART_KEY_PLAIN, UART_KEY_TAKEN, UART_KEY_STOPPED };  // ふつうの文字として渡す・渡さない・アプリに効いた（たまった入力も捨てる）
+int uart_control_key(char c);
+void uart_output_resume(void);      // Ctrl-S で止めた出力を再開する（ssh -t の行が、止めたまま終わったとき）
 void uart_raise_interrupt(void);    // Ctrl-\ を受けたのと同じにする（文字は入れない）
 // raw: Ctrl-C を文字としてアプリに渡し、代わりに Ctrl-\ でアプリを止める（curses の raw()。アプリが終わったら戻す）
 void uart_set_raw(bool raw);
