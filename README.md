@@ -12,7 +12,17 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
-The reference manual, the tutorial, the programming guide and the GPU guide are available in English ([docs/en/manual](docs/en/manual/README.md), [docs/en/tutorial](docs/en/tutorial/README.md), [docs/en/programming-guide.md](docs/en/programming-guide.md), [docs/en/qpu.md](docs/en/qpu.md)); the other documents are in Japanese.
+It also has BASIC:
+
+```
+/root> basic
+10 FOR I=1 TO 3
+20 PRINT "HELLO";I
+30 NEXT
+RUN
+```
+
+The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
 ## Features
 
@@ -20,10 +30,12 @@ The reference manual, the tutorial, the programming guide and the GPU guide are 
 |---|---|
 | **Runs from source** | A C compiler (slimcc-a64) and linker live inside the OS; programs are compiled in memory and run |
 | **Self-hosting** | Rebuilds its own kernel and C library |
-| **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s |
+| **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s. In our benchmarks the generated code runs at about the speed of GCC -O2 without vectorization, and loops are vectorized with NEON ([measurements, in Japanese](docs/slimcc-codegen.md)) |
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
-| **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, xz and zstd run from unmodified source |
-| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS, mDNS (reach it as `NAME.local`) |
+| **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
+| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
+| **BASIC** | `basic`, in the style of N88-BASIC: line-numbered programs, and lines and circles drawn in the terminal with Sixel. Programs that run for long are turned into machine code while they run ([guide](docs/en/manual/basic.md), [reference](docs/en/manual/basic-reference.md)) |
+| **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |
 
@@ -43,8 +55,9 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 
 Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
 
-The editor is GNU nano (`nano FILE.c`, save with Ctrl-O, quit with Ctrl-X). The first run compiles nano itself, which takes about 20 seconds.
-For details, see [chapter 2](docs/manual/02-setup.md) and [chapter 3](docs/manual/03-connect.md) of the manual.
+The editors are GNU nano (`nano FILE.c`, save with Ctrl-O, quit with Ctrl-X) and mi (`mi FILE.c`), and the file manager is fd. They are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
+Sample programs are in `/usr/share/samples`.
+For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
 
 ## How it works
 
@@ -81,7 +94,7 @@ pthreads and OpenMP work as on Linux. main runs on core 0 and never takes turns 
 | Up to the number of free cores (usually 2) | Each thread gets a whole core, with no switching and no interruptions |
 | More than that | They take turns every 10 ms on the application's cores (usually cores 1 and 2) |
 
-See [chapter 12](docs/manual/12-internals.md) of the manual for details.
+See [chapter 12](docs/en/manual/12-internals.md) of the manual for details.
 
 ## Building
 
@@ -90,14 +103,17 @@ You need a Linux machine (tested on a Raspberry Pi 5 with 64-bit Raspberry Pi OS
 ```sh
 git clone --recursive https://github.com/wildflare/monocs
 cd monocs
-sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
+sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
+    mtools dosfstools fdisk meson ninja-build autoconf automake libtool bison flex
 ```
 
 | Command | What it does |
 |---|---|
 | `make` | Build the kernel `build/kslim/kernel8.img` |
 | `make qemu` | Try it in QEMU (raspi3b) |
-| `make sdimage` | Build the SD card image `build/sdcard.img` |
+| `make sdimage` | Build the SD card image `build/sdcard.img` (copies the Raspberry Pi firmware from `/boot/firmware`) |
+| `make install-mdv` | Build `mdv` for Linux and put it in `~/.local/bin` |
+| `make mdv-pack` | Make a folder and a zip in `build/` from which `mdv` alone can be built on Linux and Windows (MSYS2) |
 
 On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
 
@@ -109,6 +125,8 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/manual/](docs/manual/README.md) | The reference manual (Japanese original) |
 | [docs/en/tutorial/](docs/en/tutorial/README.md) | A hands-on tutorial in English, from your first C program to LEDs, sensors, cores, the GPU and a device that starts at power-on |
 | [docs/en/programming-guide.md](docs/en/programming-guide.md) | A guide to writing programs: available functions, quirks and pitfalls |
+| [docs/en/qpu.md](docs/en/qpu.md) | The GPU guide |
+| [docs/en/timing.md](docs/en/timing.md) | Wake-up timing compared with Linux |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |
 | [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records (Japanese) |
 

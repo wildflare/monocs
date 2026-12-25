@@ -12,16 +12,28 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 Hello, Monocs!
 ```
 
+BASIC も入っています。
+
+```
+/root> basic
+10 FOR I=1 TO 3
+20 PRINT "HELLO";I
+30 NEXT
+RUN
+```
+
 ## 特徴
 
 | 特徴 | 中身 |
 |---|---|
 | **ソースのまま動かす** | C のコンパイラ（slimcc-a64）とリンカが OS の中にあり、メモリの上でコンパイルして動かす |
 | **セルフホスト** | Monocs の上でカーネルと C ライブラリを作り直せる |
-| **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル |
+| **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル。出すコードは、手元のベンチマークで GCC -O2（ベクトル化なし）とほぼ同じ速さ。ループは NEON の命令にまとめる（[測り方と結果](docs/slimcc-codegen.md)） |
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
-| **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・xz・zstd がソースのまま動く |
-| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS、mDNS（`名前.local` でつなげる） |
+| **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
+| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
+| **BASIC** | N88-BASIC 風の `basic`。行番号のプログラム、円や線の絵（端末に Sixel で出す）。長く動くプログラムは機械語にして続きを動かす（[使い方](docs/manual/basic.md)、[リファレンス](docs/manual/basic-reference.md)） |
+| **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
 
@@ -41,7 +53,8 @@ Hello, Monocs!
 
 Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
 
-エディタは GNU nano（`nano FILE.c`、保存 Ctrl-O、終了 Ctrl-X）。初回だけ nano 自身のコンパイルで約 20 秒かかります。
+エディタは GNU nano（`nano FILE.c`、保存 Ctrl-O、終了 Ctrl-X）と mi（`mi FILE.c`）、ファイルマネージャーは fd です。どれもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
+サンプルは `/usr/share/samples` にあります。
 詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
 
 ## 仕組み
@@ -88,14 +101,17 @@ Linux の機械で作ります（確かめているのは Raspberry Pi 5 の Ras
 ```sh
 git clone --recursive https://github.com/wildflare/monocs
 cd monocs
-sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
+sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
+    mtools dosfstools fdisk meson ninja-build autoconf automake libtool bison flex
 ```
 
 | コマンド | すること |
 |---|---|
 | `make` | カーネル `build/kslim/kernel8.img` を作る |
 | `make qemu` | QEMU（raspi3b）で試す |
-| `make sdimage` | SD カードのイメージ `build/sdcard.img` を作る |
+| `make sdimage` | SD カードのイメージ `build/sdcard.img` を作る（Raspberry Pi のファームウェアを `/boot/firmware` から写す） |
+| `make install-mdv` | `mdv` を Linux 用に作り、`~/.local/bin` に入れる |
+| `make mdv-pack` | `mdv` だけを Linux・Windows（MSYS2）で作れるフォルダと zip を `build/` に作る |
 
 x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずですが、まだ試していません。
 
@@ -106,6 +122,8 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/manual/](docs/manual/README.md) | リファレンスマニュアル。まずここから（英語版は [docs/en/manual](docs/en/manual/README.md)） |
 | [docs/tutorial/](docs/tutorial/README.md) | 入門（はじめての C から LED・センサー・コア・GPU まで。英語版は [docs/en/tutorial](docs/en/tutorial/README.md)） |
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き（英語版は [docs/en/programming-guide.md](docs/en/programming-guide.md)） |
+| [docs/qpu.md](docs/qpu.md) | GPU の手引き（英語版は [docs/en/qpu.md](docs/en/qpu.md)） |
+| [docs/timing.md](docs/timing.md) | 起きる時刻の精度を Linux と比べた結果（英語版は [docs/en/timing.md](docs/en/timing.md)） |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |
 | [CLAUDE.md](CLAUDE.md) | 開発の経緯・測った数字・不具合の記録 |
 

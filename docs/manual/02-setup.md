@@ -23,7 +23,8 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるように�
 作る機械には次のものを入れておきます。
 
 ```sh
-sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
+sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
+    mtools dosfstools fdisk meson ninja-build autoconf automake libtool bison flex
 ```
 
 ## 2.2 イメージを用意する

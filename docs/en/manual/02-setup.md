@@ -23,7 +23,8 @@ To operate the built OS over Wi-Fi only (`tools/uart/nos.py` and ssh), any PC wi
 Install these on the build machine:
 
 ```sh
-sudo apt install build-essential gdb qemu-system-arm qemu-user picocom mtools
+sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
+    mtools dosfstools fdisk meson ninja-build autoconf automake libtool bison flex
 ```
 
 ## 2.2 Getting an image
