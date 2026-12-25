@@ -47,6 +47,12 @@ Image *image_open(const char *path, int max_w, int max_h)
 
 void image_free(Image *im)
 {
+    if (!im->path) {                // 描いたもの
+        free(im->index);
+        free(im->color);
+        free(im);
+        return;
+    }
     im->users--;
     int unused = 0;
     for (Image **p = &images; (im = *p);) {
@@ -60,6 +66,40 @@ void image_free(Image *im)
         free(im->color);
         free(im);
     }
+}
+
+// ---- 図を描く画像 ----
+//
+// 色は 64 段のグレー。CLEAR は描いていない点で、出さない（地が見える）
+
+enum { CLEAR = 255 };               // 読んだ画像の色は 255 色までなので、この番号は使わない
+
+Image *image_canvas(int w, int h)
+{
+    Image *im = malloc(sizeof(Image));
+    if (!im)
+        return nullptr;
+    *im = (Image){.users = 1, .w = w, .h = h, .index = malloc((size_t)w * h), .color = calloc(256, 3)};
+    if (!im->index || !im->color) {
+        image_free(im);
+        return nullptr;
+    }
+    memset(im->index, CLEAR, (size_t)w * h);
+    for (int i = 0; i < 64; i++)
+        memset(im->color[i], i * 4 + 2, 3);
+    memset(im->color[CLEAR], term.back, 3);
+    return im;
+}
+
+int im_width(const Image *im) { return im->w; }
+
+void image_blend(Image *im, int x, int y, double gray, double cover)
+{
+    if (x < 0 || y < 0 || x >= im->w || y >= im->h || cover <= 0.02)
+        return;
+    uint8_t *p = &im->index[(size_t)y * im->w + x];
+    double was = im->color[*p][0], now = was + (gray - was) * cover;
+    *p = now < 0 ? 0 : now > 255 ? 63 : (int)now / 4;
 }
 
 int image_rows(const Image *im) { return (im->h + term.cell_h - 1) / term.cell_h; }
@@ -266,6 +306,8 @@ static void draw_sixel(const Image *im, int top, int bottom)
             const uint8_t *p = im->index + (size_t)(y + r) * im->w;
             for (int x = 0; x < im->w; x++) {
                 int c = p[x];
+                if (c == CLEAR)
+                    continue;
                 if (!seen[c]) {
                     seen[c] = true;
                     list[n++] = c;

@@ -2,6 +2,7 @@
 //   main.c    引数、ファイルの読み込み、画面に出さないとき
 //   render.c  マークダウン（MD4C）→ 画面の行。段落・一覧・コード・見出し
 //   table.c   表
+//   chart.c   Mermaid の円グラフ・棒グラフ・折れ線
 //   image.c   画像を読み、縮めて 256 色にして、Sixel か色付きのブロックで出す
 //   view.c    画面とキー、リンク、検索
 #pragma once
@@ -10,13 +11,13 @@
 
 // 1 文字。色と飾りは attr（下の 4 ビットが Color）
 typedef struct { uint32_t c; uint16_t attr; int16_t link; uint8_t w; } Ch;
-enum { C_TEXT, C_HEAD, C_CODE, C_BLOCK, C_DIM, C_QUOTE, C_MARK, COLOR_MASK = 15 };
+enum { C_TEXT, C_HEAD, C_CODE, C_BLOCK, C_DIM, C_QUOTE, C_MARK, C_SHADE, COLOR_MASK = 15 };
 enum { BOLD = 0x10, ITALIC = 0x20, UNDER = 0x40, STRIKE = 0x80, REVERSE = 0x100 };
 
 typedef struct {
     Ch *ch;
     int n, prefix;          // 文字の数と、そのうち頭の飾り（一覧の印・引用の線・余白）の数
-    int image, row;         // 画像の行なら、その番号（なければ -1）と、画像の何行目か
+    int image, row, at;     // 画像の行なら、その番号（なければ -1）と、画像の何行目か、何桁目に出すか
     int pos;                // ここまでに出した文字の数（幅を変えたとき、同じ場所を見つける）
     bool more;              // 折り返して次の行に続く
 } Line;
@@ -40,6 +41,7 @@ typedef struct {
     enum { G_NONE, G_BLOCKS, G_SIXEL } gfx;
     int margin;             // 左右に空ける桁
     int bar;                // 右端のスクロールバーの桁
+    int back;               // 地の明るさ（0〜255）
     int width, full;        // 文章の幅と、使える幅の全部（表と画像）
 } Term;
 extern Term term;
@@ -56,6 +58,12 @@ void put_blank_before(void);            // 前のかたまりとの間を空け�
 int room_left(int width);               // 頭の飾りを除いた幅
 char *resolve(const char *base, const char *target);            // base のファイルから見た target のパス
 
+void put_image_line(const Ch *s, int n, int at, int image, int row);    // 画像の row 行目が at 桁目にある行。s は周りの文字
+int add_image(Image *im);
+
+// chart.c
+bool put_chart(char *text, int room);   // text（書き換える）が描ける図なら、描いて true
+
 // table.c
 void table_begin(int cols);
 void table_cell(const Ch *s, int n, int align, bool head);
@@ -66,6 +74,9 @@ Image *image_open(const char *path, int max_w, int max_h);     // 点での上�
 int image_rows(const Image *im);
 void image_draw(Image *im, int x, int y, int row, int n);       // row 行目から n 行を、画面の (x,y) に。y が負なら \0337 の位置に
 void image_free(Image *im);
+Image *image_canvas(int w, int h);       // 何も描いていない（地が透ける）画像
+int im_width(const Image *im);
+void image_blend(Image *im, int x, int y, double gray, double cover);   // 点を gray に。cover は混ぜる割合
 
 // view.c
 void view(char *path, char *text, size_t len);

@@ -2,6 +2,7 @@
 #include "mdv.h"
 #include <ctype.h>
 #include <entity.h>
+#include <limits.h>
 #include <md4c.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -325,15 +326,28 @@ static void picture_end(int from)               // buf[from..] は、代わり�
     free(alt);
 }
 
+int add_image(Image *im)
+{
+    doc->image = grow(doc->image, doc->nimage, sizeof(Image *));
+    doc->image[doc->nimage] = im;
+    return doc->nimage++;
+}
+
+void put_image_line(const Ch *s, int n, int at, int image, int row)
+{
+    put_line(s, n, false);
+    Line *l = &doc->line[doc->nline - 1];
+    l->image = image;
+    l->row = row;
+    l->at = width_of(l->ch, l->prefix) + at;
+}
+
 static void put_pictures(void)
 {
     for (int k = doc->nimage - npicture; k < doc->nimage; k++) {
         put_blank_before();
         for (int row = 0; row < image_rows(doc->image[k]); row++) {
-            Line *l = add_line(0);
-            add_prefix(l, false);
-            l->image = k;
-            l->row = row;
+            put_image_line(nullptr, 0, 0, k, row);
         }
         gap = true;
     }
@@ -439,8 +453,23 @@ static void code_wrap(const Ch *s, int n, int width)    // 空白で切らず、
     } while (from < n);
 }
 
+static bool mermaid;                // 今のコードのかたまりは、Mermaid の図
+
 static void put_code(void)
 {
+    if (mermaid) {
+        char *text = malloc(nbuf * MB_LEN_MAX + 1), *t = text;
+        for (int i = 0; i < nbuf; i++)
+            t += wcrtomb(t, buf[i].c, &(mbstate_t){0});
+        *t = '\0';
+        bool ok = put_chart(text, room_left(term.width));
+        free(text);
+        if (ok) {
+            nbuf = 0;
+            gap = true;
+            return;
+        }
+    }
     put_blank_before();
     if (nbuf && buf[nbuf - 1].c == '\n')
         nbuf--;
@@ -575,7 +604,12 @@ static int enter_block(MD_BLOCKTYPE type, void *detail, void *)
         gap = true;
         break;
     case MD_BLOCK_H: heading = ((MD_BLOCK_H_DETAIL *)detail)->level; break;
-    case MD_BLOCK_CODE:
+    case MD_BLOCK_CODE: {
+        const MD_ATTRIBUTE *lang = &((MD_BLOCK_CODE_DETAIL *)detail)->lang;
+        mermaid = lang->size == 7 && !strncasecmp(lang->text, "mermaid", 7);
+        verbatim = type;
+        break;
+    }
     case MD_BLOCK_HTML: verbatim = type; break;
     case MD_BLOCK_TABLE:
         put_blank_before();

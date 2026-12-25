@@ -16,13 +16,12 @@
 #include <wchar.h>
 #include <wctype.h>
 
-Term term = {.cols = 80, .rows = 25, .cell_w = 10, .cell_h = 20};
+Term term = {.cols = 80, .rows = 25, .cell_w = 10, .cell_h = 20, .back = 12};
 static int asked_width;             // -w
 static int key_fd = -1;
 static struct termios saved;
 static volatile sig_atomic_t resized;
 static bool ended;                  // 端末がなくなった
-static bool light;                  // 端末の地が明るい
 
 // ---- 出力 ----
 
@@ -144,7 +143,7 @@ static void ask_terminal(void)
     }
     char *bg = strstr(s, "rgb:");
     if (bg && sscanf(bg, "rgb:%2x%*[0-9a-fA-F]/%2x%*[0-9a-fA-F]/%2x", &r, &g, &b) == 3)
-        light = r * 3 + g * 6 + b > 1280;
+        term.back = (r * 3 + g * 6 + b) / 10;
     char *da = strstr(s, "[?"), *size = strstr(s, "[6;");
     for (char *p = da; p; p = strpbrk(p + 2, ";"))
         if (p != da && atoi(p + 1) == 4)
@@ -185,10 +184,10 @@ static void put_attr(int attr)
     // 使うのは白黒とグレーだけ（256 色の番号）。本文は見出しより少し目立たなくする。コードは地の色も決める
     static const char *const color[2][COLOR_MASK + 1] = {
         {[C_TEXT] = ";38;5;250", [C_HEAD] = ";38;5;255", [C_CODE] = ";38;5;252;48;5;239", [C_BLOCK] = ";38;5;250;48;5;236",
-         [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;244", [C_MARK] = ";38;5;244"},
+         [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;244", [C_MARK] = ";38;5;244", [C_SHADE] = ";38;5;240"},
         {[C_TEXT] = ";38;5;240", [C_HEAD] = ";38;5;232", [C_CODE] = ";38;5;238;48;5;253", [C_BLOCK] = ";38;5;240;48;5;255",
-         [C_DIM] = ";38;5;245", [C_QUOTE] = ";38;5;245", [C_MARK] = ";38;5;245"}};
-    const char *c = color[light][attr & COLOR_MASK];
+         [C_DIM] = ";38;5;245", [C_QUOTE] = ";38;5;245", [C_MARK] = ";38;5;245", [C_SHADE] = ";38;5;250"}};
+    const char *c = color[term.back > 128][attr & COLOR_MASK];
     outf("\033[0%s%s%s%s%s%sm", attr & BOLD ? ";1" : "", attr & ITALIC ? ";3" : "", attr & UNDER ? ";4" : "",
          attr & REVERSE ? ";7" : "", attr & STRIKE ? ";9" : "", c ? c : "");
 }
@@ -242,7 +241,7 @@ void print_doc(Doc *d, bool color)
             outs("\n");
         }
         outf("\033[%dA\0337", rows);
-        image_draw(d->image[l.image], width_of(l.ch, l.prefix), -1, 0, rows);
+        image_draw(d->image[l.image], l.at, -1, 0, rows);
         outf("\0338\033[%dB", rows);
         i += rows - 1;
     }
@@ -646,7 +645,7 @@ static void draw_rows(int from, int to)     // 画面の from 行目から to �
             continue;
         while (y + n < to && top + y + n < doc->nline && l[n].image == l->image)
             n++;
-        image_draw(doc->image[l->image], term.margin + width_of(l->ch, l->prefix), y, l->row, n);
+        image_draw(doc->image[l->image], term.margin + l->at, y, l->row, n);
         y += n - 1;
     }
 }

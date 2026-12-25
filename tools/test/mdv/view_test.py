@@ -16,12 +16,40 @@ def png(path, r):
     im.save(path)
 
 WORDS = ['日本語', '長い文章', 'word', 'hello', '、', '。', '「括弧」', 'a', 'とても', '**太字**', '*it*', '`code x`', '[リンク](b.md)', '[見出し](#見出し-1)', '<br>', '&amp;', 'https://example.com/x', '![絵](p0.png)', '![x](none.png)', '~~del~~', 'x' * 45, '\n', '\\*', '🎉', 'é']
+def chart(r):
+    num = lambda: r.choice([str(r.randint(0, 9)), '%.2f' % r.uniform(-50, 200), str(r.randint(0, 10**7)), '1e%d' % r.randint(-9, 12), '-3', 'x'][:5 + (r.random() < .1)])
+    name = lambda: r.choice(['a', '日本', '"長い 名前 です"', 'word' * 9, '""'])
+    s = [r.choice(['pie', 'pie showData', 'pie title 円', 'xychart-beta', 'xychart', 'xychart-beta horizontal', 'graph TD'])]
+    if s[0].startswith('pie'): s += [f'"{name().strip(chr(34))}" : {num().lstrip("-")}' for _ in range(r.randint(0, 14))]
+    else:
+        n = r.choice([1, 2, 5, 12, 60]); nums = lambda: '[' + ', '.join(num() for _ in range(r.choice([n, n, 3]))) + ']'
+        s += [r.choice(['x-axis [' + ', '.join(name() for _ in range(n)) + ']', 'x-axis 題 0 --> 10', '%% c', 'title "題"'])]
+        s += [r.choice(['y-axis 値 0 --> 100', 'y-axis -5 --> 7.5', 'y-axis y', ''])] + [r.choice(['bar ', 'line ', 'bar "系列" ']) + nums() for _ in range(r.randint(1, 4))]
+    return '```mermaid\n' + '\n    '.join(s) + '\n```'
+def shapes(mdv):
+    """グラフの形: 円の広さの割合、棒の高さ、名前と目盛りの場所"""
+    with tempfile.TemporaryDirectory() as d:
+        open(f'{d}/a.md', 'w').write('```mermaid\npie\n"A" : 60\n"B" : 30\n"C" : 10\n```\n')
+        open(f'{d}/b.md', 'w').write('```mermaid\nxychart-beta\nx-axis [p, q, r]\ny-axis 0 --> 40\nbar [10, 20, 40]\n```\n')
+        run = screen.Run([mdv, f'{d}/a.md'], 80, 30); run2 = screen.Run([mdv, f'{d}/b.md'], 80, 30)
+        try:
+            run.start(); im = run.t.img; n = {v: int((im == v).sum()) for v in np.unique(im) if v > 0x181818}; big = sorted(n.values())[-3:]; all_ = sum(big)
+            assert [round(b / all_, 1) for b in big] == [.1, .3, .6], ('円の割合', big)
+            rows = {w: next(y for y, l in enumerate(run.t.lines()) if w in l) for w in ('A  60%', 'B  30%', 'C  10%')}
+            assert run.t.lines()[rows['A  60%']].index('A') > 30 > run.t.lines()[rows['B  30%']].index('B') and rows['C  10%'] < rows['B  30%'], '名前の場所'
+            run2.start(); im = run2.t.img; bar = np.bincount(im[im > 0x606060]).argmax(); tall = [int((im[:, x] == bar).sum()) for x in range(im.shape[1])]
+            tops = [g for g in sorted(set(tall)) if tall.count(g) > 30 and g > 3]
+            assert len(tops) == 3 and abs(tops[1] / tops[0] - 2) < .1 and abs(tops[2] / tops[0] - 4) < .15, ('棒の高さ', tops)
+            assert [l.split()[0] for l in run2.t.lines()[:-1] if l.split() and l.split()[0].isdigit()] == ['40', '30', '20', '10', '0'], '目盛り'
+            assert run.quit() == run2.quit() == 0
+        except (AssertionError, StopIteration) as e: return repr(e)
+        finally: run.kill(); run2.kill()
 def words(r, n): return ' '.join(r.choice(WORDS) for _ in range(r.randint(1, n)))
 def one_line(r, n): return words(r, n).replace('\n', ' ')
 def document(r):
     s = []
     for _ in range(r.randint(3, 45)):
-        k = r.randrange(11)
+        k = r.randrange(12)
         if k == 0: s.append('#' * r.randint(1, 6) + ' ' + r.choice(['見出し 1', '見出し', 'Title & `x`', one_line(r, 3)]))
         elif k == 1: s.append('\n'.join('  ' * r.randint(0, 2) + r.choice(['- ', '1. ', '- [x] ']) + one_line(r, 12) for _ in range(r.randint(1, 6))))
         elif k == 2: s.append('```\n' + '\n'.join(r.choice(['', '\tint x;', 'y' * r.randint(1, 200), '日本' * 50]) for _ in range(r.randint(0, 6))) + '\n```')
@@ -29,6 +57,7 @@ def document(r):
             n = r.randint(1, 6); s.append('\n'.join('|' + '|'.join(one_line(r, 6) if i != 1 else r.choice(['---', ':-:', '--:']) for _ in range(n)) + '|' for i in range(r.randint(2, 6))))
         elif k == 4: s.append('> ' + words(r, 20).replace('\n', '\n> '))
         elif k == 5: s.append('![p](p%d.png)' % r.randrange(3))
+        elif k == 11: s.append(chart(r))
         elif k == 6: s.append(r.choice(['---', '<!-- x\ny -->', '<p>html <b>x</b> <img src="p1.png"></p>', '> - ![q](p2.png)\n>\n> 1. x']))
         else: s.append(words(r, 60))
     return '\n\n'.join(s) + '\n'
@@ -118,7 +147,8 @@ def one(mdv, seed):
     return seed, None, log, None
 
 if __name__ == '__main__':
-    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); bad = (e is not None) + (c is not None)
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); g = shapes(sys.argv[1]); bad = sum(x is not None for x in (e, c, g))
+    print(f'NG: グラフの形: {g}' if g else 'ok: グラフの形')
     print(f'NG: リンクのクリック: {c}' if c else 'ok: リンクのクリック')
     print(f'NG: スクロールバー: {e}' if e else 'ok: スクロールバー')
     with cf.ProcessPoolExecutor(4) as ex:

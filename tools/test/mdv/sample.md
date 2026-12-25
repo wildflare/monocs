@@ -59,3 +59,43 @@ int main(void)
 ##### 五つ目
 
 ###### 六つ目
+
+```mermaid
+pie showData
+    title 飼っている動物
+    "犬" : 386
+    "猫" : 185.9
+    "うさぎ" : 60
+    "Rats" : 15
+    "小鳥" : 90
+```
+
+```mermaid
+xychart-beta
+    title "売り上げ"
+    x-axis [1月, 2月, 3月, 4月, 5月, 6月, 7月, 8月]
+    y-axis "万円" 0 --> 11000
+    bar [5000, 6000, 7500, 8200, 9500, 10500, 11000, 10200]
+    line [5000, 6000, 7500, 8200, 9500, 10500, 11000, 10200]
+```
+
+```mermaid
+xychart-beta
+    title "温度"
+    x-axis "時刻" 0 --> 24
+    y-axis "℃"
+    line "室内" [21.5, 21, 20.8, 22, 24.5, 26, 25, 23, 22]
+    line "外" [12, 11, 10.5, 14, 19, 22, 18, 14, 12.5]
+```
+
+```mermaid
+xychart
+    x-axis ["Raspberry Pi 5", "Raspberry Pi Zero 2 W", "Another long name here", D, E, F, G]
+    bar "前" [100, 40, 33, 5, 80, 77, 12]
+    bar "後" [120, 45, 60, 7, 90, 70, 30]
+```
+
+```mermaid
+graph TD
+  A --> B
+```
