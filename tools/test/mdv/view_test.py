@@ -89,7 +89,7 @@ def click(mdv):
     """リンクのクリック: 押して離すと開く、ずらして離すと開かない、折り返した続き・全角の右半分でも開く"""
     with tempfile.TemporaryDirectory() as d:
         open(f'{d}/a.md', 'w').write('前の文 [日本語](b.md) 後\n\n[' + 'とても長いリンク' * 8 + '](b.md)\n\n[下](#下の見出し)\n' + '\n本文\n' * 40 + '\n## 下の見出し\n' + '\n本文\n' * 40)
-        open(f'{d}/b.md', 'w').write('# 二つ目\n')
+        open(f'{d}/b.md', 'w').write('# 二つ目\n\n[C](c.c)\n'); open(f'{d}/c.c', 'w').write('int main(void) { return 0; } // *a*\n')
         run = screen.Run([mdv, f'{d}/a.md'], 40, 20); text = lambda y: ''.join(c for c, _ in run.t.cell[y][:-1]).strip(); line = lambda: text(0)     # 右端はスクロールバー
         def tap(x, y, x2=None): run.mouse(0, x, y); run.mouse(0, x if x2 is None else x2, y, up=True)
         try:
@@ -97,6 +97,7 @@ def click(mdv):
             for x in (7, 14): tap(x, 0); assert line() == here, 'リンクの外で開いた'
             tap(8, 0, 20); assert line() == here and 'Enter: b.md' in run.t.lines()[-1], 'ずらして離した'
             for x, y in ((8, 0), (13, 0), (3, 3)): tap(x, y); assert line() == '二つ目', ('開かない', x, y); run.key('\x7f'); assert line() == here, '戻らない'
+            tap(8, 0); tap(1, [text(i) for i in range(19)].index('C')); assert line() == 'int main(void) { return 0; } // *a*', 'C のソース'; run.key('\x7f'); run.key('\x7f'); assert line() == here, '戻らない'
             y = [text(i) for i in range(19)].index('下'); tap(1, y); assert line() == '下の見出し', '同じ文書の中'
             run.key('g'); run.key('\x7f'); run.resize(80, 20); here = line(); assert 'Back' not in run.t.lines()[-1], '戻る所がないのに'
             tap(3, 19); assert line() == here

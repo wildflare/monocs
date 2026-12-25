@@ -386,6 +386,11 @@ static const char help[] =
     "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link (or click it) |\n"
     "| `Backspace` `←` | Go back (or click `[< Back]`) |\n| `t` | Table of contents |\n"
     "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll (`Shift` + drag selects text) |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
+    "## Charts\n\n"
+    "A code block marked `mermaid` is drawn as a chart: `pie`, or `xychart-beta` with `bar` and `line`. "
+    "A program can print one and pipe it in:\n\n"
+    "```\n./myprog | mdv\n```\n\n"
+    "````\n```mermaid\nxychart-beta\n    title \"Sales\"\n    x-axis [Jan, Feb, Mar]\n    bar [50, 60, 75]\n```\n````\n\n"
     "Press `Backspace` or click `[< Back]` to go back.\n";
 
 static void open_link(const char *url)
@@ -430,7 +435,7 @@ static void open_link(const char *url)
         }
     }
     if (dot && strcasecmp(dot, ".md") && strcasecmp(dot, ".markdown")) {        // ほかのファイルは、そのまま見せる
-        char *code = malloc(len + 32);
+        char *code = malloc(len + 64);           // 前後の囲みは 19 + 17 文字
         int n = sprintf(code, "``````````````text\n");
         memcpy(code + n, text, len);
         len = n + len + sprintf(code + n + len, "\n``````````````\n");

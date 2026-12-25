@@ -461,6 +461,21 @@ curses is only the real ncurses 6.6 (/usr/lib/ncursesw; since 2026-12-15 — the
 - The first use compiles ncurses's 162 files (ten-odd seconds on the board; cached after that).
 - ncurses sets up the terminal through the fd of `fileno(stdout)`, so use it when standard input and output are the terminal (the same as Linux).
 
+### 8.5 Looking at results as a chart (mdv)
+
+Print the results with `printf` as a ` ```mermaid ` block in Markdown and pipe them into `mdv` to see a chart.
+
+````c
+printf("```mermaid\nxychart-beta\n    x-axis [Jan, Feb, Mar]\n    bar [%d, %d, %d]\n```\n", a, b, c);
+````
+
+```sh
+./myprog | mdv
+```
+
+- It draws pie charts (`pie`) and bar and line charts (`xychart-beta` with `bar` and `line`). See `/usr/share/samples/charts.md` for how to write them, and `samples/chart.c` for a program that does it (`run /usr/share/samples/chart.c | mdv`).
+- `mdv` shows the page after the program has finished (it cannot redraw values while the program is running).
+
 ---
 
 ## 9. Files

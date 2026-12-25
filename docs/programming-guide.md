@@ -462,6 +462,21 @@ curses は本物の ncurses 6.6（/usr/lib/ncursesw）だけ（2026-12-15 から
 - 初めて使うときは ncurses の 162 ファイルをコンパイルする（実機で十数秒。2 回目からキャッシュ）。
 - ncurses は `fileno(stdout)` の fd で端末を設定するので、標準入力・出力が端末のときに使う（Linux と同じ）。
 
+### 8.5 結果をグラフで見る（mdv）
+
+計算した結果をマークダウンの ` ```mermaid ` の形で `printf` で書き出し、`mdv` に渡すと、グラフで見られる。
+
+````c
+printf("```mermaid\nxychart-beta\n    x-axis [1月, 2月, 3月]\n    bar [%d, %d, %d]\n```\n", a, b, c);
+````
+
+```sh
+./myprog | mdv
+```
+
+- 描けるのは円グラフ（`pie`）と、棒グラフ・折れ線（`xychart-beta` の `bar`・`line`）。書き方の見本は `/usr/share/samples/charts.md`、プログラムの例は `samples/chart.c`（`run /usr/share/samples/chart.c | mdv`）。
+- `mdv` はプログラムが終わってから表示する（動いている途中の値を描き直す使い方はできない）。
+
 ---
 
 ## 9. ファイル

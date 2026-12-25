@@ -44,3 +44,17 @@ xychart-beta horizontal
     x-axis ["りんご", "みかん", "ぶどう", "もも"]
     bar [12, 18, 7, 15]
 ```
+
+## プログラムの結果をグラフにする
+
+計算した結果を、上の書き方（` ```mermaid ` から ` ``` ` まで）で `printf` で書き出し、`mdv` に渡すと、そのままグラフで見られる。
+
+```
+./myprog | mdv
+```
+
+例: [chart.c](chart.c)（素数の数を数えて、折れ線と円グラフにする）
+
+```
+run /usr/share/samples/chart.c | mdv
+```
