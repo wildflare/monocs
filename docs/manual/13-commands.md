@@ -158,3 +158,4 @@ Release のイメージには `fd` と `nano`（と `/usr/bin/mi`）が入って
 | `tools/mkimg.sh`・`mksd.sh` | SD カードのイメージ・中身を作る |
 | `tools/pi5/setup-usbnet.sh`・`setup-chrony.sh` | Pi 5 の準備 |
 | `make install-mdv` | `mdv` を Linux 用に作り、`~/.local/bin` に入れる（使い方は Monocs の `mdv` と同じ） |
+| `make mdv-pack` | `mdv` だけを Linux・Windows（MSYS2 の MINGW64）で作れるフォルダ `build/mdv` と `build/mdv.zip` を作る。mingw-w64 があれば `mdv.exe` も入る |

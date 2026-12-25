@@ -5,6 +5,7 @@
 //   chart.c   Mermaid の円グラフ・棒グラフ・折れ線
 //   image.c   画像を読み、縮めて 256 色にして、Sixel か色付きのブロックで出す
 //   view.c    画面とキー、リンク、検索
+//   tty.c     端末の入出力。Windows 版は tools/mdv/win/ のもの（make mdv-pack）
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -50,6 +51,8 @@ extern Term term;
 Doc *render(const char *text, size_t len, const char *path);    // path は画像を探すため
 void doc_free(Doc *d);
 Ch *decode(const char *s, size_t len, uint16_t attr, int *n);   // UTF-8 → 文字の並び（制御文字は除く）
+int utf8_put(char *s, uint32_t c);      // 1〜4 バイト書いて、その数を返す
+int utf8_get(const char *s, size_t len, uint32_t *c);   // 読んだバイト数。正しくなければ 0
 int width_of(const Ch *s, int n);
 typedef void Emit(const Ch *s, int n, bool more);
 void wrap(const Ch *s, int n, int width, Emit *emit);
@@ -83,6 +86,17 @@ void view(char *path, char *text, size_t len);
 bool term_init(bool screen);            // 端末の大きさと、画像を出せるかを調べる。画面でなければ false
 void term_size(void);
 void print_doc(Doc *d, bool color);     // 画面を使わずに、全部を続けて出す
+
+// tty.c
+enum { KEY_NONE = -1, KEY_RESIZED = -2, KEY_CLOSED = -3 };
+bool tty_screen(void);                  // 標準出力は端末か
+bool tty_open(void);                    // キーを読めるようにする
+void tty_raw(bool on);                  // 1 文字ずつ、エコーなしで
+void tty_write(const char *s, size_t n);
+void tty_size(int *cols, int *rows);    // 調べられなければ、変えない
+void tty_watch_size(void);              // これからは、大きさが変わったら tty_key が知らせる
+int tty_key(int ms);                    // 1 バイト。KEY_RESIZED は、tty_size を呼ぶまで続く。ms が負なら、いつまでも待つ
+bool tty_ready(void);                   // もう届いているか
 
 // 出力をためて、まとめて書く
 void out(const char *s, size_t n);

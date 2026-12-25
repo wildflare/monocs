@@ -61,6 +61,9 @@ int main(int argc, char **argv)
 {
     bool print = false;
     int o;
+#ifdef _WIN32
+    win_start(argc, argv);
+#endif
     setlocale(LC_ALL, "");
     if (MB_CUR_MAX == 1)                        // ロケールの指定がなくても、文書は UTF-8
         setlocale(LC_ALL, "C.UTF-8");

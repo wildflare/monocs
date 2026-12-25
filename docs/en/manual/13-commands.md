@@ -158,3 +158,4 @@ The release image has `fd` and `nano` here (and `mi` in `/usr/bin`); the others 
 | `tools/mkimg.sh`, `mksd.sh` | Make the SD card image or its contents |
 | `tools/pi5/setup-usbnet.sh`, `setup-chrony.sh` | Preparing the Pi 5 |
 | `make install-mdv` | Build `mdv` for Linux and put it in `~/.local/bin` (it works just as on Monocs) |
+| `make mdv-pack` | Make `build/mdv` and `build/mdv.zip`, a folder from which `mdv` alone can be built on Linux and Windows (MSYS2 MINGW64). It includes `mdv.exe` if mingw-w64 is installed |

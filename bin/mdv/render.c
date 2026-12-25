@@ -2,7 +2,6 @@
 #include "mdv.h"
 #include <ctype.h>
 #include <entity.h>
-#include <limits.h>
 #include <md4c.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,18 +34,43 @@ static int nbox;
 
 // ---- 文字 ----
 
+int utf8_put(char *s, uint32_t c)
+{
+    if (c < 0x80)
+        return s[0] = c, 1;
+    int n = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    for (int i = n - 1; i > 0; i--, c >>= 6)
+        s[i] = 0x80 | (c & 0x3F);
+    s[0] = (0xF00 >> n) | c;
+    return n;
+}
+
+int utf8_get(const char *s, size_t len, uint32_t *c)
+{
+    static const uint32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
+    unsigned char b = len ? *s : 0;
+    int n = b < 0x80 ? 1 : b < 0xC0 ? 0 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : b < 0xF8 ? 4 : 0;
+    if (!b || !n || (size_t)n > len)
+        return 0;
+    *c = n == 1 ? b : b & (0x7F >> n);
+    for (int i = 1; i < n; i++) {
+        if ((s[i] & 0xC0) != 0x80)
+            return 0;
+        *c = *c << 6 | (s[i] & 0x3F);
+    }
+    return n > 1 && (*c < least[n] || *c > 0x10FFFF || (*c >= 0xD800 && *c < 0xE000)) ? 0 : n;
+}
+
 Ch *decode(const char *s, size_t len, uint16_t attr, int *n)
 {
     Ch *r = malloc((len + 1) * sizeof(Ch));
-    mbstate_t st = {0};
     *n = 0;
     for (size_t i = 0; i < len;) {
-        wchar_t c;
-        size_t k = mbrtowc(&c, s + i, len - i, &st);
-        if (k == 0 || k > len - i) {
+        uint32_t c;
+        int k = utf8_get(s + i, len - i, &c);
+        if (!k) {
             c = 0xFFFD;
             k = 1;
-            st = (mbstate_t){0};
         }
         i += k;
         if (c == '\n' || c == '\t') {
@@ -245,7 +269,7 @@ static void rule(uint32_t c, int color, int width)
 
 char *resolve(const char *base, const char *target)
 {
-    const char *slash = base && target[0] != '/' ? strrchr(base, '/') : nullptr;
+    const char *slash = base && target[0] != '/' && !(target[0] && target[1] == ':') ? strrchr(base, '/') : nullptr;
     int dir = slash ? slash - base + 1 : 0;
     char *r = malloc(dir + strlen(target) + 2), *w = r;
     memcpy(r, base ? base : "", dir);
@@ -379,11 +403,11 @@ static char *slug(const Ch *s, int n)
 {
     char *r = malloc(n * 4 + 16), *w = r;
     for (int i = 0; i < n; i++) {
-        wint_t c = towlower(s[i].c);
+        uint32_t c = towlower(s[i].c);
         if (c == ' ')
             *w++ = '-';
         else if (iswalnum(c) || c == '-' || c == '_')
-            w += wcrtomb(w, c, &(mbstate_t){0});
+            w += utf8_put(w, c);
     }
     *w = '\0';
     for (int k = 0;; k++) {
@@ -407,7 +431,7 @@ static void put_heading(void)
     doc->anchor[doc->nanchor] = (Anchor){slug(buf, nbuf), doc->nline};
     char *title = malloc(nbuf * 4 + 1), *t = title;
     for (int i = 0; i < nbuf; i++)
-        t += wcrtomb(t, buf[i].c, &(mbstate_t){0});
+        t += utf8_put(t, buf[i].c);
     *t = '\0';
     doc->heading = grow(doc->heading, doc->nheading, sizeof(Heading));
     doc->heading[doc->nheading++] = (Heading){title, heading, doc->nanchor++};
@@ -458,9 +482,9 @@ static bool mermaid;                // 今のコードのかたまりは、Merma
 static void put_code(void)
 {
     if (mermaid) {
-        char *text = malloc(nbuf * MB_LEN_MAX + 1), *t = text;
+        char *text = malloc(nbuf * 4 + 1), *t = text;
         for (int i = 0; i < nbuf; i++)
-            t += wcrtomb(t, buf[i].c, &(mbstate_t){0});
+            t += utf8_put(t, buf[i].c);
         *t = '\0';
         bool ok = put_chart(text, room_left(term.width));
         free(text);
@@ -635,7 +659,7 @@ static int leave_block(MD_BLOCKTYPE type, void *detail, void *)
     case MD_BLOCK_HTML: {
         char *s = malloc(nbuf * 4 + 1), *w = s;     // タグが 2 回の知らせにまたがることがあるので、まとめてから読む
         for (int i = 0; i < nbuf; i++)
-            w += wcrtomb(w, buf[i].c, &(mbstate_t){0});
+            w += utf8_put(w, buf[i].c);
         nbuf = 0;
         verbatim = 0;
         push_html(s, w - s);

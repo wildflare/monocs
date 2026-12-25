@@ -28,6 +28,7 @@ for f in "$R"/*.md "$R"/docs/*.md "$R"/docs/*/*.md "$R"/docs/en/*/*.md; do
 done
 echo "ok: マークダウン $n 個を読んだ"
 wait $V || bad=1
+command -v x86_64-w64-mingw32-gcc > /dev/null && { make -s -C "$R" mdv-pack > "$T/pack" 2>&1 && echo "ok: Windows 用も作れる" || { echo "NG: Windows 用"; tail -5 "$T/pack"; bad=1; }; }
 [ "$1" = linux ] || [ "$1" = update ] && exit $bad
 K=${1:-$R/build/kslim/kernel8.img}
 cp "$R/build/sdcard.img" "$T/sd.img"

@@ -1,16 +1,11 @@
 // 画面: 行を出す、キーで動かす、リンクをたどる、探す。画面は curses を使わず、直接書く（画像の Sixel と一緒に送るため）
 #include "mdv.h"
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
-#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/select.h>
-#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
@@ -18,10 +13,6 @@
 
 Term term = {.cols = 80, .rows = 25, .cell_w = 10, .cell_h = 20, .back = 12};
 static int asked_width;             // -w
-static int key_fd = -1;
-static struct termios saved;
-static volatile sig_atomic_t resized;
-static bool ended;                  // 端末がなくなった
 
 // ---- 出力 ----
 
@@ -54,77 +45,29 @@ void outf(const char *fmt, ...)
 
 void out_char(uint32_t c)
 {
-    char s[MB_LEN_MAX];
-    size_t n = wcrtomb(s, c, &(mbstate_t){0});
-    if (n != (size_t)-1)
-        out(s, n);
+    char s[4];
+    out(s, utf8_put(s, c));
 }
 
 void out_flush(void)
 {
-    for (size_t at = 0; at < olen;) {
-        ssize_t n = write(1, obuf + at, olen - at);
-        if (n < 0 && errno != EINTR)
-            break;
-        at += n > 0 ? n : 0;
-    }
+    tty_write(obuf, olen);
     olen = 0;
 }
 
 // ---- 端末 ----
 
-static int key_byte(int ms)         // 来なければ -1、画面の大きさが変わったら -2
-{
-    unsigned char c;
-    // SIGWINCH は、待っている間だけ受け取る（on_resize を入れるときに止めてある。描いている間に届いても、ここで気づく）
-    sigset_t none;
-    sigemptyset(&none);
-    for (;;) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(key_fd, &r);
-        int n = pselect(key_fd + 1, &r, nullptr, nullptr, ms < 0 ? nullptr : &(struct timespec){ms / 1000, ms % 1000 * 1000000L}, &none);
-        if (resized)
-            return -2;
-        if (n > 0) {
-            ended = read(key_fd, &c, 1) != 1;
-            return ended ? -1 : c;
-        }
-        if (n == 0 || errno != EINTR)
-            return -1;
-    }
-}
-
-static bool key_ready(void)
-{
-    fd_set r;
-    FD_ZERO(&r);
-    FD_SET(key_fd, &r);
-    return select(key_fd + 1, &r, nullptr, nullptr, &(struct timeval){0}) > 0;
-}
-
 void term_size(void)
 {
-    struct winsize ws = {0};
-    if (!ioctl(1, TIOCGWINSZ, &ws) && ws.ws_col >= 20 && ws.ws_row >= 4)
-        term.cols = ws.ws_col, term.rows = ws.ws_row;
+    int cols = 0, rows = 0;
+    tty_size(&cols, &rows);
+    if (cols >= 20 && rows >= 4)
+        term.cols = cols, term.rows = rows;
     term.full = term.cols - 2 * term.margin - term.bar;
     term.width = asked_width ? asked_width : term.full < 100 ? term.full : 100;
     if (!term.margin && asked_width)            // 続けて出すときは、表も頼まれた幅に
         term.full = asked_width;
     term.width = term.margin && term.width > term.full ? term.full : term.width;
-}
-
-static void raw_mode(bool on)
-{
-    struct termios t = saved;
-    if (on) {
-        t.c_lflag &= ~(ICANON | ECHO | ISIG);
-        t.c_iflag &= ~(IXON | ICRNL);
-        t.c_cc[VMIN] = 1;
-        t.c_cc[VTIME] = 0;
-    }
-    tcsetattr(key_fd, on ? TCSANOW : TCSADRAIN, &t);
 }
 
 // Sixel を出せるか（DA1 の答えの 4）、1 文字の大きさ、地の色（OSC 11。答えがなければ、暗いとみなす）
@@ -136,8 +79,10 @@ static void ask_terminal(void)
     term.gfx = G_BLOCKS;
     outs("\033]11;?\033\\\033[16t\033[c");
     out_flush();
-    while ((c = key_byte(1000)) != -1 && n < (int)sizeof(s) - 1 && !(c == 'c' && strstr(s, "\033[?"))) {     // 色の答えにも c がある
-        if (c >= 0)
+    while (((c = tty_key(1000)) >= 0 || c == KEY_RESIZED) && n < (int)sizeof(s) - 1 && !(c == 'c' && strstr(s, "\033[?"))) {     // 色の答えにも c がある
+        if (c == KEY_RESIZED)
+            term_size();
+        else
             s[n++] = c;
         s[n] = '\0';
     }
@@ -152,29 +97,25 @@ static void ask_terminal(void)
         term.cell_h = h, term.cell_w = w;
 }
 
-static void on_resize(int) { resized = 1; }
-
 bool term_init(bool screen)
 {
     asked_width = term.width > 0 ? term.width : 0;
-    term.margin = term.bar = screen && isatty(1);
+    term.margin = term.bar = screen && tty_screen();
     term_size();
     const char *e = getenv("MDV_GRAPHICS");
-    bool tty = isatty(1);
+    bool tty = tty_screen(), keys = false;
     if (tty) {
-        key_fd = isatty(0) ? 0 : open("/dev/tty", O_RDONLY);
-        if (key_fd >= 0 && !tcgetattr(key_fd, &saved)) {
-            raw_mode(true);
+        keys = tty_open();
+        if (keys) {
+            tty_raw(true);
             ask_terminal();
             if (!screen)
-                raw_mode(false);
-        } else {
-            key_fd = -1;
+                tty_raw(false);
         }
     }
     if (e)
         term.gfx = !strcmp(e, "sixel") ? G_SIXEL : !strcmp(e, "blocks") ? G_BLOCKS : G_NONE;
-    return tty && (key_fd >= 0 || !screen);
+    return tty && (keys || !screen);
 }
 
 // ---- 1 行を出す ----
@@ -257,7 +198,7 @@ static int npage;
 static Doc *doc;
 static int top, sel = -1;
 static char message[200];
-static wchar_t pattern[128];
+static uint32_t pattern[128];
 static bool backward;
 
 static int height(void) { return term.rows - 1; }
@@ -355,25 +296,24 @@ static void open_contents(void)
         strcpy(message, "No headings");
         return;
     }
-    char *text = nullptr;
-    size_t n;
-    FILE *f = open_memstream(&text, &n);
+    size_t room = 32;
+    for (int i = 0; i < doc->nheading; i++)
+        room += strlen(doc->heading[i].title) * 2 + strlen(doc->anchor[doc->heading[i].anchor].name) + 32;
+    char *text = malloc(room), *w = text + sprintf(text, "# Contents\n\n");
     int now = 0, line = top, low = 6;
-    fputs("# Contents\n\n", f);
     for (int i = 0; i < doc->nheading; i++)
         low = doc->heading[i].level < low ? doc->heading[i].level : low;
     for (int i = 0; i < doc->nheading; i++) {
         Heading *h = &doc->heading[i];
         now = doc->anchor[h->anchor].line <= line ? i : now;
-        fprintf(f, "%*s- [", (h->level - low) * 2, "");
+        w += sprintf(w, "%*s- [", (h->level - low) * 2, "");
         for (const char *p = h->title; *p; p++) {
             if (strchr("\\`*_{}[]()<>#+-.!|~&", *p))
-                fputc('\\', f);
-            fputc(*p, f);
+                *w++ = '\\';
+            *w++ = *p;
         }
-        fprintf(f, "](<#%s>)\n", doc->anchor[h->anchor].name);
+        w += sprintf(w, "](<#%s>)\n", doc->anchor[h->anchor].name);
     }
-    fclose(f);
     open_note("contents", text);
     sel = now < doc->nlink ? now : -1;          // 今いる見出しを選んでおく
 }
@@ -457,9 +397,9 @@ static bool match_at(int y, int i, int *ey, int *ei)
     if (!*pattern)
         return false;
     bool any_case = true;               // 大文字を書いたときだけ、区別する
-    for (const wchar_t *p = pattern; *p; p++)
+    for (const uint32_t *p = pattern; *p; p++)
         any_case &= !iswupper(*p);
-    for (const wchar_t *p = pattern; *p; p++) {
+    for (const uint32_t *p = pattern; *p; p++) {
         while (i >= doc->line[y].n) {
             if (!doc->line[y].more || y + 1 >= doc->nline)
                 return false;
@@ -471,8 +411,8 @@ static bool match_at(int y, int i, int *ey, int *ei)
         }
         if (!*p)
             break;
-        wint_t c = doc->line[y].ch[i].c;
-        if ((any_case ? towlower(c) : c) != (wint_t)*p)
+        uint32_t c = doc->line[y].ch[i].c;
+        if ((any_case ? towlower(c) : c) != *p)
             return false;
         i++;
     }
@@ -498,8 +438,10 @@ static void search(bool back)
     }
     for (int y = top + (back ? -1 : 1); y >= 0 && y < doc->nline; y += back ? -1 : 1) {
         if (line_matches(y)) {
-            char s[sizeof(pattern) / sizeof(*pattern) * 4 + 1];
-            wcstombs(s, pattern, sizeof(s));
+            char s[sizeof(pattern) / sizeof(*pattern) * 4 + 1], *w = s;
+            for (const uint32_t *p = pattern; *p; p++)
+                w += utf8_put(w, *p);
+            *w = '\0';
             snprintf(message, sizeof(message), "%c%.140s   n:next  N:previous", backward ? '?' : '/', s);
             top = y;
             return;
@@ -813,18 +755,18 @@ static bool pending;                    // 検索の文字を打っている間�
 static int read_key(void)
 {
     long long wait = hold ? hold_at - now_ms() : -1;
-    int c = pending ? -2 : key_byte(hold && wait < 0 ? 0 : wait);
-    if (c == -2)
+    int c = pending ? KEY_RESIZED : tty_key(hold && wait < 0 ? 0 : wait);
+    if (c == KEY_RESIZED)
         return RESIZE;
-    if (c == -1 && !ended)
+    if (c == KEY_NONE)
         return TICK;
     if (c != 27)
         return c < 0 ? 'q' : c;                         // 端末がなくなったら終わる
-    if ((c = key_byte(50)) != '[' && c != 'O')
+    if ((c = tty_key(50)) != '[' && c != 'O')
         return NOTHING;
     int n = 0, v[3] = {0};
-    if ((c = key_byte(50)) == '<') {                    // マウス（?1006 の形）: 番号 ; 桁 ; 行、押したら M・離したら m
-        while ((c = key_byte(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
+    if ((c = tty_key(50)) == '<') {                    // マウス（?1006 の形）: 番号 ; 桁 ; 行、押したら M・離したら m
+        while ((c = tty_key(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
             if (c == ';')
                 n += n < 2;
             else
@@ -832,7 +774,7 @@ static int read_key(void)
         mouse.button = v[0], mouse.x = v[1] - 1, mouse.y = v[2] - 1, mouse.press = c == 'M';
         return c == 'M' || c == 'm' ? MOUSE : NOTHING;
     }
-    for (; c >= 0 && (c == ';' || (c >= '0' && c <= '9')); c = key_byte(50))
+    for (; c >= 0 && (c == ';' || (c >= '0' && c <= '9')); c = tty_key(50))
         n = c == ';' ? n * 100 : n * 10 + c - '0';
     switch (c) {
     case 'A': return UP;
@@ -854,17 +796,16 @@ static bool ask_pattern(char mark)      // いちばん下の行で 1 行を読�
     for (;;) {
         outf("\033[%d;1H\033[0m\033[K%c%s\033[?25h", term.rows, mark, s);
         out_flush();
-        int c = key_byte(-1);
-        if (c == -2) {                  // 大きさが変わった。終わってから組み直す
-            resized = 0;
+        int c = tty_key(-1);
+        if (c == KEY_RESIZED) {         // 大きさが変わった。終わってから組み直す
             pending = true;
             term_size();
             continue;
         }
         if (c == '\r' || c == '\n')
             break;
-        if (c == 27 && (c = key_byte(50)) == '[') {     // マウス・矢印などは読み捨てる
-            while ((c = key_byte(50)) >= 0 && c < '@')
+        if (c == 27 && (c = tty_key(50)) == '[') {     // マウス・矢印などは読み捨てる
+            while ((c = tty_key(50)) >= 0 && c < '@')
                 ;
             continue;
         }
@@ -882,8 +823,15 @@ static bool ask_pattern(char mark)      // いちばん下の行で 1 行を読�
         }
     }
     outs("\033[?25l");
-    if (n && mbstowcs(pattern, s, 127) == (size_t)-1)
-        *pattern = 0;
+    if (n) {
+        int k;
+        Ch *c = decode(s, n, 0, &k);
+        k = k < 127 ? k : 127;
+        for (int i = 0; i < k; i++)
+            pattern[i] = c[i].c;
+        pattern[k] = 0;
+        free(c);
+    }
     all = true;
     return true;
 }
@@ -907,15 +855,11 @@ void view(char *path, char *text, size_t len)
 {
     Source *first = malloc(sizeof(Source));
     *first = (Source){path ? strdup(path) : nullptr, text, len, nullptr};
-    sigset_t winch;
-    sigemptyset(&winch);
-    sigaddset(&winch, SIGWINCH);
-    sigprocmask(SIG_BLOCK, &winch, nullptr);
-    sigaction(SIGWINCH, &(struct sigaction){.sa_handler = on_resize}, nullptr);
+    tty_watch_size();
     outs("\033[?1049h\033[?25l\033[?1002h\033[?1006h\033[H\033[2J");
     open_page(first);
     for (int k = 0;;) {
-        if (k != MOUSE || !key_ready())                 // 続けて届くマウスの動きは、まとめて描く
+        if (k != MOUSE || !tty_ready())                 // 続けて届くマウスの動きは、まとめて描く
             draw();
         k = read_key();
         int page_rows = height() > 2 ? height() - 1 : 1;
@@ -926,7 +870,7 @@ void view(char *path, char *text, size_t len)
         case 'q': case 'Q': case 3:
             outs("\033[r\033[?1006l\033[?1002l\033[?25h\033[?1049l");
             out_flush();
-            raw_mode(false);
+            tty_raw(false);
             while (npage)
                 drop_page();
             doc_free(doc);
@@ -967,7 +911,7 @@ void view(char *path, char *text, size_t len)
         case TICK: keep_holding(page_rows); break;
         case 'r': case 12: case RESIZE: {
             int pos = top < doc->nline ? doc->line[top].pos : 0, old = term.width, cols = term.cols;
-            resized = pending = false;
+            pending = false;
             term_size();
             if (k == 'r')
                 reload();
