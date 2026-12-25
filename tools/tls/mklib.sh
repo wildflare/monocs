@@ -31,6 +31,8 @@
 #   /usr/lib/md4c      MD4C 0.6.0（third_party/md4c。無改造。-lmd4c。MIT）。マークダウンを読む（md4c.h）、HTML にする
 #                      （md4c-html.h）、&amp; などの文字の表（entity.h）。mdv が使う
 #   /usr/lib/stb_image stb_image 2.34（third_party/stb_image。無改造。-lstb_image）。PNG・JPEG などを読む。mdv が使う
+#   /usr/lib/raylib    raylib 6.2（third_party/raylib。パッチは third_party/patches/raylib、端末用の部分は lib/raylib。
+#                      tools/raylib/mkraylib.sh。-lraylib。zlib ライセンス）
 # 実機に送る:  sh tools/tls/mklib.sh && python3 tools/uart/nos.py pushdir build/lib /lib
 set -eu
 cd "$(dirname "$0")/../.."
@@ -105,6 +107,8 @@ sed -e "s/@PACKAGE_VERSION@/$V/" -e "s/@PACKAGE_VERSION_NUM@/$VN/" "$H2/lib/incl
 mkdir -p "$OUT/md4c" "$OUT/stb_image"
 cp third_party/md4c/src/*.c third_party/md4c/src/*.h third_party/md4c/LICENSE.md lib/md4c/compile_flags.txt "$OUT/md4c/"
 cp third_party/stb_image/* lib/stb_image/* "$OUT/stb_image/"
+# raylib（-lraylib）
+sh tools/raylib/mkraylib.sh "$OUT/raylib"
 # XZ Utils（-llzma と、xz のコマンドの本体 /usr/lib/xzcli。/usr/bin/xz・unxz・xzcat は -lxzcli を読むだけ）。
 # ファイルの一覧（lib/lzma/files.txt・lib/xzcli/files.txt）と config.h は、Pi 5 で configure・make を流して作った
 # （tools/port/monocs-cc。2026-12-18）。src/ はフォルダの形のまま

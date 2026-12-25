@@ -56,8 +56,40 @@ run hello.c
 | `-lz` `-llzma` `-lzstd` `-linflate` | 圧縮・展開 |
 | `-levent` `-lpcap` | libevent、libpcap |
 | `-lmd4c` `-lstb_image` | マークダウン、画像の読み込み |
+| `-lraylib` | 絵・3D・ゲーム（下） |
 
 自分のライブラリは、`/usr/lib/名前/` に .c と .h を置くだけです。
+
+## 絵と 3D（raylib）
+
+本物の raylib 6.2 が、ssh でつないだ端末の中に絵を出します。関数は [raylib の一覧](https://www.raylib.com/cheatsheet/cheatsheet.html) のとおりです。
+
+```c
+#include "raylib.h"
+
+int main(void)
+{
+    InitWindow(640, 400, "hello");
+    SetTargetFPS(30);
+    while (!WindowShouldClose()) {
+        BeginDrawing();
+        ClearBackground(DARKBLUE);
+        DrawText("Hello!", 200, 170, 48, RAYWHITE);
+        DrawCircleV(GetMousePosition(), 20, GOLD);
+        EndDrawing();
+    }
+    CloseWindow();
+}
+```
+
+```sh
+run -lraylib hello.c
+run -lraylib /usr/share/samples/raylib/bricks.c     # ほかに cube（3D）・paint（マウス）・hello
+```
+
+- きれいに出るのは Sixel の出る端末（Windows Terminal など）。ほかは文字の色で粗く出る。
+- 終わるのは ESC か Ctrl-C。
+- 音・シェーダー・ゲームパッドは使えない。
 
 ## デバッガー（run -d）
 

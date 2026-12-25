@@ -114,7 +114,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/（monocs.h など）
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c（AArch64 は ir_a64.c・ir_emit*.c）、gen_*.c（今までのコード生成）、sched_*.c、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
-├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、md4c・stb_image（マークダウンと画像の読み込み。/usr/lib/md4c・stb_image。bin/mdv が使う）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
+├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、md4c・stb_image（マークダウンと画像の読み込み。/usr/lib/md4c・stb_image。bin/mdv が使う）、raylib（/usr/lib/raylib。tools/raylib/mkraylib.sh）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
 ├── samples/         SD カードの /samples に入れるサンプルプログラム
 ├── bin/             SD カードの /bin に入れる、Monocs に付いてくるアプリ（名前だけで動く。ls、cat、cp、mv、rm、mkdir、less、grep、host、passwd、curl、tar、gunzip、zcat、pinctrl、i2cdetect、i2cget、i2cset、spi、softuart、pwm など。フォルダのものは共有のライブラリを使う）
@@ -274,7 +274,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - マジックナンバーにはレジスタ名の定数を付け、出典（BCM2837 ペリフェラル資料の章など）をコメントに残す。
 - slimcc-a64 のテストは、Pi 5 でのネイティブ実行に加えて `qemu-aarch64 -cpu cortex-a53` でも実行し、A53 にない命令（LSE など）を出していないことを確認する。
 - Pi 5 の Raspberry Pi OS は 16KB ページのカーネルなので、ページサイズを 4KB と決め打ちしたテストを書かない。
-- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、XZ Utils（liblzma は 0BSD、xz のコマンドは 0BSD と一部 GPLv2+・LGPLv2.1+。COPYING も入れる）、Zstandard（BSD か GPLv2。LICENSE・COPYING も入れる）、nghttp2（MIT。COPYING も入れる）、MD4C（MIT。LICENSE.md も入れる）、stb_image（パブリックドメインか MIT）、libpcap・tcpdump（BSD 3 条項など。LICENSE も入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
+- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、XZ Utils（liblzma は 0BSD、xz のコマンドは 0BSD と一部 GPLv2+・LGPLv2.1+。COPYING も入れる）、Zstandard（BSD か GPLv2。LICENSE・COPYING も入れる）、nghttp2（MIT。COPYING も入れる）、MD4C（MIT。LICENSE.md も入れる）、stb_image（パブリックドメインか MIT）、raylib（zlib。LICENSE も入れる）、libpcap・tcpdump（BSD 3 条項など。LICENSE も入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
 
 ## 注意事項
 
@@ -1355,4 +1355,8 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - グラフ（同じ日、ユーザーの希望。chart.c）: ```` ```mermaid ```` の pie と xychart だけ。形は画像（image_canvas。グレー 64 段、地は透ける）、文字は周りの桁に。画像を出せない・狭い・horizontal は文字の棒。ほかの図は書いた文字のまま。見本 samples/charts.md。
   - Windows（同じ日、ユーザーの希望。miniedit と同じ MSYS2 の MINGW64 で）: `make mdv-pack` で、`mdv` だけを作れるフォルダ build/mdv（と zip・mdv.exe）ができる。元は tools/mdv/。端末の入出力を bin/mdv/tty.c に分け、Windows では tools/mdv/win/tty.c に替える。Windows にない関数は win/win.h・win.c で補う（bin/mdv では wchar_t を使わず uint32_t で。16 ビットなので）。本物の Windows での確認は人が行う。
   - 限り: 日本語の文字に続く `~~` は取り消し線にならない（MD4C の決まり）、http の画像は取りに行かない、SVG は出せない。
+- raylib（2026-12-25。ユーザーの「C で使える端末用のグラフィックライブラリ」「raylib に似せて」から。本物を third_party に入れるのもユーザーと合意）: `-lraylib`（/usr/lib/raylib。`tools/raylib/mkraylib.sh`）。`third_party/raylib`（サブモジュール、6.2。無改造）の CPU の描画 rlsw で描き、自作の `lib/raylib/`（rcore_terminal.c = raylib の platform、termscreen.c = 変わったますだけを Sixel か ▀ で送る、termkeys.c = キー・マウス、noaudio.c）が端末に出す。カーネルの変更はない。使い方と限りは手引きの 8.5。
+  - パッチ `third_party/patches/raylib/0001-monocs.patch`（写すときに当てる。どれも PLATFORM_TERMINAL のときだけ）: 端末の差し込み口、塗りつぶしと不透明な 1 色の四角を行ごとに memcpy（実機で 1 枚 29 → 7ms）、スクリーンショットの上下が逆になる本物の不具合、待つ間に回らない、ログの既定を WARNING に。
+  - 1 枚送るごとに `ESC [ 5 n` と聞き、答えの来ていない絵は 2 枚まで（1 枚だけだと、ssh の往復 約 13ms（実測）で 30fps の刻みに間に合わず、半分のコマが飛んだ）。
+  - 実機（ssh 越し、代わりの端末 tools/test/raylib/term.py）: samples/raylib の hello・cube（3D）・bricks が 30 コマ/秒。試験 tools/test/raylib/run.sh（無改造のものと同じ絵、Linux・QEMU・実機）。本物の Windows Terminal・postty での見え方は人が確かめる。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

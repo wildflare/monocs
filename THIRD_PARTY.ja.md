@@ -4,7 +4,7 @@
 
 Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）です。次のものは、それぞれのライセンスに従います。
 カーネル（`kernel8.img`）と SD カードのイメージには、このうち slimcc（`cc/`）・picolibc・FatFs・lwIP が入っています。
-BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、MD4C は `/usr/lib/md4c`、stb_image は `/usr/lib/stb_image`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
+BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、MD4C は `/usr/lib/md4c`、stb_image は `/usr/lib/stb_image`、raylib は `/usr/lib/raylib`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
 エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
@@ -25,6 +25,7 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | nghttp2（HTTP/2。1.72.0。curl の HTTP/2 と `-lnghttp2`） | `third_party/nghttp2`（元のまま。使うのは `lib/` だけ。nghttp2ver.h の版は configure と同じものを `tools/tls/mklib.sh` が入れる） | MIT | `third_party/nghttp2/COPYING` |
 | MD4C（マークダウンの読み取り。0.6.0。`mdv` と `-lmd4c`） | `third_party/md4c`（元のまま。使うのは `src/` だけ） | MIT | `third_party/md4c/LICENSE.md` |
 | stb_image（画像の読み込み。2.34、nothings/stb の 1da9ade1。`mdv` と `-lstb_image`） | `third_party/stb_image`（元のまま） | パブリックドメインか MIT | `third_party/stb_image/stb_image.h` の終わり |
+| raylib（C の 2D・3D のグラフィックス。6.2。`-lraylib`） | `third_party/raylib`（元のまま。`tools/raylib/mkraylib.sh` が写すときに `third_party/patches/raylib/0001-monocs.patch` を当てる。端末に出す部分は自作の `lib/raylib/`） | zlib | `third_party/raylib/LICENSE`（raylib が読み込む `src/external/` の 1 ファイルのライブラリは、それぞれのファイルの中に。パブリックドメイン・MIT など） |
 | libpcap（パケットの写しを取る。1.11.1。`-lpcap`） | `third_party/libpcap`（元のまま。機種ごとの部分は自作の `lib/pcap/pcap-monocs.c`。autoconf・configure・bison・flex は `tools/tcpdump/mktcpdump.sh`） | BSD 3 条項・4 条項など（各ファイルの頭に。bison が作る grammar.c は、bison の例外付きの GPL） | `third_party/libpcap/LICENSE` |
 | tcpdump（4.99.7） | `third_party/tcpdump`（元のまま。libcrypto なしで作るので、ESP の復号はしない） | BSD 3 条項・4 条項など（各ファイルの頭に） | `third_party/tcpdump/LICENSE` |
 | libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |

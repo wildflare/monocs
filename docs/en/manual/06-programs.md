@@ -56,8 +56,40 @@ In a program folder, `compile_flags.txt` holds the options, one per line, and `.
 | `-lz` `-llzma` `-lzstd` `-linflate` | Compression |
 | `-levent` `-lpcap` | libevent, libpcap |
 | `-lmd4c` `-lstb_image` | Markdown, reading images |
+| `-lraylib` | Graphics, 3D, games (below) |
 
 To make your own library, just put .c and .h files in `/usr/lib/NAME/`.
+
+## Graphics and 3D (raylib)
+
+The real raylib 6.2 draws inside the terminal you are connected from over ssh. The functions are those in [raylib's list](https://www.raylib.com/cheatsheet/cheatsheet.html).
+
+```c
+#include "raylib.h"
+
+int main(void)
+{
+    InitWindow(640, 400, "hello");
+    SetTargetFPS(30);
+    while (!WindowShouldClose()) {
+        BeginDrawing();
+        ClearBackground(DARKBLUE);
+        DrawText("Hello!", 200, 170, 48, RAYWHITE);
+        DrawCircleV(GetMousePosition(), 20, GOLD);
+        EndDrawing();
+    }
+    CloseWindow();
+}
+```
+
+```sh
+run -lraylib hello.c
+run -lraylib /usr/share/samples/raylib/bricks.c     # also cube (3D), paint (mouse) and hello
+```
+
+- It looks best in a terminal that shows Sixel (such as Windows Terminal). Others get a coarse picture made of colored characters.
+- ESC or Ctrl-C ends the program.
+- Sound, shaders and gamepads are not available.
 
 ## The debugger (run -d)
 

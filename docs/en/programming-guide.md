@@ -461,7 +461,19 @@ curses is only the real ncurses 6.6 (/usr/lib/ncursesw; since 2026-12-15 — the
 - The first use compiles ncurses's 162 files (ten-odd seconds on the board; cached after that).
 - ncurses sets up the terminal through the fd of `fileno(stdout)`, so use it when standard input and output are the terminal (the same as Linux).
 
-### 8.5 Looking at results as a chart (mdv)
+### 8.5 Graphics and 3D (raylib)
+
+The real raylib 6.2 (`-lraylib`; /usr/lib/raylib). raylib's CPU renderer (rlsw) draws in memory, and only what changed is sent to the terminal. raylib's functions are unchanged, so raylib programs for Linux and Windows run as they are (unless they use what is listed below). Examples are in `samples/raylib/`.
+- **Terminal**: the terminal is asked whether it can show Sixel; if not, the picture is made of "▀" characters with 24-bit colors (one character is 1 dot across and 2 down). The environment variable `RAYLIB_TERMINAL=sixel|blocks|none` decides it (none shows nothing). It also works over serial (USB, UART), but there a change of the screen size cannot be noticed.
+- **Size**: the window appears in the middle of the terminal, and is shrunk if it does not fit. `InitWindow(0, 0, "")` fills the terminal; `FLAG_WINDOW_RESIZABLE` follows its size.
+- **Speed**: `SetTargetFPS(30)` or so suits it. While the terminal cannot keep up, pictures are skipped and the program is not held up. On the board, a 640×400 picture takes about 7–10 ms with shapes and text and about 14 ms with simple 3D (until it is sent; three cores are used). A picture has up to 256 colors (beyond that, close colors and dithering).
+- **Keys**: a terminal does not report a key being released, so this is worked out from how keys arrive. A key held down seems to be released for a moment until the terminal starts repeating it (about 0.5 seconds). Two keys at the same time cannot be seen (a key combined with Shift, Ctrl or Alt can).
+- **Ending**: ESC (change it with `SetExitKey`) or Ctrl-C makes `WindowShouldClose()` true. A program that does not look at it is ended by a second Ctrl-C.
+- **Not available**: sound (the functions can be called but are silent), shaders, gamepads, the clipboard. The built-in font has only Latin letters and digits (for Japanese, load a TTF with `LoadFontEx`).
+- `printf` breaks the picture; use `TraceLog` (messages are kept while the picture is shown and go to standard error afterwards; WARNING and above by default).
+- The first use compiles raylib (about 10 seconds on the board; cached after that).
+
+### 8.6 Looking at results as a chart (mdv)
 
 Print the results with `printf` as a ` ```mermaid ` block in Markdown and pipe them into `mdv` to see a chart.
 

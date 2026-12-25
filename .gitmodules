@@ -46,3 +46,6 @@
 [submodule "third_party/md4c"]
 	path = third_party/md4c
 	url = https://github.com/mity/md4c.git
+[submodule "third_party/raylib"]
+	path = third_party/raylib
+	url = https://github.com/raysan5/raylib.git
