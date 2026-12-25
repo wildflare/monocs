@@ -157,3 +157,4 @@ Release のイメージには `fd` と `nano`（と `/usr/bin/mi`）が入って
 | `tools/test/verify.sh`・`hwcheck.sh` | 検証一式（QEMU・実機） |
 | `tools/mkimg.sh`・`mksd.sh` | SD カードのイメージ・中身を作る |
 | `tools/pi5/setup-usbnet.sh`・`setup-chrony.sh` | Pi 5 の準備 |
+| `make install-mdv` | `mdv` を Linux 用に作り、`~/.local/bin` に入れる（使い方は Monocs の `mdv` と同じ） |

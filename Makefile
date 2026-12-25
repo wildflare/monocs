@@ -85,7 +85,7 @@ OBJS    := $(SRCS_S:%.S=$(BUILD)/%.o) $(SRCS_C:%.c=$(BUILD)/%.o)
 QEMU    := qemu-system-aarch64 -M raspi3b -kernel $(KSLIM)/kernel8.img -serial stdio -display none \
            -drive file=$(SDIMG),if=sd,format=raw
 
-.PHONY: all qemu debug clean distclean picolibc sdcard sdimage sdimage-release sdimage-blink sdimage-self sdimage-self-auto sdimage-smp-auto picolibc-slimcc cc cc-test \
+.PHONY: mdv install-mdv all qemu debug clean distclean picolibc sdcard sdimage sdimage-release sdimage-blink sdimage-self sdimage-self-auto sdimage-smp-auto picolibc-slimcc cc cc-test \
         kernel-slimcc qemu-slimcc ld-test kernel-gcc qemu-gcc
 
 # 標準のカーネルは slimcc 版（build/kslim/kernel8.img。2026-11-16 から。Monocs の中で作り直せる、自作の
@@ -212,6 +212,16 @@ sdimage-self-auto: sdimage-self
 	@echo "$(BUILD)/sdcard-self-auto.img を作りました"
 
 # slimcc-a64（cc/。Pi 5 の Linux 上で動くコンパイラ）
+# マークダウンを読む mdv を、Linux（この機械）でも使えるように作る。make install-mdv で ~/.local/bin に入れる
+MDV_SRCS := $(wildcard bin/mdv/*.c)
+mdv: $(BUILD)/linux/mdv
+$(BUILD)/linux/mdv: $(MDV_SRCS) bin/mdv/mdv.h lib/stb_image/stb_image.c third_party/md4c/src/md4c.c third_party/md4c/src/entity.c
+	@mkdir -p $(@D)
+	gcc -std=gnu2x -O2 -D_GNU_SOURCE -Ithird_party/md4c/src -Ithird_party/stb_image -o $@ $(MDV_SRCS) \
+	    lib/stb_image/stb_image.c third_party/md4c/src/md4c.c third_party/md4c/src/entity.c -lm
+install-mdv: mdv
+	install -D -m 755 $(BUILD)/linux/mdv $(HOME)/.local/bin/mdv
+
 cc:
 	$(MAKE) -C cc slimcc
 

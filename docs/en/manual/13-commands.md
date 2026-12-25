@@ -157,3 +157,4 @@ The release image has `fd` and `nano` here (and `mi` in `/usr/bin`); the others 
 | `tools/test/verify.sh`, `hwcheck.sh` | The verification sets (QEMU and the board) |
 | `tools/mkimg.sh`, `mksd.sh` | Make the SD card image or its contents |
 | `tools/pi5/setup-usbnet.sh`, `setup-chrony.sh` | Preparing the Pi 5 |
+| `make install-mdv` | Build `mdv` for Linux and put it in `~/.local/bin` (it works just as on Monocs) |
