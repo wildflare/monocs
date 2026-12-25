@@ -378,9 +378,9 @@ static const char help[] =
     "| `Space` `f` `PgDn` | Next page |\n| `b` `PgUp` | Previous page |\n| `d` `u` | Half a page down, up |\n"
     "| `j` `k` `↓` `↑` | One line down, up |\n| `g` `G` `Home` `End` | Top, bottom |\n"
     "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link (or click it) |\n"
-    "| `Backspace` `←` | Go back |\n| `t` | Table of contents |\n"
+    "| `Backspace` `←` | Go back (or click `[< Back]`) |\n| `t` | Table of contents |\n"
     "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll (`Shift` + drag selects text) |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
-    "Press `Backspace` to go back.\n";
+    "Press `Backspace` or click `[< Back]` to go back.\n";
 
 static void open_link(const char *url)
 {
@@ -541,6 +541,7 @@ static int top_for(int pos)         // つまみの上端を pos に置く top�
     return range > 0 ? ((long)pos * max_top() + range - 1) / range : 0;
 }
 
+enum { MOUSE = 512 };                // read_key の答え
 static struct { int button, x, y; bool press; } mouse;      // 届いたもの（x・y は 0 から）
 static int grab = -1;               // つまみをつかんだ場所（上端から）。つかんでいなければ -1
 static int hold, hold_y;            // つまみの外を押し続けている向き（-1・1）と、その行
@@ -647,21 +648,50 @@ static void draw_bar(void)
         outf("\033[%d;%dH%s%c%s", y + 1, term.cols, y == pos ? "\033[7m" : "", y >= pos && y < end ? ' ' : '|', y == end - 1 ? "\033[0m" : "");
 }
 
+// いちばん下の行。戻るボタンと、右のキーの案内は、押せる
+static const char back_button[] = " [< Back]", hints[] = "Tab:link  t:contents  h:help  q:quit ";
+static int hints_at = -1;           // 案内の左端の桁。入らなくて出していなければ -1
+
+static int button_at(int x, int y)  // 画面の x 桁 y 行にあるボタンのキー。なければ 0
+{
+    if (y != term.rows - 1 || x < 0)
+        return 0;
+    if (npage > 1 && x >= 1 && x < (int)strlen(back_button))
+        return 127;
+    x -= hints_at;
+    if (hints_at < 0 || x < 0 || x >= (int)strlen(hints) || hints[x] == ' ')
+        return 0;
+    while (x > 0 && hints[x - 1] != ' ')
+        x--;
+    return hints[x] == 'T' ? '\t' : hints[x];
+}
+
+static int use_button(void)         // 押して、同じボタンの上で離したら、そのキー
+{
+    static int pressed;
+    int key = button_at(mouse.x, mouse.y), was = pressed;
+    if (mouse.button & (64 | 32))
+        return MOUSE;
+    pressed = mouse.press && !(mouse.button & 3) ? key : 0;
+    return !mouse.press && key && key == was ? key : MOUSE;
+}
+
 static void draw_status(void)
 {
-    char left[256];
+    char left[256 + sizeof(back_button)], *info = left;
     Source *s = page[npage - 1].src;
     int last = top + height() < doc->nline ? top + height() : doc->nline;
     const char *url = sel >= 0 ? doc->link[sel] : nullptr;
+    if (npage > 1)
+        info += sprintf(info, "%s ", back_button);
     if (*message)
-        snprintf(left, sizeof(left), " %s", message);
+        snprintf(info, 256, " %s", message);
     else if (url)
-        snprintf(left, sizeof(left), " Enter: %s", url);
+        snprintf(info, 256, " Enter: %s", url);
     else
-        snprintf(left, sizeof(left), " %s%s%s  %d%%", s->note ? s->note : "", s->note && s->path ? ": " : "",
+        snprintf(info, 256, " %s%s%s  %d%%", s->note ? s->note : "", s->note && s->path ? ": " : "",
                  s->path ? s->path : s->note ? "" : "(stdin)", doc->nline ? last * 100 / doc->nline : 100);
     *message = '\0';
-    const char *right = "Tab:link  t:contents  h:help  q:quit ";
     int n;
     Ch *c = decode(left, strlen(left), 0, &n);
     int room = term.cols - 1, w = 0, i = 0;
@@ -671,9 +701,12 @@ static void draw_status(void)
         w += c[i].w;
     }
     free(c);
-    if (w + 2 + (int)strlen(right) <= room) {
-        outf("%*s%s", room - w - (int)strlen(right), "", right);
+    hints_at = room - (int)strlen(hints);
+    if (w + 2 <= hints_at) {
+        outf("%*s%s", hints_at - w, "", hints);
         w = room;
+    } else {
+        hints_at = -1;
     }
     outf("%*s\033[0m\033[K", room - w, "");
 }
@@ -754,7 +787,7 @@ static void select_link(int step)
 
 // ---- キー ----
 
-enum { UP = 256, DOWN, LEFT, RIGHT, PAGE_UP, PAGE_DOWN, HOME, END, BACKTAB, RESIZE, MOUSE, TICK, NOTHING };
+enum { UP = 256, DOWN, LEFT, RIGHT, PAGE_UP, PAGE_DOWN, HOME, END, BACKTAB, RESIZE, TICK, NOTHING };
 
 static bool pending;                    // 検索の文字を打っている間に、画面の大きさが変わった
 
@@ -869,6 +902,7 @@ void view(char *path, char *text, size_t len)
         int page_rows = height() > 2 ? height() - 1 : 1;
         Source *was = page[npage - 1].src;
         int pages = npage;
+        k = k == MOUSE ? use_button() : k;
         switch (k) {
         case 'q': case 'Q': case 3:
             outs("\033[r\033[?1006l\033[?1002l\033[?25h\033[?1049l");

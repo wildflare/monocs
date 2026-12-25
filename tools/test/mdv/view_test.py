@@ -69,7 +69,15 @@ def click(mdv):
             tap(8, 0, 20); assert line() == here and 'Enter: b.md' in run.t.lines()[-1], 'ずらして離した'
             for x, y in ((8, 0), (13, 0), (3, 3)): tap(x, y); assert line() == '二つ目', ('開かない', x, y); run.key('\x7f'); assert line() == here, '戻らない'
             y = [text(i) for i in range(19)].index('下'); tap(1, y); assert line() == '下の見出し', '同じ文書の中'
-            assert run.quit() == 0
+            run.key('g'); run.key('\x7f'); run.resize(80, 20); here = line(); assert 'Back' not in run.t.lines()[-1], '戻る所がないのに'
+            tap(3, 19); assert line() == here
+            tap(8, 0); tap(3, 19, 30); assert line() == '二つ目', 'ずらして離した'
+            tap(3, 19); assert line() == here and 'Back' not in run.t.lines()[-1], '戻るボタン'
+            at = run.t.lines()[-1].index
+            tap(at('contents'), 19); assert line() == 'Contents'; tap(8, 19); assert line() == here, '目次'
+            tap(at('h:help'), 19); assert line() == 'mdv'; tap(1, 19); assert line() == here, '説明'
+            tap(at('Tab'), 19); assert 'Enter: b.md' in run.t.lines()[-1], '次のリンク'
+            q = at('q:quit'); run.mouse(0, q, 19); os.write(run.fd, b'\x1b[<0;%d;20m' % (q + 1)); run.pump(lambda: False); assert run.code == 0 and not run.t.mouse, '終わる'
         except AssertionError as e: return str(e) or 'assert'
         finally: run.kill()
 def one(mdv, seed):
@@ -87,6 +95,7 @@ def one(mdv, seed):
                 elif k == 'wheel': run.mouse(r.choice([64, 65]), 3, 1)
                 elif k == 'click':
                     x, y = r.randrange(run.t.cols - 1), r.randrange(run.t.rows)
+                    if y == run.t.rows - 1 and 'q:quit' in run.t.lines()[-1][x - 5 if x > 5 else 0:x + 6]: x = 3
                     on = [(i, j) for j, q in enumerate(run.t.cell[:-1]) for i, c in enumerate(q[:-1]) if 4 in c[1][2]]
                     if on: x, y = r.choice(on)
                     run.mouse(0, x, y); run.mouse(0, x, y, up=True)
