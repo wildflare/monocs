@@ -87,7 +87,7 @@ def one(mdv, seed):
     with tempfile.TemporaryDirectory() as d:
         for i in range(3): png(f'{d}/p{i}.png', r)
         for f in 'ab': open(f'{d}/{f}.md', 'w').write(document(r))
-        run = screen.Run([mdv, f'{d}/a.md'], r.randint(20, 140), r.randint(4, 45), sixel=r.random() < .7)
+        run = screen.Run([mdv, f'{d}/a.md'], r.randint(20, 140), r.randint(4, 45), sixel=r.random() < .7, back=r.choice([0x0c0c0c, 0xfcfcfc, None]))
         try:
             run.start(); assert run.t.alt and not run.t.cursor
             for _ in range(60):

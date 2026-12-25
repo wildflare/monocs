@@ -15,7 +15,8 @@ def color256(n):
 PLAIN = (None, None, frozenset())       # 文字の色、地の色、飾り
 
 class Term:
-    def __init__(s, cols, rows, cw=10, ch=20, sixel=True):
+    def __init__(s, cols, rows, cw=10, ch=20, sixel=True, back=0x0c0c0c):       # back: 地の色（None なら、聞かれても答えない）
+        s.back = back
         s.cols, s.rows, s.cw, s.ch, s.sixel = cols, rows, cw, ch, sixel
         s.cell = [[(' ', PLAIN)] * cols for _ in range(rows)]
         s.img = np.full((rows * ch, cols * cw), -1, np.int32)
@@ -56,6 +57,7 @@ class Term:
                 e = b.find('\x1b\\')
                 if e < 0: return
                 if b[1] == 'P': s.do_sixel(b[2:e])
+                elif b.startswith('\x1b]11;?') and s.back is not None: s.reply += ('\x1b]11;rgb:%02x%02x/%02x%02x/%02x%02x\x1b\\' % tuple(s.back >> k & 255 for k in (16, 16, 8, 8, 0, 0))).encode()
                 elif b.startswith('\x1b]8;;') and e > 5: s.links.append(b[5:e])
                 s.buf = b[e + 2:]
             elif b[1] == '[':
@@ -139,13 +141,14 @@ class Term:
             except OSError: return ImageFont.load_default()
         latin = [font('/usr/share/fonts/truetype/dejavu/DejaVuSansMono%s.ttf' % b) for b in ('', '-Bold')]
         cjk = [font('/usr/share/fonts/opentype/noto/NotoSansCJK-%s.ttc' % b) for b in ('Regular', 'Bold')]
-        im = Image.new('RGB', (s.cols * s.cw, s.rows * s.ch), (12, 12, 12)); d = ImageDraw.Draw(im); rgb = lambda c: (c >> 16, c >> 8 & 255, c & 255)
+        im = Image.new('RGB', (s.cols * s.cw, s.rows * s.ch)); d = ImageDraw.Draw(im); rgb = lambda c: (c >> 16, c >> 8 & 255, c & 255)
+        back = s.back or 0x0c0c0c; plain = 0x0c0c0c if back > 0x808080 else 0xcccccc; d.rectangle([0, 0, im.width, im.height], fill=rgb(back))
         for y, row in enumerate(s.cell):
             for x, (c, (fg, bg, deco)) in enumerate(row):
-                f, b = 0xcccccc if fg is None else fg, 0x0c0c0c if bg is None else bg
+                f, b = plain if fg is None else fg, back if bg is None else bg
                 if 7 in deco: f, b = b, f
                 X, Y = x * s.cw, y * s.ch
-                if b != 0x0c0c0c: d.rectangle([X, Y, X + s.cw - 1, Y + s.ch - 1], fill=rgb(b))
+                if b != back: d.rectangle([X, Y, X + s.cw - 1, Y + s.ch - 1], fill=rgb(b))
                 if c.strip():
                     wide = unicodedata.east_asian_width(c) in 'WF'; bold = 1 in deco
                     if c in '─━│┼┿': k = 2 if c in '━┿' else 1; c in '─━┼┿' and d.rectangle([X, Y + 10, X + s.cw - 1, Y + 9 + k], fill=rgb(f)); c in '│┼┿' and d.rectangle([X + 5, Y, X + 5, Y + s.ch - 1], fill=rgb(f))
@@ -162,8 +165,8 @@ class Term:
 
 class Run:
     """プログラムを端末の代わりの中で動かす。key() は 1 つ打って、描き終わる（?2026l が届く）まで待つ"""
-    def __init__(s, argv, cols, rows, sixel=True, env={}, wait=20):
-        s.t = Term(cols, rows, sixel=sixel); s.dec = codecs.getincrementaldecoder('utf-8')('replace'); s.code = None; s.wait = wait
+    def __init__(s, argv, cols, rows, sixel=True, env={}, wait=20, back=0x0c0c0c):
+        s.t = Term(cols, rows, sixel=sixel, back=back); s.dec = codecs.getincrementaldecoder('utf-8')('replace'); s.code = None; s.wait = wait
         s.pid, s.fd = pty.fork()
         if s.pid == 0:
             signal.signal(signal.SIGWINCH, signal.SIG_IGN); time.sleep(0.05); signal.signal(signal.SIGWINCH, signal.SIG_DFL)
@@ -187,7 +190,7 @@ class Run:
     def mouse(s, b, x, y, up=False): return s.key('\x1b[<%d;%d;%d%s' % (b, x + 1, y + 1, 'm' if up else 'M'))      # x・y は 0 から
     def thumb(s): return [y for y in range(s.t.rows - 1) if 7 in s.t.cell[y][-1][1][2]]       # スクロールバーのつまみのある行
     def resize(s, cols, rows):
-        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel); s.t.alt = old.alt; s.t.mouse = old.mouse; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
+        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel, back=s.t.back); s.t.alt = old.alt; s.t.mouse = old.mouse; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
     def quit(s): os.write(s.fd, b'q'); s.pump(lambda: False); return s.code
     def kill(s):
         try: os.kill(s.pid, 9); os.waitpid(s.pid, 0)

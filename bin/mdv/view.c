@@ -22,6 +22,7 @@ static int key_fd = -1;
 static struct termios saved;
 static volatile sig_atomic_t resized;
 static bool ended;                  // 端末がなくなった
+static bool light;                  // 端末の地が明るい
 
 // ---- 出力 ----
 
@@ -127,17 +128,23 @@ static void raw_mode(bool on)
     tcsetattr(key_fd, on ? TCSANOW : TCSADRAIN, &t);
 }
 
-static void ask_graphics(void)      // Sixel を出せるか（DA1 の答えの 4）と、1 文字の大きさ
+// Sixel を出せるか（DA1 の答えの 4）、1 文字の大きさ、地の色（OSC 11。答えがなければ、暗いとみなす）
+static void ask_terminal(void)
 {
-    char s[128];
+    char s[256] = "";
     int n = 0, c, h, w;
+    unsigned r, g, b;
     term.gfx = G_BLOCKS;
-    outs("\033[16t\033[c");
+    outs("\033]11;?\033\\\033[16t\033[c");
     out_flush();
-    while ((c = key_byte(1000)) != -1 && n < (int)sizeof(s) - 1 && c != 'c')
+    while ((c = key_byte(1000)) != -1 && n < (int)sizeof(s) - 1 && !(c == 'c' && strstr(s, "\033[?"))) {     // 色の答えにも c がある
         if (c >= 0)
             s[n++] = c;
-    s[n] = '\0';
+        s[n] = '\0';
+    }
+    char *bg = strstr(s, "rgb:");
+    if (bg && sscanf(bg, "rgb:%2x%*[0-9a-fA-F]/%2x%*[0-9a-fA-F]/%2x", &r, &g, &b) == 3)
+        light = r * 3 + g * 6 + b > 1280;
     char *da = strstr(s, "[?"), *size = strstr(s, "[6;");
     for (char *p = da; p; p = strpbrk(p + 2, ";"))
         if (p != da && atoi(p + 1) == 4)
@@ -159,8 +166,7 @@ bool term_init(bool screen)
         key_fd = isatty(0) ? 0 : open("/dev/tty", O_RDONLY);
         if (key_fd >= 0 && !tcgetattr(key_fd, &saved)) {
             raw_mode(true);
-            if (!e)
-                ask_graphics();
+            ask_terminal();
             if (!screen)
                 raw_mode(false);
         } else {
@@ -176,12 +182,13 @@ bool term_init(bool screen)
 
 static void put_attr(int attr)
 {
-    // 使うのは白黒とグレーだけ（256 色の番号）。書いていないものは、端末のふつうの文字の色のまま
-    // （明るい地でも暗い地でも読める）。見分けは、太字・線・印・下線でする。コードは地の色も決める
-    static const char *const color[COLOR_MASK + 1] = {
-        [C_CODE] = ";38;5;254;48;5;239", [C_BLOCK] = ";38;5;252;48;5;236", [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;244",
-        [C_MARK] = ";38;5;244"};
-    const char *c = color[attr & COLOR_MASK];
+    // 使うのは白黒とグレーだけ（256 色の番号）。本文は見出しより少し目立たなくする。コードは地の色も決める
+    static const char *const color[2][COLOR_MASK + 1] = {
+        {[C_TEXT] = ";38;5;250", [C_HEAD] = ";38;5;255", [C_CODE] = ";38;5;252;48;5;239", [C_BLOCK] = ";38;5;250;48;5;236",
+         [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;244", [C_MARK] = ";38;5;244"},
+        {[C_TEXT] = ";38;5;240", [C_HEAD] = ";38;5;232", [C_CODE] = ";38;5;238;48;5;253", [C_BLOCK] = ";38;5;240;48;5;255",
+         [C_DIM] = ";38;5;245", [C_QUOTE] = ";38;5;245", [C_MARK] = ";38;5;245"}};
+    const char *c = color[light][attr & COLOR_MASK];
     outf("\033[0%s%s%s%s%s%sm", attr & BOLD ? ";1" : "", attr & ITALIC ? ";3" : "", attr & UNDER ? ";4" : "",
          attr & REVERSE ? ";7" : "", attr & STRIKE ? ";9" : "", c ? c : "");
 }
@@ -191,7 +198,7 @@ static bool web(const char *s) { return !strncmp(s, "http://", 7) || !strncmp(s,
 // mark[i] が真の文字と、リンク sel は反転する。画面では、入りきらない分（狭い窓の表）を切る
 static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bool color)
 {
-    int attr = 0, link = -1, room = term.margin ? term.cols - term.margin - term.bar : INT_MAX;
+    int attr = -1, link = -1, room = term.margin ? term.cols - term.margin - term.bar : INT_MAX;
     for (int i = 0; i < l->n && (room -= l->ch[i].w) >= 0; i++) {
         Ch c = l->ch[i];
         if (color) {
@@ -214,7 +221,7 @@ static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bo
     }
     if (link >= 0 && web(d->link[link]))
         outs("\033]8;;\033\\");
-    if (attr)
+    if (attr >= 0)
         outs("\033[0m");
 }
 

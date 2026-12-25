@@ -70,7 +70,7 @@ int width_of(const Ch *s, int n)
 
 static uint16_t attr_now(void)
 {
-    int color = code ? C_CODE : heading == 6 ? C_DIM : C_TEXT;
+    int color = code ? C_CODE : heading == 6 ? C_DIM : heading ? C_HEAD : C_TEXT;
     return color | (bold || heading ? BOLD : 0) | (italic ? ITALIC : 0) | (strike ? STRIKE : 0) | (link >= 0 ? UNDER : 0);
 }
 
@@ -402,13 +402,13 @@ static void put_heading(void)
         nbuf ? push(buf[nbuf - 1]), push(buf[nbuf - 1]) : (void)0;      // 頭に印を入れる場所
         if (nbuf) {
             memmove(buf + 2, buf, (nbuf - 2) * sizeof(Ch));
-            buf[0] = (Ch){level == 3 ? L'■' : L'▪', BOLD, -1, 1};
+            buf[0] = (Ch){level == 3 ? L'■' : L'▪', C_HEAD | BOLD, -1, 1};
             buf[1] = (Ch){' ', 0, -1, 1};
         }
     }
     flush_inline();
     if (level < 3)
-        rule(level == 1 ? L'━' : L'─', level == 1 ? C_TEXT : C_DIM, room_left(term.width));
+        rule(level == 1 ? L'━' : L'─', level == 1 ? C_HEAD : C_DIM, room_left(term.width));
     gap = true;
 }
 
