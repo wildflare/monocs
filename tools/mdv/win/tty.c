@@ -8,7 +8,7 @@
 static HANDLE in = INVALID_HANDLE_VALUE, con;
 static DWORD in_mode, out_mode;
 static UINT code_page;
-static bool watching, resized;
+static bool watching, resized;               // resized: 大きさが変わって、まだ tty_size で見ていない
 static int now_cols, now_rows;
 static unsigned char queue[4096];           // 届いたキー（UTF-8）
 static int head, tail;
@@ -94,12 +94,10 @@ static void fetch(void)                     // 届いているものを、全部
 {
     INPUT_RECORD r[64];
     DWORD n;
+    int cols = now_cols, rows = now_rows;   // 知らせ（WINDOW_BUFFER_SIZE_EVENT）は端末によって来ないことがあるので、いつも比べる
+    resized |= watching && window(&cols, &rows) && (cols != now_cols || rows != now_rows);
     while (GetNumberOfConsoleInputEvents(in, &n) && n && ReadConsoleInputW(in, r, 64, &n)) {
         for (DWORD i = 0; i < n; i++) {
-            if (r[i].EventType == WINDOW_BUFFER_SIZE_EVENT) {
-                int cols = now_cols, rows = now_rows;
-                resized |= watching && window(&cols, &rows) && (cols != now_cols || rows != now_rows);
-            }
             if (r[i].EventType != KEY_EVENT)
                 continue;
             KEY_EVENT_RECORD *k = &r[i].Event.KeyEvent;
@@ -131,10 +129,11 @@ int tty_key(int ms)
             return c;
         }
         ULONGLONG now = GetTickCount64();
-        DWORD w = WaitForSingleObject(in, ms < 0 ? INFINITE : now < end ? (DWORD)(end - now) : 0);
-        if (w == WAIT_TIMEOUT)
+        DWORD left = ms < 0 ? INFINITE : now < end ? (DWORD)(end - now) : 0;
+        DWORD w = WaitForSingleObject(in, watching && left > 200 ? 200 : left);     // 大きさを、ときどき見る
+        if (w == WAIT_TIMEOUT && left <= 200)
             return KEY_NONE;
-        if (w != WAIT_OBJECT_0)
+        if (w != WAIT_OBJECT_0 && w != WAIT_TIMEOUT)
             return KEY_CLOSED;
     }
 }

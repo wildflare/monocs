@@ -33,6 +33,9 @@ def shapes(mdv):
         open(f'{d}/b.md', 'w').write('```mermaid\nxychart-beta\nx-axis [p, q, r]\ny-axis 0 --> 40\nbar [10, 20, 40]\n```\n')
         run = screen.Run([mdv, f'{d}/a.md'], 80, 30); run2 = screen.Run([mdv, f'{d}/b.md'], 80, 30)
         try:
+            open(f'{d}/c.md', 'w').write('word ' * 200); wide = screen.Run([mdv, f'{d}/c.md'], 80, 20); wide.start()
+            for cols in (160, 50, 100): wide.resize(cols, 20); n = len(wide.t.lines()[0][:-1].rstrip()); assert cols - 8 < n < cols, ('窓の幅に合わない', cols, n)
+            assert wide.quit() == 0
             run.start(); im = run.t.img; n = {v: int((im == v).sum()) for v in np.unique(im) if v > 0x181818}; big = sorted(n.values())[-3:]; all_ = sum(big)
             assert [round(b / all_, 1) for b in big] == [.1, .3, .6], ('円の割合', big)
             rows = {w: next(y for y, l in enumerate(run.t.lines()) if w in l) for w in ('A  60%', 'B  30%', 'C  10%')}

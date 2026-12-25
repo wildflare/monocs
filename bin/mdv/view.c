@@ -64,7 +64,7 @@ void term_size(void)
     if (cols >= 20 && rows >= 4)
         term.cols = cols, term.rows = rows;
     term.full = term.cols - 2 * term.margin - term.bar;
-    term.width = asked_width ? asked_width : term.full < 100 ? term.full : 100;
+    term.width = asked_width ? asked_width : term.full;
     if (!term.margin && asked_width)            // 続けて出すときは、表も頼まれた幅に
         term.full = asked_width;
     term.width = term.margin && term.width > term.full ? term.full : term.width;
