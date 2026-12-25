@@ -46,6 +46,9 @@ mcopy -s -o -i "$PART" build/monocs-root/usr/include ::/usr/
 
 # サンプルプログラム
 mcopy -s -i "$PART" samples ::/usr/share/
+# 説明書（mdv /usr/share/doc/monocs/manual/README.md で読む。フォルダの形はリポジトリの docs/ と同じ）
+mmd -i "$PART" ::/usr/share/doc ::/usr/share/doc/monocs
+mcopy -s -i "$PART" docs/manual docs/tutorial docs/en docs/programming-guide.md docs/qpu.md docs/timing.md ::/usr/share/doc/monocs/
 
 # 付いてくるコマンド（/usr/bin）とサービス（/usr/sbin）は、ソースのまま置く（名前で打てばその場でコンパイルして
 # 動く。2 回目からはキャッシュ。2026-11-19 にソースのままに戻した）。フォルダのもの（curl、sshd など）はフォルダごと
@@ -83,7 +86,7 @@ for d in services/*/; do
     mcopy -s -i "$PART" "${d%/}" ::/usr/sbin/
 done
 # 共有のライブラリ: TLS（/usr/lib/tls）と、その中身の BearSSL（/usr/lib/bearssl。tools/tls/mklib.sh が集める）
-mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads build/lib/ncursesw build/lib/ncurses build/lib/tinfo build/lib/tinfow build/lib/mbedtls build/lib/mbedx509 build/lib/mbedcrypto build/lib/z build/lib/nghttp2 build/lib/lzma build/lib/xzcli build/lib/zstd build/lib/zstdcli build/lib/curl build/lib/pcap ::/usr/lib/
+mcopy -s -i "$PART" build/lib/bearssl build/lib/tls build/lib/inflate build/lib/gpio build/lib/i2c build/lib/spi build/lib/softuart build/lib/pwm build/lib/qpu build/lib/event build/lib/event_core build/lib/event_extra build/lib/event_pthreads build/lib/ncursesw build/lib/ncurses build/lib/tinfo build/lib/tinfow build/lib/mbedtls build/lib/mbedx509 build/lib/mbedcrypto build/lib/z build/lib/nghttp2 build/lib/lzma build/lib/xzcli build/lib/zstd build/lib/zstdcli build/lib/md4c build/lib/stb_image build/lib/curl build/lib/pcap ::/usr/lib/
 # TLS が相手を確かめるための認証局の証明書（Linux と同じ場所。このイメージを作る機械のものを写す。
 # Debian の ca-certificates（Mozilla の一覧）。なければ入れない: https は使えない）
 mmd -i "$PART" ::/etc 2>/dev/null || true

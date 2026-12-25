@@ -114,7 +114,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/（monocs.h など）
 ├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c（AArch64 は ir_a64.c・ir_emit*.c）、gen_*.c（今までのコード生成）、sched_*.c、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
-├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
+├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、md4c・stb_image（マークダウンと画像の読み込み。/usr/lib/md4c・stb_image。bin/mdv が使う）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
 ├── samples/         SD カードの /samples に入れるサンプルプログラム
 ├── bin/             SD カードの /bin に入れる、Monocs に付いてくるアプリ（名前だけで動く。ls、cat、cp、mv、rm、mkdir、less、grep、host、passwd、curl、tar、gunzip、zcat、pinctrl、i2cdetect、i2cget、i2cset、spi、softuart、pwm など。フォルダのものは共有のライブラリを使う）
@@ -274,7 +274,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - マジックナンバーにはレジスタ名の定数を付け、出典（BCM2837 ペリフェラル資料の章など）をコメントに残す。
 - slimcc-a64 のテストは、Pi 5 でのネイティブ実行に加えて `qemu-aarch64 -cpu cortex-a53` でも実行し、A53 にない命令（LSE など）を出していないことを確認する。
 - Pi 5 の Raspberry Pi OS は 16KB ページのカーネルなので、ページサイズを 4KB と決め打ちしたテストを書かない。
-- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、XZ Utils（liblzma は 0BSD、xz のコマンドは 0BSD と一部 GPLv2+・LGPLv2.1+。COPYING も入れる）、Zstandard（BSD か GPLv2。LICENSE・COPYING も入れる）、nghttp2（MIT。COPYING も入れる）、libpcap・tcpdump（BSD 3 条項など。LICENSE も入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
+- third_party のライセンスを守る：slimcc（MIT）、picolibc（BSD 系）、FatFs（BSD 1 条項相当）、lwIP（BSD 3 条項）、BearSSL（MIT。LICENSE.txt も /lib/bearssl に入れる）、libevent（BSD 3 条項。LICENSE も /usr/lib/event に入れる）、ncurses（X11 型。COPYING も /usr/lib/ncursesw に入れる）、XZ Utils（liblzma は 0BSD、xz のコマンドは 0BSD と一部 GPLv2+・LGPLv2.1+。COPYING も入れる）、Zstandard（BSD か GPLv2。LICENSE・COPYING も入れる）、nghttp2（MIT。COPYING も入れる）、MD4C（MIT。LICENSE.md も入れる）、stb_image（パブリックドメインか MIT）、libpcap・tcpdump（BSD 3 条項など。LICENSE も入れる）、Wi-Fi のファームウェア（Synaptics・Cypress のバイナリの再配布の許諾。変更・逆アセンブルは禁止。third_party/firmware/README.md）。
 
 ## 注意事項
 
@@ -1349,4 +1349,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 確かめ方: QEMU は USB の機器側と Wi-Fi を真似ないので、ドライバは実機でしか確かめられない。GPU のアセンブラと nvram の読み方は、前の版と乱数の入力で突き合わせた（同じ）。
   - fd の試験（tools/test/fds・dup）は、サービスが fd を開いていても通る形に直した（web_terminal が 3 つ使い続けるため、実機で番号の決め打ちが外れていた。カーネルの不具合ではない）。
 - `ssh -t HOST コマンド` を端末として扱う（2026-12-25）: 前は -t でも「端末ではない」と答えていて、ncurses が 8 ビット目を捨てて読み（`_use_meta` が偽）、mi で「あい」と打つと c・Ctrl-A・Ctrl-B… になって本文が消えた。行の間だけ、端末の読み書きの相手を ssh の輪に替える（os/kernel/ttydev.c。termios.c・console.c の screen_putc・kcmd_wait_input が通る）。大きさは pty-req・window-change から（SIGWINCH も）、止めるキーは uart_control_key で効かせる。-t なし（nos.py など）は今までどおりファイルと同じ。**端末を読み書きするコードは uart_* でなく ttydev_* を使う**（例外の表示などカーネルの中のものは uart_puts のまま）。sshd が monocs_rexec_start_tty を使うので、**sshd より先にカーネルを入れ替える**。試験 tools/test/sshexec/qemu.sh（Linux の pty と 22 行が同じ）・run.sh（実機）。あわせて、sh の `[ -t N ]` がいつも偽だったのを直した。
+- mdv（2026-12-25。ユーザーの「端末でマークダウンを表示できるのでは」「monocs で使いたい」から。third_party の追加もユーザーと合意）: `/usr/bin/mdv`（bin/mdv/。作りは mdv.h の頭）。読むのは MD4C（third_party/md4c。サブモジュール、v0.6.0）、画像は stb_image（third_party/stb_image。1 ファイルを写した）。curses は使わない（Sixel と一緒に送るため）。1 行の送りは端末に任せ（DECSTBM と SU・SD）、出てきた行だけを描く。画像は 255 色に減らして Sixel で、出せない端末では ▀ の文字で。Monocs と Linux で同じソース。説明書を SD カードの /usr/share/doc/monocs に入れた（tools/mkimg.sh）。試験 tools/test/mdv/run.sh。実機: 133KB の手引きを開くのに 0.1〜0.3 秒、1 行の送り約 20ms、1600×1200 の JPEG を開いて出すまで約 0.8 秒、出し直しは約 0.2 秒。
+  - 限り: 日本語の文字に続く `~~` は取り消し線にならない（MD4C の決まり）、http の画像は取りに行かない、SVG は出せない。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

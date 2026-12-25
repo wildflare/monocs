@@ -85,7 +85,7 @@ These are in Japanese.
   Anyone may use, modify and distribute it freely as long as the copyright notice and license text are kept. There is no warranty.
 - Parts from other projects follow their own licenses (listed in `THIRD_PARTY.md`):
   slimcc (MIT; `cc/` is a modified slimcc and keeps the author's notice in `cc/LICENSE`), picolibc (BSD-style),
-  FatFs (equivalent to 1-clause BSD), lwIP (3-clause BSD), BearSSL (MIT), curl (curl license), mbedTLS (Apache-2.0 or GPL-2.0-or-later), zlib, nghttp2 (MIT), XZ Utils, Zstandard,
+  FatFs (equivalent to 1-clause BSD), lwIP (3-clause BSD), BearSSL (MIT), curl (curl license), mbedTLS (Apache-2.0 or GPL-2.0-or-later), zlib, nghttp2 (MIT), MD4C (MIT), stb_image (public domain or MIT), XZ Utils, Zstandard,
   ncurses, libevent, the Wi-Fi firmware (Synaptics and Cypress permission to redistribute the binary; modification and
   disassembly are prohibited), and the Raspberry Pi firmware (Broadcom permission to redistribute).
 - The kernel contains slimcc, picolibc, FatFs and lwIP, so when you distribute the kernel or an SD card image,

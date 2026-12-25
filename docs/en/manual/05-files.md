@@ -16,6 +16,7 @@ and `/root` is yours**.
 | `/usr/lib` | Shared libraries (gpio, i2c, spi, pwm, softuart, tls, bearssl, inflate, event (libevent), qpu and others), `slimcc/include` (the compiler's headers), `firmware/brcm` (the Wi-Fi firmware) |
 | `/usr/include` | Headers for applications (the C library, `monocs.h` and others; curses is in /usr/lib/ncursesw) |
 | `/usr/share/samples` | Sample programs |
+| `/usr/share/doc/monocs` | This documentation (read it with `mdv`) |
 | `/usr/src/kernel` | The complete source of Monocs itself (the material for rebuilding the kernel on Monocs) |
 | `/etc` | Settings (table below) |
 | `/root` | Home (`$HOME`). `.profile`, `.shell_history`, `.ssh/authorized_keys`, `.local/` |

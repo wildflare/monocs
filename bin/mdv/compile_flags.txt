@@ -1,0 +1,4 @@
+-D_GNU_SOURCE
+-D_XOPEN_SOURCE=700
+-lmd4c
+-lstb_image

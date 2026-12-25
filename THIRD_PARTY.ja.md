@@ -4,7 +4,7 @@
 
 Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）です。次のものは、それぞれのライセンスに従います。
 カーネル（`kernel8.img`）と SD カードのイメージには、このうち slimcc（`cc/`）・picolibc・FatFs・lwIP が入っています。
-BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
+BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、MD4C は `/usr/lib/md4c`、stb_image は `/usr/lib/stb_image`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
 エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
@@ -23,6 +23,8 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | Mbed TLS（TLS・暗号。3.6.8、長期サポート版。curl の TLS） | `third_party/mbedtls`（元のまま。設定は `lib/mbedtls/mbedtls_config.h`） | Apache-2.0 か GPL-2.0-or-later（Monocs は Apache-2.0 で使う） | `third_party/mbedtls/LICENSE` |
 | zlib（圧縮と展開。1.4。curl の `--compressed` と `-lz`） | `third_party/zlib`（元のまま。zconf.h は zlib の configure と同じ書き換えを `tools/tls/mklib.sh` がする） | zlib のライセンス | `third_party/zlib/LICENSE` |
 | nghttp2（HTTP/2。1.72.0。curl の HTTP/2 と `-lnghttp2`） | `third_party/nghttp2`（元のまま。使うのは `lib/` だけ。nghttp2ver.h の版は configure と同じものを `tools/tls/mklib.sh` が入れる） | MIT | `third_party/nghttp2/COPYING` |
+| MD4C（マークダウンの読み取り。0.6.0。`mdv` と `-lmd4c`） | `third_party/md4c`（元のまま。使うのは `src/` だけ） | MIT | `third_party/md4c/LICENSE.md` |
+| stb_image（画像の読み込み。2.34、nothings/stb の 1da9ade1。`mdv` と `-lstb_image`） | `third_party/stb_image`（元のまま） | パブリックドメインか MIT | `third_party/stb_image/stb_image.h` の終わり |
 | libpcap（パケットの写しを取る。1.11.1。`-lpcap`） | `third_party/libpcap`（元のまま。機種ごとの部分は自作の `lib/pcap/pcap-monocs.c`。autoconf・configure・bison・flex は `tools/tcpdump/mktcpdump.sh`） | BSD 3 条項・4 条項など（各ファイルの頭に。bison が作る grammar.c は、bison の例外付きの GPL） | `third_party/libpcap/LICENSE` |
 | tcpdump（4.99.7） | `third_party/tcpdump`（元のまま。libcrypto なしで作るので、ESP の復号はしない） | BSD 3 条項・4 条項など（各ファイルの頭に） | `third_party/tcpdump/LICENSE` |
 | libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |

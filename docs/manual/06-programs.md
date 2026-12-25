@@ -169,6 +169,8 @@ Monocs のエディタ `nano` で書いて（`nano /root/apps/hello.c`）、`hel
 | `-lpcap` | libpcap 1.11.1（パケットの写しを取る。`#include <pcap/pcap.h>`。Linux と同じ） |
 | `-lcurl` | libcurl 8.24.0（HTTPS は mbedTLS、HTTP/2 は nghttp2。Linux と同じ） |
 | `-lnghttp2` | nghttp2 1.72.0（HTTP/2。Linux と同じ） |
+| `-lmd4c` | MD4C 0.6.0（マークダウンを読む、HTML にする。`#include <md4c.h>`・`<md4c-html.h>`。Linux と同じ） |
+| `-lstb_image` | stb_image 2.34（PNG・JPEG・GIF・BMP などの画像を読む。`#include <stb_image.h>` だけで、`STB_IMAGE_IMPLEMENTATION` は要らない） |
 | `-levent` | libevent 2.1.12（[第 8 章](08-network.md) の 8.5） |
 | `-lncursesw` | ncurses 6.6（本物。窓・スクロールなど全部。`-lncurses`・`-ltinfo` も同じ）。付けなければ Monocs の小さな curses（stdscr だけ） |
 | `-lqpu` | GPU（QPU）のアセンブラと実行（Zero 2 W のための関数。[第 9 章](09-hardware.md) の 9.7） |

@@ -28,6 +28,9 @@
 #   /usr/lib/zstd      Zstandard 1.6.0（third_party/zstd。無改造。-lzstd。BSD）。/usr/lib/zstdcli は zstd のコマンドの本体
 #   /usr/lib/ncursesw  ncurses 6.6（third_party/ncurses。無改造）。configure と生成は tools/ncurses/mkncurses.sh。
 #                      -lncurses・-ltinfo・-ltinfow も同じもの
+#   /usr/lib/md4c      MD4C 0.6.0（third_party/md4c。無改造。-lmd4c。MIT）。マークダウンを読む（md4c.h）、HTML にする
+#                      （md4c-html.h）、&amp; などの文字の表（entity.h）。mdv が使う
+#   /usr/lib/stb_image stb_image 2.34（third_party/stb_image。無改造。-lstb_image）。PNG・JPEG などを読む。mdv が使う
 # 実機に送る:  sh tools/tls/mklib.sh && python3 tools/uart/nos.py pushdir build/lib /lib
 set -eu
 cd "$(dirname "$0")/../.."
@@ -98,6 +101,10 @@ V=$(sed -n 's/^AC_INIT(\[nghttp2\], \[\([0-9.]*\).*/\1/p' "$H2/configure.ac")
 [ -n "$V" ] || { echo "$0: nghttp2 の版が読めない" >&2; exit 1; }
 VN=$(echo "$V" | { IFS=. read -r a b c; printf '0x%02x%02x%02x' "$a" "$b" "$c"; })
 sed -e "s/@PACKAGE_VERSION@/$V/" -e "s/@PACKAGE_VERSION_NUM@/$VN/" "$H2/lib/includes/nghttp2/nghttp2ver.h.in" > "$OUT/nghttp2/nghttp2/nghttp2ver.h"
+# MD4C（-lmd4c）と stb_image（-lstb_image）
+mkdir -p "$OUT/md4c" "$OUT/stb_image"
+cp third_party/md4c/src/*.c third_party/md4c/src/*.h third_party/md4c/LICENSE.md lib/md4c/compile_flags.txt "$OUT/md4c/"
+cp third_party/stb_image/* lib/stb_image/* "$OUT/stb_image/"
 # XZ Utils（-llzma と、xz のコマンドの本体 /usr/lib/xzcli。/usr/bin/xz・unxz・xzcat は -lxzcli を読むだけ）。
 # ファイルの一覧（lib/lzma/files.txt・lib/xzcli/files.txt）と config.h は、Pi 5 で configure・make を流して作った
 # （tools/port/monocs-cc。2026-12-18）。src/ はフォルダの形のまま
