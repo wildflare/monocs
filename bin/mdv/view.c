@@ -115,17 +115,24 @@ static void raw_mode(bool on)
     tcsetattr(key_fd, on ? TCSANOW : TCSADRAIN, &t);
 }
 
-static void ask_graphics(void)      // Sixel を出せるか（DA1 の答えの 4）と、1 文字の大きさ
+// Sixel を出せるか（DA1 の答えの 4）と、1 文字の大きさ、2 倍の文字の行を出せるか。
+// 2 倍の行では、右の端へ動かしたカーソルが半分の桁で止まる（知らない端末は、画面の端まで行く）
+static void ask_graphics(void)
 {
     char s[128];
     int n = 0, c, h, w;
     term.gfx = G_BLOCKS;
-    outs("\033[16t\033[c");
+    outs("\r\033#6\033[999C\033[6n\r\033#5\033[16t\033[c");
     out_flush();
     while ((c = key_byte(1000)) != -1 && n < (int)sizeof(s) - 1 && c != 'c')
         if (c >= 0)
             s[n++] = c;
     s[n] = '\0';
+    for (char *p = s; (p = strstr(p, "\033[")); p++) {
+        int end = 0, row, col;
+        if (sscanf(p, "\033[%d;%dR%n", &row, &col, &end) == 2 && end)
+            term.big = col > 1 && col <= (term.cols + 1) / 2;
+    }
     char *da = strstr(s, "[?"), *size = strstr(s, "[6;");
     for (char *p = da; p; p = strpbrk(p + 2, ";"))
         if (p != da && atoi(p + 1) == 4)
@@ -141,13 +148,13 @@ bool term_init(bool screen)
     asked_width = term.width > 0 ? term.width : 0;
     term.margin = screen && isatty(1);
     term_size();
-    const char *e = getenv("MDV_GRAPHICS");
+    const char *e = getenv("MDV_GRAPHICS"), *b = getenv("MDV_BIG");
     bool tty = isatty(1);
     if (tty) {
         key_fd = isatty(0) ? 0 : open("/dev/tty", O_RDONLY);
         if (key_fd >= 0 && !tcgetattr(key_fd, &saved)) {
             raw_mode(true);
-            if (!e)
+            if (!e || !b)
                 ask_graphics();
             if (!screen)
                 raw_mode(false);
@@ -155,6 +162,8 @@ bool term_init(bool screen)
             key_fd = -1;
         }
     }
+    if (b)
+        term.big = tty && !strcmp(b, "yes");
     if (e)
         term.gfx = !strcmp(e, "sixel") ? G_SIXEL : !strcmp(e, "blocks") ? G_BLOCKS : G_NONE;
     return tty && (key_fd >= 0 || !screen);
@@ -179,7 +188,7 @@ static bool web(const char *s) { return !strncmp(s, "http://", 7) || !strncmp(s,
 // mark[i] が真の文字と、リンク sel は反転する。画面では、入りきらない分（狭い窓の表）を切る
 static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bool color)
 {
-    int attr = 0, link = -1, room = term.margin ? term.cols - term.margin : INT_MAX;
+    int attr = 0, link = -1, room = term.margin ? (l->big ? term.cols / 2 : term.cols) - term.margin : INT_MAX;
     for (int i = 0; i < l->n && (room -= l->ch[i].w) >= 0; i++) {
         Ch c = l->ch[i];
         if (color) {
@@ -206,6 +215,12 @@ static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bo
         outs("\033[0m");
 }
 
+static void put_size(const Line *l)     // カーソルのある行の、文字の大きさ
+{
+    if (term.big)
+        outs(l && l->big ? l->big == 1 ? "\033#3" : "\033#4" : "\033#5");
+}
+
 void print_doc(Doc *d, bool color)
 {
     for (int i = 0; i < d->nline; i++) {
@@ -213,6 +228,7 @@ void print_doc(Doc *d, bool color)
         while (!color && l.n && l.ch[l.n - 1].c == ' ')
             l.n--;
         if (l.image < 0) {
+            put_size(&l);
             put_chars(d, &l, nullptr, -1, color);
             outs("\n");
             continue;
@@ -258,7 +274,7 @@ static int line_at(int pos)         // pos 文字目のある行
     int i = 0;
     while (i + 1 < doc->nline && doc->line[i + 1].pos <= pos)
         i++;
-    return i;
+    return i - (i && doc->line[i].big == 2);
 }
 
 static void open_page(Source *s)
@@ -428,6 +444,8 @@ static void open_link(const char *url)
 
 // ---- 探す ----
 
+static int step_of(int y) { return doc->line[y].big ? 2 : 1; }      // 折り返しの続きは、2 倍の文字なら 2 行先
+
 // 行 y の i 文字目から pattern が始まれば、終わりの場所を返す。折り返した行の続きも見る
 static bool match_at(int y, int i, int *ey, int *ei)
 {
@@ -438,9 +456,10 @@ static bool match_at(int y, int i, int *ey, int *ei)
         any_case &= !iswupper(*p);
     for (const wchar_t *p = pattern; *p; p++) {
         while (i >= doc->line[y].n) {
-            if (!doc->line[y].more || y + 1 >= doc->nline)
+            if (!doc->line[y].more || y + step_of(y) >= doc->nline)
                 return false;
-            i = doc->line[++y].prefix;
+            y += step_of(y);
+            i = doc->line[y].prefix;
             if (*p == ' ')              // 折り返したところの空白は、行に残っていない
                 p++;
             if (!*p)
@@ -461,7 +480,7 @@ static bool match_at(int y, int i, int *ey, int *ei)
 static bool line_matches(int y)
 {
     int ey, ei;
-    for (int i = doc->line[y].prefix; i < doc->line[y].n; i++)
+    for (int i = doc->line[y].prefix; i < doc->line[y].n && doc->line[y].big != 2; i++)
         if (match_at(y, i, &ey, &ei))
             return true;
     return false;
@@ -494,10 +513,10 @@ static bool *marks(int y)
     if (l->n > cap)
         mark = realloc(mark, (cap = l->n * 2));
     memset(mark, 0, l->n);
-    int from = y;
-    while (from > 0 && y - from < 4 && doc->line[from - 1].more)
-        from--;
-    for (int k = from; k <= y; k++) {
+    int from = y, step = step_of(y);
+    while (from >= step && y - from < 4 * step && doc->line[from - step].more)
+        from -= step;
+    for (int k = from; k <= y; k += step) {
         for (int i = doc->line[k].prefix, ey, ei; i < doc->line[k].n; i++) {
             if (!match_at(k, i, &ey, &ei) || ey < y)
                 continue;
@@ -517,8 +536,11 @@ static bool all = true;             // 次は全部を描き直す
 static void draw_rows(int from, int to)     // 画面の from 行目から to 行目の手前まで
 {
     for (int y = from; y < to; y++) {
-        outf("\033[%d;1H\033[0m\033[K%*s", y + 1, term.margin, "");
-        if (top + y < doc->nline)
+        const Line *l = top + y < doc->nline ? &doc->line[top + y] : nullptr;
+        outf("\033[%d;1H", y + 1);
+        put_size(l);
+        outf("\033[0m\033[K%*s", term.margin, "");
+        if (l)
             put_chars(doc, &doc->line[top + y], marks(top + y), sel, true);
     }
     for (int y = from; y < to && top + y < doc->nline; y++) {
@@ -551,7 +573,9 @@ static void draw_status(void)
     int n;
     Ch *c = decode(left, strlen(left), 0, &n);
     int room = term.cols - 1, w = 0, i = 0;
-    outf("\033[%d;1H\033[0;7m", term.rows);
+    outf("\033[%d;1H", term.rows);
+    put_size(nullptr);
+    outs("\033[0;7m");
     for (; i < n && w + c[i].w <= room; i++) {
         out_char(c[i].c);
         w += c[i].w;

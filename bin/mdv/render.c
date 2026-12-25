@@ -22,6 +22,7 @@ static int pos;
 static int heading;                 // 見出しの中なら 1〜6
 static MD_BLOCKTYPE verbatim;       // コード・HTML のかたまりの中
 static bool in_table;
+static bool big;                    // 2 倍の文字で出す（いちばん上の見出し）
 
 static int npicture;                // 段落の後に出す画像の数（doc->image の終わりのほう）
 static int alt_from = -1;           // 画像の代わりの文の始まり
@@ -211,6 +212,15 @@ void put_line(const Ch *s, int n, bool more)
         memcpy(l->ch + l->n, s, n * sizeof(Ch));
     l->n += n;
     l->more = more;
+    l->big = big;
+    if (big) {
+        Line *low = add_line(n);
+        if (n)
+            memcpy(low->ch, s, n * sizeof(Ch));
+        low->n = n;
+        low->more = more;
+        low->big = 2;
+    }
     for (int i = 0; i < n; i++)
         pos += s[i].c != ' ';
 }
@@ -358,7 +368,7 @@ static void flush_text(int width)
     }
 }
 
-static void flush_inline(void) { flush_text(term.width); }
+static void flush_inline(void) { flush_text(big ? term.width / 2 : term.width); }
 
 // GitHub と同じ作り方の、見出しへの行き先の名前: 小文字にし、記号を除き、空白を - に。同じ名前には -1、-2…
 static char *slug(const Ch *s, int n)
@@ -404,7 +414,9 @@ static void put_heading(void)
             buf[1] = (Ch){' ', 0, -1, 1};
         }
     }
+    big = level == 1 && term.big && !nbox && !npicture;
     flush_inline();
+    big = false;
     if (level < 3)
         rule(level == 1 ? L'━' : L'─', C_H1 + level - 1, room_left(term.width));
     gap = true;

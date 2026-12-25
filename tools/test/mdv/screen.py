@@ -15,7 +15,8 @@ def color256(n):
 PLAIN = (None, None, frozenset())       # 文字の色、地の色、飾り
 
 class Term:
-    def __init__(s, cols, rows, cw=10, ch=20, sixel=True):
+    def __init__(s, cols, rows, cw=10, ch=20, sixel=True, dh=True):     # dh: 2 倍の文字の行（ESC # 3・4・6）を知っている
+        s.dh, s.size = dh, [5] * rows
         s.cols, s.rows, s.cw, s.ch, s.sixel = cols, rows, cw, ch, sixel
         s.cell = [[(' ', PLAIN)] * cols for _ in range(rows)]
         s.img = np.full((rows * ch, cols * cw), -1, np.int32)
@@ -26,7 +27,13 @@ class Term:
         part, im = s.cell[a:b], s.img[a * s.ch:b * s.ch].copy(); new = np.full_like(im, -1); k = abs(n) * s.ch
         if n > 0: part = part[n:] + [blank[:] for _ in range(n)]; new[:h * s.ch - k] = im[k:]
         if n < 0: part = [blank[:] for _ in range(-n)] + part[:n]; new[k:] = im[:h * s.ch - k]
+        z = s.size[a:b]; s.size[a:b] = z[n:] + [5] * n if n > 0 else [5] * -n + z[:h + n]
         if n: s.cell[a:b] = part; s.img[a * s.ch:b * s.ch] = new
+    def width(s): return s.cols if s.size[s.y] == 5 else s.cols // 2
+    def line_size(s, n):
+        if not s.dh or n == s.size[s.y]: return
+        s.size[s.y] = n; s.img[s.y * s.ch:(s.y + 1) * s.ch] = -1
+        if n != 5: s.erase(s.y, s.cols // 2, s.cols); s.x = min(s.x, s.width() - 1)
     def feed_line(s):
         if s.y == s.bottom - 1: s.scroll(1)
         elif s.y < s.rows - 1: s.y += 1
@@ -36,7 +43,7 @@ class Term:
     def putc(s, c):
         w = 0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in 'WF' else 1
         if not w: return
-        if s.x + w > s.cols: s.x = 0; s.feed_line()
+        if s.x + w > s.width(): s.x = 0; s.feed_line()
         s.erase(s.y, s.x, s.x + w)
         for k in range(w): s.cell[s.y][s.x + k] = (c if k == 0 else '', s.pen)
         s.x += w
@@ -64,6 +71,9 @@ class Term:
                     assert len(b) < 40, 'わからない命令: %r' % b[:40]
                     return
                 s.buf = b[m.end():]; s.csi(*m.groups())
+            elif b[1] == '#':
+                if len(b) < 3: return
+                assert b[2] in '3456'; s.line_size(int(b[2])); s.buf = b[3:]
             else:
                 assert b[1] in '78', 'わからない命令: %r' % b[:10]
                 if b[1] == '7': s.save = (s.x, s.y, s.pen)
@@ -76,13 +86,14 @@ class Term:
             if a == [1049]: s.alt = f == 'h'
             if a == [25]: s.cursor = f == 'h'
             return
-        if f == 'H': s.y = min(n, s.rows) - 1; s.x = min((a[1] if len(a) > 1 else 1) or 1, s.cols) - 1
+        if f == 'H': s.y = min(n, s.rows) - 1; s.x = min((a[1] if len(a) > 1 else 1) or 1, s.width()) - 1
         elif f == 'J' and a == [2]:
+            s.size = [5] * s.rows
             for y in range(s.rows): s.erase(y, 0, s.cols)
         elif f == 'K' and not a: s.erase(s.y, min(s.x, s.cols), s.cols)
         elif f == 'A': s.y = max(0, s.y - n)
         elif f == 'B': s.y = min(s.rows - 1, s.y + n)
-        elif f == 'C': s.x = min(s.cols - 1, s.x + n)
+        elif f == 'C': s.x = min(s.width() - 1, s.x + n)
         elif f == 'S': s.scroll(n)
         elif f == 'T': s.scroll(-n)
         elif f == 'r':
@@ -153,6 +164,10 @@ class Term:
                     elif wide: d.text((X + 2, Y - 2), c, font=cjk[bold], fill=rgb(f))
                     else: d.text((X, Y + 1), c, font=latin[bold], fill=rgb(f))
                 if 4 in deco and c != '': d.line([X, Y + s.ch - 2, X + s.cw * (2 if c.strip() and unicodedata.east_asian_width(c) in 'WF' else 1) - 1, Y + s.ch - 2], fill=rgb(f))
+        for y, z in enumerate(s.size):
+            if z == 5: continue
+            half = im.crop((0, y * s.ch, s.cols // 2 * s.cw, (y + 1) * s.ch)).resize((s.cols // 2 * s.cw * 2, s.ch * 2), Image.BICUBIC)
+            im.paste(half.crop((0, s.ch if z == 4 else 0, half.width, s.ch * (2 if z == 4 else 1))), (0, y * s.ch))
         a = np.array(im); on = s.img >= 0
         for i in range(3): a[..., i][on] = s.img[on] >> (16 - 8 * i) & 255
         im = Image.fromarray(a)
@@ -161,8 +176,8 @@ class Term:
 
 class Run:
     """プログラムを端末の代わりの中で動かす。key() は 1 つ打って、描き終わる（?2026l が届く）まで待つ"""
-    def __init__(s, argv, cols, rows, sixel=True, env={}, wait=20):
-        s.t = Term(cols, rows, sixel=sixel); s.dec = codecs.getincrementaldecoder('utf-8')('replace'); s.code = None; s.wait = wait
+    def __init__(s, argv, cols, rows, sixel=True, env={}, wait=20, dh=True):
+        s.t = Term(cols, rows, sixel=sixel, dh=dh); s.dec = codecs.getincrementaldecoder('utf-8')('replace'); s.code = None; s.wait = wait
         s.pid, s.fd = pty.fork()
         if s.pid == 0:
             signal.signal(signal.SIGWINCH, signal.SIG_IGN); time.sleep(0.05); signal.signal(signal.SIGWINCH, signal.SIG_DFL)
@@ -184,7 +199,7 @@ class Run:
     def key(s, k):
         n = s.t.frames; os.write(s.fd, k.encode()); s.pump(lambda: s.t.frames > n); return s.t
     def resize(s, cols, rows):
-        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel); s.t.alt = old.alt; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
+        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel, dh=s.t.dh); s.t.alt = old.alt; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
     def quit(s): os.write(s.fd, b'q'); s.pump(lambda: False); return s.code
     def kill(s):
         try: os.kill(s.pid, 9); os.waitpid(s.pid, 0)
