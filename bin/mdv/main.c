@@ -6,7 +6,6 @@
 // 出力が端末でなければ、色も画像もなしで続けて出す（mdv FILE.md | less、> FILE）。
 // 画像（手元のファイル。PNG・JPEG・GIF・BMP）は、端末が Sixel を出せれば本物の点で、なければ色付きのブロックで出す。
 // 環境変数 MDV_GRAPHICS（sixel・blocks・none）で決めることもできる。
-// いちばん上の見出し（#）は、端末が出せれば縦横 2 倍の文字で出す（MDV_BIG=yes・no で決めることもできる）。
 #include "mdv.h"
 #include <errno.h>
 #include <locale.h>

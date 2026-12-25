@@ -19,7 +19,6 @@ typedef struct {
     int image, row;         // 画像の行なら、その番号（なければ -1）と、画像の何行目か
     int pos;                // ここまでに出した文字の数（幅を変えたとき、同じ場所を見つける）
     bool more;              // 折り返して次の行に続く
-    uint8_t big;            // 縦横 2 倍の文字の、上半分（1）・下半分（2）。中身は同じで、2 行続けて並ぶ
 } Line;
 
 typedef struct Image Image;
@@ -39,7 +38,6 @@ typedef struct {
 typedef struct {
     int cols, rows, cell_w, cell_h;
     enum { G_NONE, G_BLOCKS, G_SIXEL } gfx;
-    bool big;               // 2 倍の文字の行を出せる（VT100 の DECDHL。Windows Terminal・xterm。xterm.js にはない）
     int margin;             // 左右に空ける桁
     int width, full;        // 文章の幅と、使える幅の全部（表と画像）
 } Term;
