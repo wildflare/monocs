@@ -70,7 +70,7 @@ mk_check "上のフォルダ、make（guess → Monocs はない → all）" "$T
 mk_check "上のフォルダ、make posix（cd sub && make posix）" "$T/t2top" posix "target: prog flag: -DCOMPAT_X flag: -DUSE_POSIX "
 
 # ユーザーのプロジェクト（あれば）
-for p in "$HOME/dev/tools/filedeck" "$HOME/dev/tools/mini-editor" "$HOME/dev/tools/gt"; do
+for p in "$HOME/dev/tools/filedeck" "$HOME/dev/tools/miniedit" "$HOME/dev/tools/gt"; do
     [ -f "$p/Makefile" ] || continue
     printf '%s\n' '$(CFLAGS) $(CPPFLAGS)' '$(LDLIBS) $(LIBS)' '$(TARGET)' '$(SRC) $(SRCS)' '$(OBJS)' > "$T/p.exprs"
     compare "$p" "$p/Makefile" "$T/p.exprs"

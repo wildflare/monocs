@@ -595,7 +595,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - 実機を使っている最中に打ち込まない（2026-11-14〜15。ユーザーが実機で mi・less を開いていたとき、nos.py のコマンドの文字をその画面に打ち込んでしまった。ユーザーの許可で直した）:
   - httpd の `GET /.status`（`app 0|1`: コア 0 でアプリが動いているか、`remote 0|1`: telnet・ssh でつないでいるか）。OS API に `monocs_app_running`（app_is_running）・`monocs_console_remote`（contap_active。写しが開いている）。
   - nos.py の check_idle: 打ち込む前に /.status を見て、使われていれば 3 秒待ち直してから止まる（`--force` か NOS_FORCE=1 で続ける。/.status のない古いカーネル・HTTP が使えないときは調べない）。hwcheck の USB シリアルの確認（わざとアプリの実行中に UART から打つ）は --force。
-  - `tools/apps/push.sh [-c] DIR [NAME]`: mi.sh を一般にしたもの。.c・.h（サブフォルダも）・Makefile・compile_flags.txt・.runignore を /apps/名前 に送る。名前は Monocs と同じ解釈器（tools/make/make_eval.c）で決めた Makefile のプログラムの名前（filedeck → fd）、なければフォルダの名前。mi.sh は push.sh を呼ぶだけに。2026-11-27 から `-a` でフォルダの中身を全部（git なら管理しているファイルと .gitignore で除いていないもの。git の設定は除く）送り、mi.sh は `-a` を使う（ユーザーの「同じプログラムが動くようにしたい」から。実機の /root/apps/mi が手元の mini-editor と同じ中身。コードは変えない）。
+  - `tools/apps/push.sh [-c] DIR [NAME]`: mi.sh を一般にしたもの。.c・.h（サブフォルダも）・Makefile・compile_flags.txt・.runignore を /apps/名前 に送る。名前は Monocs と同じ解釈器（tools/make/make_eval.c）で決めた Makefile のプログラムの名前（filedeck → fd）、なければフォルダの名前。mi.sh は push.sh を呼ぶだけに。2026-11-27 から `-a` でフォルダの中身を全部（git なら管理しているファイルと .gitignore で除いていないもの。git の設定は除く）送り、mi.sh は `-a` を使う（ユーザーの「同じプログラムが動くようにしたい」から。実機の /root/apps/mi が手元の miniedit と同じ中身。コードは変えない）。
   - 確認: アプリの実行中・telnet の接続中に nos.py cmd と push.sh が止まる、--force で進む、fd・mi を送れる。
 - 全体の見直し（2026-11-14。ユーザーの依頼: 不具合を探す、重複・使われていないコードの整理、複雑な部分を簡単に、速さは守る）:
   - 調べ方: 厳しい警告（-Wshadow -Wunused-macros -Wmissing-prototypes -Wredundant-decls）、GCC の静的解析（-fanalyzer。OS・サービス・コマンド・ライブラリ。指摘なし）、リンカの --gc-sections --print-gc-sections で使われていない関数、長い関数の一覧、最近書いた部分（Wi-Fi・ネットワーク・SSH・TLS・展開・コマンド）を読む。古い部分（コンパイラ cc/、VFS、USB など）は機械的な検査だけで、1 行ずつは読み直していない。
@@ -1101,7 +1101,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 実機: サービスがあると、セルフホストのビルドは 3 コア（カーネル 6〜7 → 9 秒、C ライブラリ 36 → 38 秒）。止めたいときは `svc stop httpd`。
   - 今のサービスは `httpd`（HTTP）と `telnetd`（telnet）。カーネルに残るネットワークは、USB イーサネット、lwIP、TCP の API、確認用の TCP エコー（ポート 7）。
   - 注意（2026-11-06）: Makefile が FatFs・lwIP・組み込みの slimcc の .o の .d を読んでいなかったので、`lwipopts.h` を変えても GCC 版の lwIP が作り直されなかった（SO_REUSE が lwIP の本体に効かず、telnet のセッションをつないだまま telnetd を止めると、ポート 23 で待ち受け直せなかった）。.d を読むようにした。設定のヘッダーを変えたら、生成物が新しくなったか確かめる。
-- 端末のアプリ（curses）を動かす（2026-11-07。ユーザーと合意。きっかけは、ユーザーの端末のエディタ mi（`~/dev/tools/mini-editor`、C11 + ncursesw、37 ファイル）をソースのまま動かすこと。mi のソースは書き換えない）:
+- 端末のアプリ（curses）を動かす（2026-11-07。ユーザーと合意。きっかけは、ユーザーの端末のエディタ mi（`~/dev/tools/miniedit`、C11 + ncursesw、37 ファイル）をソースのまま動かすこと。mi のソースは書き換えない）:
   - `run DIR`: ディレクトリの中の .c をすべてコンパイルし（名前の順。使えるコアで分担）、1 つのプログラムにつなぐ。`DIR/compile_flags.txt`（clangd と同じ形式。1 行に 1 つ）の `-std=`・`-D`・`-U`・`-I` を使う。`run` にも `-D`・`-U`・`-I` を足した。`svc start DIR` も同じ。
   - サブフォルダと共有のライブラリ（2026-11-12。ユーザーと合意。`os/slimcc/run.c` の add_directory・add_libraries）: `run DIR` はサブフォルダの中の .c も探す（「.」で始まるものは飛ばす。フォルダごとに名前の順、深さ 8 まで）。compile_flags.txt か run の `-l名前` で、`/lib/名前/`（サブフォルダも）の .c を一緒にコンパイルしてつなぎ、`-I/lib/名前` も足す（ライブラリはアプリのオプションでコンパイルする。別のファイルとしてつなぐので、static の名前はぶつからない）。`run -l名前 FILE.c` も同じ。ないライブラリはエラー。
     - 除くもの（2026-11-12）: アプリ・ライブラリのフォルダの `.runignore`（.gitignore と同じ考え方。1 行に 1 つ、`*` などは fnmatch。/ を含まない名前はどのフォルダでも、/ を含むものはフォルダからの位置で比べる。終わりの / はフォルダだけ。先頭の / はそのフォルダから）。テスト用の main を持つファイル（mi の test_buffer.c など）を入れないため。compile_flags.txt に書かないのは、clangd がその行をすべてオプションとして読むため。

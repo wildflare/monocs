@@ -186,7 +186,7 @@ static bool find_in(const char *dir, void *arg)
 // 名前のアプリのパス（PATH の順に、ディレクトリ/名前 か ディレクトリ/名前.c）。なければ false
 // / を含む名前（/apps/mi、./tool、sub/app）は PATH を探さず、その場所を動かす（Linux と同じ）: アプリのフォルダ、
 // .c のファイル、名前に .c を足したファイル、Makefile のプログラムの順。最後のものは、Linux で make した後に
-// ソースのフォルダの中のプログラムを動かす形（./mi、~/dev/tools/mini-editor/mi）: そのフォルダの Makefile が
+// ソースのフォルダの中のプログラムを動かす形（./mi、~/dev/tools/miniedit/mi）: そのフォルダの Makefile が
 // 作るプログラムの名前なら、フォルダを動かす（.monocs-plan。os/slimcc/plan.c。名前が見つからないときだけ読む）
 static bool find_path_app(const char *name, char *path, size_t size)
 {

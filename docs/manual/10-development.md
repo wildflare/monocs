@@ -67,7 +67,7 @@ USB・UART のときは、試しの起動をせずに直接書きます。
 | 共有のライブラリ | `sh tools/tls/mklib.sh && nos.py pushdir build/lib /usr/lib` |
 | ヘッダー（`monocs.h` など） | `nos.py push os/api/include/monocs.h /usr/include/monocs.h` |
 | 自分のアプリ（Linux のフォルダのまま） | `sh tools/apps/push.sh ~/dev/tools/NAME`（`/root/apps/名前` へ。作るのに要るファイルだけ）。`-a` を付けると、フォルダの中身を全部（文書・テストなども。git の設定は除く）送り、手元と同じ中身になる |
-| エディタ mi | `sh tools/apps/mi.sh`（`push.sh -a`。手元の mini-editor と同じ中身になる） |
+| エディタ mi | `sh tools/apps/mi.sh`（`push.sh -a`。手元の miniedit と同じ中身になる） |
 
 **サービスやコマンドが新しい OS の関数を使うときは、先にヘッダーを送ります**（古いヘッダーのままだとコンパイルできず、サービスが動かない）。
 

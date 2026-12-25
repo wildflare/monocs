@@ -13,7 +13,7 @@
 
 実機にカーネルを送る `nos.py kernel` と `hwcheck.sh` は、Claude Code の許可のルールを `.claude/settings.local.json`（コミットしない）に足してある（2026-11-14、ユーザーの許可）。
 | `sh tools/apps/push.sh [-c] DIR [NAME]` | Pi 5 のプログラムのフォルダ（Linux 用のソースと Makefile のまま）を実機の /root/apps/名前 に送る（名前は Makefile のプログラムの名前） | 数秒 |
-| `sh tools/apps/mi.sh` | 端末のエディタ mi（~/dev/tools/mini-editor）を実機の /root/apps/mi に送る（push.sh を呼ぶ） | 数秒 |
+| `sh tools/apps/mi.sh` | 端末のエディタ mi（~/dev/tools/miniedit）を実機の /root/apps/mi に送る（push.sh を呼ぶ） | 数秒 |
 
 部分ごとのテスト（Linux だけで動く。変えたときに流す）:
 

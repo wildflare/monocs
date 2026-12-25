@@ -124,7 +124,7 @@ own() {   # own NAME DIR
     fi
 }
 app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/filedeck}"; }
-app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/mini-editor}"; }
+app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/miniedit}"; }
 app_own() { app_fd; app_mi; }
 
 for app in ${APPS:-lua sqlite3 qjs vim nano fd mi}; do app_$app; done

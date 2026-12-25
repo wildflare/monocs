@@ -67,7 +67,7 @@ Over USB or UART, the kernel is written directly, without a trial boot.
 | Shared libraries | `sh tools/tls/mklib.sh && nos.py pushdir build/lib /usr/lib` |
 | Headers (`monocs.h` and others) | `nos.py push os/api/include/monocs.h /usr/include/monocs.h` |
 | Your own applications (Linux folders as they are) | `sh tools/apps/push.sh ~/dev/tools/NAME` (to `/root/apps/NAME`; only the files needed to build). With `-a`, the whole folder is sent (documents, tests and so on, except git's own files), so the contents match the local copy |
-| The editor mi | `sh tools/apps/mi.sh` (`push.sh -a`; the contents match the local mini-editor) |
+| The editor mi | `sh tools/apps/mi.sh` (`push.sh -a`; the contents match the local miniedit) |
 
 **When a service or command uses new OS functions, send the headers first** (with old headers it cannot compile, and the service does not run).
 
