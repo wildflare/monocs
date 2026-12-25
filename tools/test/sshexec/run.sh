@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../../.."
 : "${NOS_HOST:?NOS_HOST に実機のアドレスを}"
 KEY=${NOS_SSH_KEY:-$HOME/.ssh/id_ecdsa_monocs}
 python3 tools/uart/nos.py push tools/test/sshexec/stdinpoll.c /tmp/sshexec/stdinpoll.c > /dev/null
-python3 tools/uart/nos.py --timeout 300 cmd 'cd /tmp/sshexec && make stdinpoll > /dev/null' > /dev/null
+python3 tools/uart/nos.py --timeout 300 cmd 'cd /tmp/sshexec && make stdinpoll > /dev/null && ./stdinpoll < /dev/null > /dev/null' > /dev/null   # 一度動かしておく（初めの 1 回は始まりが遅れ、入力が先に届く）
 OUT=$( (sleep 1; printf 'hello\n') | ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$KEY" "monocs@$NOS_HOST" '/tmp/sshexec/stdinpoll' 2>&1 | tr -d '\r')
 EXP='before: poll=0
 before: select=0
