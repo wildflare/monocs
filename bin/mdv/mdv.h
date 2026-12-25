@@ -39,6 +39,7 @@ typedef struct {
     int cols, rows, cell_w, cell_h;
     enum { G_NONE, G_BLOCKS, G_SIXEL } gfx;
     int margin;             // 左右に空ける桁
+    int bar;                // 右端のスクロールバーの桁
     int width, full;        // 文章の幅と、使える幅の全部（表と画像）
 } Term;
 extern Term term;

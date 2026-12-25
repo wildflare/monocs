@@ -11,6 +11,7 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 #include <wchar.h>
 #include <wctype.h>
@@ -20,6 +21,7 @@ static int asked_width;             // -w
 static int key_fd = -1;
 static struct termios saved;
 static volatile sig_atomic_t resized;
+static bool ended;                  // 端末がなくなった
 
 // ---- 出力 ----
 
@@ -84,11 +86,21 @@ static int key_byte(int ms)         // 来なければ -1、画面の大きさ�
         int n = pselect(key_fd + 1, &r, nullptr, nullptr, ms < 0 ? nullptr : &(struct timespec){ms / 1000, ms % 1000 * 1000000L}, &none);
         if (resized)
             return -2;
-        if (n > 0)
-            return read(key_fd, &c, 1) == 1 ? c : -1;
+        if (n > 0) {
+            ended = read(key_fd, &c, 1) != 1;
+            return ended ? -1 : c;
+        }
         if (n == 0 || errno != EINTR)
             return -1;
     }
+}
+
+static bool key_ready(void)
+{
+    fd_set r;
+    FD_ZERO(&r);
+    FD_SET(key_fd, &r);
+    return select(key_fd + 1, &r, nullptr, nullptr, &(struct timeval){0}) > 0;
 }
 
 void term_size(void)
@@ -96,7 +108,7 @@ void term_size(void)
     struct winsize ws = {0};
     if (!ioctl(1, TIOCGWINSZ, &ws) && ws.ws_col >= 20 && ws.ws_row >= 4)
         term.cols = ws.ws_col, term.rows = ws.ws_row;
-    term.full = term.cols - 2 * term.margin;
+    term.full = term.cols - 2 * term.margin - term.bar;
     term.width = asked_width ? asked_width : term.full < 100 ? term.full : 100;
     if (!term.margin && asked_width)            // 続けて出すときは、表も頼まれた幅に
         term.full = asked_width;
@@ -139,7 +151,7 @@ static void on_resize(int) { resized = 1; }
 bool term_init(bool screen)
 {
     asked_width = term.width > 0 ? term.width : 0;
-    term.margin = screen && isatty(1);
+    term.margin = term.bar = screen && isatty(1);
     term_size();
     const char *e = getenv("MDV_GRAPHICS");
     bool tty = isatty(1);
@@ -179,7 +191,7 @@ static bool web(const char *s) { return !strncmp(s, "http://", 7) || !strncmp(s,
 // mark[i] が真の文字と、リンク sel は反転する。画面では、入りきらない分（狭い窓の表）を切る
 static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bool color)
 {
-    int attr = 0, link = -1, room = term.margin ? term.cols - term.margin : INT_MAX;
+    int attr = 0, link = -1, room = term.margin ? term.cols - term.margin - term.bar : INT_MAX;
     for (int i = 0; i < l->n && (room -= l->ch[i].w) >= 0; i++) {
         Ch c = l->ch[i];
         if (color) {
@@ -367,7 +379,7 @@ static const char help[] =
     "| `j` `k` `↓` `↑` | One line down, up |\n| `g` `G` `Home` `End` | Top, bottom |\n"
     "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link |\n"
     "| `Backspace` `←` | Go back |\n| `t` | Table of contents |\n"
-    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
+    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll (`Shift` + drag selects text) |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
     "Press `Backspace` to go back.\n";
 
 static void open_link(const char *url)
@@ -509,6 +521,75 @@ static bool *marks(int y)
     return any ? mark : nullptr;
 }
 
+// ---- スクロールバー（端末のエディタ mi と同じ形・同じ動き） ----
+
+static int bar_size(void)           // つまみの長さ
+{
+    int h = height(), n = doc->nline > h ? h * h / doc->nline : h;
+    return n < 1 ? 1 : n;
+}
+
+static int bar_pos(void)            // つまみの上端
+{
+    return max_top() ? (long)top * (height() - bar_size()) / max_top() : 0;
+}
+
+static int top_for(int pos)         // つまみの上端を pos に置く top（bar_pos の逆。切り上げなので、マウスからずれない）
+{
+    int range = height() - bar_size();
+    pos = pos < 0 ? 0 : pos > range ? range : pos;
+    return range > 0 ? ((long)pos * max_top() + range - 1) / range : 0;
+}
+
+static struct { int button, x, y; bool press; } mouse;      // 届いたもの（x・y は 0 から）
+static int grab = -1;               // つまみをつかんだ場所（上端から）。つかんでいなければ -1
+static int hold, hold_y;            // つまみの外を押し続けている向き（-1・1）と、その行
+static long long hold_at;           // 次に 1 ページ送る時刻
+
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static void use_mouse(int page_rows)
+{
+    if (mouse.button & 64) {                                // ホイール
+        if ((mouse.button & 3) < 2)
+            top += mouse.button & 1 ? 3 : -3;
+    } else if (!mouse.press) {
+        grab = -1;
+        hold = 0;
+    } else if (mouse.button & 32) {                         // 押したまま動かした
+        if (grab >= 0)
+            top = top_for(mouse.y - grab);
+        hold_y = mouse.y;
+    } else if (!(mouse.button & 3) && mouse.x == term.cols - 1 && mouse.y < height()) {
+        int pos = bar_pos();
+        if (mouse.y >= pos && mouse.y < pos + bar_size()) {
+            grab = mouse.y - pos;
+            return;
+        }
+        hold = mouse.y < pos ? -1 : 1;
+        hold_y = mouse.y;
+        hold_at = now_ms() + 400;
+        top += hold * page_rows;
+    }
+}
+
+static void keep_holding(int page_rows)                     // つまみがマウスの位置に来るまで、1 ページずつ
+{
+    int was = top;
+    if (now_ms() < hold_at)
+        return;
+    if (hold > 0 ? hold_y >= bar_pos() + bar_size() : hold_y < bar_pos())
+        top += hold * page_rows;
+    top = top < 0 ? 0 : top > max_top() ? max_top() : top;
+    hold = top == was ? 0 : hold;
+    hold_at = now_ms() + 50;
+}
+
 // ---- 描く ----
 
 static int shown_top, shown_sel;
@@ -531,6 +612,13 @@ static void draw_rows(int from, int to)     // 画面の from 行目から to �
         image_draw(doc->image[l->image], term.margin + width_of(l->ch, l->prefix), y, l->row, n);
         y += n - 1;
     }
+}
+
+static void draw_bar(void)
+{
+    int pos = bar_pos(), end = pos + bar_size();
+    for (int y = 0; y < height(); y++)
+        outf("\033[%d;%dH%s%c%s", y + 1, term.cols, y == pos ? "\033[7m" : "", y >= pos && y < end ? ' ' : '|', y == end - 1 ? "\033[0m" : "");
 }
 
 static void draw_status(void)
@@ -596,6 +684,8 @@ static void draw(void)
             }
         }
     }
+    if (all || d || sel != shown_sel)
+        draw_bar();
     draw_status();
     outs("\033[?2026l");
     out_flush();
@@ -638,21 +728,33 @@ static void select_link(int step)
 
 // ---- キー ----
 
-enum { UP = 256, DOWN, LEFT, RIGHT, PAGE_UP, PAGE_DOWN, HOME, END, BACKTAB, RESIZE, NOTHING };
+enum { UP = 256, DOWN, LEFT, RIGHT, PAGE_UP, PAGE_DOWN, HOME, END, BACKTAB, RESIZE, MOUSE, TICK, NOTHING };
 
 static bool pending;                    // 検索の文字を打っている間に、画面の大きさが変わった
 
 static int read_key(void)
 {
-    int c = pending ? -2 : key_byte(-1);
+    long long wait = hold ? hold_at - now_ms() : -1;
+    int c = pending ? -2 : key_byte(hold && wait < 0 ? 0 : wait);
     if (c == -2)
         return RESIZE;
+    if (c == -1 && !ended)
+        return TICK;
     if (c != 27)
         return c < 0 ? 'q' : c;                         // 端末がなくなったら終わる
     if ((c = key_byte(50)) != '[' && c != 'O')
         return NOTHING;
-    int n = 0;
-    while ((c = key_byte(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
+    int n = 0, v[3] = {0};
+    if ((c = key_byte(50)) == '<') {                    // マウス（?1006 の形）: 番号 ; 桁 ; 行、押したら M・離したら m
+        while ((c = key_byte(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
+            if (c == ';')
+                n += n < 2;
+            else
+                v[n] = v[n] < 10000 ? v[n] * 10 + c - '0' : v[n];
+        mouse.button = v[0], mouse.x = v[1] - 1, mouse.y = v[2] - 1, mouse.press = c == 'M';
+        return c == 'M' || c == 'm' ? MOUSE : NOTHING;
+    }
+    for (; c >= 0 && (c == ';' || (c >= '0' && c <= '9')); c = key_byte(50))
         n = c == ';' ? n * 100 : n * 10 + c - '0';
     switch (c) {
     case 'A': return UP;
@@ -683,6 +785,11 @@ static bool ask_pattern(char mark)      // いちばん下の行で 1 行を読�
         }
         if (c == '\r' || c == '\n')
             break;
+        if (c == 27 && (c = key_byte(50)) == '[') {     // マウス・矢印などは読み捨てる
+            while ((c = key_byte(50)) >= 0 && c < '@')
+                ;
+            continue;
+        }
         if (c < 0 || c == 27 || c == 3 || ((c == 127 || c == 8) && !n)) {
             outs("\033[?25l");
             return false;
@@ -727,16 +834,18 @@ void view(char *path, char *text, size_t len)
     sigaddset(&winch, SIGWINCH);
     sigprocmask(SIG_BLOCK, &winch, nullptr);
     sigaction(SIGWINCH, &(struct sigaction){.sa_handler = on_resize}, nullptr);
-    outs("\033[?1049h\033[?25l\033[H\033[2J");
+    outs("\033[?1049h\033[?25l\033[?1002h\033[?1006h\033[H\033[2J");
     open_page(first);
-    for (;;) {
-        draw();
-        int k = read_key(), page_rows = height() > 2 ? height() - 1 : 1;
+    for (int k = 0;;) {
+        if (k != MOUSE || !key_ready())                 // 続けて届くマウスの動きは、まとめて描く
+            draw();
+        k = read_key();
+        int page_rows = height() > 2 ? height() - 1 : 1;
         Source *was = page[npage - 1].src;
         int pages = npage;
         switch (k) {
         case 'q': case 'Q': case 3:
-            outs("\033[r\033[?25h\033[?1049l");
+            outs("\033[r\033[?1006l\033[?1002l\033[?25h\033[?1049l");
             out_flush();
             raw_mode(false);
             while (npage)
@@ -777,6 +886,8 @@ void view(char *path, char *text, size_t len)
         case 'n': search(backward); break;
         case 'N': search(!backward); break;
         case 27: sel = -1; break;
+        case MOUSE: use_mouse(page_rows); break;
+        case TICK: keep_holding(page_rows); break;
         case 'r': case 12: case RESIZE: {
             int pos = top < doc->nline ? doc->line[top].pos : 0, old = term.width, cols = term.cols;
             resized = pending = false;

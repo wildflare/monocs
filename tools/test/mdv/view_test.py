@@ -3,7 +3,7 @@
 #   - 1 つ打つたびの画面（端末に送ってもらい、出てきた行だけを描いたもの）が、Ctrl-L で全部を描き直したものと同じか
 #   - 窓の大きさを変えても落ちず、見えている場所がずれないか、終わりに端末を元に戻すか
 #   view_test.py MDV [数 [種]]
-import sys, os, random, tempfile, concurrent.futures as cf
+import sys, os, random, time, tempfile, concurrent.futures as cf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, screen
 
@@ -33,7 +33,29 @@ def document(r):
         else: s.append(words(r, 60))
     return '\n\n'.join(s) + '\n'
 
-KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find']
+KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel']
+def bar(mdv):
+    """スクロールバー: つまみの場所、ドラッグ、外を押す、押し続ける、ホイール"""
+    with tempfile.TemporaryDirectory() as d:
+        open(f'{d}/a.md', 'w').write('```\n' + '\n'.join(f'line {i}' for i in range(400)) + '\n```\n')
+        run = screen.Run([mdv, f'{d}/a.md'], 60, 21); first = lambda: int(run.t.lines()[0].split()[1])
+        try:
+            run.start(); assert run.t.mouse and run.thumb() == [0] and [r[-1][0] for r in run.t.cell[:20]] == [' '] + ['|'] * 19, '形'
+            run.mouse(65, 5, 5); assert first() == 3, 'ホイール'
+            run.mouse(64, 5, 5); run.mouse(64, 5, 5); assert first() == 0, 'ホイールで上の端'
+            run.mouse(0, 59, 10); run.mouse(0, 59, 10, up=True); assert first() == 19, '外を押す'
+            run.mouse(0, 5, 10); run.mouse(32, 5, 15); run.mouse(0, 5, 15, up=True); assert first() == 19, '本文を押しても動かない'
+            run.key('g'); run.mouse(0, 59, 0); assert first() == 0, 'つかんだだけでは動かない'
+            for y in (3, 9, 14, 19, 7): run.mouse(32, 59, y); assert run.thumb() == [y], 'つまみがマウスからずれる'
+            run.mouse(32, 30, 25); assert run.thumb() == [19] and 'line 399' in run.t.lines()[19], '下の端'
+            run.mouse(0, 30, 25, up=True); run.key('g'); run.mouse(0, 59, 12); end = time.time() + 5
+            while run.thumb()[0] < 12 and time.time() < end: n = run.t.frames; run.pump(lambda: run.t.frames > n)
+            at = first(); assert run.thumb() == [12], '押し続ける'
+            run.mouse(0, 59, 12, up=True); time.sleep(.2); run.key('j'); assert first() == at + 1, '離したら止まる'
+            os.write(run.fd, b'/li'); run.t.frames = 0; os.write(run.fd, b'\x1b[<65;5;5M'); os.write(run.fd, b'ne 7\r'); run.pump(lambda: run.t.frames > 0)
+            assert run.quit() == 0 and not run.t.mouse, '終わり方'
+        except AssertionError as e: return str(e) or 'assert'
+        finally: run.kill()
 def one(mdv, seed):
     r = random.Random(seed); log = []
     with tempfile.TemporaryDirectory() as d:
@@ -46,6 +68,12 @@ def one(mdv, seed):
                 k = r.choice(KEYS); log.append(k)
                 if k == 'size': run.resize(run.t.cols + r.choice([-1, 1]) if r.random() < .2 and 30 < run.t.cols < 130 else (run.t.cols + r.randint(1, 60)) % 121 + 20, r.randint(4, 45))
                 elif k == 'find': os.write(run.fd, r.choice('/?').encode() + r.choice(['日本', 'HELLO', 'hello', 'x', '章 word', 'zz', '']).encode()); run.key('\r')
+                elif k == 'wheel': run.mouse(r.choice([64, 65]), 3, 1)
+                elif k == 'bar':
+                    b = run.thumb(); assert b == list(range(b[0], b[-1] + 1)), 'つまみが切れている'
+                    run.mouse(0, run.t.cols - 1, r.randrange(run.t.rows - 1))
+                    for _ in range(r.randrange(3)): run.mouse(32, run.t.cols - 1, r.randrange(run.t.rows))
+                    run.mouse(0, run.t.cols - 1, 0, up=True)
                 else: run.key(k)
                 a = (run.t.lines()[:-1], [[c for c in q] for q in run.t.cell[:-1]], run.t.img.copy())
                 run.key('\x0c'); b = (run.t.lines()[:-1], run.t.cell[:-1], run.t.img)
@@ -58,7 +86,8 @@ def one(mdv, seed):
     return seed, None, log, None
 
 if __name__ == '__main__':
-    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; bad = 0
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); bad = e is not None
+    print(f'NG: スクロールバー: {e}' if e else 'ok: スクロールバー')
     with cf.ProcessPoolExecutor(4) as ex:
         for seed, e, log, lines in ex.map(one, [sys.argv[1]] * n, range(first, first + n)):
             if e:

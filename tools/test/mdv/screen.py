@@ -20,7 +20,7 @@ class Term:
         s.cell = [[(' ', PLAIN)] * cols for _ in range(rows)]
         s.img = np.full((rows * ch, cols * cw), -1, np.int32)
         s.x = s.y = 0; s.pen = PLAIN; s.save = (0, 0, PLAIN); s.top, s.bottom = 0, rows
-        s.reply = b''; s.buf = ''; s.bytes = s.images = s.frames = 0; s.links = []; s.alt = False; s.cursor = True
+        s.reply = b''; s.buf = ''; s.bytes = s.images = s.frames = 0; s.links = []; s.alt = False; s.cursor = True; s.mouse = False
     def scroll(s, n):                   # 送る範囲の中を、上へ n 行（負なら下へ）
         a, b, blank = s.top, s.bottom, [(' ', PLAIN)] * s.cols; h = b - a; n = max(-h, min(h, n))
         part, im = s.cell[a:b], s.img[a * s.ch:b * s.ch].copy(); new = np.full_like(im, -1); k = abs(n) * s.ch
@@ -75,6 +75,7 @@ class Term:
             if a == [2026] and f == 'l': s.frames += 1
             if a == [1049]: s.alt = f == 'h'
             if a == [25]: s.cursor = f == 'h'
+            if a == [1002]: s.mouse = f == 'h'
             return
         if f == 'H': s.y = min(n, s.rows) - 1; s.x = min((a[1] if len(a) > 1 else 1) or 1, s.cols) - 1
         elif f == 'J' and a == [2]:
@@ -183,8 +184,10 @@ class Run:
     def start(s): s.pump(lambda: s.t.frames > 0); return s.t
     def key(s, k):
         n = s.t.frames; os.write(s.fd, k.encode()); s.pump(lambda: s.t.frames > n); return s.t
+    def mouse(s, b, x, y, up=False): return s.key('\x1b[<%d;%d;%d%s' % (b, x + 1, y + 1, 'm' if up else 'M'))      # x・y は 0 から
+    def thumb(s): return [y for y in range(s.t.rows - 1) if 7 in s.t.cell[y][-1][1][2]]       # スクロールバーのつまみのある行
     def resize(s, cols, rows):
-        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel); s.t.alt = old.alt; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
+        old, s.t = s.t, Term(cols, rows, sixel=s.t.sixel); s.t.alt = old.alt; s.t.mouse = old.mouse; s.size(cols, rows); s.pump(lambda: s.t.frames > 0); return s.t
     def quit(s): os.write(s.fd, b'q'); s.pump(lambda: False); return s.code
     def kill(s):
         try: os.kill(s.pid, 9); os.waitpid(s.pid, 0)

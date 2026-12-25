@@ -75,7 +75,7 @@
 | `fsck.fat [-n] [-v]` | SD カードの FAT が壊れていないか調べる（読むだけ。直さない） |
 | `fsck.fat -a [-v]` | 場所が無駄になるだけの問題（どのファイルにも属さないクラスタ、大きさより長い鎖、2 つ目の FAT の古さ、FSInfo の空きの数）を直す。ほかの問題が 1 つでもあれば何も直さない（終了の値 4。PC で直す）。直す間（数秒）はファイルの操作が待つ |
 | `less [+g\|+G] [FILE]` | 1 画面ずつ見る（/・? で検索、q で終わる） |
-| `mdv [-pn] [-w 幅] [FILE.md]` | マークダウンを読む。見出し・表・コードに色と罫線を付け、画像（PNG・JPEG）も出す。Tab でリンクを選び Enter で開く、Backspace で戻る、t で目次、h で説明、q で終わる。ほかのキーは `less` と同じ。`-p` は画面を使わず続けて出す、`-n` は画像なし。Monocs の説明書は `mdv /usr/share/doc/monocs/manual/README.md` |
+| `mdv [-pn] [-w 幅] [FILE.md]` | マークダウンを読む。見出し・表・コードに色と罫線を付け、画像（PNG・JPEG）も出す。Tab でリンクを選び Enter で開く、Backspace で戻る、t で目次、h で説明、q で終わる。ほかのキーは `less` と同じ。ホイールと右端のスクロールバー（つまみのドラッグ、上下を押すと 1 ページ）でも動く。文字を選ぶときは Shift を押しながらドラッグ。`-p` は画面を使わず続けて出す、`-n` は画像なし。Monocs の説明書は `mdv /usr/share/doc/monocs/manual/README.md` |
 | `head [-n N] [-c N]`・`tail [-n N] [-c N] [-f]`・`wc [-lwc]` | 頭・終わり・数える（`head -n -N`・`tail -n +N` も。`tail -f` は書き足されたものを出し続ける） |
 | `grep [-EFivwxnclLoqsrHhabz] [-A N] [-B N] [-C N] [-m N] [-e PATTERN] [-f FILE] [--include=GLOB] [--exclude-dir=GLOB] [--color=WHEN] PATTERN [FILE…]` | 探す（FreeBSD の grep。`/usr/bin/grep` のフォルダ）。書き方は GNU の grep とほぼ同じ（基本形の `a\\|b`、`-E` の `a\|b`・`( )`・`{ }`、`\w`、`[[:alpha:]]`、`\1` など。日本語も 1 文字ずつ）。`-P`・`-T`・`-Z`（`--null` を使う）はない。`-r` で FILE を省くと名前に `./` が付く |
 | `sha256sum [-c] [FILE…]` | SHA-256（GNU と同じ出力。`-c` で確かめる） |
