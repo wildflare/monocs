@@ -377,7 +377,7 @@ static const char help[] =
     "| Key | Action |\n|---|---|\n"
     "| `Space` `f` `PgDn` | Next page |\n| `b` `PgUp` | Previous page |\n| `d` `u` | Half a page down, up |\n"
     "| `j` `k` `↓` `↑` | One line down, up |\n| `g` `G` `Home` `End` | Top, bottom |\n"
-    "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link |\n"
+    "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link (or click it) |\n"
     "| `Backspace` `←` | Go back |\n| `t` | Table of contents |\n"
     "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll (`Shift` + drag selects text) |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
     "Press `Backspace` to go back.\n";
@@ -553,14 +553,37 @@ static long long now_ms(void)
     return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
 
+static int link_at(int x, int y)    // 画面の x 桁 y 行にあるリンク。なければ -1
+{
+    if (y < 0 || y >= height() || top + y >= doc->nline)
+        return -1;
+    const Line *l = &doc->line[top + y];
+    x -= term.margin;
+    for (int i = 0; x >= 0 && i < l->n; i++)
+        if ((x -= l->ch[i].w) < 0)
+            return l->ch[i].link;
+    return -1;
+}
+
+static void follow(int link)
+{
+    char *url = strdup(doc->link[link]);        // 開くと、今の文書は捨てられる
+    open_link(url);
+    free(url);
+}
+
 static void use_mouse(int page_rows)
 {
+    static int pressed = -1;                                // 押したリンク。同じリンクの上で離したら開く
     if (mouse.button & 64) {                                // ホイール
         if ((mouse.button & 3) < 2)
             top += mouse.button & 1 ? 3 : -3;
     } else if (!mouse.press) {
-        grab = -1;
+        int link = pressed;
+        grab = pressed = -1;
         hold = 0;
+        if (link >= 0 && link == link_at(mouse.x, mouse.y))
+            follow(link);
     } else if (mouse.button & 32) {                         // 押したまま動かした
         if (grab >= 0)
             top = top_for(mouse.y - grab);
@@ -575,6 +598,9 @@ static void use_mouse(int page_rows)
         hold_y = mouse.y;
         hold_at = now_ms() + 400;
         top += hold * page_rows;
+    } else if (!(mouse.button & 3)) {
+        pressed = link_at(mouse.x, mouse.y);
+        sel = pressed >= 0 ? pressed : sel;
     }
 }
 
@@ -864,9 +890,7 @@ void view(char *path, char *text, size_t len)
         case BACKTAB: select_link(-1); break;
         case '\r': case '\n': case RIGHT:
             if (sel >= 0) {
-                char *url = strdup(doc->link[sel]);
-                open_link(url);
-                free(url);
+                follow(sel);
             } else if (k != RIGHT) {
                 top++;
             }

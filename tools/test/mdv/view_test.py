@@ -33,7 +33,7 @@ def document(r):
         else: s.append(words(r, 60))
     return '\n\n'.join(s) + '\n'
 
-KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel']
+KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel', 'click', 'click']
 def bar(mdv):
     """スクロールバー: つまみの場所、ドラッグ、外を押す、押し続ける、ホイール"""
     with tempfile.TemporaryDirectory() as d:
@@ -56,6 +56,22 @@ def bar(mdv):
             assert run.quit() == 0 and not run.t.mouse, '終わり方'
         except AssertionError as e: return str(e) or 'assert'
         finally: run.kill()
+def click(mdv):
+    """リンクのクリック: 押して離すと開く、ずらして離すと開かない、折り返した続き・全角の右半分でも開く"""
+    with tempfile.TemporaryDirectory() as d:
+        open(f'{d}/a.md', 'w').write('前の文 [日本語](b.md) 後\n\n[' + 'とても長いリンク' * 8 + '](b.md)\n\n[下](#下の見出し)\n' + '\n本文\n' * 40 + '\n## 下の見出し\n' + '\n本文\n' * 40)
+        open(f'{d}/b.md', 'w').write('# 二つ目\n')
+        run = screen.Run([mdv, f'{d}/a.md'], 40, 20); text = lambda y: ''.join(c for c, _ in run.t.cell[y][:-1]).strip(); line = lambda: text(0)     # 右端はスクロールバー
+        def tap(x, y, x2=None): run.mouse(0, x, y); run.mouse(0, x if x2 is None else x2, y, up=True)
+        try:
+            run.start(); here = line()
+            for x in (7, 14): tap(x, 0); assert line() == here, 'リンクの外で開いた'
+            tap(8, 0, 20); assert line() == here and 'Enter: b.md' in run.t.lines()[-1], 'ずらして離した'
+            for x, y in ((8, 0), (13, 0), (3, 3)): tap(x, y); assert line() == '二つ目', ('開かない', x, y); run.key('\x7f'); assert line() == here, '戻らない'
+            y = [text(i) for i in range(19)].index('下'); tap(1, y); assert line() == '下の見出し', '同じ文書の中'
+            assert run.quit() == 0
+        except AssertionError as e: return str(e) or 'assert'
+        finally: run.kill()
 def one(mdv, seed):
     r = random.Random(seed); log = []
     with tempfile.TemporaryDirectory() as d:
@@ -69,6 +85,11 @@ def one(mdv, seed):
                 if k == 'size': run.resize(run.t.cols + r.choice([-1, 1]) if r.random() < .2 and 30 < run.t.cols < 130 else (run.t.cols + r.randint(1, 60)) % 121 + 20, r.randint(4, 45))
                 elif k == 'find': os.write(run.fd, r.choice('/?').encode() + r.choice(['日本', 'HELLO', 'hello', 'x', '章 word', 'zz', '']).encode()); run.key('\r')
                 elif k == 'wheel': run.mouse(r.choice([64, 65]), 3, 1)
+                elif k == 'click':
+                    x, y = r.randrange(run.t.cols - 1), r.randrange(run.t.rows)
+                    on = [(i, j) for j, q in enumerate(run.t.cell[:-1]) for i, c in enumerate(q[:-1]) if 4 in c[1][2]]
+                    if on: x, y = r.choice(on)
+                    run.mouse(0, x, y); run.mouse(0, x, y, up=True)
                 elif k == 'bar':
                     b = run.thumb(); assert b == list(range(b[0], b[-1] + 1)), 'つまみが切れている'
                     run.mouse(0, run.t.cols - 1, r.randrange(run.t.rows - 1))
@@ -86,7 +107,8 @@ def one(mdv, seed):
     return seed, None, log, None
 
 if __name__ == '__main__':
-    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); bad = e is not None
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); bad = (e is not None) + (c is not None)
+    print(f'NG: リンクのクリック: {c}' if c else 'ok: リンクのクリック')
     print(f'NG: スクロールバー: {e}' if e else 'ok: スクロールバー')
     with cf.ProcessPoolExecutor(4) as ex:
         for seed, e, log, lines in ex.map(one, [sys.argv[1]] * n, range(first, first + n)):
