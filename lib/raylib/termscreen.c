@@ -173,7 +173,7 @@ static void update(const uint32_t *p, const uint64_t *rows, int shift, int tw, i
 }
 
 typedef struct __attribute__((packed, may_alias)) { uint64_t v; } Eight;
-#define load8(p) (((const Eight *)(p))->v)      // slimcc は 8 バイトの memcpy を関数呼び出しにするので
+#define load8(p) (((const Eight *)(p))->v)      // そろっていない番地から 8 バイト
 
 // ---- 色を 256 色までに ----
 
@@ -244,14 +244,14 @@ static bool index_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h,
 static uint8_t part_map[PARTS][256];        // 分担した表の番号 → まとめた表の番号
 
 // 大きな四角を PARTS に分け（1 つが rows 行。帯の 6 行の倍数）、色を別々に選んでからまとめる。入りきらなければ false
-static bool pick_in_parts(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, int rows)
+static bool pick_in_parts(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, int rows, int bits)
 {
     static Palette part[PARTS];
     bool ok[PARTS];
 #pragma omp parallel for
     for (int i = 0; i < PARTS; i++) {
         int y = i * rows, n = h - y < rows ? h - y : rows;
-        ok[i] = index_colors(&part[i], idx + (size_t)y * w, x0, y0 + y, w, n, 8);
+        ok[i] = index_colors(&part[i], idx + (size_t)y * w, x0, y0 + y, w, n, bits);
     }
     p->n = 0;
     memset(p->key, 0, sizeof(p->key));
@@ -268,16 +268,18 @@ static bool pick_in_parts(Palette *p, uint8_t *idx, int x0, int y0, int w, int h
     return true;
 }
 
-static void pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h)
+// 四角の色を選ぶ。part_map で番号を読み替えるなら true（rows は 1 つの分担の行の数）
+static bool pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, int rows)
 {
     static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
     for (int bits = 8; bits >= 4; bits -= bits == 8 ? 2 : 1) {
-        if (index_colors(p, idx, x0, y0, w, h, bits))
-            return;
+        if (w * h > 40000 ? pick_in_parts(p, idx, x0, y0, w, h, rows, bits) : index_colors(p, idx, x0, y0, w, h, bits))
+            return w * h > 40000;
     }
     p->n = 252;
     for (int i = 0; i < 252; i++)
         p->color[i] = i / 42 * 51 | (i / 6 % 7 * 255 / 6) << 8 | (i % 6 * 51) << 16;
+#pragma omp parallel for if (w * h > 40000)
     for (int y = 0; y < h; y++) {
         const uint32_t *q = shown + (size_t)(y0 + y) * term.pic_w + x0;
         for (int x = 0; x < w; x++) {
@@ -286,6 +288,7 @@ static void pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h)
             idx[(size_t)y * w + x] = r * 42 + g * 6 + b;
         }
     }
+    return false;
 }
 
 // ---- Sixel ----
@@ -398,9 +401,7 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
         band_cap = nb;
     }
     int part = (nb + PARTS - 1) / PARTS;                    // 帯の数
-    bool parts = w * h > 40000 && pick_in_parts(&pal, idx, x0, y0, w, h, part * 6);
-    if (!parts)
-        pick_colors(&pal, idx, x0, y0, w, h);
+    bool parts = pick_colors(&pal, idx, x0, y0, w, h, part * 6);
 #pragma omp parallel if (w * h > 40000)
     {
         Dot *e = malloc(w * 6 * sizeof(*e));

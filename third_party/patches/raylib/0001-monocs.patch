@@ -57,7 +57,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  #if defined(RLSW_SUPPORT_LOG_INFO)
      #include <stdio.h>
      #define SW_LOG(...) printf(__VA_ARGS__)
-@@ -1109,6 +1117,92 @@
+@@ -1109,6 +1117,99 @@
  //----------------------------------------------------------------------------------
  static sw_context_t RLSW = { 0 };
  
@@ -136,8 +136,11 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
 +    }
 +}
 +
++static void sw_batch_flush(void);           // swthreads.h
++
 +int swTakeChanged(uint64_t *rows)
 +{
++    sw_batch_flush();
 +    for (int y = 0; y < SW_TOUCH.height; y++)
 +    {
 +        rows[y] = SW_TOUCH.rows[y].changed;
@@ -145,16 +148,62 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
 +    }
 +    return SW_TOUCH.shift;
 +}
++
++static _Thread_local struct { int min, max; } SW_BAND = { 0, INT32_MAX };   // Only these rows of a triangle are drawn (swthreads.h)
++#else
++    #define sw_batch_flush()
 +#endif
 +
  #if RLSW_USE_COLOR_LUT
  static float SW_LUT_UINT8_TO_FLOAT[256] = { 0 };
  #endif
-@@ -2449,6 +2543,33 @@
+@@ -2449,6 +2550,75 @@
  }
  
  // Resolves which sample function to use from the texel-to-pixel derivative magnitude
 +#if defined(PLATFORM_TERMINAL)
++// Monocs: the two functions above for the usual format (RGBA, 8 bits), without calls and divisions. The arithmetic is the same
++static float SW_UNIT[256];                      // i*SW_INV_255, filled by swInit()
++
++static void sw_texture_sample_nearest_rgba8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    float xf = u*tex->width, yf = v*tex->height;
++    if (!((u >= 0.0f) && (u < 1.0f) && (v >= 0.0f) && (v < 1.0f)))
++    {
++        sw_texture_sample_nearest(color, tex, u, v);
++        return;
++    }
++    const uint8_t *p = (const uint8_t *)tex->pixels + 4*((size_t)(int)yf*tex->width + (int)xf);
++    for (int i = 0; i < 4; i++) color[i] = SW_UNIT[p[i]];
++}
++
++static void sw_texture_sample_linear_rgba8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    float xf = (u*tex->width) - 0.5f;
++    float yf = (v*tex->height) - 0.5f;
++    int x = (int)xf, y = (int)yf;
++    if (!((xf >= 0.0f) && (yf >= 0.0f) && (x < tex->wMinus1) && (y < tex->hMinus1)))     // The four texels are not side by side
++    {
++        sw_texture_sample_linear(color, tex, u, v);
++        return;
++    }
++    float fx = xf - (float)x;
++    float fy = yf - (float)y;
++    const uint8_t *p = (const uint8_t *)tex->pixels + 4*((size_t)y*tex->width + x), *q = p + 4*(size_t)tex->width;
++    #define SW_CHANNEL(i)                                           \
++    {                                                               \
++        float c00 = SW_UNIT[p[i]], c01 = SW_UNIT[q[i]];             \
++        float t = c00 + fx*(SW_UNIT[p[(i) + 4]] - c00);             \
++        float b = c01 + fx*(SW_UNIT[q[(i) + 4]] - c01);             \
++        color[i] = t + fy*(b - t);                                  \
++    }
++    SW_CHANNEL(0);
++    SW_CHANNEL(1);
++    SW_CHANNEL(2);
++    SW_CHANNEL(3);
++    #undef SW_CHANNEL
++}
++
 +// Monocs: check if all the texels between two texture coordinates have the same color (only a few texels are checked)
 +static bool sw_texture_is_flat(float *color, const sw_texture_t *tex, float u0, float v0, float u1, float v1)
 +{
@@ -184,7 +233,17 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  static sw_texture_sampler_f sw_texture_pick_sampler(const sw_texture_t *tex, const float dTdx[2], const float dTdy[2])
  {
      // NOTE: Commented there is the previous method used
-@@ -2471,6 +2592,9 @@
+@@ -2463,6 +2633,9 @@
+     float L2 = (dU2 > dV2)? dU2 : dV2;
+ 
+     SWfilter filter = (L2 > 1.0f)? tex->minFilter : tex->magFilter;
++#if defined(PLATFORM_TERMINAL)
++    if (tex->format == SW_PIXELFORMAT_COLOR_R8G8B8A8) return (filter == SW_LINEAR)? sw_texture_sample_linear_rgba8 : sw_texture_sample_nearest_rgba8;
++#endif
+     return (filter == SW_LINEAR)? sw_texture_sample_linear : sw_texture_sample_nearest;
+ }
+ //-------------------------------------------------------------------------------------------
+@@ -2471,6 +2644,9 @@
  //-------------------------------------------------------------------------------------------
  static bool sw_default_framebuffer_alloc(sw_default_framebuffer_t *fb, int w, int h)
  {
@@ -194,7 +253,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      if (!sw_texture_alloc(&fb->color, NULL, w, h, SW_FRAMEBUFFER_COLOR_FORMAT))
      {
          return false;
-@@ -2509,6 +2633,38 @@
+@@ -2509,6 +2685,38 @@
  
      uint8_t *dst = (uint8_t *)colorBuffer->pixels;
  
@@ -233,7 +292,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      if (RLSW.userState & SW_STATE_SCISSOR_TEST)
      {
          int xMin = sw_clamp_int(RLSW.scMin[0], 0, colorBuffer->width - 1);
-@@ -2529,13 +2685,11 @@
+@@ -2529,13 +2737,11 @@
      else
      {
          int size = colorBuffer->width*colorBuffer->height;
@@ -252,7 +311,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      }
  }
  
-@@ -2548,6 +2702,36 @@
+@@ -2548,6 +2754,36 @@
  
      uint8_t *dst = (uint8_t *)depthBuffer->pixels;
  
@@ -289,7 +348,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      if (RLSW.userState & SW_STATE_SCISSOR_TEST)
      {
          int xMin = sw_clamp_int(RLSW.scMin[0], 0, depthBuffer->width - 1);
-@@ -2568,13 +2752,11 @@
+@@ -2568,13 +2804,11 @@
      else
      {
          int size = depthBuffer->width*depthBuffer->height;
@@ -308,7 +367,98 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      }
  }
  
-@@ -3958,6 +4140,9 @@
+@@ -2923,9 +3157,24 @@
+ // Main polygon clip function
+ static bool sw_polygon_clip(sw_vertex_t polygon[SW_MAX_CLIPPED_POLYGON_VERTICES], int *vertexCounter)
+ {
++#if defined(PLATFORM_TERMINAL)
++    sw_vertex_t tmp[SW_MAX_CLIPPED_POLYGON_VERTICES];
++#else
+     static sw_vertex_t tmp[SW_MAX_CLIPPED_POLYGON_VERTICES];
++#endif
+ 
+     int n = *vertexCounter;
++#if defined(PLATFORM_TERMINAL)
++    // Monocs: nothing to clip, which is the usual case
++    bool inside = !(RLSW.userState & SW_STATE_SCISSOR_TEST);
++    for (int i = 0; inside && (i < n); i++)
++    {
++        const float *h = polygon[i].position;
++        inside = IS_INSIDE_PLANE_W(h) && IS_INSIDE_PLANE_X_POS(h) && IS_INSIDE_PLANE_X_NEG(h) && IS_INSIDE_PLANE_Y_POS(h) &&
++            IS_INSIDE_PLANE_Y_NEG(h) && IS_INSIDE_PLANE_Z_POS(h) && IS_INSIDE_PLANE_Z_NEG(h);
++    }
++    if (inside) return (n >= 3);
++#endif
+ 
+     #define CLIP_AGAINST_PLANE(FUNC_CLIP)                       \
+     {                                                           \
+@@ -3524,6 +3773,9 @@
+     }
+ }
+ //-------------------------------------------------------------------------------------------
++#if defined(PLATFORM_TERMINAL)
++#include "../swthreads.h"       // Monocs: fill the faces of 3D on several cores
++#endif
+ 
+ // Line rendering logic
+ //-------------------------------------------------------------------------------------------
+@@ -3757,6 +4009,9 @@
+     RLSW.primitive.vertexCount = 0;
+     RLSW.rasterState = state;
+     RLSW.drawMode = mode;
++#if defined(PLATFORM_TERMINAL)
++    sw_batch_begin(mode);
++#endif
+ }
+ 
+ static bool sw_immediate_is_active(void)
+@@ -3788,6 +4043,14 @@
+         return;
+     }
+ 
++#if defined(PLATFORM_TERMINAL)
++    if (SW_BATCH && SW_BATCH->recording)
++    {
++        sw_batch_vertex(position);
++        return;
++    }
++#endif
++
+     // Gets the current vertex
+     sw_vertex_t *vertex = &RLSW.primitive.buffer[RLSW.primitive.vertexCount++];
+ 
+@@ -3854,6 +4117,9 @@
+ static void sw_immediate_end(void)
+ {
+     RLSW.drawMode = SW_DRAW_INVALID;
++#if defined(PLATFORM_TERMINAL)
++    if (SW_BATCH) SW_BATCH->recording = false;
++#endif
+ }
+ //-------------------------------------------------------------------------------------------
+ 
+@@ -3882,6 +4148,9 @@
+ 
+     RLSW.colorBuffer = &RLSW.framebuffer.color;
+     RLSW.depthBuffer = &RLSW.framebuffer.depth;
++#if defined(PLATFORM_TERMINAL)
++    for (int i = 0; i < 256; i++) SW_UNIT[i] = (float)i*SW_INV_255;
++#endif
+ 
+     swViewport(0, 0, w, h);
+     swScissor(0, 0, w, h);
+@@ -3947,6 +4216,10 @@
+ 
+ void swClose(void)
+ {
++#if defined(PLATFORM_TERMINAL)
++    sw_batch_flush();
++    sw_batch_free();
++#endif
+     for (int i = 1; i < RLSW.texturePool.watermark; i++)
+     {
+         if (RLSW.texturePool.gen[i] & SW_POOL_SLOT_LIVE)
+@@ -3958,17 +4231,22 @@
      sw_pool_destroy(&RLSW.texturePool);
      sw_pool_destroy(&RLSW.framebufferPool);
      sw_default_framebuffer_free(&RLSW.framebuffer);
@@ -318,7 +468,116 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  
      RLSW = SW_CURLY_INIT(sw_context_t) { 0 };
  }
-@@ -5340,6 +5525,9 @@
+ 
+ bool swResize(int w, int h)
+ {
++    sw_batch_flush();
+     return sw_default_framebuffer_alloc(&RLSW.framebuffer, w, h);
+ }
+ 
+ void swReadPixels(int x, int y, int w, int h, SWformat format, SWtype type, void *pixels)
+ {
++    sw_batch_flush();
+     // REVIEW: Handle depth buffer copy here or consider it as an error ?
+     if (format == SW_DEPTH_COMPONENT) { RLSW.errCode = SW_INVALID_ENUM; return; }
+ 
+@@ -3998,6 +4276,7 @@
+ 
+ void swBlitPixels(int xDst, int yDst, int wDst, int hDst, int xSrc, int ySrc, int wSrc, int hSrc, SWformat format, SWtype type, void *pixels)
+ {
++    sw_batch_flush();
+     // REVIEW: Handle depth buffer copy here or consider it as an error ?
+     if (format == SW_DEPTH_COMPONENT) { RLSW.errCode = SW_INVALID_ENUM; return; }
+ 
+@@ -4028,6 +4307,7 @@
+ // Get framefuffer pixel data pointer and size
+ void *swGetColorBuffer(int *width, int *height)
+ {
++    sw_batch_flush();
+     if (width != NULL) *width = RLSW.framebuffer.color.width;
+     if (height != NULL) *height = RLSW.framebuffer.color.height;
+     return RLSW.framebuffer.color.pixels;
+@@ -4035,6 +4315,7 @@
+ 
+ void swSwapColorBuffers(void)
+ {
++    sw_batch_flush();
+ #if RLSW_DOUBLE_BUFFERING
+     sw_texture_t tmp = RLSW.framebuffer.color;
+     RLSW.framebuffer.color = RLSW.framebuffer.backColor;
+@@ -4215,6 +4496,7 @@
+ 
+ void swClear(uint32_t bitmask)
+ {
++    sw_batch_flush();
+     if (!sw_is_ready_to_render()) return;
+ 
+     if ((bitmask & (SW_COLOR_BUFFER_BIT)) && (RLSW.colorBuffer != NULL) && (RLSW.colorBuffer->pixels != NULL))
+@@ -4841,6 +5123,7 @@
+ 
+ void swGenTextures(int count, sw_handle_t *textures)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -4859,6 +5142,7 @@
+ 
+ void swDeleteTextures(int count, sw_handle_t *textures)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -4907,6 +5191,7 @@
+ 
+ void swTexStorage2D(int width, int height, SWinternalformat format)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -4949,6 +5234,7 @@
+ 
+ void swTexImage2D(int width, int height, SWformat format, SWtype type, const void *data)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -4965,6 +5251,7 @@
+ 
+ void swTexSubImage2D(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -5044,6 +5331,7 @@
+ 
+ void swTexParameteri(int param, int value)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -5112,6 +5400,7 @@
+ 
+ void swDeleteFramebuffers(int count, uint32_t *framebuffers)
+ {
++    sw_batch_flush();
+     if (sw_immediate_is_active())
+     {
+         RLSW.errCode = SW_INVALID_OPERATION;
+@@ -5167,6 +5456,7 @@
+ 
+ void swFramebufferTexture2D(SWattachment attach, uint32_t texture)
+ {
++    sw_batch_flush();
+     if ((sw_immediate_is_active()) || (RLSW.boundFramebufferId == SW_HANDLE_NULL))
+     {
+         RLSW.errCode = SW_INVALID_OPERATION; // not really standard but hey
+@@ -5340,6 +5630,9 @@
      int xLoopStart = (xStart >= 0)? xStart : 0;
      int xLoopEnd = (xEnd <= RLSW.colorBuffer->width)? xEnd : RLSW.colorBuffer->width;
      if (xLoopStart >= xLoopEnd) return; // Nothing to draw
@@ -328,7 +587,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  
      // Compute the subpixel distance to traverse before the first pixel
      // Also step further into them to move away from the colorbuffer edge
-@@ -5368,6 +5556,11 @@
+@@ -5368,6 +5661,11 @@
      // Flat: constant across the whole triangle, computed once for the whole span
      const float *srcColor = ctx->flatColor;
  #endif
@@ -340,7 +599,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  #if (SW_RASTER_TRIANGLE_FLAGS) & SW_STATE_TEXTURE_2D
      float texcoord[2];
      SW_VEC_OP(texcoord[i] = start->texcoord[i] + ctx->dTdx[i]*xOffset, i, 2);
-@@ -5434,6 +5627,8 @@
+@@ -5434,6 +5732,8 @@
                  RLSW.blendFunc(dstColor, SW_FINAL_COLOR);
                  SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
              }
@@ -349,7 +608,40 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
              #else
                  SW_FRAMEBUFFER_COLOR_SET(cPtr, SW_FINAL_COLOR, 0);
              #endif
-@@ -5630,6 +5825,13 @@
+@@ -5491,6 +5791,10 @@
+     float h12 = y2 - y1;
+ 
+     if (h02 < 1e-6f) return; // Degenerate (zero screen height): nothing to rasterize
++#if defined(PLATFORM_TERMINAL)
++    const int bandMin = SW_BAND.min, bandMax = SW_BAND.max;
++    if (((int)y0 == (int)y2) || ((int)y0 >= bandMax) || ((int)y2 <= bandMin)) return;
++#endif
+ 
+     // Inverse edge dy for per-edge dV/dy (scanline interpolation)
+     float h02Rcp = sw_rcp(h02);
+@@ -5558,6 +5862,10 @@
+         bool longSideIsLeft = (lVert.position[0] < rVert.position[0]);
+         const sw_vertex_t *a = longSideIsLeft? &lVert : &rVert;
+         const sw_vertex_t *b = longSideIsLeft? &rVert : &lVert;
++#if defined(PLATFORM_TERMINAL)
++        if (y >= bandMax) return;
++        if (y >= bandMin)
++#endif
+         SW_RASTER_TRIANGLE_SPAN(a, b, &ctx);
+         SW_VADD(&lVert, &dVXdy02);
+         SW_VADD(&rVert, &dVXdy01);
+@@ -5574,6 +5882,10 @@
+         bool longSideIsLeft = (lVert.position[0] < rVert.position[0]);
+         const sw_vertex_t *a = longSideIsLeft? &lVert : &rVert;
+         const sw_vertex_t *b = longSideIsLeft? &rVert : &lVert;
++#if defined(PLATFORM_TERMINAL)
++        if (y >= bandMax) return;
++        if (y >= bandMin)
++#endif
+         SW_RASTER_TRIANGLE_SPAN(a, b, &ctx);
+         SW_VADD(&lVert, &dVXdy02);
+         SW_VADD(&rVert, &dVXdy12);
+@@ -5630,6 +5942,13 @@
      float w = (float)(xMax - xMin);
      float h = (float)(yMax - yMin);
      if ((w <= 0) || (h <= 0)) return;
@@ -363,7 +655,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  
      // Per-quad setup, independent of pipeline state
      float wRcp = sw_rcp(w);
-@@ -5675,6 +5877,70 @@
+@@ -5675,6 +5994,70 @@
      sw_texture_sampler_f sample = sw_texture_pick_sampler(RLSW.boundTexture, dTdx, dTdy);
  #endif
  
@@ -434,7 +726,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
      for (int y = yLoopMin; y < yLoopMax; y++)
      {
          int baseOffset = y*stride + xLoopMin;
-@@ -5832,10 +6098,21 @@
+@@ -5832,10 +6215,21 @@
      const float *srcColor = v0->color;
  #endif
  
@@ -456,7 +748,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
  
          int baseOffset = py*fbWidth + px;
          uint8_t *cPtr = cPixels + baseOffset*SW_FRAMEBUFFER_COLOR_SIZE;
-@@ -5861,6 +6138,8 @@
+@@ -5861,6 +6255,8 @@
              SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
              RLSW.blendFunc(dstColor, srcColor);
              SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
@@ -465,7 +757,7 @@ diff -ru a/src/external/rlsw.h b/src/external/rlsw.h
          #else
              SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0);
          #endif
-@@ -5949,6 +6228,9 @@
+@@ -5949,6 +6345,9 @@
  static void SW_RASTER_POINT_PIXEL(int x, int y, float z, const float color[4])
  {
      int offset = y*RLSW.colorBuffer->width + x;

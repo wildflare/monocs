@@ -15,5 +15,5 @@ for f in cgltf m3d par_shapes qoi rlsw rltexgpu rprand sdefl sinfl stb_image stb
 cp "$R/src/raylib.h" "$R/src/raymath.h" "$R/src/rlgl.h" "$R/LICENSE" "$OUT/"
 patch -s -d "$OUT" -p1 < third_party/patches/raylib/0001-monocs.patch
 cp lib/raylib/rcore_terminal.c "$OUT/src/platforms/"
-cp lib/raylib/term*.[ch] lib/raylib/noaudio.c "$OUT/src/"
+cp lib/raylib/term*.[ch] lib/raylib/swthreads.h lib/raylib/noaudio.c "$OUT/src/"
 cp lib/raylib/compile_flags.txt lib/raylib/.runignore "$OUT/"

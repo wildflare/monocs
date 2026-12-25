@@ -350,7 +350,8 @@ static void keep_log(int type, const char *text, va_list args)
 static void show_log(void)
 {
     term_close();
-    fwrite(kept, 1, kept_len, stderr);
+    if (kept_len)
+        fwrite(kept, 1, kept_len, stderr);
     RL_FREE(kept);
     kept = NULL;
     kept_len = 0;

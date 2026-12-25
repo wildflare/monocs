@@ -65,6 +65,29 @@ int main(int argc, char **argv)
     Camera3D cam = {{5, 4, 6}, {0, 0.5f, 0}, {0, 1, 0}, 45, CAMERA_PERSPECTIVE};
     SCENE("three", BeginMode3D(cam); DrawGrid(8, 1); DrawCube((Vector3){0, 1, 0}, 2, 2, 2, RED); DrawCubeWires((Vector3){0, 1, 0}, 2, 2, 2, WHITE); DrawSphere((Vector3){2, 0.5f, 1}, 0.8f, SKYBLUE);
         DrawPlane((Vector3){-2, 0, 0}, (Vector2){2, 2}, LIME); EndMode3D(); DrawText("3D", 5, 5, 20, WHITE));
+    // 面の多い 3D: 何千もの面、大きな床、透ける面、絵を貼った面、色の変わる面、線・2D・切り抜きを間に挟む、別の絵に描く
+    Mesh ball = GenMeshSphere(1, 24, 24), hill = GenMeshHeightmap(im, (Vector3){12, 1.5f, 12});
+    Model planet = LoadModelFromMesh(ball), land = LoadModelFromMesh(hill);
+    land.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = tex;
+#define CROWD(from, to) for (int i = from; i < to; i++) { \
+        DrawSphere((Vector3){i % 8 - 3.5f, i / 8 % 3, i / 8 - 3.5f}, 0.5f, (Color){i * 4, 255 - i * 3, i * 37, i % 5 ? 255 : 130}); \
+        if (i % 9 == 4) DrawLine3D((Vector3){-5, i * 0.1f, 0}, (Vector3){5, 2, i * 0.1f}, GOLD); \
+        if (i % 7 == 2) DrawCubeWires((Vector3){0, i * 0.1f, 1}, 2, 2, 2, WHITE); }
+    for (int v = 0; v < 6; v++) {
+        Camera3D c = {{7 - v * 2, 1 + v, 8 - v}, {0, 0.5f, 0}, {0, 1, 0}, 40 + v * 10, v == 4 ? CAMERA_ORTHOGRAPHIC : CAMERA_PERSPECTIVE};
+        if (v == 4)
+            c.fovy = 9;
+        SCENE("crowd", BeginMode3D(c); DrawPlane((Vector3){0, -1, 0}, (Vector2){30, 30}, DARKGRAY); CROWD(0, 60);
+            DrawTriangle3D((Vector3){-4, 0, 0}, (Vector3){4, 0, 1}, (Vector3){0, 5, 0}, Fade(RED, 0.4f)); EndMode3D(); DrawText("crowd", 5, 5, 20, WHITE));
+        SCENE("model", BeginMode3D(c); DrawModel(land, (Vector3){-6, -1, -6}, 1, WHITE); DrawModel(planet, (Vector3){0, 2, 0}, 1.2f, Fade(SKYBLUE, 0.7f));
+            DrawModelWires(planet, (Vector3){2, 2, 0}, 0.7f, GOLD); DrawBillboard(c, tex, (Vector3){-2, 2, 0}, 1.5f, WHITE); EndMode3D());
+        SCENE("cut", BeginScissorMode(40 + v * 5, 30, 200, 150); ClearBackground(MAROON); BeginMode3D(c); CROWD(0, 25); EndMode3D(); EndScissorMode();
+            BeginMode3D(c); CROWD(20, 45); EndMode3D());
+        SCENE("inside", BeginMode3D((Camera3D){{0.2f, 0.4f + v, 0.1f}, {v, 0, 3}, {0, 1, 0}, 80, CAMERA_PERSPECTIVE}); CROWD(0, 60); DrawModel(land, (Vector3){-6, -1, -6}, 1, WHITE); EndMode3D());
+    }
+    RenderTexture2D rt3 = LoadRenderTexture(200, 150);
+    BeginTextureMode(rt3); ClearBackground(BLANK); BeginMode3D(cam); CROWD(0, 60); EndMode3D(); EndTextureMode();
+    SCENE("crowd in a texture", DrawTextureRec(rt3.texture, (Rectangle){0, 0, 200, -150}, (Vector2){30, 30}, WHITE); BeginMode3D(cam); CROWD(3, 30); EndMode3D());
     SetRandomSeed(5);
     unsigned sum = 2166136261u;             // 何コマも続けて（前のコマの消し残しがないか）
     for (int i = 0; i < 400; i++) {
