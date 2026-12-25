@@ -3,6 +3,8 @@
 #define TERMSCREEN_INT_H
 #include "termscreen.h"
 
+#define WAITING_MAX 3                       // 1 枚だけだと ssh の往復の間、2 枚でも Wi-Fi とブラウザの遅れが重なると、次を送れない
+
 typedef struct {
     bool is_open, tty;
     int cols, rows, cell_w, cell_h;     // 端末の大きさ（文字）と、1 文字の大きさ（点）
@@ -11,6 +13,8 @@ typedef struct {
     int pic_x, pic_y;                   // 左上のます
     int tile_w, tile_h;                 // 1 ますの大きさ（pic_w・pic_h と同じ単位）
     int waiting;                        // 送って、端末がまだ「描き終えた」と答えていない絵の数
+    int64_t sent[WAITING_MAX];          // その絵を送った時刻（古い順）
+    int lag;                            // 前の絵を送ってから、答えが来るまで（ミリ秒）
     int64_t asked;                      // 最後に聞いたか、答えが来た時刻
     bool pixel_mouse;                   // マウスの位置が点で届く
     bool got_da, has_sixel;             // 端末の種類の答えが来た、Sixel を出せる

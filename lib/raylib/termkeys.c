@@ -99,8 +99,11 @@ static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は�
     } else if (mark) {
         return;
     } else if (last == 'n') {
-        if (term.waiting)
+        if (term.waiting) {
+            term.lag = term_now_ms() - term.sent[0];
             term.waiting--;
+            memmove(term.sent, term.sent + 1, term.waiting * sizeof *term.sent);
+        }
         term.asked = term_now_ms();
     } else if (last == 't' && a[0] == 6) {
         if (a[1] >= 4 && a[1] <= 100 && a[2] >= 2 && a[2] <= 60 && (a[1] != term.cell_h || a[2] != term.cell_w)) {

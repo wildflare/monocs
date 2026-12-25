@@ -2,8 +2,8 @@
 //
 // 出すほう: 絵を端末の 1 文字の大きさのます目に分け、前に出したものと違うますだけを、四角にまとめて送る。
 //   Sixel の出る端末には本物の点で、なければ「▀」の文字の前と後ろの色で（1 文字で縦 2 点）。
-//   絵を 1 枚送るたびに ESC [ 5 n と聞き、端末が答えるまで次を送らない（先に送り続けると、絵が端末の側にたまって
-//   キーに遅れて動く）。
+//   絵を 1 枚送るたびに ESC [ 5 n と聞き、答えの来ていない絵が 3 枚（WAITING_MAX）になったら、次を送らずに待つ
+//   （先に送り続けると、絵が端末の側にたまってキーに遅れて動く）。
 // 受けるほう（キー・マウス）は termkeys.c。
 // 環境変数 RAYLIB_TERMINAL（sixel・blocks・none）で出し方を決められる（端末でない所へも出す。試験用）
 #ifndef _GNU_SOURCE
@@ -484,13 +484,12 @@ static void show_blocks(int tw, int th)
         term_put("\033[0m");
 }
 
-#define WAITING_MAX 2                       // 1 枚だけだと、ssh の往復の間、次を送れない
-
 bool term_ready(void)
 {
     if (term.waiting && term_now_ms() - term.asked > 2000)     // 答えない端末
         term.waiting = 0;
-    return term.waiting < WAITING_MAX;
+    // 答えが遅い（絵が大きい・回線が細い）ときに先へ送ると、その分キーに遅れて動くだけなので、1 枚減らす
+    return term.waiting < (term.lag > 100 ? WAITING_MAX - 1 : WAITING_MAX);
 }
 
 void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shift)
@@ -519,8 +518,7 @@ void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shi
     term_put("\033[?2026l");
     if (term.tty) {
         term_put("\033[5n");
-        term.waiting++;
-        term.asked = term_now_ms();
+        term.asked = term.sent[term.waiting++] = term_now_ms();
     }
     term_send();
 }
