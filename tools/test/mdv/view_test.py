@@ -76,7 +76,9 @@ def click(mdv):
             at = run.t.lines()[-1].index
             tap(at('contents'), 19); assert line() == 'Contents'; tap(8, 19); assert line() == here, '目次'
             tap(at('h:help'), 19); assert line() == 'mdv'; tap(1, 19); assert line() == here, '説明'
-            tap(at('Tab'), 19); assert 'Enter: b.md' in run.t.lines()[-1], '次のリンク'
+            run.mouse(0, at('/:sea'), 19); os.write(run.fd, b'\x1b[<0;%d;20m' % (at('/:sea') + 1)); time.sleep(.2); os.write(run.fd, '見出し'.encode()); run.key('\r')
+            assert line() == '下の見出し' and '/見出し   n:next' in run.t.lines()[-1], '検索'
+            run.key('g')
             q = at('q:quit'); run.mouse(0, q, 19); os.write(run.fd, b'\x1b[<0;%d;20m' % (q + 1)); run.pump(lambda: False); assert run.code == 0 and not run.t.mouse, '終わる'
         except AssertionError as e: return str(e) or 'assert'
         finally: run.kill()

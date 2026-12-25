@@ -487,6 +487,9 @@ static void search(bool back)
     }
     for (int y = top + (back ? -1 : 1); y >= 0 && y < doc->nline; y += back ? -1 : 1) {
         if (line_matches(y)) {
+            char s[sizeof(pattern) / sizeof(*pattern) * 4 + 1];
+            wcstombs(s, pattern, sizeof(s));
+            snprintf(message, sizeof(message), "%c%.140s   n:next  N:previous", backward ? '?' : '/', s);
             top = y;
             return;
         }
@@ -649,7 +652,7 @@ static void draw_bar(void)
 }
 
 // いちばん下の行。戻るボタンと、右のキーの案内は、押せる
-static const char back_button[] = " [< Back]", hints[] = "Tab:link  t:contents  h:help  q:quit ";
+static const char back_button[] = " [< Back]", hints[] = "/:search  t:contents  h:help  q:quit ";
 static int hints_at = -1;           // 案内の左端の桁。入らなくて出していなければ -1
 
 static int button_at(int x, int y)  // 画面の x 桁 y 行にあるボタンのキー。なければ 0
@@ -663,7 +666,7 @@ static int button_at(int x, int y)  // 画面の x 桁 y 行にあるボタン�
         return 0;
     while (x > 0 && hints[x - 1] != ' ')
         x--;
-    return hints[x] == 'T' ? '\t' : hints[x];
+    return hints[x];
 }
 
 static int use_button(void)         // 押して、同じボタンの上で離したら、そのキー
@@ -688,9 +691,14 @@ static void draw_status(void)
         snprintf(info, 256, " %s", message);
     else if (url)
         snprintf(info, 256, " Enter: %s", url);
-    else
-        snprintf(info, 256, " %s%s%s  %d%%", s->note ? s->note : "", s->note && s->path ? ": " : "",
-                 s->path ? s->path : s->note ? "" : "(stdin)", doc->nline ? last * 100 / doc->nline : 100);
+    else {
+        // 窓が狭くてキーの案内が入らないときは、フォルダを省く
+        const char *name = s->path ? s->path : s->note ? "" : "(stdin)", *slash = strrchr(name, '/');
+        if (slash && (int)(info - left + strlen(name) + strlen(hints)) + 9 > term.cols)
+            name = slash + 1;
+        snprintf(info, 256, " %s%s%s  %d%%", s->note ? s->note : "", s->note && s->path ? ": " : "", name,
+                 doc->nline ? last * 100 / doc->nline : 100);
+    }
     *message = '\0';
     int n;
     Ch *c = decode(left, strlen(left), 0, &n);
