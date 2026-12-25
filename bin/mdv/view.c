@@ -176,11 +176,11 @@ bool term_init(bool screen)
 
 static void put_attr(int attr)
 {
-    // 色は 256 色の番号。明るい地でも暗い地でも読めるもの。コードは地の色も決める
+    // 使うのは白黒とグレーだけ（256 色の番号）。書いていないものは、端末のふつうの文字の色のまま
+    // （明るい地でも暗い地でも読める）。見分けは、太字・線・印・下線でする。コードは地の色も決める
     static const char *const color[COLOR_MASK + 1] = {
-        [C_H1] = ";38;5;33", [C_H2] = ";38;5;37", [C_H3] = ";38;5;71", [C_LINK] = ";38;5;32",
-        [C_CODE] = ";38;5;223;48;5;238", [C_BLOCK] = ";38;5;252;48;5;236", [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;71",
-        [C_MARK] = ";38;5;172"};
+        [C_CODE] = ";38;5;254;48;5;239", [C_BLOCK] = ";38;5;252;48;5;236", [C_DIM] = ";38;5;244", [C_QUOTE] = ";38;5;244",
+        [C_MARK] = ";38;5;244"};
     const char *c = color[attr & COLOR_MASK];
     outf("\033[0%s%s%s%s%s%sm", attr & BOLD ? ";1" : "", attr & ITALIC ? ";3" : "", attr & UNDER ? ";4" : "",
          attr & REVERSE ? ";7" : "", attr & STRIKE ? ";9" : "", c ? c : "");

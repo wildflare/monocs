@@ -70,7 +70,7 @@ int width_of(const Ch *s, int n)
 
 static uint16_t attr_now(void)
 {
-    int color = code ? C_CODE : link >= 0 ? C_LINK : heading ? (heading < 3 ? C_H1 + heading - 1 : heading < 6 ? C_H3 : C_DIM) : C_TEXT;
+    int color = code ? C_CODE : heading == 6 ? C_DIM : C_TEXT;
     return color | (bold || heading ? BOLD : 0) | (italic ? ITALIC : 0) | (strike ? STRIKE : 0) | (link >= 0 ? UNDER : 0);
 }
 
@@ -382,8 +382,8 @@ static char *slug(const Ch *s, int n)
     }
 }
 
-// 6 段階は、どの端末でも同じに見えるように、色と線と印だけで見分ける（文字の大きさは変えない）:
-// # 青と太い線、## 青緑と細い線、### 緑と ■、#### 緑と ▪、##### 緑だけ、###### 灰色
+// 6 段階は、どの端末でも同じに見えるように、線と印だけで見分ける（文字の大きさも色も変えない。どれも太字）:
+// # 太い線、## 細い線、### ■、#### ▪、##### 印なし、###### グレー
 static void put_heading(void)
 {
     while (nbuf && buf[nbuf - 1].c == ' ')
@@ -402,13 +402,13 @@ static void put_heading(void)
         nbuf ? push(buf[nbuf - 1]), push(buf[nbuf - 1]) : (void)0;      // 頭に印を入れる場所
         if (nbuf) {
             memmove(buf + 2, buf, (nbuf - 2) * sizeof(Ch));
-            buf[0] = (Ch){level == 3 ? L'■' : L'▪', C_H3 | BOLD, -1, 1};
+            buf[0] = (Ch){level == 3 ? L'■' : L'▪', BOLD, -1, 1};
             buf[1] = (Ch){' ', 0, -1, 1};
         }
     }
     flush_inline();
     if (level < 3)
-        rule(level == 1 ? L'━' : L'─', C_H1 + level - 1, room_left(term.width));
+        rule(level == 1 ? L'━' : L'─', level == 1 ? C_TEXT : C_DIM, room_left(term.width));
     gap = true;
 }
 

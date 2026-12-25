@@ -10,7 +10,7 @@
 
 // 1 文字。色と飾りは attr（下の 4 ビットが Color）
 typedef struct { uint32_t c; uint16_t attr; int16_t link; uint8_t w; } Ch;
-enum { C_TEXT, C_H1, C_H2, C_H3, C_LINK, C_CODE, C_BLOCK, C_DIM, C_QUOTE, C_MARK, COLOR_MASK = 15 };
+enum { C_TEXT, C_CODE, C_BLOCK, C_DIM, C_QUOTE, C_MARK, COLOR_MASK = 15 };
 enum { BOLD = 0x10, ITALIC = 0x20, UNDER = 0x40, STRIKE = 0x80, REVERSE = 0x100 };
 
 typedef struct {
