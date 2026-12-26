@@ -55,6 +55,13 @@ To give applications a new function, add it to `api.def`.
 
 ## Safety
 
+Applications and the OS run with the same privilege (EL1) in the same memory. The protection is against mistakes, not against malicious programs.
+
+- Protected by the MMU: the page at address 0 (NULL) is invalid, the code and constants of the OS are read-only, and the 64 KB below the stack of each core are invalid. Touching them stops only the program, and you are back in the shell.
+- Not protected: the data of the OS, string literals of an application (they can be overwritten), executing data memory (no NX), ASLR, per-user permissions. A local variable larger than 64 KB can jump over the invalid pages.
+- The memory and files of an application are cleaned up when it ends. A service that does not return for 5 seconds, or crashes, is stopped on its own.
+- Ways in: USB is trusted (only postty asks for a password); Wi-Fi needs a password or a key ([chapter 3](03-connect.md)). Connections from outside the LAN over IPv6 are not accepted. Ports opened by your own programs have no password.
+
 A watchdog reboots the board if it hangs. A new kernel is tried once and undone if it fails. Before a reboot, the OS waits for the SD card to finish writing.
 
 ## The shell

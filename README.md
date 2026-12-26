@@ -93,7 +93,7 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 
 And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. When the file arrives over USB instead, main was up to about 40 µs late, because core 0 handles USB; threads stayed under 1 µs.
 
-Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust.
+Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
 
 ## Features
 
@@ -192,6 +192,39 @@ pthreads and OpenMP work as on Linux. main runs on core 0 and never takes turns 
 | More than that | They take turns every 10 ms on the application's cores (usually cores 1 and 2) |
 
 See [chapter 12](docs/en/manual/12-internals.md) of the manual for details.
+
+## Safety and security
+
+Monocs **protects the OS from mistakes in your own programs. It does not protect it from malicious ones.** For speed and simplicity, applications and the OS run with the same privilege in the same memory.
+
+### Memory protection
+
+| Mistake | What happens |
+|---|---|
+| Reading or writing through a NULL pointer | The program is stopped, the source line is shown, and you are back in the shell |
+| Overwriting the code of the OS | The same (the MMU makes it read-only) |
+| Stack overflow | The same (an invalid page lies below the stack of each core) |
+| Forgetting `free` or `fclose` | The OS cleans everything up when the program ends |
+| A service hangs or crashes | Only that service is stopped |
+| The whole OS freezes | The watchdog reboots it and leaves the last log in `/var/log/dmesg.crash` |
+
+What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. Machine code placed in data memory can be executed (there is no NX as on Linux). There is no address randomization (ASLR) and there are no per-user permissions.
+
+### Network
+
+| Way in | Protection |
+|---|---|
+| USB | The connected PC is trusted: ssh, telnet and HTTP ask for no password (only postty does) |
+| Wi-Fi | A password or a key is needed. **Until you run `passwd` or add a key, nobody can get in.** After five wrong tries in a row, further tries are refused for a while |
+| From outside the LAN | Connections arriving over IPv6 are not accepted. For IPv4, your router is the barrier |
+
+- **Encryption**: ssh, sftp and scp are encrypted. telnet, HTTP and postty are **not**. Over Wi-Fi, prefer ssh.
+- **https**: `curl` checks the certificate of the server.
+- **Passwords**: the password for getting into Monocs is stored as a hash (MD5), not as it is. The Wi-Fi password is in `/etc/wpa_supplicant.conf` as plain text. The SD card is not encrypted, so look after it.
+- Ports opened by your own programs have no password.
+- The ssh server is our own and has not been audited by experts.
+
+**Recommended use**: inside your home or lab network, running only programs you trust. Do not open a port on your router to put it directly on the internet.
 
 ## Building
 
