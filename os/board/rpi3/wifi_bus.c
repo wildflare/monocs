@@ -55,10 +55,11 @@ void wifi_bus_lock(void)
         return;
     }
     int expected = -1;
+    SpinWait w = {0};
     while (!atomic_compare_exchange_weak_explicit(&wifi_bus_owner, &expected, me, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = -1;
-        cpu_relax();
+        cpu_relax_wait(&w);
     }
     bus_taken();
 }

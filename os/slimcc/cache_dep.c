@@ -38,9 +38,10 @@ static atomic_int dep_lock;
 static void lock(void)
 {
     // 待つ間は読むだけ（書き込みを試し続けると、持っているコアの解放が遅れる）
+    SpinWait w = {0};
     while (atomic_exchange_explicit(&dep_lock, 1, memory_order_acquire))
         while (atomic_load_explicit(&dep_lock, memory_order_relaxed))
-            cpu_relax();
+            cpu_relax_wait(&w);
 }
 
 static void unlock(void)

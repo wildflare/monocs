@@ -51,9 +51,10 @@ void wifi_manage_lock(void)
     int me = cpu_id(), expected = -1;
     if (atomic_load(&manage_owner) == me)
         return;
+    SpinWait w = {0};
     while (!atomic_compare_exchange_weak(&manage_owner, &expected, me)) {
         expected = -1;
-        cpu_relax();
+        cpu_relax_wait(&w);
     }
 }
 

@@ -89,6 +89,7 @@ static void take(struct klock *l, bool defer)
     }
     if (defer)
         svc_lock_enter(me);     // 待つ時間も外す
+    SpinWait w = {0};
     for (;;) {
         uint64_t daif = cpu_irq_save();
         if (!atomic_exchange_explicit(&l->word, 1, memory_order_acquire)) {
@@ -101,7 +102,7 @@ static void take(struct klock *l, bool defer)
         }
         cpu_irq_restore(daif);
         while (atomic_load_explicit(&l->word, memory_order_relaxed))
-            cpu_relax();
+            cpu_relax_wait(&w);
     }
 }
 

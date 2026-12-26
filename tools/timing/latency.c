@@ -4,7 +4,7 @@
 // 起きた時刻 now を読む。遅れ = now - next。これを -l 回（か -D 秒）くり返し、最小・平均・最大と分布を出す。
 // -b では眠らずに時計を見て回る（眠る仕組みを通さない、割り込みなどに取られた時間だけの遅れ）。
 //
-//   latency [-i US] [-l N | -D SEC] [-t N] [-p PRIO] [-m] [-b] [-a CPU] [-H US] [-h] [-q]
+//   latency [-i US] [-l N | -D SEC] [-t N] [-p PRIO] [-m] [-b] [-a CPU] [-H US] [-h] [-e US] [-q]
 //     -i US    間隔（マイクロ秒。既定 1000）
 //     -l N     くり返す回数（既定 10000）。-D SEC なら秒で
 //     -t N     測るスレッドの数（既定 0: main のスレッドで測る）。Monocs ではスレッドごとに空いたコアを 1 つ
@@ -14,6 +14,7 @@
 //     -a CPU   スレッド k を CPU + k に固定する（Linux だけ。Monocs ではスレッドはいつも自分のコアを持つ）
 //     -H US    分布の範囲（既定 1000。それより大きい遅れは「範囲の外」に数える）
 //     -h       分布を 1 マイクロ秒ごとに出す（0 の行は出さない）
+//     -e US    遅れが US 以上だった回を、時刻（CLOCK_MONOTONIC。Monocs では dmesg と同じ、起動からの秒）と一緒に出す（スレッドごとに 1000 回まで）
 //     -q       途中の表示をしない（Monocs では表示しない。Linux でも同じ形にするため既定で何も出さない）
 //
 // POSIX の関数だけで書く（Linux の -a だけ __linux__ のとき）。Linux: gcc -O2 -o latency latency.c -lpthread
@@ -37,9 +38,11 @@ typedef struct {
     uint64_t max_at;            // 最大になった回（0 から）
     uint64_t *hist;             // マイクロ秒ごと。[hist_us] は範囲の外
     int setprio_err;
+    struct { int64_t at, lat; } ev[1000];       // -e の回（at は時刻のナノ秒）
+    int nev;
 } Stat;
 
-static long interval_us = 1000, hist_us = 1000;
+static long interval_us = 1000, hist_us = 1000, event_us;
 static uint64_t loops = 10000;
 static double duration;
 static int prio = -1, busy, cpu_base = -1;
@@ -76,6 +79,10 @@ static void *measure(void *arg)
     if (duration > 0)
         n = (uint64_t)(duration * 1e6 / interval_us);
     s->min = INT64_MAX;
+    if (event_us) {
+        printf("  T%d starts at %.3f s\n", s->id, now_ns() / 1e9);
+        fflush(stdout);
+    }
     int64_t next = now_ns() + step;
     for (uint64_t k = 0; k < n; k++) {
         int64_t now;
@@ -99,6 +106,10 @@ static void *measure(void *arg)
         if (lat > s->max) {
             s->max = lat;
             s->max_at = k;
+        }
+        if (event_us && lat >= event_us * 1000 && s->nev < 1000) {
+            s->ev[s->nev].at = next;
+            s->ev[s->nev++].lat = lat;
         }
         s->sum += lat;
         s->count++;
@@ -147,14 +158,14 @@ static const char *pct(const Stat *s, double q, char *buf, size_t size)
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: latency [-i US] [-l N | -D SEC] [-t N] [-p PRIO] [-m] [-b] [-a CPU] [-H US] [-h] [-q]\n");
+    fprintf(stderr, "usage: latency [-i US] [-l N | -D SEC] [-t N] [-p PRIO] [-m] [-b] [-a CPU] [-H US] [-h] [-e US] [-q]\n");
     exit(2);
 }
 
 int main(int argc, char **argv)
 {
     int nthreads = 0, mlock_all = 0, show_hist = 0, c;
-    while ((c = getopt(argc, argv, "i:l:D:t:p:mba:H:hq")) != -1) {
+    while ((c = getopt(argc, argv, "i:l:D:t:p:mba:H:he:q")) != -1) {
         switch (c) {
         case 'i': interval_us = atol(optarg); break;
         case 'l': loops = strtoull(optarg, NULL, 10); break;
@@ -166,6 +177,7 @@ int main(int argc, char **argv)
         case 'a': cpu_base = atoi(optarg); break;
         case 'H': hist_us = atol(optarg); break;
         case 'h': show_hist = 1; break;
+        case 'e': event_us = atol(optarg); break;
         case 'q': break;
         default: usage();
         }
@@ -224,6 +236,8 @@ int main(int argc, char **argv)
                pct(s, 0.5, b1, sizeof b1), pct(s, 0.99, b2, sizeof b2), pct(s, 0.999, b3, sizeof b3),
                pct(s, 0.9999, b4, sizeof b4),
                at_least(s, 10), at_least(s, 50), at_least(s, 100), hist_us, at_least(s, hist_us));
+        for (int j = 0; j < s->nev; j++)
+            printf("    late %.2f us at %.3f s\n", s->ev[j].lat / 1000.0, s->ev[j].at / 1e9);
         if (show_hist)
             for (long us = 0; us <= hist_us; us++)
                 if (s->hist[us])

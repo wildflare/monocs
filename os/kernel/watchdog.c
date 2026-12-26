@@ -91,16 +91,11 @@ bool watchdog_enabled(void)
 }
 
 // ---- 固まったときの手がかり（2026-12-19。実機が fd の操作中にときどき固まり、割り込みも止まって記録が残らない件） ----
-// spin_note: cpu_relax のたびに呼ばれる。同じ所で 2 秒以上回り続けたら、そのコアが 1 回だけ記録に書く。
+// spin_note: cpu_relax_wait のたびに呼ばれる。1 回の待ちが 2 秒を超えたら、そのコアが 1 回だけ記録に書く。前はコアごとに
+// 「同じ所の、前の呼び出しから 10ms 以内」を続きとみなしていたので、USB の通信中などの、ごく短い待ちの繰り返しも
+// 「2 秒回った」と書き、その 1 行を書く時間だけ main が遅れた（2026-12-27）
 // core0_stall_check: サービスのコアから。コア 0 のタイマーが 2 秒進まなければ、コア 0 が最後の割り込みのときに
 // いた番地を書く。記録は再起動をまたいで残る（次の起動の /var/log/dmesg.crash）
-
-static struct {
-    alignas(CACHE_LINE) const char *file;
-    int line;
-    uint64_t start, last;
-    bool told;
-} spin[4];
 
 static void owners(char *b, int n)
 {
@@ -139,24 +134,15 @@ static void probe_core0(void)
     atomic_flag_clear(&busy);
 }
 
-void spin_note(const char *file, int line)
+void spin_note(SpinWait *w, const char *file, int line)
 {
-    int me = cpu_id();
-    if (me < 0 || me > 3)
-        return;
     uint64_t now = cpu_counter();
-    // 差は符号つきで比べる: now を読んだ後に割り込みの中でも呼ばれると、start・last のほうが新しくなりうる
-    // （符号なしでは巨大な値になり、「2 秒回った」と誤って書いた。2026-12-22 に見つけた）
-    int64_t hz = (int64_t)cpu_counter_hz();
-    if (spin[me].file != file || spin[me].line != line || (int64_t)(now - spin[me].last) > hz / 100) {
-        spin[me].file = file;
-        spin[me].line = line;
-        spin[me].start = now;
-        spin[me].told = false;
-    }
-    spin[me].last = now;
-    if (!spin[me].told && (int64_t)(now - spin[me].start) > 2 * hz) {
-        spin[me].told = true;
+    if (!w->start)
+        w->start = now;
+    static bool telling[4];     // 記録を書く間に、記録のロックで待っても、もう一度は書かない
+    int me = cpu_id();
+    if (!w->told && now - w->start > 2 * cpu_counter_hz() && !telling[me]) {
+        w->told = telling[me] = true;
         char b[200];
         owners(b, sizeof b);
         klog_printf("stall: core %d spinning at %s:%d for 2 s (%s)", me, file, line, b);
@@ -168,6 +154,7 @@ void spin_note(const char *file, int line)
             if (timer_ticks() == t)
                 probe_core0();
         }
+        telling[me] = false;
     }
 }
 

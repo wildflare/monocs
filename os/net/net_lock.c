@@ -7,6 +7,8 @@
 #include "timer.h"
 #include "cpu.h"
 #include "net_int.h"
+#include "tcp_int.h"
+#include "lwip/timeouts.h"
 #include "capture.h"
 
 // ---- ロック ----
@@ -137,17 +139,41 @@ uint64_t net_lock(void)
         return daif;
     }
     int expected = -1;
+    SpinWait w = {0};
     while (!atomic_compare_exchange_weak_explicit(&lock_owner, &expected, me, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = -1;
-        cpu_relax();
+        cpu_relax_wait(&w);
     }
     lock_depth = 1;
     return daif;
 }
 
+// 10ms ごとの仕事（コア 0 のタイマー割り込みから）。ロックがふさがっていたら待たずに印だけ置き、持っているコアが外す前に
+// する。待つと、その間 main も止まる（USB で受け取り続ける間、起きる時刻がタイマーと重なった main が最大 36µs 遅れた。
+// 2026-12-27。tools/timing/usblong.py -i 1001）。印を見落として外されても、次の 10ms でまた試す
+static atomic_bool tick_due;
+
+void net_tick(void)
+{
+    uint64_t daif = cpu_irq_save();
+    int expected = -1, me = cpu_id();
+    atomic_store_explicit(&tick_due, true, memory_order_relaxed);
+    if (atomic_compare_exchange_strong_explicit(&lock_owner, &expected, me, memory_order_acquire, memory_order_relaxed)) {
+        lock_depth = 1;
+        net_unlock(daif);
+    } else {
+        cpu_irq_restore(daif);
+    }
+}
+
 void net_unlock(uint64_t daif)
 {
+    if (lock_depth == 1 && atomic_load_explicit(&tick_due, memory_order_relaxed)) {
+        atomic_store_explicit(&tick_due, false, memory_order_relaxed);
+        sys_check_timeouts();
+        tcp_loss_timer();
+    }
     if (lock_depth == 1 && net_started)
         loop_poll();    // 折り返したパケットを、すぐ相手に渡す（タイマーを待つと、往復ごとに最大 10ms 遅れる）
     if (--lock_depth == 0)

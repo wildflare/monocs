@@ -126,10 +126,11 @@ int pthread_spin_destroy(pthread_spinlock_t *)
 int pthread_spin_lock(pthread_spinlock_t *s)
 {
     int expected = 0;
+    SpinWait w = {0};
     while (!atomic_compare_exchange_weak_explicit((atomic_int *)(void *)s, &expected, 1, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = 0;
-        cpu_relax();
+        cpu_relax_wait(&w);
     }
     return 0;
 }
