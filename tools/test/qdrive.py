@@ -21,7 +21,7 @@ def until(pat, timeout):
             if not d: return False
             sys.stdout.write(d.decode(errors="replace").replace("\r", "")); sys.stdout.flush()
             buf += d
-            if pat in buf[-64:]:
+            if pat in buf[-64:] or (pat != b"> " and pat in buf):
                 buf = b""; return True
     return False
 until(b"> ", 60)
@@ -32,6 +32,7 @@ for c in args:
         print("\n*** TIMEOUT", flush=True); break
 else:
     # 止める前に SD カードへ書き出す（2026-12-03 から、アプリの終わりには書き出さない。試験はこの後でイメージを読む）
-    p.stdin.write(b" sync\r"); p.stdin.flush()
-    until(b"> ", 60)
+    # 終わりは印で待つ（プロンプトを待つと、前に出たものに合って、混んでいるとき書き出しの途中で止めていた）
+    p.stdin.write(b' sync; echo synced""-ok\r'); p.stdin.flush()
+    until(b"synced-ok", 120)
 p.kill()

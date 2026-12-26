@@ -7,7 +7,8 @@ cp "$R/build/sdcard.img" "$W/sd.img"
 P="$W/sd.img@@1048576"
 mmd -i "$P" ::/root/test
 mcopy -i "$P" "$T/full.c" "$T/t.sh" ::/root/test/
-timeout 170 python3 "$R/tools/test/qdrive.py" "${KERNEL:-$R/build/kslim/kernel8.img}" "$W/sd.img" 150 -- 'sh /root/test/t.sh' > "$W/log" 2>&1
+# 混んでいるときは TMO を延ばす（1 つだけなら約 33 秒）
+TMO=${TMO:-300}; timeout $((TMO + 20)) python3 "$R/tools/test/qdrive.py" "${KERNEL:-$R/build/kslim/kernel8.img}" "$W/sd.img" "$TMO" -- 'sh /root/test/t.sh' > "$W/log" 2>&1
 tr -d '\r' < "$W/log" | sed 's/.*\x1b\[K//' | sed -n '/^START$/,/^old$/p' > "$W/out"
 [ "$1" = update ] && cp "$W/out" "$T/expect.txt"
 dd if="$W/sd.img" of="$W/p.img" bs=1M skip=1 status=none
