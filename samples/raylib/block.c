@@ -1,4 +1,4 @@
-// ブロック崩し（run -lraylib block.c）。左右の矢印を押している間、板が動く。スペースで始め、ESC で終わる
+// ブロック崩し（run -lraylib block.c）。板は左右の矢印かマウスで動かす。スペースかクリックで始め、ESC で終わる
 // BASIC の見本 block.bas と同じゲーム。広さは窓に合わせる。段ごとに違う高さの音が鳴る（Windows Terminal・postty で）
 #include "raylib.h"
 #include <math.h>
@@ -84,14 +84,17 @@ static void move_ball(float t)
 
 static void update(float t)
 {
+    bool start = IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     if (state != OVER) {
         bar_x += (IsKeyDown(KEY_RIGHT) - IsKeyDown(KEY_LEFT)) * W * 0.9f * t;
+        if (GetMouseDelta().x != 0)                 // マウスを動かしたときだけ、板をその場所へ
+            bar_x = GetMouseX() - bar_w / 2;
         bar_x = fminf(fmaxf(bar_x, 0), W - bar_w);
     }
     switch (state) {
     case READY:
         ball = (Vector2){bar_x + bar_w / 2, bar_y - r - 1};
-        if (IsKeyPressed(KEY_SPACE)) {
+        if (start) {
             speed = (Vector2){ball_speed() * GetRandomValue(-50, 50) / 100, -ball_speed()};
             state = PLAYING;
         }
@@ -118,7 +121,7 @@ static void update(float t)
             state == LOST ? (void)(state = READY) : new_level();
         break;
     case OVER:
-        if (IsKeyPressed(KEY_SPACE))
+        if (start)
             new_game();
     }
 }
@@ -147,11 +150,11 @@ static void draw(void)
     if (state != CLEARED)
         DrawCircleV(ball, r, RAYWHITE);
     if (state == READY)
-        draw_center("space: start", size);
+        draw_center("space or click: start", size);
     if (state == CLEARED)
         draw_center("CLEAR!", size * 2);
     if (state == OVER)
-        draw_center("GAME OVER   space: again   ESC: quit", size);
+        draw_center("GAME OVER   space or click: again   ESC: quit", size);
     EndDrawing();
 }
 
