@@ -199,16 +199,18 @@ Monocs **protects the OS from mistakes in your own programs. It does not protect
 
 ### Memory protection
 
+**Monocs uses the memory protection of the Arm CPU (the MMU).** The code and constants of the OS are read-only, and address 0 and the area below the stack of each core are invalid pages. Touching them raises an exception in the CPU, and the OS stops only that program. The CPU does the checking, so programs do not get slower.
+
 | Mistake | What happens |
 |---|---|
 | Reading or writing through a NULL pointer | The program is stopped, the source line is shown, and you are back in the shell |
-| Overwriting the code of the OS | The same (the MMU makes it read-only) |
-| Stack overflow | The same (an invalid page lies below the stack of each core) |
+| Overwriting the code of the OS | The same (read-only pages) |
+| Stack overflow | The same (invalid pages below the stack) |
 | Forgetting `free` or `fclose` | The OS cleans everything up when the program ends |
 | A service hangs or crashes | Only that service is stopped |
 | The whole OS freezes | The watchdog reboots it and leaves the last log in `/var/log/dmesg.crash` |
 
-What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. Machine code placed in data memory can be executed (there is no NX as on Linux). There is no address randomization (ASLR) and there are no per-user permissions.
+What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. Machine code placed in data memory can be executed (only the area of the peripherals is marked non-executable). There is no address randomization (ASLR) and there are no per-user permissions. The separation of privilege that would isolate applications from the OS (EL0) is left out on purpose, so that the OS can be called as plain functions and the hardware touched directly.
 
 ### Network
 
