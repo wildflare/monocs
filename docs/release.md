@@ -38,6 +38,8 @@ Release を見て出す。
   mi のフォルダに LICENSE がなく入らなかったので、nano にした（README・入門・マニュアルも nano）。2026-12-04 に mi・fd の
   リポジトリに LICENSE（MIT）をコミットしたので、mi（mkimg.sh の `MI_SRC`、`/usr/bin/mi`）と fd（apps.sh の `FD_SRC`、
   git が管理しているファイル、`/root/apps/fd`）も入る。fd の e は PATH の mi を呼ぶ。
+  2026-12-26 から、もとは公開用のフォルダ（`~/dev/tools/miniedit-public`・`filedeck-public`。GitHub のものと同じ）。作る前に、
+  元のフォルダの直しが公開用にも入っているかを確かめる。
 - 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
   （実機で約 20 秒、QEMU で約 40 秒）。
 - ブラウザの端末 postty（2026-12-26 から。ユーザーの希望）: `/root/postty` と `/root/apps/,files.c`。apps.sh の `POSTTY_SRC`（既定は

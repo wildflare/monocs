@@ -63,7 +63,7 @@ SLIMCC_OBJS    := $(SLIMCC_SRCS:%=$(BUILD)/slimcc/%.o)
 
 SDIMG          := $(BUILD)/sdcard.img
 # 配るイメージに入れるエディタ mi のソース（作者の別のプロジェクト。なければ入れない）
-MI_SRC         ?= $(HOME)/dev/tools/miniedit
+MI_SRC         ?= $(HOME)/dev/tools/miniedit-public
 export MI_SRC
 
 CFLAGS  := -std=c23 -mcpu=cortex-a53 -ffreestanding -nostdlib -nostartfiles \

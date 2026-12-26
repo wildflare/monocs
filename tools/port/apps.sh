@@ -124,8 +124,8 @@ own() {   # own NAME DIR
         echo "$0: $1 ($2) has no Makefile or committed LICENSE; not included" >&2
     fi
 }
-app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/filedeck}"; }
-app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/miniedit}"; }
+app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/filedeck-public}"; }
+app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/miniedit-public}"; }
 # ブラウザの端末 postty: 動かすのに要るものだけを /root/postty に。ページ（build/page.h）はここで作っておき、使う人は
 # passwd と svc start だけでよいようにする。,files（ファイルのパネルを開くコマンド）は /root/apps に
 app_postty() {

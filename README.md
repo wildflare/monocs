@@ -127,6 +127,20 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 
 Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
 
+### Included tools
+
+Two editors and a file manager are included.
+
+| Command | What it is |
+|---|---|
+| `mi FILE.c` | The editor [miniedit](https://github.com/wildflare/miniedit): mouse, menus and tabs, with keys close to those of VS Code (save with Ctrl-S, quit with Ctrl-Q). Its messages are in Japanese |
+| `nano FILE.c` | The editor GNU nano (save with Ctrl-O, quit with Ctrl-X) |
+| `fd` | The file manager [filedeck](https://github.com/wildflare/filedeck), with a preview. `e` opens the file in mi, `q` quits |
+
+They are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
+Sample programs are in `/usr/share/samples`.
+For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
+
 ### From a web browser
 
 The web terminal [postty](https://github.com/wildflare/postty) is included. It gives you the same shell, pictures and sound, and a panel for uploading and downloading files. In the Monocs shell:
@@ -199,6 +213,8 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 | `make mdv-pack` | Make a folder and a zip in `build/` from which `mdv` alone can be built on Linux and Windows (MSYS2) |
 
 On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
+
+`make sdimage-release` builds the same image as the published one, with mi, fd, postty and nano. The first three are separate repositories: clone them and put `MI_SRC=PATH-TO-miniedit FD_SRC=PATH-TO-filedeck POSTTY_SRC=PATH-TO-postty` before the command.
 
 ## Documents
 

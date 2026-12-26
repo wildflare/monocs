@@ -125,6 +125,20 @@ printf took 11 us
 
 Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
 
+### 入っている道具
+
+エディタとファイルマネージャーも、最初から入っています。
+
+| コマンド | 中身 |
+|---|---|
+| `mi FILE.c` | エディタ [miniedit](https://github.com/wildflare/miniedit)。マウス・メニュー・タブが使え、キーは VS Code に近い（保存 Ctrl-S、終了 Ctrl-Q） |
+| `nano FILE.c` | エディタ GNU nano（保存 Ctrl-O、終了 Ctrl-X） |
+| `fd` | ファイルマネージャー [filedeck](https://github.com/wildflare/filedeck)。右に中身が出る。`e` で mi を開く（終了 q） |
+
+どれもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
+サンプルは `/usr/share/samples` にあります。
+詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
+
 ### ブラウザからつなぐ
 
 ブラウザの端末 [postty](https://github.com/wildflare/postty) が最初から入っています。同じシェルに、絵と音、ファイルを上げ下げするパネルも付きます。Monocs のシェルで:
@@ -197,6 +211,8 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 | `make mdv-pack` | `mdv` だけを Linux・Windows（MSYS2）で作れるフォルダと zip を `build/` に作る |
 
 x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずですが、まだ試していません。
+
+配布と同じイメージ（mi・fd・postty・nano 入り）は `make sdimage-release` です。前の 3 つは別のリポジトリなので、clone して `MI_SRC=miniedit の場所 FD_SRC=filedeck の場所 POSTTY_SRC=postty の場所` を前に付けます。
 
 ## 文書
 
