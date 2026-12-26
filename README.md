@@ -48,7 +48,7 @@ The samples ship as source. Change one, `run` it again, and it changes.
 
 - Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters.
 - Sound plays in terminals that know the command for it (DECPS), such as Windows Terminal.
-- Only if you want to use a web browser instead of a terminal program, put [postty](https://github.com/wildflare/postty) on Monocs ([how](#from-a-web-browser)). You get both pictures and sound.
+- No terminal program? A web browser will do. The web terminal [postty](https://github.com/wildflare/postty) is included, with both pictures and sound ([how to start it](#from-a-web-browser)).
 
 [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
@@ -123,34 +123,22 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 | telnet | `telnet 192.168.7.2` |
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB serial | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` (quit with Ctrl-A, Ctrl-X) |
-| Web browser | `http://192.168.7.2:22888/`, after adding postty (below) |
+| Web browser | `http://192.168.7.2:22888/`, after starting postty (below) |
 
 Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
 
 ### From a web browser
 
-With [postty](https://github.com/wildflare/postty) on the board, a browser is all you need: the same shell, pictures and sound, and a panel for uploading and downloading files. On the PC:
+The web terminal [postty](https://github.com/wildflare/postty) is included. It gives you the same shell, pictures and sound, and a panel for uploading and downloading files. In the Monocs shell:
 
 ```sh
-git clone https://github.com/wildflare/postty && cd postty
-ssh root@192.168.7.2 mkdir -p /root/postty
-scp -r src web tools Makefile root@192.168.7.2:/root/postty/
+passwd                     # the user name and password for the browser
+svc start /root/postty     # start it
 ```
 
-Then in the Monocs shell:
+Open `http://192.168.7.2:22888/` (over Wi-Fi, use the address of the board). `,files` opens the file panel. To start it at every power-on, remove the `# ` from the last line of `/etc/services.txt`, `# /root/postty`.
 
-```sh
-passwd                                      # the user name and password for the browser
-cd /root/postty && sh tools/page.sh && make
-cp tools/,files.c /root/apps/               # the ,files command opens the file panel
-svc start /root/postty
-```
-
-Open `http://192.168.7.2:22888/`. Over Wi-Fi, use the address of the board. To start it at every power-on, add the line `/root/postty` to `/etc/services.txt`. It is plain HTTP, so use it only inside your own network.
-
-The editors are GNU nano (`nano FILE.c`, save with Ctrl-O, quit with Ctrl-X) and mi (`mi FILE.c`), and the file manager is fd. They are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
-Sample programs are in `/usr/share/samples`.
-For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
+It is plain HTTP, so use it only inside your own network. The browser loads parts of the page from the internet, so the PC that runs the browser needs a connection.
 
 ## How it works
 

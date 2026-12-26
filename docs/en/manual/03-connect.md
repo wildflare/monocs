@@ -11,6 +11,7 @@ Every way leads to the same single shell. Over USB there is no password; over Wi
 | USB serial | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` (leave with Ctrl-A, Ctrl-X) |
 | UART | `picocom -b 3000000 /dev/ttyAMA0` |
 | HTTP | `http://192.168.7.2/` in a browser (read and write files) |
+| Web terminal | `http://192.168.7.2:22888/` in a browser (postty, below) |
 
 Leave with `exit`.
 
@@ -76,6 +77,20 @@ curl -T hello.c http://192.168.7.2/root/hello.c               # write
 curl -X DELETE http://192.168.7.2/tmp/old.txt                 # delete
 curl --digest -u monocs http://monocs.local/                  # over Wi-Fi
 ```
+
+## Web terminal (postty)
+
+It is in the Release image, and does not run until you start it.
+
+```sh
+passwd                     # if you have not set one yet; needed over USB as well
+svc start /root/postty     # start it (port 22888; add -p PORT to change it)
+svc stop postty            # stop it
+```
+
+- To start it at boot, remove the `# ` from `# /root/postty` in `/etc/services.txt`.
+- `,files` opens a panel for uploading and downloading files.
+- There is no encryption. The PC that runs the browser needs an internet connection (parts of the page are loaded from there).
 
 ## Terminal
 

@@ -32,7 +32,7 @@ Release を見て出す。
 
 そのため **イメージを作る前に、手元でタグを付ける**（付けないと、イメージの版が前のタグの「+N.g…」になる）。
 
-## nano・mi・fd
+## nano・mi・fd・postty
 
 - 初めての人がすぐに C を書けるように、エディタを 1 つ入れる。前は自作の mi を `/usr/bin/mi` に入れていたが、
   mi のフォルダに LICENSE がなく入らなかったので、nano にした（README・入門・マニュアルも nano）。2026-12-04 に mi・fd の
@@ -40,6 +40,9 @@ Release を見て出す。
   git が管理しているファイル、`/root/apps/fd`）も入る。fd の e は PATH の mi を呼ぶ。
 - 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
   （実機で約 20 秒、QEMU で約 40 秒）。
+- ブラウザの端末 postty（2026-12-26 から。ユーザーの希望）: `/root/postty` と `/root/apps/,files.c`。apps.sh の `POSTTY_SRC`（既定は
+  公開用のフォルダ `~/dev/tools/postty-public`）のコミットから写し、ページ（build/page.h）は作っておく。暗号化のない入口なので
+  自動では始めない（/etc/services.txt にコメントの行だけ）。
 - 取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。
 - vim・Lua・SQLite・QuickJS も `APPS='vim lua sqlite3 qjs' sh tools/port/apps.sh DIR` で同じ形に集められる（作者の公開して
   いるハッシュで確かめる。Release には入れないことにした、2026-12-04）。入れたイメージは

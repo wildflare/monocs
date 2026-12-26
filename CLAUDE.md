@@ -1374,4 +1374,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - ファイル・フォルダを作れないときの errno は EACCES でなく ENOSPC（vfs_set_errno_create）。コンパイルのキャッシュは空きが 4MB を切ったら保存しない（cache.c の has_room。dmesg と `cache` に出る）。
   - 試験 tools/test/diskfull/run.sh。気をつけること: qdrive.py は出力の「> 」をプロンプトと見る（「->」も）ので、試験の出力に書かない。
 - 短い眠りの間もコアを休ませる（2026-12-26。ユーザーの「CPU を休ませるとかってできないの？」から）: `nanosleep` などの終わりの 10ms を、回って待つ代わりに cpu_sleep_until（os/board/rpi3/timer.c）で。イベントストリームを約 7µs ごとにして wfe で眠り、終わりの約 10µs だけ回る。実機で、1ms ごとに起きるときの眠りは約 98%、遅れの最大は前と同じ（Wi-Fi の負荷の中で main 0.47µs・スレッド 0.10µs）。途中で止められたアプリの後は app.c の leave が元に戻す。`timer_delay_us` は前のまま。電気・温度がどれだけ減るかは測っていない。USB で受け取る間は main が 20〜40µs 遅れる（USB の割り込みがコア 0 のため。前から）。
+- postty を Release のイメージに標準で入れた（2026-12-26。ユーザーの希望）: `make sdimage-release` が `/root/postty`（ページは作り済み）と `/root/apps/,files.c` を入れる（tools/port/apps.sh の app_postty）。自動では始めない: `passwd` と `svc start /root/postty`。README はこの前提で書いてあるので、**push は次の Release と同時に**（0.1.9 のイメージには入っていない）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

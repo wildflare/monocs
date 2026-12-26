@@ -10,6 +10,8 @@ SD カードのイメージには、それぞれのライセンスの文を `/us
 エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
 イメージを作るときに、Makefile の `MI_SRC`・`tools/port/apps.sh` の `FD_SRC` のフォルダから写します。リポジトリには入れていないので、そのフォルダがなければ入らないイメージになります。
 
+Release のイメージには、同じ作者のブラウザの端末 [postty](https://github.com/wildflare/postty)（MIT）も、`/root/postty` にソースのまま `LICENSE` と一緒に入ります。ページに入っているフォントの字のライセンスは `/root/postty/web/css/OFL.txt`（SIL Open Font License）です。
+
 Release のイメージ（`make sdimage-release`。`docs/release.md`）には、エディタ GNU nano 9.3 も入ります。nano は GPLv3 です。`/root/apps/nano` にソースのまま、ライセンスの文 `COPYING` と一緒に入れています（`tools/port/nano.sh` が gnu.org から取ってきて署名を確かめる。リポジトリには入れていない）。nano は別のプログラムとして並べて入れているだけで、Monocs 自身のライセンスは MIT のままです。
 
 | もの | 場所 | ライセンス | ライセンスの文 |

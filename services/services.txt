@@ -8,3 +8,5 @@
 # 日時を合わせる。sntp.c [SERVER...] [-i 秒] [-z +0900]。まず Pi 5（chrony。tools/pi5/setup-chrony.sh）、
 # 答えがなければ Wi-Fi の先の NTP サーバー（2.pool.ntp.org は IPv6 のサーバーもある。pool.ntp.org は IPv4 だけ）
 /usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900
+# ブラウザの端末 postty（ポート 22888。Release のイメージに入っている）。先に passwd で名前とパスワードを決め、次の行の「# 」を外す
+# /root/postty

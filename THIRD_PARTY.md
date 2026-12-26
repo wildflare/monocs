@@ -10,6 +10,8 @@ The SD card image contains each license text in `/usr/share/licenses/NAME/` (`to
 The editor mi and the file manager fd are separate projects by the same author, under the same MIT License as Monocs (Copyright (c) 2026 asamizu). They go into the SD card image as source, together with their `LICENSE`, at `/usr/bin/mi` and `/root/apps/fd` (fd only in the Release image).
 They are copied, when the image is built, from the folders named by `MI_SRC` in the Makefile and `FD_SRC` in `tools/port/apps.sh`. They are not in the repository, so if those folders are absent, the image is built without them.
 
+The Release image also contains [postty](https://github.com/wildflare/postty), the web terminal by the same author (MIT), as source in `/root/postty` together with its `LICENSE`. The license of the font glyph in its page is `/root/postty/web/css/OFL.txt` (SIL Open Font License).
+
 The Release image (`make sdimage-release`; `docs/release.md`) also contains the editor GNU nano 9.3. nano is GPLv3. It is placed as source in `/root/apps/nano`, together with its license text `COPYING` (`tools/port/nano.sh` downloads it from gnu.org and checks the signature; it is not in the repository). nano is only placed alongside as a separate program; Monocs itself stays under the MIT License.
 
 | Component | Location | License | License text |

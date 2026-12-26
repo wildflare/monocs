@@ -171,7 +171,7 @@ $(SDIMG): $(KSLIM_IMG) os/board/$(BOARD)/config.txt tools/mksd.sh tools/mkimg.sh
 # Release のイメージ build/sdcard-release.img: sdimage と同じ中身（128MB: 64MB ではコンパイルのキャッシュで一杯になる。mi は /usr/bin/mi）に、エディタ GNU nano と
 # ファイルマネージャー fd（ソースのまま /root/apps/nano・fd。tools/port/apps.sh が取ってきて署名を確かめ、build/apps に集める）。手順は docs/release.md
 sdimage-release: $(SDIMG)
-	APPS='nano fd' sh tools/port/apps.sh $(BUILD)/apps
+	APPS='nano fd postty' sh tools/port/apps.sh $(BUILD)/apps
 	tools/mksd.sh
 	APPS=$(BUILD)/apps SIZE_MB=128 tools/mkimg.sh
 	mv $(SDIMG) $(BUILD)/sdcard-release.img

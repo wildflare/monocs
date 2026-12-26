@@ -11,6 +11,7 @@
 | USB シリアル | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00`（終わりは Ctrl-A、Ctrl-X） |
 | UART | `picocom -b 3000000 /dev/ttyAMA0` |
 | HTTP | ブラウザで `http://192.168.7.2/`（ファイルの読み書き） |
+| ブラウザの端末 | `http://192.168.7.2:22888/`（下の postty） |
 
 終わるときは `exit`。
 
@@ -76,6 +77,20 @@ curl -T hello.c http://192.168.7.2/root/hello.c               # 書く
 curl -X DELETE http://192.168.7.2/tmp/old.txt                 # 消す
 curl --digest -u monocs http://monocs.local/                  # Wi-Fi から
 ```
+
+## ブラウザの端末（postty）
+
+Release のイメージに入っています。始めるまでは動きません。
+
+```sh
+passwd                     # まだなら。USB からつなぐときも要る
+svc start /root/postty     # 始める（ポート 22888。変えるなら後ろに -p 番号）
+svc stop postty            # 止める
+```
+
+- 起動のときに始めるには、`/etc/services.txt` の `# /root/postty` から `# ` を消します。
+- `,files` で、ファイルを上げ下げするパネルが開きます。
+- 暗号化なし。ブラウザを動かす PC には、インターネットへの接続が要ります（画面の部品を読むため）。
 
 ## 端末
 

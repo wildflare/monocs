@@ -7,11 +7,12 @@
 #   /root/apps/lua    Lua 5.4.9（MIT）。src をそのまま。作り方は make posix（.monocs-make）
 #   /root/apps/sqlite3  SQLite 3.54.1 の amalgamation（パブリックドメイン）
 #   /root/apps/qjs    QuickJS e585640f（MIT）。repl.c は Pi 5 で qjsc が作る
+#   /root/postty      ブラウザの端末 postty（作者の別のプロジェクト、MIT。POSTTY_SRC。始めるのは使う人が svc start）
 #   /root/apps/fd・mi 作者の別のプロジェクト（FD_SRC・MI_SRC。LICENSE があるときだけ入れる）
 # 取ってきたものは、作者が公開しているハッシュ・署名か、git の版のハッシュで確かめる（下の SHA256 は 2026-12-04 に
 # 公式のページ・GitHub の API と照らした値）。
-# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano fd mi
-#   から選ぶ。既定は全部。Release のイメージは nano だけ: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
+# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano fd mi postty
+#   から選ぶ。既定は全部。Release のイメージは nano・fd・postty: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
 set -e
 cd "$(dirname "$0")/../.."
 R=$(pwd)
@@ -125,6 +126,20 @@ own() {   # own NAME DIR
 }
 app_fd() { own fd "${FD_SRC:-$HOME/dev/tools/filedeck}"; }
 app_mi() { own mi "${MI_SRC:-$HOME/dev/tools/miniedit}"; }
+# ブラウザの端末 postty: 動かすのに要るものだけを /root/postty に。ページ（build/page.h）はここで作っておき、使う人は
+# passwd と svc start だけでよいようにする。,files（ファイルのパネルを開くコマンド）は /root/apps に
+app_postty() {
+    P=${POSTTY_SRC:-$HOME/dev/tools/postty-public}
+    if [ -f "$P/LICENSE" ] && [ -f "$P/src/shell_monocs.c" ]; then
+        mkdir -p "$OUT/root/postty/tools"
+        (cd "$P" && git archive HEAD LICENSE README.md README.ja.md Makefile src web tools/page.sh tools/bundle.awk tools/,files.c) |
+            tar x -C "$OUT/root/postty"
+        (cd "$OUT/root/postty" && sh tools/page.sh) && rm -f "$OUT/root/postty/build/page.html"
+        cp "$OUT/root/postty/tools/,files.c" "$A/"
+    else
+        echo "$0: postty ($P) not found; not included" >&2
+    fi
+}
 app_own() { app_fd; app_mi; }
 
 for app in ${APPS:-lua sqlite3 qjs vim nano fd mi}; do app_$app; done

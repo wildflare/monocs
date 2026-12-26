@@ -46,7 +46,7 @@ Hello, Monocs!
 
 - 絵は、Sixel の出る端末（Windows Terminal 1.22 以降など）でそのまま出ます。出ない端末では、文字で代わりに描きます。
 - 音は、Windows Terminal など、音を鳴らす命令（DECPS）のわかる端末で鳴ります。
-- 端末のソフトの代わりにブラウザを使いたいときだけ、[postty](https://github.com/wildflare/postty) を Monocs に入れます（[入れ方](#ブラウザからつなぐ)）。絵も音も出ます。
+- 端末のソフトがなくても、ブラウザで使えます。ブラウザの端末 [postty](https://github.com/wildflare/postty) も入っていて、絵も音も出ます（[始め方](#ブラウザからつなぐ)）。
 
 [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
@@ -121,34 +121,22 @@ printf took 11 us
 | telnet | `telnet 192.168.7.2` |
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB シリアル | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00`（終わりは Ctrl-A、Ctrl-X） |
-| ブラウザ | `http://192.168.7.2:22888/`（下の postty を入れてから） |
+| ブラウザ | `http://192.168.7.2:22888/`（下の 2 行で始めてから） |
 
 Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
 
 ### ブラウザからつなぐ
 
-[postty](https://github.com/wildflare/postty) を Monocs に入れると、ブラウザだけで使えます。同じシェルに、絵と音、ファイルを上げ下げするパネルも付きます。PC で:
+ブラウザの端末 [postty](https://github.com/wildflare/postty) が最初から入っています。同じシェルに、絵と音、ファイルを上げ下げするパネルも付きます。Monocs のシェルで:
 
 ```sh
-git clone https://github.com/wildflare/postty && cd postty
-ssh root@192.168.7.2 mkdir -p /root/postty
-scp -r src web tools Makefile root@192.168.7.2:/root/postty/
+passwd                     # ブラウザでログインする名前とパスワード
+svc start /root/postty     # 始める
 ```
 
-続けて、Monocs のシェルで:
+`http://192.168.7.2:22888/` を開きます（Wi-Fi なら Monocs のアドレスで）。ファイルのパネルは `,files` で開きます。電源を入れるたびに始めるには、`/etc/services.txt` の最後の行 `# /root/postty` から `# ` を消します。
 
-```sh
-passwd                                      # ブラウザでログインする名前とパスワード
-cd /root/postty && sh tools/page.sh && make
-cp tools/,files.c /root/apps/               # ,files でファイルのパネルが開く
-svc start /root/postty
-```
-
-`http://192.168.7.2:22888/` を開きます。Wi-Fi なら、Monocs のアドレスで開きます。電源を入れるたびに始めるには、`/etc/services.txt` に `/root/postty` の行を足します。暗号化のない HTTP なので、自分のネットワークの中だけで使ってください。
-
-エディタは GNU nano（`nano FILE.c`、保存 Ctrl-O、終了 Ctrl-X）と mi（`mi FILE.c`）、ファイルマネージャーは fd です。どれもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
-サンプルは `/usr/share/samples` にあります。
-詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
+暗号化のない HTTP なので、自分のネットワークの中だけで使ってください。画面の部品はブラウザがインターネットから読むので、ブラウザを動かす PC はネットにつながっている必要があります。
 
 ## 仕組み
 

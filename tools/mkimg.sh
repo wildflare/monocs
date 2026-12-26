@@ -103,6 +103,10 @@ if [ -n "$APPS" ]; then
     for d in "$APPS"/root/apps/*/; do
         mcopy -s -i "$PART" "${d%/}" ::/root/apps/
     done
+    for f in "$APPS"/root/apps/*.c; do
+        [ -f "$f" ] && mcopy -i "$PART" "$f" ::/root/apps/
+    done
+    [ -d "$APPS"/root/postty ] && mcopy -s -i "$PART" "$APPS"/root/postty ::/root/
     [ -d "$APPS"/root/.local ] && mcopy -s -i "$PART" "$APPS"/root/.local ::/root/
 fi
 
