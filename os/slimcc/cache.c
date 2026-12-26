@@ -32,11 +32,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 #include "cache_int.h"
 #include "../fs/vfs.h"
 #include "../../build/gen/compiler_id.h"     // 中のコンパイラの識別（tools/compiler_id.sh）
 #include "../kernel/fnv.h"
+#include "../kernel/klog.h"
 
 #define CACHE_ROOT      "/var/cache"
 #define CACHE_VERSION   4       // 4: 読んだファイルに FAT の日時（2026-11-21）
@@ -202,6 +204,26 @@ static uint32_t stamp_to_keep(const char *path, uint64_t size)
     return st;
 }
 
+// SD カードの残りが少なければ保存しない（キャッシュは作り直せる。場所はユーザーのファイルのために残す。2026-12-26）
+#define CACHE_KEEP_FREE (4 << 20)
+
+static atomic_bool skipped;
+
+static bool has_room(size_t len)
+{
+    struct statvfs v;
+    if (statvfs("/", &v) != 0 || (uint64_t)v.f_bavail * v.f_frsize >= len + CACHE_KEEP_FREE)
+        return true;
+    if (!atomic_exchange(&skipped, true))
+        klog_printf("cache: the SD card is nearly full; compiled programs are no longer saved\n");
+    return false;
+}
+
+bool cache_skipped(void)
+{
+    return skipped;
+}
+
 static void put_str(FILE *f, const char *s)
 {
     uint32_t n = (uint32_t)strlen(s);
@@ -270,7 +292,7 @@ static void save(const char *file, const char *abs, const char *optkey, SlimccOb
     }
     ok = ok && slimcc_obj_save(obj, m);
     fclose(m);
-    if (ok) {
+    if (ok && has_room(len)) {
         uint64_t sum = fnv64(FNV_OFFSET, buf, len);
         char tmp[PATH_MAX + 8];
         snprintf(tmp, sizeof(tmp), "%s.tmp", file);

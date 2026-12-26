@@ -61,6 +61,15 @@ int vfs_set_errno(FRESULT r)
     return -1;
 }
 
+// FatFs は、フォルダを伸ばす場所がないときも、読み出し専用に書くときも FR_DENIED を返す
+int vfs_set_errno_create(FRESULT r)
+{
+    if (r != FR_DENIED || vfs_fatfs.free_clst != 0)
+        return vfs_set_errno(r);
+    errno = ENOSPC;
+    return -1;
+}
+
 static bool vfs_init_unlocked(void)
 {
     FRESULT r = f_mount(&vfs_fatfs, "", 1);

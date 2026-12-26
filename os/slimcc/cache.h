@@ -19,6 +19,8 @@ SlimccObj *cache_compile(const char *path, const SlimccOptions *opt, const char 
 
 // 起動してからの、使えた回数と使えなかった回数
 void cache_stats(uint64_t *hits, uint64_t *misses);
+// 起動してから、SD カードの残りが少なくて保存しなかったことがあるか
+bool cache_skipped(void);
 // 今のカーネルのキャッシュの数と大きさ。すべて消す
 void cache_usage(int *files, uint64_t *bytes);
 void cache_clear(void);

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "closeout.h"
 
 #define MAX_FILES 64
 
@@ -40,15 +41,14 @@ int main(int argc, char **argv)
     while ((r = read(0, buf, sizeof buf)) > 0)
         for (int k = 0; k < n; k++)
             if (out[k] && fwrite(buf, 1, (size_t)r, out[k]) != (size_t)r) {
-                fprintf(stderr, "tee: %s: write error\n", names[k]);
+                fprintf(stderr, "tee: %s: %s\n", names[k], strerror(errno));
                 out[k] = nullptr;
                 status = 1;
             }
     for (int k = 0; k < n; k++)
         if (out[k]) {
-            fflush(out[k]);
-            if (k)
-                fclose(out[k]);
+            if (k && !close_out(out[k], "tee", names[k]))
+                status = 1;
         }
     return status;
 }

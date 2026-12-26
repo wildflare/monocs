@@ -90,7 +90,7 @@
 | ファイル | 中身 |
 |---|---|
 | syscalls.c・console.c | picolibc が求める関数、stdin・stdout・stderr と向け先 |
-| malloc.c・malloc_app.c・memstream.c | 確保と解放（TLSF）、アプリ用のヒープの始めと終わり・統計、open_memstream |
+| malloc.c・malloc_app.c・memstream.c・fclose.c | 確保と解放（TLSF）、アプリ用のヒープの始めと終わり・統計、open_memstream、書けなかったことを返す fclose |
 | posix.c・posix_file・proc・time.c・env.c・popen.c・applocale.c | POSIX の補い: アプリごとの状態と getopt、ファイル、プロセス、時刻、環境変数、popen、ロケール |
 | signal.c・termios.c・termcap.c | シグナル、端末の設定と行の入力、termcap |
 | pthread.c・pthread_wait・sync・rwlock・sched.c | スレッド |

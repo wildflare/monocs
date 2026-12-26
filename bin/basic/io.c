@@ -408,7 +408,8 @@ static bool close_file(int no)
 {
     FILE *f = files[no].f;
     files[no] = (File){0};
-    return !f || fclose(f) == 0;
+    bool bad = f && ferror(f);
+    return !f || (fclose(f) == 0 && !bad);
 }
 
 void close_files(void)

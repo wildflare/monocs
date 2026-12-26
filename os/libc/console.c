@@ -37,24 +37,81 @@ static struct klock out_lock = KLOCK_INIT;
 #define OUT_LOCK()   klock_acquire(&out_lock)
 #define OUT_UNLOCK() klock_release(&out_lock)
 
-static void out_flush_locked(void)
+static int out_errno;           // 最後に書けなかった理由（stdout の __SERR と組。console_error_*）
+
+// 書けなければ false（SD カードがいっぱいなど。errno と out_errno に理由。残りは捨てる: Linux の stdio と同じ）
+static bool out_flush_locked(void)
 {
     int fd = out_buf_fd;
     int n = out_len;
     out_len = 0;
-    if (n > 0 && fd >= 0)
-        write(fd, out_buf, (size_t)n);
+    if (fd < 0)
+        return true;
+    for (int done = 0; done < n;) {
+        ssize_t w = write(fd, out_buf + done, (size_t)(n - done));
+        if (w > 0) {
+            done += (int)w;
+        } else if (w == 0 || errno != EINTR) {
+            if (w == 0)
+                errno = EIO;
+            out_errno = errno;
+            stdout->flags |= __SERR;
+            return false;
+        }
+    }
+    return true;
 }
 
-// out_buf にまとめて fd へ書く（OUT_LOCK の中で）
-static void out_buffer_locked(int fd, char c)
+// out_buf にまとめて fd へ書く（OUT_LOCK の中で）。書き出しに失敗したら false
+static bool out_buffer_locked(int fd, char c)
 {
-    if (out_len > 0 && out_buf_fd != fd)
-        out_flush_locked();
+    bool ok = out_len == 0 || out_buf_fd == fd || out_flush_locked();
     out_buf_fd = fd;
     out_buf[out_len++] = c;
     if (out_len == REDIR_BUF)
-        out_flush_locked();
+        ok = out_flush_locked() && ok;
+    return ok;
+}
+
+static int out_buffer(int fd, char c)
+{
+    OUT_LOCK();
+    bool ok = out_buffer_locked(fd, c);
+    OUT_UNLOCK();
+    return ok ? (unsigned char)c : _FDEV_ERR;
+}
+
+// fflush(stdout): ファイルに向いていれば、まとめていた分を書き出す
+static int stdout_flush(FILE *file)
+{
+    (void)file;
+    if (out_len == 0 || svc_owner() > 0)
+        return 0;
+    OUT_LOCK();
+    bool ok = out_flush_locked();
+    OUT_UNLOCK();
+    return ok ? 0 : EOF;
+}
+
+// アプリの始めと終わり（os/kernel/app.c）: stdout の書けなかった印はアプリごと。stdout の FILE は 1 つなので、
+// 始めに控えて消し、終わりに外側のものに戻す
+struct console_error console_error_begin(void)
+{
+    struct console_error e = {(stdout->flags & __SERR) != 0, out_errno};
+    stdout->flags &= (uint8_t)~__SERR;
+    return e;
+}
+
+int console_error(void)
+{
+    return stdout->flags & __SERR ? out_errno ? out_errno : EIO : 0;
+}
+
+void console_error_end(struct console_error outer)
+{
+    fflush(stdout);
+    stdout->flags = (uint8_t)((stdout->flags & ~__SERR) | (outer.failed ? __SERR : 0));
+    out_errno = outer.err;
 }
 
 void console_flush_for(int fd)
@@ -122,10 +179,7 @@ static int out_default_putc(char c)
         }
         return screen_putc(c);
     }
-    OUT_LOCK();
-    out_buffer_locked(out_fd, c);
-    OUT_UNLOCK();
-    return (unsigned char)c;
+    return out_buffer(out_fd, c);
 }
 
 static int err_default_putc(char c);
@@ -145,15 +199,10 @@ static int route_putc(int t, char c, bool buffered)
     }
     if (t < 0)
         return (unsigned char)c;    // 閉じた（Linux なら EBADF。捨てる）
-    if (buffered) {
-        OUT_LOCK();
-        out_buffer_locked(t, c);
-        OUT_UNLOCK();
-    } else {
-        console_flush_for(t);
-        write(t, &c, 1);
-    }
-    return (unsigned char)c;
+    if (buffered)
+        return out_buffer(t, c);
+    console_flush_for(t);
+    return write(t, &c, 1) == 1 ? (unsigned char)c : _FDEV_ERR;
 }
 
 static int stdout_putc(char c, FILE *file)
@@ -251,7 +300,8 @@ int console_write(int fd, const void *buf, size_t count)
 {
     const char *p = buf;
     for (size_t i = 0; i < count; i++)
-        route_putc(fd, p[i], true);
+        if (route_putc(fd, p[i], true) < 0)
+            return -1;
     return (int)count;
 }
 
@@ -445,7 +495,7 @@ void console_redirect_rexec(void)
 #define CONSOLE_LOCK
 #endif
 static FILE console_in = {.flags = __SRD, .get = stdin_getc, CONSOLE_LOCK};
-static FILE console_out = {.flags = __SWR, .put = stdout_putc, CONSOLE_LOCK};
+static FILE console_out = {.flags = __SWR, .put = stdout_putc, .flush = stdout_flush, CONSOLE_LOCK};
 static FILE console_err = {.flags = __SWR, .put = stderr_putc, CONSOLE_LOCK};
 
 FILE *const stdin = &console_in;

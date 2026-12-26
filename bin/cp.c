@@ -31,16 +31,17 @@ static int copy_file(const char *from, const char *to)
     static char buf[32 * 1024];
     ssize_t n;
     int r = 0;
-    while ((n = read(in, buf, sizeof(buf))) > 0)
-        if (write(out, buf, (size_t)n) != n) {
-            r = -1;
-            break;
-        }
+    while (r == 0 && (n = read(in, buf, sizeof(buf))) > 0)
+        for (ssize_t done = 0, w; done < n && r == 0; done += w)     // いっぱいになると、途中まで書いて戻る
+            if ((w = write(out, buf + done, (size_t)(n - done))) <= 0)
+                r = -1;
     if (n < 0)
         r = -1;
+    int e = errno;      // 理由（close で変わらないように）
     close(in);
     if (close(out) != 0)
-        r = -1;
+        return -1;
+    errno = e;
     return r;
 }
 

@@ -202,6 +202,7 @@ void save_program(const char *name)
 {
     FILE *f = open_program(name, "w");
     list_lines(&(File){.f = f}, 0, 65529);
-    if (fclose(f))
+    bool bad = ferror(f);
+    if (fclose(f) || bad)
         err(E_IO);
 }

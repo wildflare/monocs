@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "closeout.h"
 
 static int hexv(int c)
 {
@@ -55,6 +56,12 @@ static int revert(FILE *in, FILE *out, bool plain, int cols)
     return 0;
 }
 
+// 書いたファイルを閉じて終わる（書けていなければ、本物と同じ 3）
+static int done(FILE *out, const char *name, int status)
+{
+    return out != stdout && !close_out(out, "xxd", name) ? 3 : status;
+}
+
 int main(int argc, char **argv)
 {
     bool plain = false, include = false, rev = false, upper = false;
@@ -90,12 +97,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "xxd: %s: %s\n", argv[optind + 1], strerror(errno));
         return 2;
     }
+    const char *outname = out == stdout ? "" : argv[optind + 1];
     if (!cols)
         cols = plain ? 30 : include ? 12 : 16;
     if (cols > 256)
         cols = 256;
     if (rev)
-        return revert(in, out, plain, cols);
+        return done(out, outname, revert(in, out, plain, cols));
     if (group < 0)
         group = plain || include ? 0 : 2;
     for (long long k = 0; k < seek; k++)
@@ -125,7 +133,7 @@ int main(int argc, char **argv)
             fputc('\n', out);
         if (inname)
             fprintf(out, "};\nunsigned int %s_len = %d;\n", name, n);
-        return 0;
+        return done(out, outname, 0);
     }
     for (;;) {
         size_t want = (size_t)cols;
@@ -164,5 +172,5 @@ int main(int argc, char **argv)
         off += (long long)n;
         total += (long long)n;
     }
-    return 0;
+    return done(out, outname, 0);
 }

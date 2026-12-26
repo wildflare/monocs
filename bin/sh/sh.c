@@ -144,11 +144,14 @@ static int cmd_write(int argc, char **argv)
         free(text);
         return 1;
     }
-    fputs(text, f);
-    fclose(f);
-    printf("%zu bytes written\n", strlen(text));
+    bool ok = fputs(text, f) >= 0;
+    ok = fclose(f) == 0 && ok;
+    if (ok)
+        printf("%zu bytes written\n", strlen(text));
+    else
+        report_errno(argv[1]);
     free(text);
-    return 0;
+    return !ok;
 }
 
 // history [-c]: 履歴の一覧（/.shell_history）。-c で消す
@@ -3615,7 +3618,15 @@ static int run_command(int argc, char **argv)
     if (i >= 0) {
         fflush(stdout);
         // カーネルのコマンドはカーネルの関数で（確保・Ctrl-C の扱いをカーネルが決める。os/kernel/kcmd.c）
-        return i < NSHELL_CMDS ? cmd_at(i)->fn(argc, argv) : monocs_kcmd(argc, argv);
+        int r = i < NSHELL_CMDS ? cmd_at(i)->fn(argc, argv) : monocs_kcmd(argc, argv);
+        errno = 0;
+        if (fflush(stdout) == EOF || ferror(stdout)) {     // リダイレクト先に書けなかった（bash と同じ文）
+            fprintf(stderr, "%s: write error: %s\n", argv[0], strerror(errno ? errno : EIO));
+            clearerr(stdout);
+            if (r == 0)
+                r = 1;
+        }
+        return r;
     }
     char path[LINE_MAX_LEN];
     if (find_app(argv[0], path, sizeof(path))) {

@@ -17,6 +17,7 @@
 #include "timer.h"
 #include "uart.h"
 #include "../libc/signal_os.h"
+#include "../libc/console.h"
 #include "../libc/posix.h"
 #include "cpu.h"
 #include "spin.h"
@@ -35,6 +36,7 @@ struct app_ctx {
     struct app_ctx *outer;              // ひとつ外側のアプリ（system() を呼んだもの）
     char name[48];                      // argv[0] の最後の部分（top）
     char argv0[128];                    // argv[0] そのもの（error() の頭）
+    struct console_error outer_error;   // 外側の stdout の書けなかった印
     bool shell;                         // シェル（/usr/bin/sh。カーネルが起動の最後に動かしたもの。2026-12-15）
 };
 
@@ -94,11 +96,21 @@ int app_atexit(void (*fn)(void))
 }
 
 // main から戻った・exit のとき: 登録された関数を呼び、開いたままの FILE を書き出す（C の規格。Linux と同じ）
-static void run_atexit(struct app_ctx *c)
+// 標準出力（ファイル・パイプ）に書けなかったのに 0 で終わろうとしたら、GNU のコマンド（close_stdout）と同じく知らせて
+// 1 にする。Linux では確かめないプログラムは黙って 0 で終わるが、保存したつもりのものが消えるので、ここで全部に効かせる
+// （2026-12-26）。自分で確かめて 0 以外で終わるもの・clearerr(stdout) したものには何もしない
+static int run_atexit(struct app_ctx *c, int status)
 {
     while (c->atexit_count > 0)
         c->atexit_fns[--c->atexit_count]();   // 先に数を減らす（呼ばれた関数が exit を呼んでも、同じものを繰り返さない）
     posix_flush_files();
+    fflush(stdout);
+    int err = console_error();
+    if (err && status == 0 && !c->shell) {
+        fprintf(stderr, "%s: write error: %s\n", c->argv0, strerror(err));
+        return 1;
+    }
+    return status;
 }
 
 // アプリの exit（OS API 表の exit）: 登録された関数を呼んでから終わる。_Exit・abort はここを通らない
@@ -110,13 +122,14 @@ static void run_atexit(struct app_ctx *c)
         smp_exit_job();
     }
     if (cur && cpu_id() == 0)
-        run_atexit(cur);
+        status = run_atexit(cur, status);
     exit(status);   // picolibc の exit → _exit（os/libc/syscalls.c）→ app_exit
 }
 
 // app_call の中の、アプリが終わった後の共通の片付け（ctx を外して、外側のアプリに戻す）
 static void leave(struct app_ctx *c)
 {
+    console_error_end(c->outer_error);
     if (c->outer)
         abort_defer_begin();        // system() に戻る（また後回しにする）
     uint64_t daif = spin_lock_irq(&intr_lock);
@@ -150,6 +163,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
         if (n > 2 && !strcmp(c.name + n - 2, ".c"))
             c.name[n - 2] = '\0';      // /bin/top/top.c → top
     }
+    c.outer_error = console_error_begin();
     int r = setjmp(c.jb);
     if (r == 0) {
         uint64_t daif = spin_lock_irq(&intr_lock);
@@ -164,7 +178,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
         if (c.outer)
             abort_defer_end();
         int s = entry(argc, argv);
-        run_atexit(&c);
+        s = run_atexit(&c, s);
         leave(&c);
         *status = s;
         return APP_RETURNED;
@@ -207,7 +221,7 @@ bool app_exit(int status)
         pending_status = 0;
         if (pending_atexit && c->abort_reason == APP_EXITED) {
             pending_atexit = false;
-            run_atexit(c);
+            c->exit_status = run_atexit(c, c->exit_status);
         }
     } else {
         c->exit_status = -1;

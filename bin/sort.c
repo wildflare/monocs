@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "closeout.h"
 
 typedef struct {
     long sf, sc, ef, ec;    // 始めの欄・文字（1 から）、終わりの欄・文字（ef 0 = 行の終わり、ec 0 = 欄の終わり）
@@ -488,7 +489,7 @@ int main(int argc, char **argv)
         fwrite(lines[i].s, 1, lines[i].len, out);
         fputc(eol, out);
     }
-    if (out != stdout)
-        fclose(out);
+    if (out != stdout && !close_out(out, "sort", outname))
+        return 2;
     return 0;
 }

@@ -67,6 +67,7 @@ void vfs_unlock(void);
 extern FATFS vfs_fatfs;
 extern bool vfs_mounted;
 int vfs_set_errno(FRESULT r);
+int vfs_set_errno_create(FRESULT r);    // ファイル・フォルダを作るとき: FR_DENIED でカードがいっぱいなら ENOSPC
 bool null_fd(int fd);
 bool is_dev_tty(const char *path);
 bool dir_fd(int fd);

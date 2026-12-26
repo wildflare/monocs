@@ -269,8 +269,9 @@ int mkdir(const char *path, mode_t mode)
     klock_acquire(&vfs_lock);
     neg_forget(path);
     FRESULT r = f_mkdir(path);
+    int ret = r == FR_OK ? 0 : vfs_set_errno_create(r);
     vfs_unlock();
-    return r == FR_OK ? 0 : vfs_set_errno(r);
+    return ret;
 }
 
 int chdir(const char *path)

@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "closeout.h"
 
 // ---- 文字列 ----
 typedef struct {
@@ -655,7 +656,10 @@ static void end_output(void)
 {
     if (!in_place || !out_tmp)
         return;
-    fclose(out);
+    if (!close_out(out, "sed", out_tmp)) {      // 書けなければ、元のファイルはそのまま（GNU と同じ 4）
+        remove(out_tmp);
+        exit(4);
+    }
     if (suffix && *suffix) {
         char bak[PATH_MAX];
         if (strchr(suffix, '*')) {
@@ -673,7 +677,11 @@ static void end_output(void)
         }
         rename(cur_name, bak);
     }
-    rename(out_tmp, cur_name);
+    if (rename(out_tmp, cur_name) != 0) {
+        fprintf(stderr, "sed: cannot rename %s: %s\n", out_tmp, strerror(errno));
+        remove(out_tmp);
+        exit(4);
+    }
     free(out_tmp);
     out_tmp = nullptr;
 }
@@ -1276,7 +1284,7 @@ int main(int argc, char **argv)
     }
     fflush(stdout);
     for (int i = 0; i < nwfiles; i++)
-        if (wfiles[i].f != stdout && wfiles[i].f != stderr)
-            fclose(wfiles[i].f);
+        if (wfiles[i].f != stdout && wfiles[i].f != stderr && !close_out(wfiles[i].f, "sed", wfiles[i].name))
+            exit_status = 4;
     return exit_status;
 }

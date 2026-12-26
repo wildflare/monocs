@@ -128,7 +128,7 @@ static int open_file_unlocked(const char *path, int flags)
         if (cacheable && (r == FR_NO_FILE || r == FR_NO_PATH))
             neg_add(key);
         slot_free(fd);
-        return vfs_set_errno(r);
+        return vfs_set_errno_create(r);
     }
     if (cacheable && !writing && move_to_cache(fd, key, fil))
         return fd;

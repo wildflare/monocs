@@ -135,6 +135,8 @@ int cmd_cache(int argc, char **argv)
     cache_stats(&hits, &misses);
     printf("compile cache: %d files, %llu KB (/var/cache/slimcc). since boot: %llu used, %llu compiled\n", files,
            (unsigned long long)(bytes / 1024), (unsigned long long)hits, (unsigned long long)misses);
+    if (cache_skipped())
+        printf("the SD card is nearly full (less than 4 MB free): some programs were not saved in the cache\n");
     return 0;
 }
 

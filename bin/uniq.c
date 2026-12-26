@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "closeout.h"
 
 static bool count, dups, all_dups, uniques, icase;
 static long skip_fields, skip_chars, check_chars = -1;
@@ -130,7 +131,7 @@ int main(int argc, char **argv)
     }
     if (n && !all_dups)
         emit(prev, plen, n);
-    if (out != stdout)
-        fclose(out);
+    if (out != stdout && !close_out(out, "uniq", argv[optind + 1]))
+        return 1;
     return 0;
 }

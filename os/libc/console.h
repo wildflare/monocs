@@ -30,3 +30,9 @@ int tty_write(const void *buf, size_t count);
 void console_fd_changing(int fd);
 // fd に直接書く前に（os/fs/vfs.c の write）: その fd へまとめていた出力があれば先に書き出す（順が入れ替わらないように）
 void console_flush_for(int fd);
+
+// stdout に書けなかった（SD カードがいっぱいなど）印: アプリごと（os/kernel/app.c）
+struct console_error { bool failed; int err; };
+struct console_error console_error_begin(void);         // 今の印を控えて消す
+int console_error(void);                                // 印があれば errno の値、なければ 0
+void console_error_end(struct console_error outer);     // 残りを書き出して、控えた印に戻す

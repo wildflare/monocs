@@ -1,0 +1,59 @@
+START
+fill: ENOSPC
+./full: write error: No space left on device
+unchecked: 1
+./full: write error: No space left on device
+exit: 1
+status: 7
+printf 5 fflush -1 ferror 1 ENOSPC
+checked: 0
+write -1 ENOSPC
+raw: 0
+echo: write error: No space left on device
+child 1 parent ferror 0
+./full: write error: No space left on device
+system: 1
+echo: write error: No space left on device
+echo: 1
+echo: write error: No space left on device
+echo append: 1
+env: write error: No space left on device
+env: 1
+history: write error: No space left on device
+history: 1
+cat: 1
+cat: write error: No space left on device
+cat: 1
+cp: cannot copy '/root/big.txt' to '/root/y.txt': No space left on device
+cp: 1
+echo: write error: No space left on device
+tee: 0
+echo: write error: No space left on device
+new file: 1
+sort: /root/s.txt: No space left on device
+sort: 2
+sed: couldn't open temporary file /root/big.txt.sedtmp: No space left on device
+sed: 1
+uniq: /root/u.txt: No space left on device
+uniq: 1
+xxd: /root/h.txt: No space left on device
+xxd: 3
+/root/big.txt: OK
+big.txt is as before: 0
+seq: write error: No space left on device
+pipe: 0
+echo: write error: No space left on device
+echo: write error: No space left on device
+group: 1
+screen
+screen: 0
+null: 0
+free 0
+fwrite 4 fclose -1 ENOSPC
+write -1 ENOSPC
+mkdir -1 ENOSPC
+create ENOSPC
+END
+after: 0
+back
+old

@@ -401,8 +401,11 @@ static void history_save(void)
         return;
     for (int i = 0; i < nhistory; i++)
         fprintf(f, "%s\n", history[i]);
-    if (fclose(f) == 0)
+    bool bad = ferror(f);
+    if (fclose(f) == 0 && !bad)
         rename(HISTORY_FILE ".tmp", HISTORY_FILE);
+    else
+        remove(HISTORY_FILE ".tmp");
 }
 
 int line_edit_history_count(void)
