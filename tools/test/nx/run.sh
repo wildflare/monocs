@@ -9,7 +9,13 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 MODES="heap mmap-exec heap mprotect heap mmap stack data bss tls thread w-data w-code w-data w-literal w-const w-names w-data o-after u-big o-before o-wild o-wild2 o-hole u-malloc u-big w-data"
 gcc -w -o "$T/nx" "$D/nx.c" -lpthread
 for m in $MODES; do r=0; o=$( (ulimit -c 0; "$T/nx" $m) 2>/dev/null) || r=$?; echo "$m $r $o"; done > "$T/linux.txt" 2>/dev/null
-echo "cd /root/test; cc -o nx nx.c; for m in $MODES; do o=\$(./nx \$m 2>/dev/null); echo \"\$m \$? \$o\"; done > out.txt; dmesg | grep -c 'tried to run data as code' > n.txt; dmesg | grep -c 'write to read-only memory' >> n.txt; dmesg | grep -c 'no memory there' >> n.txt" > "$T/t.sh"
+# 記録（dmesg）は、試験を始めた後の行だけを数える（輪なので、古い行は消えていく）
+{
+    echo "cd /root/test; cc -o nx nx.c; t=\$(dmesg | tail -n 1 | cut -c2-13)"
+    echo "for m in $MODES; do o=\$(./nx \$m 2>/dev/null); echo \"\$m \$? \$o\"; done > out.txt"
+    echo 'dmesg | awk -v t="$t" "substr(\$0, 2, 12) + 0 > t + 0" > log.txt'
+    for w in 'tried to run data as code' 'write to read-only memory' 'no memory there'; do echo "grep -c '$w' log.txt"; done | sed '1s/$/ > n.txt/; 2,$s/$/ >> n.txt/'
+} > "$T/t.sh"
 if [ "$1" = hw ]; then
     n() { python3 "$R/tools/uart/nos.py" "$@"; }
     n push "$D/nx.c" /root/test/nx.c > /dev/null; n push "$T/t.sh" /root/test/t.sh > /dev/null

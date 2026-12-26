@@ -57,7 +57,7 @@ Average and maximum delay (µs). "p99.99" means the delay exceeded once in 10,00
   Before that change, main was up to 7.6 ms late under the scp load.
 - **What Monocs gives up for it**:
   - While an application runs, fetching a file over HTTP is about 15% slower (17.2 → 14.7 MB/s over USB), because since 2026-12-26 the service core also takes the USB and UART interrupts. In return, main stays under 1 µs under constant USB traffic. Maximum delay of main with `tools/timing/usbload.sh`, every 1 ms for 10 s each:
-    TCP echo 233 → 0.57 µs, HTTP PUT 111 → 0.68 µs, GET 256 → 0.26 µs.
+    TCP echo 233 → 0.57 µs, HTTP PUT 111 → 0.68 µs, GET 256 → 0.26 µs. A later version (2026-12-27) showed 25.9 µs and 8.9 µs once each during the TCP echo (out of about 120,000 wake-ups; two 28-second runs and 22 two-second runs did not show it again, and the cause is not known).
   - Sending large files to Monocs while an application runs is slower (the service core does both Wi-Fi receiving and sshd's encryption).
   - Only one program runs at a time.
 
