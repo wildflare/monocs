@@ -10,6 +10,7 @@
 //   stmt.c   ほかの文（DIM・READ・DEF FN など）
 //   io.c     PRINT・INPUT・ファイル、using.c  PRINT USING
 //   term.c   画面・キー・GPIO、edit.c  行の編集（シェルと同じもの）
+//   play.c   PLAY（曲の文字列を、端末が鳴らす音に）
 //   gfx.c    絵を描く（LINE・CIRCLE・PAINT など。点の配列 vram に）
 //   gshow.c  絵を端末に出す（Sixel か点字）。そのために、画面にどの文字があるかも覚えておく
 //   native.c 長く動くプログラムを C に直して、コンパイルして動かす。comp.c が文を、cexpr.c が式を C にする
@@ -90,7 +91,7 @@ enum {
     K_AUTO, K_BEEP, K_CHDIR, K_CIRCLE, K_CLEAR, K_CLOSE, K_CLS, K_COLOR, K_CONSOLE, K_CONT, K_DATA, K_DEF, K_DEFDBL, K_DEFINT,
     K_DEFSNG, K_DEFSTR, K_DELETE, K_DIM, K_EDIT, K_ELSE, K_END, K_ERASE, K_ERROR, K_FILES, K_FOR, K_GET, K_GOSUB, K_GOTO,
     K_IF, K_INPUT, K_KILL, K_LET, K_LINE, K_LIST, K_LOAD, K_LOCATE, K_MERGE, K_NAME, K_NEW, K_NEXT, K_ON, K_OPEN,
-    K_OPTION, K_PAINT, K_PRESET, K_PRINT, K_PSET, K_PUT, K_RANDOMIZE, K_READ, K_REM, K_RENUM, K_RESTORE, K_RESUME, K_RETURN, K_RUN, K_SAVE, K_SCREEN,
+    K_OPTION, K_PAINT, K_PLAY, K_PRESET, K_PRINT, K_PSET, K_PUT, K_RANDOMIZE, K_READ, K_REM, K_RENUM, K_RESTORE, K_RESUME, K_RETURN, K_RUN, K_SAVE, K_SCREEN,
     K_SHELL, K_SLEEP, K_STOP, K_SWAP, K_SYSTEM, K_TROFF, K_TRON, K_WEND, K_WHILE, K_WIDTH, K_WRITE,
     // 文の中の語
     K_AS, K_STEP, K_THEN, K_TO, K_USING,
@@ -267,6 +268,8 @@ int read_key(int ms);                               // ms まで待つ。来な�
 void unread_key(int c);                             // 後で読むキーとして戻す
 int pushed_key(void);                               // 戻したキーを 1 つ。なければ -1
 int gpio_value(int pin);
+void stmt_play(void);
+void play_reset(void);                              // オクターブ・速さなどを初めに戻す
 
 // ---- 絵 ----
 

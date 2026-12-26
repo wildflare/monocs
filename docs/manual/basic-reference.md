@@ -11,7 +11,7 @@
 ## 索引
 
 <!-- index -->
-[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GHEIGHT](#gwidth-gheight) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [GWIDTH](#gwidth-gheight) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input) [INPUT$](#input-1) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
+[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GHEIGHT](#gwidth-gheight) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [GWIDTH](#gwidth-gheight) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input) [INPUT$](#input-1) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [PLAY](#play) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
 <!-- /index -->
 
 ## 基本
@@ -367,6 +367,32 @@ ABC
 ### BEEP
 
 `BEEP` … 端末の音を鳴らします。
+
+### PLAY
+
+`PLAY 曲[,曲…]` … 曲の文字列を鳴らします。音を出すのは、つないでいる端末です（Windows Terminal と postty。ほかの端末では鳴らないことがあります）。
+
+| 書き方 | 意味 |
+|---|---|
+| `C` `D` `E` `F` `G` `A` `B` | ドレミファソラシ。後ろの `#`・`+` は半音上、`-` は半音下 |
+| `C8`、`C4.` | 後ろの数は長さ（4 は 4 分音符。1〜64）、`.` は付点 |
+| `R` | 休み。長さは音と同じ書き方 |
+| `O4`、`>`、`<` | オクターブ（0〜8）、1 つ上、1 つ下 |
+| `L8` | 長さを書かない音の長さ |
+| `T120` | 速さ。1 分の 4 分音符の数（32〜255） |
+| `V8` | 音量（0〜15） |
+| `C4&C8` | 同じ高さの音をつなぐ |
+
+- 初めは `O4 L4 T120 V8` です。変えたものは次の `PLAY` に続き、`RUN` で戻ります。
+- 曲の終わりの少し前に、次の文へ進みます。Ctrl-C で止まります。
+- 端末が出せるのは 2 オクターブなので、`O4`・`O5` を 1 オクターブ高く鳴らします。外の音は、いちばん近いオクターブで鳴ります。
+- 音の長さは 1/32 秒ごとです。速い曲の短い音は、長さが少しずれます。
+- 端末は 1 音ずつしか出せないので、2 つ目からの曲は書き方を確かめるだけです。`@`・`S`・`M`・`Q`（音色など）は読み捨てます。
+
+<!-- run only -->
+```basic
+10 PLAY "T140L4 CCGGAAG2 FFEEDDC2"
+```
 
 ### WIDTH, CONSOLE
 

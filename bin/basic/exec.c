@@ -106,6 +106,7 @@ void reset_run(bool vars)
         in_handler = false;
         close_files();
         clear_vars();
+        play_reset();
         restore_data(-1);
     }
 }

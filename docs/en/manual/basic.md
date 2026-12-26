@@ -27,7 +27,7 @@ Ok
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
 - Every statement and function is explained with an example in the [BASIC reference](basic-reference.md).
-- Examples are in `/usr/share/samples/basic` (`graph`, `ball`, `guess`, `stars`, `led`, `mandel`).
+- Examples are in `/usr/share/samples/basic` (`graph`, `ball`, `guess`, `stars`, `music`, `led`, `mandel`).
 
 ## Statements
 
@@ -38,7 +38,8 @@ Ok
 | Variables | `LET`, `DIM`, `ERASE`, `OPTION BASE`, `SWAP`, `DEFINT`, `DEFSNG`, `DEFDBL`, `DEFSTR`, `DEF FN`, `CLEAR` |
 | Data | `DATA`, `READ`, `RESTORE` |
 | Errors | `ON ERROR GOTO`, `RESUME`, `ERROR` |
-| Screen | `CLS` (1 text, 2 graphics, 3 both), `LOCATE column,row` (from 0), `COLOR text[,background[,,graphics]]`, `BEEP` |
+| Screen | `CLS` (1 text, 2 graphics, 3 both), `LOCATE column,row` (from 0), `COLOR text[,background[,,graphics]]` |
+| Sound | `PLAY "CDEFG"` (played by the terminal: Windows Terminal and postty), `BEEP` |
 | Graphics | `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`, `PAINT`, `GET@`, `PUT@`, `COLOR=(number,color)` |
 | Files | `OPEN "name" FOR INPUT (OUTPUT, APPEND) AS #1`, `PRINT #1`, `INPUT #1`, `LINE INPUT #1`, `CLOSE` |
 | Program | `LIST`, `RUN`, `NEW`, `SAVE`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `AUTO`, `EDIT`, `CONT`, `TRON`, `TROFF` |
@@ -84,7 +85,8 @@ A program that runs for long is turned into machine code on the way. You do not 
 
 ## Differences from N88-BASIC
 
-- There is no sound, `POKE`, `USR`, random-access files, `WINDOW` or `VIEW`.
+- `PLAY` plays one note at a time, without chords or tones.
+- There is no `POKE`, `USR`, random-access files, `WINDOW` or `VIEW`.
 - Change an earlier line with `EDIT`, not on the screen.
 - Text is UTF-8. `LEN("日本")` is 2.
 - `SCREEN 4`, `GWIDTH` and `GHEIGHT` exist only on Monocs.

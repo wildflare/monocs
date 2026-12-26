@@ -27,7 +27,7 @@ Ok
 - ↑ ↓ で前に打った行を出せます。直したい行は `EDIT 番号` で出して、その場で直せます。
 - `basic FILE.bas` で、プログラムを動かしてそのままシェルに戻ります。
 - 文と関数の詳しい説明と例は [BASIC リファレンス](basic-reference.md) にあります。
-- 例は `/usr/share/samples/basic`（`graph`・`ball`・`guess`・`stars`・`led`・`mandel`）。
+- 例は `/usr/share/samples/basic`（`graph`・`ball`・`guess`・`stars`・`music`・`led`・`mandel`）。
 
 ## 文
 
@@ -38,7 +38,8 @@ Ok
 | 変数 | `LET`、`DIM`、`ERASE`、`OPTION BASE`、`SWAP`、`DEFINT`・`DEFSNG`・`DEFDBL`・`DEFSTR`、`DEF FN`、`CLEAR` |
 | データ | `DATA`・`READ`・`RESTORE` |
 | エラー | `ON ERROR GOTO`、`RESUME`、`ERROR` |
-| 画面 | `CLS`（1 文字、2 絵、3 両方）、`LOCATE 桁,行`（0 から）、`COLOR 文字[,背景[,,絵]]`、`BEEP` |
+| 画面 | `CLS`（1 文字、2 絵、3 両方）、`LOCATE 桁,行`（0 から）、`COLOR 文字[,背景[,,絵]]` |
+| 音 | `PLAY "CDEFG"`（端末が鳴らす。Windows Terminal と postty）、`BEEP` |
 | 絵 | `SCREEN`、`PSET`・`PRESET`、`LINE`、`CIRCLE`、`PAINT`、`GET@`・`PUT@`、`COLOR=(番号,色)` |
 | ファイル | `OPEN "名前" FOR INPUT（OUTPUT・APPEND）AS #1`、`PRINT #1`、`INPUT #1`、`LINE INPUT #1`、`CLOSE` |
 | プログラム | `LIST`、`RUN`、`NEW`、`SAVE`、`LOAD`、`MERGE`、`DELETE`、`RENUM`、`AUTO`、`EDIT`、`CONT`、`TRON`・`TROFF` |
@@ -84,7 +85,8 @@ Ok
 
 ## N88-BASIC との違い
 
-- 音、`POKE`・`USR`、ランダムアクセスのファイル、`WINDOW`・`VIEW` はありません。
+- `PLAY` は 1 音ずつで、和音と音色はありません。
+- `POKE`・`USR`、ランダムアクセスのファイル、`WINDOW`・`VIEW` はありません。
 - 前の行を直すのは、画面の上ではなく `EDIT` で。
 - 文字は UTF-8 です。`LEN("日本")` は 2 になります。
 - `SCREEN 4`・`GWIDTH`・`GHEIGHT` は Monocs だけのものです。

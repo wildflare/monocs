@@ -436,6 +436,7 @@ bool exec_other(int op)
     case K_LOCATE: stmt_locate(); break;
     case K_COLOR: stmt_color(); break;
     case K_BEEP: put_text(&screen, "\a", 1); break;
+    case K_PLAY: stmt_play(); break;
     case K_CONSOLE: case K_WIDTH: ip = skip_stmt(ip); break;     // 端末では意味がないので読み捨てる
     case F_GPIO: stmt_gpio(); break;
     case K_SLEEP: stmt_sleep(); break;

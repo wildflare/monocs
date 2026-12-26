@@ -11,7 +11,7 @@ Every statement and function of `basic`, with its form, an explanation and an ex
 ## Index
 
 <!-- index -->
-[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files-1) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GHEIGHT](#gwidth-gheight) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [GWIDTH](#gwidth-gheight) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input-1) [INPUT$](#input-2) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
+[ABS](#abs-sgn) [AND](#not-and-or-xor-eqv-imp) [AS](#open-as) [ASC](#asc-chr) [ATN](#sin-cos-tan-atn) [AUTO](#auto) [BEEP](#beep) [CDBL](#cint-csng-cdbl) [CHDIR](#kill-name-chdir) [CHR$](#asc-chr) [CINT](#cint-csng-cdbl) [CIRCLE](#circle) [CLEAR](#clear) [CLOSE](#close) [CLS](#cls) [COLOR](#color) [CONSOLE](#width-console) [CONT](#cont) [COS](#sin-cos-tan-atn) [CSNG](#cint-csng-cdbl) [CSRLIN](#pos-csrlin) [DATA](#data-read-restore) [DATE$](#time-date-timer) [DEF](#def) [DEFDBL](#defint-defsng-defdbl-defstr) [DEFINT](#defint-defsng-defdbl-defstr) [DEFSNG](#defint-defsng-defdbl-defstr) [DEFSTR](#defint-defsng-defdbl-defstr) [DELETE](#delete) [DIM](#dim) [EDIT](#edit) [ELSE](#if-then-else) [END](#end-stop) [EOF](#eof-lof) [EQV](#not-and-or-xor-eqv-imp) [ERASE](#erase) [ERL](#error-err-erl) [ERR](#error-err-erl) [ERROR](#error-err-erl) [EXIT](#system-exit-quit) [EXP](#sqr-exp-log) [FILES](#files-1) [FIX](#int-fix) [FOR](#for-to-step-next) [FRE](#fre) [GET](#get-put) [GHEIGHT](#gwidth-gheight) [GOSUB](#gosub-return) [GOTO](#goto) [GPIO](#gpio) [GWIDTH](#gwidth-gheight) [HEX$](#hex-oct) [IF](#if-then-else) [IMP](#not-and-or-xor-eqv-imp) [INKEY$](#inkey) [INPUT](#input-1) [INPUT$](#input-2) [INSTR](#instr) [INT](#int-fix) [KILL](#kill-name-chdir) [LEFT$](#left-right-mid) [LEN](#len) [LET](#let) [LINE](#line) [LIST](#list) [LOAD](#save-load-merge) [LOCATE](#locate) [LOF](#eof-lof) [LOG](#sqr-exp-log) [MERGE](#save-load-merge) [MID$](#left-right-mid) [MOD](#mod) [NAME](#kill-name-chdir) [NEW](#new) [NEXT](#for-to-step-next) [NOT](#not-and-or-xor-eqv-imp) [OCT$](#hex-oct) [ON](#on) [OPEN](#open-as) [OPTION](#option) [OR](#not-and-or-xor-eqv-imp) [PAINT](#paint) [PLAY](#play) [POINT](#point) [POS](#pos-csrlin) [PRESET](#pset-preset) [PRINT](#print) [PSET](#pset-preset) [PUT](#get-put) [QUIT](#system-exit-quit) [RANDOMIZE](#rnd-randomize) [READ](#data-read-restore) [REM](#rem) [RENUM](#renum) [RESTORE](#data-read-restore) [RESUME](#resume) [RETURN](#gosub-return) [RIGHT$](#left-right-mid) [RND](#rnd-randomize) [RUN](#run) [SAVE](#save-load-merge) [SCREEN](#screen) [SGN](#abs-sgn) [SHELL](#shell) [SIN](#sin-cos-tan-atn) [SLEEP](#sleep) [SPACE$](#string-space) [SPC](#tab-spc) [SQR](#sqr-exp-log) [STEP](#for-to-step-next) [STOP](#end-stop) [STR$](#str-val) [STRING$](#string-space) [SWAP](#swap) [SYSTEM](#system-exit-quit) [TAB](#tab-spc) [TAN](#sin-cos-tan-atn) [THEN](#if-then-else) [TIME$](#time-date-timer) [TIMER](#time-date-timer) [TO](#for-to-step-next) [TROFF](#tron-troff) [TRON](#tron-troff) [USING](#using) [VAL](#str-val) [WEND](#while-wend) [WHILE](#while-wend) [WIDTH](#width-console) [WRITE](#write) [XOR](#not-and-or-xor-eqv-imp)
 <!-- /index -->
 
 ## Basics
@@ -367,6 +367,32 @@ ABC
 ### BEEP
 
 `BEEP`: sounds the terminal's bell.
+
+### PLAY
+
+`PLAY tune[,tune…]`: plays a tune written as a string. The sound comes from the terminal you are connected with (Windows Terminal and postty; other terminals may stay silent).
+
+| Written as | Meaning |
+|---|---|
+| `C` `D` `E` `F` `G` `A` `B` | The notes. `#` or `+` after a note raises it a semitone, `-` lowers it |
+| `C8`, `C4.` | The number is the length (4 is a quarter note; 1 to 64), `.` makes it dotted |
+| `R` | A rest, with a length like a note |
+| `O4`, `>`, `<` | The octave (0 to 8), one up, one down |
+| `L8` | The length of notes without a number |
+| `T120` | The tempo: quarter notes per minute (32 to 255) |
+| `V8` | The volume (0 to 15) |
+| `C4&C8` | Joins notes of the same pitch |
+
+- It starts at `O4 L4 T120 V8`. Changes carry over to the next `PLAY`; `RUN` resets them.
+- The next statement runs shortly before the tune ends. Ctrl-C stops it.
+- Terminals have two octaves, so `O4` and `O5` sound one octave higher. Notes outside them sound in the nearest octave.
+- Lengths are in steps of 1/32 second, so short notes in a fast tune are slightly off.
+- Terminals play one note at a time, so second and later tunes are only checked. `@`, `S`, `M` and `Q` (tone and so on) are ignored.
+
+<!-- run only -->
+```basic
+10 PLAY "T140L4 CCGGAAG2 FFEEDDC2"
+```
 
 ### WIDTH, CONSOLE
 

@@ -258,7 +258,7 @@ static bool is_simple(int op)
     case T_VAR: case K_LET: case K_PRINT: case K_READ: case K_RESTORE: case K_DEF: case K_DIM: case K_ERASE: case K_SWAP: case F_MID:
     case K_RANDOMIZE: case K_OPTION: case K_WRITE: case K_INPUT: case K_LINE: case K_PSET: case K_PRESET: case K_CIRCLE:
     case K_PAINT: case K_GET: case K_PUT: case K_SCREEN: case K_OPEN: case K_CLOSE: case K_CLS: case K_LOCATE: case K_COLOR:
-    case K_BEEP: case K_CONSOLE: case K_WIDTH: case F_GPIO: case K_SLEEP: case K_FILES: case K_KILL: case K_CHDIR: case K_NAME:
+    case K_BEEP: case K_PLAY: case K_CONSOLE: case K_WIDTH: case F_GPIO: case K_SLEEP: case K_FILES: case K_KILL: case K_CHDIR: case K_NAME:
     case K_SHELL: case K_LIST: case K_SAVE: return true;
     }
     return false;
