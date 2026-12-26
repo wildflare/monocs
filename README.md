@@ -49,6 +49,7 @@ A browser is enough, too: put the web terminal [postty](https://github.com/wildf
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
+| **BASIC** | `basic`, in the style of N88-BASIC, with graphics (Sixel), sound and mouse. A program that runs for long is turned into C while it runs, and the compiler in the OS makes machine code of it ([how to use](docs/en/manual/basic.md)) |
 | **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |

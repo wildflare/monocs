@@ -47,6 +47,7 @@ Hello, Monocs!
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
 | **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
+| **BASIC** | N88-BASIC 風の `basic`。絵（Sixel）・音・マウス。長く動くプログラムは、動いている途中で C に直し、OS の中のコンパイラで機械語にする（[使い方](docs/manual/basic.md)） |
 | **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
