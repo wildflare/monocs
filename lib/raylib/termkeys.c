@@ -12,7 +12,7 @@
 
 enum {                                      // raylib の KeyboardKey と同じ番号
     K_ESC = 256, K_ENTER, K_TAB, K_BACKSPACE, K_INSERT, K_DELETE, K_RIGHT, K_LEFT, K_DOWN, K_UP,
-    K_PAGE_UP, K_PAGE_DOWN, K_HOME, K_END, K_F1 = 290
+    K_PAGE_UP, K_PAGE_DOWN, K_HOME, K_END, K_F1 = 290, K_SHIFT = 340
 };
 
 static TermEvent queue[256];
@@ -34,22 +34,21 @@ static void push_key(int key, int ch, int mods)     // mods: 1 Shift、2 Alt、4
 }
 
 // 文字を出すキー（US 配列。日本語配列では記号の場所が違うが、文字 ch はどちらでも正しい）
-static void push_char(int c, int mods)
+static int char_key(int c)
 {
     static const char low[] = "`1234567890-=[]\\;',./", high[] = "~!@#$%^&*()_+{}|:\"<>?";
     const char *p;
-    int key = 0;
+    if (c <= 0 || c >= 128)
+        return 0;
     if (c >= 'a' && c <= 'z')
-        key = c - 'a' + 'A';
-    else if (c >= 'A' && c <= 'Z')
-        key = c, mods |= 1;
-    else if (c == ' ')
-        key = ' ';
-    else if (c < 128 && strchr(low, c))
-        key = c;
-    else if (c < 128 && (p = strchr(high, c)))
-        key = low[p - high], mods |= 1;
-    push_key(key, mods & 6 ? 0 : c, mods);
+        return c - 'a' + 'A';
+    return (p = strchr(high, c)) ? low[p - high] : c == ' ' || (c >= 'A' && c <= 'Z') || strchr(low, c) ? c : 0;
+}
+
+static void push_char(int c, int mods)
+{
+    bool shifted = (c >= 'A' && c <= 'Z') || (c > ' ' && strchr("~!@#$%^&*()_+{}|:\"<>?", c));
+    push_key(char_key(c), mods & 6 ? 0 : c, mods | shifted);
 }
 
 static void push_mouse(int b, int x, int y, bool up)
@@ -70,6 +69,47 @@ static void push_mouse(int b, int x, int y, bool up)
         e.key = (b & 3) == 0 ? 0 : (b & 3) == 2 ? 1 : 2;
         push(e);
     }
+}
+
+// win32-input-mode（ESC [ ? 9001 h。Windows Terminal と postty）の知らせ ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _。
+// Kd は 1 が押した・0 が放した、Uc は文字、Cs は一緒に押しているキー
+static void push_win32(const int *a)
+{
+    static const short keys[256] = {
+        [8] = K_BACKSPACE, [9] = K_TAB, [13] = K_ENTER, [16] = K_SHIFT, K_SHIFT + 1, K_SHIFT + 2, [27] = K_ESC, [32] = ' ',
+        K_PAGE_UP, K_PAGE_DOWN, K_END, K_HOME, K_LEFT, K_UP, K_RIGHT, K_DOWN, [45] = K_INSERT, K_DELETE};
+    static short held[256];                 // 押したときに知らせた番号（放すときも同じ番号に）
+    static bool real_mods;                  // Shift なども、キーとして届く
+    static int high;                        // 2 つに分かれて届く文字の前半
+    int vk = a[0] & 255, c = a[2], state = a[4];
+    if (!a[3]) {
+        if (held[vk])
+            push((TermEvent){.type = TERM_KEY_UP, .key = held[vk]});
+        held[vk] = 0;
+        return;
+    }
+    if (vk == 'C' && (state & 0x0C) && !(state & 0x03)) {
+        push((TermEvent){.type = TERM_QUIT});
+        return;
+    }
+    if (c >= 0xD800 && c < 0xDC00) {
+        high = c;
+        return;
+    }
+    if (c >= 0xDC00 && c < 0xE000)
+        c = 0x10000 + ((high & 0x3FF) << 10) + (c & 0x3FF);
+    real_mods |= vk >= 16 && vk <= 18;
+    TermEvent e = {.type = TERM_KEY, .key = keys[vk], .ch = c < ' ' || c == 0x7F || (state & 0x0F) == 8 ? 0 : c, .exact = vk != 0};
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
+        e.key = vk;
+    else if (vk >= 112 && vk <= 123)
+        e.key = K_F1 + vk - 112;
+    else if (!e.key && vk)
+        e.key = char_key(c);
+    if (!real_mods)
+        e.shift = state & 0x10, e.ctrl = state & 0x0C, e.alt = state & 0x03;
+    held[vk] = e.key;
+    push(e);
 }
 
 static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は終わりの文字の前まで）
@@ -94,10 +134,15 @@ static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は�
         for (int i = 0; i <= n; i++)
             term.has_sixel |= a[i] == 4 && i > 0;
         term.got_da = true;
-    } else if (mark == '?' && last == 'y') {        // 使えると答えたら、マウスの位置を点で
-        term.pixel_mouse = a[0] == 1016 && (a[1] == 1 || a[1] == 2);
+    } else if (mark == '?' && last == 'y') {        // 使えると答えたら、マウスの位置を点で、キーは放したことも
+        if (a[0] == 1016)
+            term.pixel_mouse = a[1] == 1 || a[1] == 2;
+        if (a[0] == 9001)
+            term.key_up = a[1] == 1 || a[1] == 2;
     } else if (mark) {
         return;
+    } else if (last == '_') {
+        push_win32(a);
     } else if (last == 'n') {
         if (term.waiting) {
             term.lag = term_now_ms() - term.sent[0];

@@ -71,6 +71,15 @@ elif PART == 'input':
     keys('Japanese', [(1, U('あ𠮷'))], ['char 12354', 'char 134071'])
     keys('held key', [(1, b'\x1b[C'), (1.5, b'\x1b[C')] + [(1.5 + i * 0.033, b'\x1b[C') for i in range(1, 20)],
          ['key 262', 'released 262', 'key 262'] + ['repeat 262'] * 19 + ['released 262'])
+    W = lambda vk, down, ch=0, mods=0: b'\x1b[%d;0;%d;%d;%d;1_' % (vk, ch, down, mods)     # 放したことも届く端末
+    def keys_up(name, script, want): keys(name + ' (key releases reported)', script, want, key_up=True)
+    keys_up('two keys at once', [(1, W(37, 1)), (1.5, W(37, 1) + W(32, 1, 32)), (1.8, W(37, 0)), (2.2, W(32, 0, 32))],
+            ['key 263', 'key 32', 'char 32', 'repeat 263', 'released 263', 'released 32'])
+    keys_up('a tap within one frame', [(1, W(65, 1, 97) + W(65, 0, 97))], ['key 65', 'char 97', 'released 65'])
+    keys_up('shift as a key', [(1, W(16, 1, 0, 16)), (1.2, W(65, 1, 65, 16)), (1.4, W(65, 0, 65, 16)), (1.6, W(16, 0))],
+            ['key 340', 'key 65', 'char 65', 'released 65', 'released 340'])
+    keys_up('surrogates and symbols', [(1, W(0, 1, 0xD842) + W(0, 1, 0xDFB7)), (1.3, W(189, 1, 45)), (1.5, W(189, 0, 45)), (1.7, 'あ'.encode())],
+            ['char 134071', 'key 45', 'char 45', 'released 45', 'char 12354'])
     keys('two quick taps', [(1, b'x'), (1.1, b'x')], ['key 88', 'char 120', 'char 120', 'released 88', 'key 88', 'released 88'])
     # 400×300 の絵は、80×24・10×20 の端末で (200, 80) から
     keys('mouse in dots', [(1, b'\x1b[<0;301;181M'), (1.3, b'\x1b[<0;311;181m'), (1.6, b'\x1b[<2;201;81M\x1b[<2;201;81m'), (2, b'\x1b[<64;250;100M'), (2.2, b'\x1b[<65;250;100M')],

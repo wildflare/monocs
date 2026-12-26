@@ -84,7 +84,7 @@ int main(void)
 
 ```sh
 run -lraylib hello.c
-run -lraylib /usr/share/samples/raylib/bricks.c     # also cube (3D), paint (mouse) and hello
+run -lraylib /usr/share/samples/raylib/bricks.c     # also block (a brick game with sound), cube (3D), paint (mouse) and hello
 ```
 
 - It looks best in a terminal that shows Sixel (such as Windows Terminal). Others get a coarse picture made of colored characters.

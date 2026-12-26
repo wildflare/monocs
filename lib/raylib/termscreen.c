@@ -564,10 +564,10 @@ bool term_open(void)
     raw.c_cc[VMIN] = 1;
     raw.c_cc[VTIME] = 0;
     tcsetattr(0, TCSANOW, &raw);
-    // 1 文字の大きさ、マウスの位置を点で送れるか、Sixel を出せるか（端末の種類の答えの 4）を聞く
-    term_put("\033[?1049h\033[?25l\033[2J\033[16t\033[?1016$p\033[c");
+    // 1 文字の大きさ、マウスの位置を点で送れるか、キーを放したことも送れるか、Sixel を出せるか（端末の種類の答えの 4）を聞く
+    term_put("\033[?1049h\033[?25l\033[2J\033[16t\033[?1016$p\033[?9001$p\033[c");
     term_send();
-    term.got_da = term.has_sixel = term.pixel_mouse = false;
+    term.got_da = term.has_sixel = term.pixel_mouse = term.key_up = false;
     for (int64_t end = term_now_ms() + 1500, t; !term.got_da && (t = term_now_ms()) < end;)
         term_wait(end - t);
     if (!e && term.has_sixel)
@@ -575,6 +575,8 @@ bool term_open(void)
     term_put("\033[?1003h\033[?1006h");
     if (term.pixel_mouse)
         term_put("\033[?1016h");
+    if (term.key_up)
+        term_put("\033[?9001h");
     term_send();
     return true;
 }
@@ -589,9 +591,12 @@ void term_close(void)
     out.len = 0;
     if (term.pixel_mouse)
         term_put("\033[?1016l");
+    if (term.key_up)
+        term_put("\033[?9001l\033[c");
+    term.got_da = !term.key_up;
     term_put("\033[?1006l\033[?1003l\033[0m\033[?25h\033[?1049l");
     term_send();
-    for (int64_t end = term_now_ms() + 300; term.waiting && term_now_ms() < end;)      // 答えがシェルに届かないように、受け取っておく
+    for (int64_t end = term_now_ms() + 300; (term.waiting || !term.got_da) && term_now_ms() < end;)      // 答えと、キーの知らせがシェルに届かないように、受け取っておく
         term_wait(end - term_now_ms());
     term.waiting = 0;
     tcsetattr(0, TCSAFLUSH, &saved);

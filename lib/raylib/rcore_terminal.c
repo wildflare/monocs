@@ -1,8 +1,10 @@
 // raylib の端末用の差し込み口（Monocs のもの。raylib の一部ではない）。rcore.c が読み込む（PLATFORM_TERMINAL）
 //
 // 絵は raylib のソフトウェアの描画（rlsw）がメモリに描き、端末への出し入れは termscreen.c がする。
-// 端末は、キーを離したことを知らせない。押し続けると同じキーが続けて届くので、それで「押している」を作る（key_event）
+// キーを離したことを知らせる端末（Windows Terminal・postty）では、それをそのまま使う（exact_key）。ほかの端末は知らせないので、
+// 押し続けると同じキーが続けて届くことから「押している」を作る（key_event）
 #include "termscreen.h"
+#include <math.h>
 #include <signal.h>
 
 extern CoreData CORE;
@@ -211,6 +213,16 @@ static void key_event(int key, double now)
     }
 }
 
+static void exact_key(int key, double now)      // 離したら TERM_KEY_UP が届くキー
+{
+    if (CORE.Input.Keyboard.currentKeyState[key])
+        CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
+    else
+        press_key(key, now);
+    hold[key].again = false;
+    hold[key].until = HUGE_VAL;
+}
+
 static void touch(int action)
 {
 #if SUPPORT_GESTURES_SYSTEM && SUPPORT_MOUSE_GESTURES
@@ -272,9 +284,18 @@ void PollInputEvents(void)
             if (e.alt)
                 key_event(KEY_LEFT_ALT, now);
             if (e.key > 0 && e.key < MAX_KEYBOARD_KEYS)
-                key_event(e.key, now);
+                (e.exact ? exact_key : key_event)(e.key, now);
             if (e.ch && CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE)
                 CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount++] = e.ch;
+            break;
+        case TERM_KEY_UP:
+            if (e.key <= 0 || e.key >= MAX_KEYBOARD_KEYS)
+                break;
+            if (!CORE.Input.Keyboard.previousKeyState[e.key] && CORE.Input.Keyboard.currentKeyState[e.key]) {
+                term_unget(&e);             // この回に押したキー。離したのは次の回に
+                goto done;
+            }
+            CORE.Input.Keyboard.currentKeyState[e.key] = 0;
             break;
         case TERM_MOVE:
             CORE.Input.Mouse.currentPosition = CORE.Input.Touch.position[0] = (Vector2){e.x, e.y};

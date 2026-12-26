@@ -1,13 +1,13 @@
 # raylib の試験用の端末の代わり: BASIC の試験のもの（sixterm.py）に、描き終えた答え・マウス・▀ の色を足す
-import os, pty, select, time, struct, fcntl, termios, codecs, signal, sys
+import re, os, pty, select, time, struct, fcntl, termios, codecs, signal, sys
 sys.path.insert(0, os.path.dirname(__file__) + '/../basic')
 import sixterm
 import numpy as np
 
 class Term(sixterm.Term):
-    def __init__(s, cols, rows, cw, ch, sixel=True, pixel_mouse=True):
+    def __init__(s, cols, rows, cw, ch, sixel=True, pixel_mouse=True, key_up=False):
         super().__init__(cols, rows, cw, ch, sixel)
-        s.fgc = s.bgc = 0; s.modes = {}; s.done = []; s.pixel_mouse = pixel_mouse; s.frames = 0; s.times = []
+        s.fgc = s.bgc = 0; s.modes = {}; s.done = []; s.pixel_mouse = pixel_mouse; s.key_up = key_up; s.frames = 0; s.times = []
     def csi(s, pre, arg, f):
         if pre == '?' and f in 'hl':
             for m in arg.split(';'): s.modes[int(m)] = f == 'h'
@@ -22,9 +22,10 @@ class Term(sixterm.Term):
             return
         super().csi(pre, arg, f)
     def feed(s, data):
-        if '$p' in data:                            # 使える印（DECRQM）の問い合わせ
-            i = data.index('\x1b[?1016$p'); super().feed(data[:i])
-            s.reply += b'\x1b[?1016;%d$y' % (2 if s.pixel_mouse else 0); data = data[i + 9:]
+        for mode in re.findall(r'\x1b\[\?(\d+)\$p', data):    # 使える印（DECRQM）の問い合わせ
+            ok = {'1016': s.pixel_mouse, '9001': s.key_up}[mode]
+            s.reply += b'\x1b[?%s;%d$y' % (mode.encode(), 2 if ok else 0)
+        data = re.sub(r'\x1b\[\?\d+\$p', '', data)
         super().feed(data)
     def putc(s, c):
         x, y = s.x, s.y
@@ -38,8 +39,8 @@ class Term(sixterm.Term):
         return np.stack([a >> 16 & 255, a >> 8 & 255, a & 255], 2).astype(np.uint8)
 
 # argv を動かし、script の (秒, バイト列か関数) を順に送る。delay: 描き終えた答えの遅れ
-def run(argv, size=(80, 24), cell=(10, 20), seconds=3, script=(), sixel=True, env={}, delay=0, cwd=None, pixel_mouse=True):
-    t = Term(*size, *cell, sixel, pixel_mouse)
+def run(argv, size=(80, 24), cell=(10, 20), seconds=3, script=(), sixel=True, env={}, delay=0, cwd=None, pixel_mouse=True, key_up=False):
+    t = Term(*size, *cell, sixel, pixel_mouse, key_up)
     pid, fd = pty.fork()
     if pid == 0:
         if cwd: os.chdir(cwd)

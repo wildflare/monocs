@@ -4,13 +4,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { TERM_KEY, TERM_MOVE, TERM_DOWN, TERM_UP, TERM_WHEEL, TERM_RESIZE, TERM_QUIT } TermType;
+typedef enum { TERM_KEY, TERM_KEY_UP, TERM_MOVE, TERM_DOWN, TERM_UP, TERM_WHEEL, TERM_RESIZE, TERM_QUIT } TermType;
 
 typedef struct {
     TermType type;
     int key;                // TERM_KEY: raylib のキーの番号（0 は対応するキーなし）。TERM_DOWN・TERM_UP: ボタン（0 左、1 右、2 中）
     int ch;                 // TERM_KEY: 文字（Unicode。0 は文字でないキー）
-    bool shift, ctrl, alt;
+    bool shift, ctrl, alt;  // TERM_KEY: 一緒に押している（Shift なども別に届く端末では、いつも false）
+    bool exact;             // TERM_KEY: 放したら TERM_KEY_UP が届く
     float x, y;             // マウスの位置（絵の点で）。TERM_WHEEL は回した向き
 } TermEvent;
 

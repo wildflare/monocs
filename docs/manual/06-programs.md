@@ -84,7 +84,7 @@ int main(void)
 
 ```sh
 run -lraylib hello.c
-run -lraylib /usr/share/samples/raylib/bricks.c     # ほかに cube（3D）・paint（マウス）・hello
+run -lraylib /usr/share/samples/raylib/bricks.c     # ほかに block（音の出るブロック崩し）・cube（3D）・paint（マウス）・hello
 ```
 
 - きれいに出るのは Sixel の出る端末（Windows Terminal など）。ほかは文字の色で粗く出る。

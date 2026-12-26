@@ -17,6 +17,7 @@ typedef struct {
     int lag;                            // 前の絵を送ってから、答えが来るまで（ミリ秒）
     int64_t asked;                      // 最後に聞いたか、答えが来た時刻
     bool pixel_mouse;                   // マウスの位置が点で届く
+    bool key_up;                        // キーを放したことも届く（win32-input-mode。termkeys.c）
     bool got_da, has_sixel;             // 端末の種類の答えが来た、Sixel を出せる
 } TermState;
 
