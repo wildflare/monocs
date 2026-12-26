@@ -41,4 +41,4 @@ Power off, put the SD card in a PC, and you can read and write it as ordinary FA
 
 ## Using all of a large card
 
-The partition of the image is 64 MB. To enlarge it, copy the files to a PC, enlarge the partition, format it again with `mkfs.vfat -F 32 -s 64`, and copy the files back. Without `-s 64` (32 KB clusters) the boot takes several seconds longer.
+The partition of the image is 128 MB. To enlarge it, copy the files to a PC, enlarge the partition, format it again with `mkfs.vfat -F 32 -s 64`, and copy the files back. Without `-s 64` (32 KB clusters) the boot takes several seconds longer.

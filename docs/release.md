@@ -6,7 +6,7 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 
 | ファイル | 中身 |
 |---|---|
-| `monocs-X.Y.Z-sdcard.img.xz` | `make sdimage-release` のイメージ（64MB）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
+| `monocs-X.Y.Z-sdcard.img.xz` | `make sdimage-release` のイメージ（128MB。2026-12-26 から。64MB では、nano・mdv・raylib・curl を一度ずつ使うとコンパイルのキャッシュで一杯になった）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
 | `monocs-X.Y.Z-sdcard.img.xz.sha256` | `sha256sum` の形 |
 
 タグは `vX.Y.Z`、Release の名前は `Monocs X.Y.Z (YYYY-MM-DD)`（2026-12-15 から。それまでの 3 つはタグ

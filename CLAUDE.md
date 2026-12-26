@@ -159,7 +159,7 @@ gcc --version   # GCC 14 以降なら -std=c23 が使える。13 以前なら -s
 | `make sdimage-self` | セルフホスト用のイメージ `build/sdcard-self.img`（/src にカーネルのソース一式、picolibc のソースとヘッダー、`libc.a`、ビルドスクリプト `build.c`・`buildlibc.c`） |
 | `make sdimage-self-auto` | 上に `/autorun.c`（`tools/selfhost/autorun.c`）を加え、起動時に自動でビルドして結果を LED で知らせるイメージ（実機の確認用） |
 | `make sdimage-smp-auto` | 起動時に 4 コアで計算し、結果を LED で知らせるイメージ `build/sdcard-smp-auto.img`（`tools/smp/autorun.c`。実機でのマルチコアの確認用） |
-| `make sdimage-release` | Release のイメージ `build/sdcard-release.img`（64MB。sdimage にエディタ GNU nano（ソースのまま /root/apps/nano。`tools/port/apps.sh`）を足したもの。手順は `docs/release.md`） |
+| `make sdimage-release` | Release のイメージ `build/sdcard-release.img`（128MB。sdimage にエディタ GNU nano（ソースのまま /root/apps/nano。`tools/port/apps.sh`）を足したもの。手順は `docs/release.md`） |
 | `make sdimage-blink` | `samples/blink.c` を起動時に自動実行するイメージ `build/sdcard-blink.img`（UART なしで、実機での slimcc-a64 の動作を LED で確認する） |
 | `make cc` | slimcc-a64（`cc/slimcc`）をビルド |
 | `make cc-test` | slimcc-a64 のテスト（`cc/test-a64/run.sh`。型のレイアウト、ヘッダー、構文解析、test/ の実行、Cortex-A53 での実行、GCC との呼び出し規約の互換性、2・3 世代目の一致、内蔵アセンブラと ELF の .o が GNU as と一致） |
