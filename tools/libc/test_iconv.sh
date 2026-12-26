@@ -1,5 +1,5 @@
 #!/bin/sh
-# os/libc/iconv.c を glibc の iconv とすべての文字で比べる（Linux。GCC の検査付き。約 1 分）
+# lib/iconv/iconv.c を glibc の iconv とすべての文字で比べる（Linux。GCC の検査付き。約 1 分）
 #   sh tools/libc/test_iconv.sh [乱数の種]
 # 名前（別名と小文字）、すべての符号の 1・2・3 バイトの列を読む、すべての文字を書く、乱数の文字列を
 # いろいろな組み合わせ・小さな出力・//IGNORE で。iconv_table.h を作り直したら（tools/gen_iconv.c）流す

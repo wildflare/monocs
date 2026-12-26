@@ -31,7 +31,6 @@
 #include <langinfo.h>
 #include <uchar.h>
 #include <sys/times.h>
-#include <iconv.h>
 #include <sys/stat.h>
 // GNU の拡張（string.h は _GNU_SOURCE のときだけ宣言する）と、posix.c の lstat
 char *strcasestr(const char *haystack, const char *needle);

@@ -53,6 +53,7 @@ In a program folder, `compile_flags.txt` holds the options, one per line, and `.
 | `-lqpu` | GPU |
 | `-lncursesw` | Terminal screens (ncurses) |
 | `-lcurl` `-lnghttp2` `-lmbedtls` `-ltls` | HTTP, TLS |
+| `-liconv` | Converting character sets (SJIS, EUC-JP and so on) |
 | `-lz` `-llzma` `-lzstd` `-linflate` | Compression |
 | `-levent` `-lpcap` | libevent, libpcap |
 | `-lmd4c` `-lstb_image` | Markdown, reading images |

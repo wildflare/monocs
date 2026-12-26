@@ -23,12 +23,6 @@ struct ic_tab {
 enum { T_SB, T_SJIS, T_EUC, T_CP932 };
 _Static_assert(IC_NUNI == C_2022JP + 1, "tools/gen_iconv.c の uni_names と合わせる");
 
-#ifdef ICONV_LINUX_TEST
-static const char *codeset(void) { return nl_langinfo(CODESET); }
-#else
-char *app_nl_langinfo(nl_item item);    // os/libc/posix.c（アプリのロケール）
-static const char *codeset(void) { return app_nl_langinfo(CODESET); }
-#endif
 
 // ---- 名前 ----
 static int find_name(const char *s, size_t len)
@@ -71,7 +65,7 @@ int ic_parse_name(const char *s, uint8_t *ignore, uint8_t *translit)
         p += n;
     }
     if (len == 0) {
-        const char *cs = codeset();
+        const char *cs = nl_langinfo(CODESET);
         return find_name(cs, strlen(cs));
     }
     return find_name(s, len);

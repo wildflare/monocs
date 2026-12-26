@@ -14,7 +14,7 @@ P="$T/sd.img@@1048576"
 mmd -i "$P" ::/root/test 2>/dev/null || true
 mcopy -i "$P" "$R/tools/test/iconv/ictest.c" ::/root/test/
 python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 100 120 'until:/> :120' \
-    'keys:cd /root/test; run ictest.c > out.txt; echo done""-ok\r' 'until:done-ok:600' > "$T/qemu.log" 2>&1 || true
+    'keys:cd /root/test; run -liconv ictest.c > out.txt; echo done""-ok\r' 'until:done-ok:600' > "$T/qemu.log" 2>&1 || true
 mcopy -n -i "$P" ::/root/test/out.txt "$T/out.txt" 2>/dev/null || echo "(out.txt がない)"
 [ -n "${KEEP:-}" ] && cp "$T/out.txt" "$KEEP"
 if diff "$T/linux.txt" "$T/out.txt" > "$T/d"; then echo "ok: ictest = Linux ($(wc -l < "$T/linux.txt") 行)"; else echo "DIFF: ictest (< Linux, > Monocs)"; cat "$T/d"; tail -5 "$T/qemu.log"; exit 1; fi

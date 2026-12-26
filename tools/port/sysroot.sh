@@ -14,6 +14,7 @@ rm -rf "$R"
 mkdir -p "$R/usr/lib/slimcc" "$R/usr/include"
 cp -r cc/slimcc_headers/include "$R/usr/lib/slimcc/"
 cp -r build/picolibc-install/include/. "$R/usr/include/"
+rm -f "$R/usr/include/iconv.h"          # iconv は /usr/lib/iconv（-liconv）。ヘッダーがないと、付け忘れを案内できる
 cd "$I"
 for f in monocs.h monocs_auth.h monocs_sysstat.h monocs_netinfo.h monocs_capture.h monocs_shell.h glob.h \
          poll.h netdb.h pthread.h omp.h dlfcn.h termcap.h utime.h ftw.h fts.h syslog.h error.h err.h net/if.h \

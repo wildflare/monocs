@@ -42,6 +42,7 @@
 | ⑨-3・4 | 2026-12-17 | 1,769,228 | 1,520,944 | シェルを /usr/bin/sh（bin/sh。sh.c 4,800 行・lineedit.c）に出し、カーネルのシェル（os/shell/shell.c・lineedit.c、約 5,100 行）を消した。カーネルに残したもの（os/kernel/kshell.c、約 280 行）: 起動の最後（/tmp・時刻・サービス・/autorun.c）と sh を動かし続けること、非常用のシェル（rescue>）、system()・popen（sh -c）、1 行の読み込み（run -・(mdb)）。ssh の exec は sh -c（kcmd_rexec_poll）、make --plan はカーネルが直接（kcmd_plan_refresh）、perf CMD はシェルなしで（kshell_run_argv）。sh のリダイレクトは dup2（そのときに見つけた不具合: dup2 で 0 を付け替えても、カーネルの stdin の先読みの残りを次のファイルで読んでいた → 捨てる）。/root/.profile はサービスの後に動くようになった。QEMU の試験はすべて通る（shell 165 行・timeout・coreutils 389・curl・linuxapi など、verify 全部一致） |
 | ⑨-5 | 2026-12-17 | 1,770,636 | 1,522,288 | 実機の互換の試験で見つけた: sh がリダイレクトの控えに dup を、行の編集に /dev/tty を使い、動かすプログラムの open の番号が 3 からでなかった（Linux ではシェルの fd は子に見えない）。0〜2 の向け先を番号を使わずに控える monocs_fd_hold・put（put しないで終わった持ち主の分はカーネルが返す）、0〜2 に直接開く monocs_fd_open、/dev/tty は入力を待つ間は閉じる。`prog > file` も Linux と同じく 3 から。実機で compat_dev.sh がすべて通り、再起動から ssh まで 19 秒、ssh のコマンドの往復 約 0.19 秒、2 回目からの ls 2ms・mi 6ms・lua 3ms、primes 44ms（前と同じ） |
 | ⑩ | 2026-12-22 | 1,965,372 | 1,707,400 | 全体の見直し（ユーザーの依頼）: 使われていない関数・重複の整理、カーネル用のヒープのリークの直し（環境変数）、長いファイル 12 個を役割ごとに分割（vfs.c 2,390 行など。中だけの宣言は `*_int.h`）、長い関数の整理。大きさの差の多くは、⑨-5 の後に足した機能（iconv・IPv6・mDNS・TLS のサービスなど） |
+| ⑪ | 2026-12-26 | 1,999,628 | 1,782,216 | iconv（表が約 77KB）をカーネルから /usr/lib/iconv（-liconv）に出した。2,078,668 → 1,999,628 バイト。使っているプログラムはなかった |
 
 ## 4. 候補
 

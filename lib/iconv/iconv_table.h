@@ -1,4 +1,4 @@
-// os/libc/iconv.c の表。tools/gen_iconv.c が Pi 5 の glibc の iconv から作った（手で直さない）
+// lib/iconv/iconv.c の表。tools/gen_iconv.c が Pi 5 の glibc の iconv から作った（手で直さない）
 struct ic_pair { uint32_t a, b; };
 static const uint16_t jis0208[8836] = {
     0x3000, 0x3001, 0x3002, 0xff0c, 0xff0e, 0x30fb, 0xff1a, 0xff1b, 0xff1f, 0xff01, 0x309b, 0x309c,

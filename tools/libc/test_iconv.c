@@ -1,4 +1,4 @@
-// os/libc/iconv.c を glibc の iconv とすべての文字で比べる（Linux。tools/libc/test_iconv.sh）
+// lib/iconv/iconv.c を glibc の iconv とすべての文字で比べる（Linux。tools/libc/test_iconv.sh）
 #include <errno.h>
 #include <iconv.h>
 #include <stdint.h>
@@ -7,13 +7,12 @@
 #include <string.h>
 
 #include <sys/types.h>
-#define ICONV_LINUX_TEST 1
 #define iconv_open my_iconv_open
 #define iconv_close my_iconv_close
 #define iconv my_iconv
-#include "../../os/libc/iconv.c"
-#include "../../os/libc/iconv_codec.c"
-#include "../../os/libc/iconv_tab.c"
+#include "../../lib/iconv/iconv.c"
+#include "../../lib/iconv/iconv_codec.c"
+#include "../../lib/iconv/iconv_tab.c"
 #undef iconv_open
 #undef iconv_close
 #undef iconv

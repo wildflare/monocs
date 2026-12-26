@@ -1,12 +1,12 @@
-// iconv の表（os/libc/iconv_table.h）を、Pi 5 の glibc の iconv から作る（2026-12-18）。
-//   gcc -O2 -o /tmp/gen_iconv tools/gen_iconv.c && /tmp/gen_iconv > os/libc/iconv_table.h
+// iconv の表（lib/iconv/iconv_table.h）を、Pi 5 の glibc の iconv から作る（2026-12-18）。
+//   gcc -O2 -o /tmp/gen_iconv tools/gen_iconv.c && /tmp/gen_iconv > lib/iconv/iconv_table.h
 // 作るもの:
 //   - 1 バイトの符号（ISO-8859-*、CP125*、KOI8-*、IBM437・850・866）の 0x80〜0xFF の表
 //   - JIS X 0208・JIS X 0212 の 94×94 の表（glibc の EUC-JP から）
 //   - 表の符号ごとの、バイトの種類（1・2・3 バイトの頭）、途中で切れた列の扱い、
 //     「決まった作り方（base）」と glibc が違うところの例外（読むとき・書くとき）
 //   - 名前の別名（glibc の gconv-modules と、glibc に組み込みのもの）
-// os/libc/iconv.c と同じ作り方（base と、読む表を逆にした書く表）をここでもまねて、全部の文字で glibc と
+// lib/iconv/iconv.c と同じ作り方（base と、読む表を逆にした書く表）をここでもまねて、全部の文字で glibc と
 // 同じになるように例外を作る。tools/libc/test_iconv.sh が、できたものを glibc とすべての文字で比べる
 #include <ctype.h>
 #include <errno.h>
@@ -56,7 +56,7 @@ static iconv_t open_or_die(const char *to, const char *from)
     return cd;
 }
 
-// ---- 符号の一覧。順番は os/libc/iconv.c の enum と同じにする ----
+// ---- 符号の一覧。順番は lib/iconv/iconv.c の enum と同じにする ----
 // Unicode の仲間と ISO-2022-JP は iconv.c が自分で扱う（表は要らない）。名前の別名だけここで作る
 static const char *const uni_names[] = {
     "UTF-8", "UTF-16", "UTF-16LE", "UTF-16BE", "UCS-2", "UCS-2LE", "UCS-2BE", "UNICODE",
@@ -290,7 +290,7 @@ int main(void)
         }
     iconv_close(euc);
 
-    printf("// os/libc/iconv.c の表。tools/gen_iconv.c が Pi 5 の glibc の iconv から作った（手で直さない）\n");
+    printf("// lib/iconv/iconv.c の表。tools/gen_iconv.c が Pi 5 の glibc の iconv から作った（手で直さない）\n");
     printf("struct ic_pair { uint32_t a, b; };\n");
     emit_u16("jis0208", jis0208, 94 * 94);
     emit_u16("jis0212", jis0212, 94 * 94);

@@ -53,6 +53,7 @@ run hello.c
 | `-lqpu` | GPU |
 | `-lncursesw` | 端末の画面（ncurses） |
 | `-lcurl` `-lnghttp2` `-lmbedtls` `-ltls` | HTTP・TLS |
+| `-liconv` | 文字コードの変換（SJIS・EUC-JP など） |
 | `-lz` `-llzma` `-lzstd` `-linflate` | 圧縮・展開 |
 | `-levent` `-lpcap` | libevent、libpcap |
 | `-lmd4c` `-lstb_image` | マークダウン、画像の読み込み |

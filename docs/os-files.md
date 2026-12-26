@@ -14,7 +14,7 @@
 - slimcc はファイルをまたいで展開しない。よく呼ぶ小さな関数は、ヘッダーの `static inline` にする。
 - 関数を別のファイルに移すときは、`_DEFAULT_SOURCE` などの定義も一緒に（picolibc の宣言・定数が変わる）。
 - 分けたファイルを Linux で直接コンパイルする試験がある: tools/picolibc（test_malloc.c・test_ldtoa.c・test_mbchar.c）、
-  tools/libc（iconv・regex・inet6・fts・glob・wctype）、tools/test/power/crashsim、cc/test-a64/run.sh の 14。
+  tools/libc（regex・inet6・fts・glob・wctype）、tools/test/power/crashsim、cc/test-a64/run.sh の 14。
 
 ## os/arch/aarch64（CPU）
 
@@ -100,7 +100,6 @@
 | select.c・epoll.c・timerfd.c | select・poll、epoll、timerfd |
 | netdb.c・inet.c・inet6.c・protodb.c・ifreq.c | 名前からアドレス、アドレスの文字列、サービスとプロトコルの名前、口の ioctl |
 | ldtoa.c・strtold.c・decimal.c | printf の小数、strtod など、その計算 |
-| iconv.c・iconv_codec.c・iconv_tab.c | 文字コードの変換: 入口、1 文字の読み書き、名前と表 |
 | regcomp・regparse・regexec.c・glob・fts・ftw.c・dirent.c | 正規表現、フォルダをたどる |
 | mbchar・wctype・wcwidth・wstdio.c | UTF-8 とワイド文字 |
 | mman.c・linuxextra.c | mmap、getrandom・syslog などの小さな関数 |

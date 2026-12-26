@@ -157,7 +157,7 @@ if [ -n "$NOS_HOST" ]; then sh "$R/tools/test/sshexec/run.sh" || fail=1; fi
 gcc -O1 -o "$T/ictest" "$R/tools/test/iconv/ictest.c"
 "$T/ictest" > "$T/ic_linux.txt"
 $N push "$R/tools/test/iconv/ictest.c" /tmp/ictest.c > /dev/null || { echo "push failed"; fail=1; }
-$N --timeout 300 cmd 'run /tmp/ictest.c' | tr -d '\r' > "$T/ic_out.txt"
+$N --timeout 300 cmd 'run -liconv /tmp/ictest.c' | tr -d '\r' > "$T/ic_out.txt"
 if diff "$T/ic_linux.txt" "$T/ic_out.txt" > "$T/d"; then echo "iconv: ok ($(wc -l < "$T/ic_out.txt") 行が Linux と同じ)"
 else echo "iconv: DIFF (< Linux, > Monocs)"; cat "$T/d"; fail=1; fi
 # 18. 名前を付けた AF_UNIX（2026-12-18）

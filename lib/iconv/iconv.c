@@ -1,13 +1,13 @@
-// iconv（POSIX）。2026-12-18。glibc と同じ動き（名前と別名、誤りのときの位置と errno、BOM、ISO-2022-JP）。
+// iconv（POSIX。-liconv）。2026-12-18。2026-12-26 にカーネルから出した（使うプログラムがなく、表が約 77KB あるため）。glibc と同じ動き（名前と別名、誤りのときの位置と errno、BOM、ISO-2022-JP）。
 // picolibc の iconv は使わない（名前の多く（SJIS・UTF-16LE・WINDOWS-1252 など）を受け付けず、ISO-2022-JP がなく、
-// 誤りのときの残りの数も glibc と違った）。picolibc より先にリンクされる。
+// 誤りのときの残りの数も glibc と違った）。
 // 符号: Unicode の仲間（UTF-8・UTF-16・UCS-2・UTF-32・UCS-4・WCHAR_T・UNICODE）、ASCII、ISO-8859-1〜16（12 を
 // 除く）、CP1250〜1254・1256・1257、KOI8-R・U、IBM437・850・866、SJIS・CP932・EUC-JP・ISO-2022-JP。
 // 表と別名は iconv_table.h（tools/gen_iconv.c が glibc から作る）。glibc と比べる: tools/libc/test_iconv.sh。
 // glibc と違うところ: //TRANSLIT は書けない文字を「?」にするだけ（glibc はロケールの表で「€」を「EUR」などに）。
 // 中国語・韓国語の符号、CP1255・CP1258（glibc では文字を組み合わせる）、UTF-7 はない。
 #include <errno.h>
-#include <iconv.h>
+#include "iconv.h"
 #include <stdlib.h>
 #include <string.h>
 #include "iconv_int.h"

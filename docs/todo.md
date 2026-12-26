@@ -16,7 +16,7 @@ Monocs に残っていることの一覧です（2026-12-11 にまとめまし�
 
 Linux のプログラムで当たりやすい順に並べています。
 
-- （済み、2026-12-18）`iconv`（os/libc/iconv.c。日本語・欧州・Unicode の符号を glibc と同じ動きで。中国語・韓国語はない）
+- （済み、2026-12-18）`iconv`（lib/iconv。`-liconv`。2026-12-26 にカーネルから出した。日本語・欧州・Unicode の符号を glibc と同じ動きで。中国語・韓国語はない）
 - **ネットワーク**:
   - （済み、2026-12-22）IPv6 で外へつなぐ（アドレスの自動設定、`AF_INET6` のソケット、getaddrinfo、curl・ping・nc・host・ip・ss）
   - （済み、2026-12-22）ssh・HTTP・telnet を IPv6 でも LAN から受ける（段階 2）
