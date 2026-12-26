@@ -6,7 +6,7 @@ English | [日本語](README.ja.md)
 
 Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. About 4.3 seconds after power-on, you get a shell where you can write C, compile it on the device and run it right away.
 
-**The programs you compile run almost on bare metal.** The CPU executes their machine code directly, with the same privilege as the OS, and they can touch the hardware themselves. You still get `printf`, files and the network ([more](#close-to-the-metal)).
+**The programs you write run almost on bare metal.** The CPU executes their machine code directly, with the same privilege as the OS, and they can touch the hardware themselves. You still get `printf`, files and the network ([more](#close-to-the-metal)).
 
 ```
 /root> nano hello.c        # write it
