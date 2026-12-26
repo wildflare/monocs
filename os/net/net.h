@@ -15,6 +15,7 @@ void net_init(bool usb);
 void net_input(const uint8_t *frame, uint32_t len);
 // lwIP のタイマーを進める（タイマー割り込みから）
 void net_timer(void);
+void net_core_poll(void);      // サービスのコアから、回るたびに（アプリの間の、lwIP のタイマーの仕事）
 
 // lwIP を呼ぶ間のロック（コア間のスピンロック。割り込みを止めて取る。同じコアなら重ねて取れる）
 uint64_t net_lock(void);

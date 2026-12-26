@@ -14,6 +14,7 @@
 #include "tls.h"
 #include "cpu.h"
 #include "../libc/heap.h"
+#include "../net/net.h"
 
 Service svcs[SVC_MAX];
 
@@ -208,6 +209,7 @@ void svc_runner(void *arg)
             do_command();
         runner_turns++;
         core0_stall_check();
+        net_core_poll();
         bool busy = wifi_core_poll();
         int n = 0;
         for (int i = 0; i < SVC_MAX; i++)

@@ -81,7 +81,7 @@ void net_timer(void)
 {
     if (!net_started)
         return;
-    net_tick();             // lwIP のタイマー（TCP の再送など）
+    net_tick(wifi_offloaded());     // lwIP のタイマー（TCP の再送など）
     wifi_net_poll();        // Wi-Fi のチップから届いたものを読み、待たせている送信を送る（バスが空いていれば）
     if (net_wifi_attached && netif_is_link_up(&net_wifi_if) && !wifi_link_up())
         net_wifi_link(false);   // アクセスポイントから切られた

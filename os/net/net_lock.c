@@ -149,22 +149,39 @@ uint64_t net_lock(void)
     return daif;
 }
 
-// 10ms ごとの仕事（コア 0 のタイマー割り込みから）。ロックがふさがっていたら待たずに印だけ置き、持っているコアが外す前に
-// する。待つと、その間 main も止まる（USB で受け取り続ける間、起きる時刻がタイマーと重なった main が最大 36µs 遅れた。
-// 2026-12-27。tools/timing/usblong.py -i 1001）。印を見落として外されても、次の 10ms でまた試す
+// 10ms ごとの仕事（lwIP のタイマー。TCP の送り直しなど）。コア 0 のタイマー割り込みは、印を置くだけにできる:
+//   - アプリの間（offload）は、サービスのコアがする（net_core_poll）。返事の来ない TCP の窓いっぱいの送り直しは 1 回
+//     200〜320µs かかり、その間 main も止まっていた。サービスのコアが 0.1 秒答えなければ、コア 0 がする
+//   - ロックがふさがっていたら待たずに、持っているコアが外す前にする。待つと main も止まる（最大 36µs）。印を見落として
+//     外されても、次の 10ms でまた試す
+// どちらも 2026-12-27 に、USB で受け取り続けながら tools/timing/usblong.py（-i 1001・-i 201）で見つけた
+#define TICKS_PATIENCE 10
 static atomic_bool tick_due;
+static atomic_uint ticks_waiting;       // サービスのコアを待っている回数
 
-void net_tick(void)
+void net_tick(bool offload)
 {
+    atomic_store_explicit(&tick_due, true, memory_order_relaxed);
+    if (!offload)
+        atomic_store_explicit(&ticks_waiting, 0, memory_order_relaxed);
+    else if (atomic_fetch_add_explicit(&ticks_waiting, 1, memory_order_relaxed) < TICKS_PATIENCE)
+        return;
     uint64_t daif = cpu_irq_save();
     int expected = -1, me = cpu_id();
-    atomic_store_explicit(&tick_due, true, memory_order_relaxed);
     if (atomic_compare_exchange_strong_explicit(&lock_owner, &expected, me, memory_order_acquire, memory_order_relaxed)) {
         lock_depth = 1;
         net_unlock(daif);
     } else {
         cpu_irq_restore(daif);
     }
+}
+
+// サービスのコアから、回るたびに（os/kernel/svc_run.c）
+void net_core_poll(void)
+{
+    atomic_store_explicit(&ticks_waiting, 0, memory_order_relaxed);
+    if (atomic_load_explicit(&tick_due, memory_order_relaxed))
+        net_unlock(net_lock());
 }
 
 void net_unlock(uint64_t daif)

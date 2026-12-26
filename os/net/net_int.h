@@ -18,7 +18,7 @@ extern uint64_t net_wifi_rx_frames, net_wifi_tx_frames, net_wifi_tx_fail;
 extern uint64_t net_rx_bytes, net_tx_bytes, net_wifi_rx_bytes, net_wifi_tx_bytes;
 
 // ---- net_lock.c ----
-void net_tick(void);        // 10ms ごとの仕事（ロックがふさがっていれば、持っているコアが代わりにする）
+void net_tick(bool offload);    // 10ms ごとの仕事（offload ならサービスのコアに任せる）
 extern bool net_in_loop_poll;
 extern uint64_t net_lo_rx, net_lo_rx_bytes;
 
