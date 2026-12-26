@@ -148,7 +148,7 @@ void show_unknown(void) { known = false; }
 // ---- 端末に聞く ----
 
 // 答え（ESC [ … 終わりの文字）を buf に集める。間に打たれたキーは戻しておく
-static bool ask(const char *query, char last, char *buf, int size)
+bool ask_term(const char *query, char last, char *buf, int size)
 {
     fputs(query, stdout);
     int n = 0, c;
@@ -174,7 +174,7 @@ static void ask_cursor(void)
 {
     char buf[64], *p;
     int y = 0, x = 0;
-    if (isatty(0) && isatty(1) && ask("\033[6n", 'R', buf, sizeof(buf)) && (p = strrchr(buf, '[')) && sscanf(p, "[%d;%d", &y, &x) == 2)
+    if (isatty(0) && isatty(1) && ask_term("\033[6n", 'R', buf, sizeof(buf)) && (p = strrchr(buf, '[')) && sscanf(p, "[%d;%d", &y, &x) == 2)
         cx = x - 1, cy = y - 1;
 }
 
@@ -212,7 +212,7 @@ static void choose_mode(void)
     char buf[128];
     bool tty = isatty(0) && isatty(1);
     mode = tty ? BRAILLE : NONE;
-    if (tty && ask("\033[16t\033[c", 'c', buf, sizeof(buf))) {
+    if (tty && ask_term("\033[16t\033[c", 'c', buf, sizeof(buf))) {
         char *da = strstr(buf, "[?"), *size = strstr(buf, "[6;");
         int h, w;
         for (char *p = da; p; p = strpbrk(p + 2, ";"))

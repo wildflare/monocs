@@ -59,6 +59,9 @@ void poll_events(void)
     int64_t now = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
     if (now - shown >= 30) {
         shown = now;
+        keys_poll();
+        if (break_flag)
+            longjmp(top_jmp, JMP_BREAK);
         show_flush(false);
         fflush(stdout);
     }

@@ -1,12 +1,6 @@
-// 画面（ANSI の端末）・キー・GPIO
+// 画面（ANSI の端末）・GPIO
 #include "basic.h"
-#include <errno.h>
 #include <locale.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/ioctl.h>
-#include <termios.h>
-#include <time.h>
 #include <unistd.h>
 #include <wchar.h>
 
@@ -18,11 +12,6 @@
 #include <monocs_gpio.h>
 #define HAVE_GPIO 1
 #endif
-
-static struct termios cooked;
-static bool have_term, raw_mode;
-
-static void on_break(int sig) { (void)sig; break_flag = 1; }
 
 int text_width(const char *s, int len)
 {
@@ -45,116 +34,7 @@ void term_init(void)
 {
     setlocale(LC_ALL, "");
     screen.f = stdout;
-    have_term = tcgetattr(0, &cooked) == 0;
-    struct sigaction sa = {.sa_handler = on_break};     // SA_RESTART なし: 待っている read が戻る
-    sigaction(SIGINT, &sa, NULL);
-}
-
-// ---- キー ----
-
-static void term_raw(void)          // 1 文字ずつ・打った文字を出さない。Ctrl-C は効く
-{
-    if (!have_term || raw_mode)
-        return;
-    struct termios t = cooked;
-    t.c_lflag &= ~(ICANON | ECHO);
-    t.c_cc[VMIN] = 1;
-    t.c_cc[VTIME] = 0;
-    tcsetattr(0, TCSANOW, &t);
-    raw_mode = true;
-}
-
-void term_cooked(void)
-{
-    if (raw_mode)
-        tcsetattr(0, TCSANOW, &cooked);
-    raw_mode = false;
-}
-
-static uint8_t pushed[8192];        // 端末への問い合わせの間に打たれたキー（貼り付けたプログラムも入る）
-static int npushed, first_pushed;
-
-void unread_key(int c)
-{
-    if (npushed < (int)sizeof(pushed))
-        pushed[npushed++] = c;
-}
-
-int pushed_key(void)
-{
-    int c = first_pushed < npushed ? pushed[first_pushed++] : -1;
-    if (first_pushed == npushed)
-        first_pushed = npushed = 0;
-    return c;
-}
-
-static bool key_ready(int ms)
-{
-    struct pollfd p = {.fd = 0, .events = POLLIN};
-    return npushed || poll(&p, 1, ms) > 0;
-}
-
-// 端末から 1 バイト。ms まで待つ（戻したキーは見ない）
-int read_key(int ms)
-{
-    term_raw();
-    fflush(stdout);
-    struct pollfd p = {.fd = 0, .events = POLLIN};
-    unsigned char c;
-    return poll(&p, 1, ms) > 0 && read(0, &c, 1) == 1 ? c : -1;
-}
-
-int read_key_wait(void)
-{
-    int k = pushed_key();
-    if (k >= 0)
-        return k;
-    term_raw();
-    show_flush(true);
-    fflush(stdout);
-    if (!have_term)
-        return getchar();
-    unsigned char c;
-    ssize_t n;
-    while ((n = read(0, &c, 1)) < 0 && errno == EINTR && !break_flag)
-        ;
-    if (break_flag)
-        longjmp(top_jmp, JMP_BREAK);
-    return n == 1 ? (c == '\n' ? '\r' : c) : -1;
-}
-
-// 打ってあるキー。なければ ""。矢印は N88-BASIC と同じ番号（右 28、左 29、上 30、下 31）
-Str *inkey(void)
-{
-    if (!have_term)
-        return str_new("", 0);
-    if (!raw_mode)
-        term_raw();
-    if (!key_ready(0)) {
-        // 打つのを待って回るプログラムが CPU を使い切らないように、少しだけ眠る（1ms なので速さは変わらない）
-        show_flush(false);
-        fflush(stdout);
-        nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
-        return str_new("", 0);
-    }
-    char s[4] = {read_key_wait()};
-    int n = 1;
-    if (s[0] == 0x1B && key_ready(20)) {
-        int c = read_key_wait();
-        if (c == '[' || c == 'O') {
-            c = read_key_wait();
-            static const char arrows[] = {'A', 30, 'B', 31, 'C', 28, 'D', 29};
-            for (int i = 0; i < 8; i += 2)
-                if (c == arrows[i])
-                    return str_new(&arrows[i + 1], 1);
-            while (c >= '0' && c <= ';')            // F1 などの長い列は読み捨てる
-                c = read_key_wait();
-        }
-        return str_new(s, 1);
-    }
-    for (int k = (unsigned char)s[0] >= 0xC0 ? utf8_len(s[0]) : 1; n < k; n++)
-        s[n] = read_key_wait();
-    return str_new(s, n);
+    keys_init();
 }
 
 int read_line(const char *prompt, char *buf, int size, const char *preset, bool history)
@@ -289,11 +169,7 @@ void stmt_sleep(void)               // SLEEP 秒（小数も）
         err(E_ILLEGAL);
     show_flush(true);
     fflush(stdout);
-    struct timespec ts = {.tv_sec = (time_t)d, .tv_nsec = (long)((d - (time_t)d) * 1e9)};
-    while (nanosleep(&ts, &ts) < 0 && errno == EINTR && !break_flag)
-        ;
-    if (break_flag)
-        longjmp(top_jmp, JMP_BREAK);
+    wait_until(now_sec() + d);
 }
 
 // ---- GPIO ----

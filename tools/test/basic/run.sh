@@ -20,6 +20,7 @@ if [ "$1" != hw ]; then
     (python3 "$D/gfx_test.py" "$T/basic" 60 || touch "$T/bad") > "$T/gfx" 2>&1 &
     (python3 "$D/doc_test.py" "$T/basic" || touch "$T/bad") > "$T/doc" 2>&1 &
     (python3 "$D/play_test.py" "$T/basic" || touch "$T/bad") > "$T/play" 2>&1 &
+    (python3 "$D/key_test.py" "$T/basic" || touch "$T/bad") > "$T/key" 2>&1 &
     unset ASAN_OPTIONS
 fi
 check() {   # 名前 BASIC_COMPILE の値
@@ -42,7 +43,7 @@ if [ "$1" = hw ]; then      # 端末で（ssh -t）
     printf '#!/bin/sh\nexec ssh -tt -q -i "%s" -o IdentitiesOnly=yes -o BatchMode=yes monocs@%s basic\n' \
         "${NOS_SSH_KEY:-$HOME/.ssh/id_ecdsa_monocs}" "$NOS_HOST" > "$T/hwbasic"
     chmod +x "$T/hwbasic"
-    python3 "$D/play_test.py" "$T/hwbasic" || touch "$T/bad"
+    for t in play key; do python3 "$D/${t}_test.py" "$T/hwbasic" || touch "$T/bad"; done
 fi
-if [ "$1" != hw ]; then cat "$T/native" "$T/parts" "$T/gfx" "$T/doc" "$T/play"; else python3 "$D/doc_test.py" hw || touch "$T/bad"; fi
+if [ "$1" != hw ]; then cat "$T/native" "$T/parts" "$T/gfx" "$T/doc" "$T/play" "$T/key"; else python3 "$D/doc_test.py" hw || touch "$T/bad"; fi
 [ ! -e "$T/bad" ]

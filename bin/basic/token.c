@@ -12,7 +12,7 @@ static const struct { const char *s; uint16_t op; } words[] = {
     {"ERL", F_ERL}, {"ERR", F_ERR}, {"ERROR", K_ERROR}, {"EXIT", K_SYSTEM}, {"EXP", F_EXP}, {"FILES", K_FILES}, {"FIX", F_FIX},
     {"FOR", K_FOR}, {"FRE", F_FRE}, {"GET", K_GET}, {"GHEIGHT", F_GHEIGHT}, {"GOSUB", K_GOSUB}, {"GOTO", K_GOTO}, {"GPIO", F_GPIO}, {"GWIDTH", F_GWIDTH}, {"HEX$", F_HEX},
     {"IF", K_IF}, {"IMP", K_IMP}, {"INKEY$", F_INKEY}, {"INPUT", K_INPUT}, {"INPUT$", F_INPUT}, {"INSTR", F_INSTR},
-    {"INT", F_INT}, {"KILL", K_KILL}, {"LEFT$", F_LEFT}, {"LEN", F_LEN}, {"LET", K_LET}, {"LINE", K_LINE},
+    {"INT", F_INT}, {"KEY", F_KEY}, {"KILL", K_KILL}, {"LEFT$", F_LEFT}, {"LEN", F_LEN}, {"LET", K_LET}, {"LINE", K_LINE},
     {"LIST", K_LIST}, {"LOAD", K_LOAD}, {"LOCATE", K_LOCATE}, {"LOF", F_LOF}, {"LOG", F_LOG}, {"MERGE", K_MERGE},
     {"MID$", F_MID}, {"MOD", K_MOD}, {"NAME", K_NAME}, {"NEW", K_NEW}, {"NEXT", K_NEXT}, {"NOT", K_NOT},
     {"OCT$", F_OCT}, {"ON", K_ON}, {"OPEN", K_OPEN}, {"OPTION", K_OPTION}, {"OR", K_OR}, {"PAINT", K_PAINT}, {"PLAY", K_PLAY}, {"POINT", F_POINT}, {"POS", F_POS},

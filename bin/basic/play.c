@@ -3,9 +3,7 @@
 // PlaySounds。postty も同じ）。ふつうの O4・O5 が端末の 2 オクターブに入るように、1 オクターブ高く鳴らす
 #include "basic.h"
 #include <ctype.h>
-#include <errno.h>
 #include <math.h>
-#include <time.h>
 #include <unistd.h>
 
 #define UNIT  32                // 長さの刻み（1 秒に）
@@ -28,28 +26,16 @@ void play_reset(void) { mml = MML_START; }
     err(E_ILLEGAL);
 }
 
-static double now_sec(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec / 1e9;
-}
-
-static void wait_until(double t)                // 端末でなければ、待たずに全部書く
+static void wait_tune(double t)                // 端末でなければ、待たずに全部書く
 {
     if (!isatty(1))
         return;
-    double d;
-    while (!break_flag && (d = t - now_sec()) > 0) {
-        struct timespec ts = {.tv_sec = (time_t)d, .tv_nsec = (long)((d - (time_t)d) * 1e9)};
-        if (nanosleep(&ts, NULL) < 0 && errno != EINTR)
-            break;
-    }
-    if (break_flag) {
-        tune_len = tune_units = 0;              // 端末も、Ctrl-C で残りの音を捨てる
-        tune_t0 = 0;
-        longjmp(top_jmp, JMP_BREAK);
-    }
+    double len = tune_len, t0 = tune_t0;
+    tune_len = tune_t0 = 0;                     // Ctrl-C で抜けたら、端末も残りの音を捨てている
+    long units = tune_units;
+    tune_units = 0;
+    wait_until(t);
+    tune_len = len, tune_t0 = t0, tune_units = units;
 }
 
 static int next_char(const char **p)            // 空白を飛ばして、次の文字（大文字で）
@@ -94,7 +80,7 @@ static void sound(int key, double sec)          // key は O0 の C からの番
         tune_t0 = now_sec();
         tune_len = tune_units = 0;
     }
-    wait_until(tune_t0 + tune_len - AHEAD);
+    wait_tune(tune_t0 + tune_len - AHEAD);
     tune_len += sec;
     for (long n = lround(tune_len * UNIT) - tune_units; n > 0; n -= 255) {
         int units = n < 255 ? n : 255;
@@ -178,5 +164,5 @@ void stmt_play(void)                            // PLAY 曲[,曲…]。端末は
     }
     show_flush(true);
     play(part[0]->s, true);
-    wait_until(tune_t0 + tune_len - AHEAD);     // 続けて PLAY すれば、間があかない
+    wait_tune(tune_t0 + tune_len - AHEAD);     // 続けて PLAY すれば、間があかない
 }
