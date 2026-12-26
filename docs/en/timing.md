@@ -40,7 +40,9 @@ Average and maximum delay (µs). "p99.99" means the delay exceeded once in 10,00
 
 ## 3. How to read it
 
-- **Different ways of sleeping**: Monocs waits out sleeps shorter than 10 ms by spinning on the core and watching the clock (there is nothing else to run there).
+- **Different ways of sleeping**: when the table above was measured, Monocs waited out sleeps shorter than 10 ms by spinning on the core and watching the clock.
+  Since 2026-12-26 the core sleeps, waking about every 7 µs to look at the clock, and spins only for the last 10 µs or so (with 1 ms intervals it sleeps about 98% of the time).
+  The delays did not change: measured again under load, the maximum was 0.47 µs for main (15 s) and 0.10 µs for threads (10 s).
   Linux really sleeps, wakes on a timer interrupt and is brought back by the scheduler, which takes 7–9 µs each time (the minimum delay).
   To compare like with like, compare against Linux's `-b` (spinning). Even then, the maximum delay is 21–86 µs on Linux and under 1 µs on Monocs.
 - **Where Linux's large delays come from**: interrupts, and other processes and kernel threads. Isolating cores brought it down from 397 to 78 µs,
@@ -54,7 +56,7 @@ Average and maximum delay (µs). "p99.99" means the delay exceeded once in 10,00
   (`wifi offload`; 2026-12-03), so all that is left for main on core 0 is the 10 ms timer and the receive-notification interrupt (about 1 µs each).
   Before that change, main was up to 7.6 ms late under the scp load.
 - **What Monocs gives up for it**:
-  - While spinning, that core keeps using power (Linux sleeps).
+  - While a file arrives over USB, main can be 20–40 µs late (core 0 also handles USB; threads stay under 1 µs; 2026-12-26).
   - Sending large files to Monocs while an application runs is slower (the service core does both Wi-Fi receiving and sshd's encryption).
   - Only one program runs at a time.
 

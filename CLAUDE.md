@@ -1373,4 +1373,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - コマンドが fclose の戻り値を見ていなかった: `sed -i` は元のファイルを空のものに置き換えて成功と返していた。sed・sort・uniq・xxd・tee は bin/closeout.h の close_out で。**ファイルを書くコマンドを足したら close_out で閉じる**（フォルダのものは ferror と fclose の両方を見る）。
   - ファイル・フォルダを作れないときの errno は EACCES でなく ENOSPC（vfs_set_errno_create）。コンパイルのキャッシュは空きが 4MB を切ったら保存しない（cache.c の has_room。dmesg と `cache` に出る）。
   - 試験 tools/test/diskfull/run.sh。気をつけること: qdrive.py は出力の「> 」をプロンプトと見る（「->」も）ので、試験の出力に書かない。
+- 短い眠りの間もコアを休ませる（2026-12-26。ユーザーの「CPU を休ませるとかってできないの？」から）: `nanosleep` などの終わりの 10ms を、回って待つ代わりに cpu_sleep_until（os/board/rpi3/timer.c）で。イベントストリームを約 7µs ごとにして wfe で眠り、終わりの約 10µs だけ回る。実機で、1ms ごとに起きるときの眠りは約 98%、遅れの最大は前と同じ（Wi-Fi の負荷の中で main 0.47µs・スレッド 0.10µs）。途中で止められたアプリの後は app.c の leave が元に戻す。`timer_delay_us` は前のまま。電気・温度がどれだけ減るかは測っていない。USB で受け取る間は main が 20〜40µs 遅れる（USB の割り込みがコア 0 のため。前から）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

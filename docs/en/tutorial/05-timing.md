@@ -94,7 +94,7 @@ The LED changes too fast to look like blinking; it looks about half as bright. O
 
 When you create a thread with `pthread_create`, Monocs gives it a free core (more in chapter 7). If you leave periodic work to a thread, main can do other work (the display, the network).
 
-**Be careful**: on Monocs, a sleep shorter than 10 ms does not really sleep; it spins until the time. The core is busy all that time (on Monocs that core belongs to the program, so this is normally not a problem).
+**The core while it waits**: Monocs lets the core sleep for most of the wait and watches the clock only for the last 10 µs or so, to come back exactly on time. Even with work every 1 ms, the core rests about 98% of the time.
 
 ## 5.4 Driving a servo (hardware PWM)
 

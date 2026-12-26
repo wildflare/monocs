@@ -649,7 +649,7 @@ if (h >= 0) {
 - `time()`・`clock_gettime(CLOCK_REALTIME)` は日時。Pi 5 から合わせてもらうまでは 2026-01-01 00:00 UTC から数える（`monocs_clock_known()` で合ったかわかる）。合わせるのは SNTP のサービス（起動の直後と 1 時間ごと。Pi 5 に聞き、答えがなければ Wi-Fi の先の pool.ntp.org）と、nos.py がつなぐたび。
 - `clock_gettime(CLOCK_MONOTONIC)` は起動からの時間（時計の刻み 52ns の精度。`clock_getres` で 53ns。戻らない。2026-12-03 まではマイクロ秒）。`timer_now_us()` はマイクロ秒。時間を測るのはこちら。
 - `localtime` は TZ（既定は JST、`date -z +0900` で変える）。
-- 待つ: `nanosleep`・`clock_nanosleep`（`TIMER_ABSTIME` で決まった時刻まで。CLOCK_MONOTONIC・CLOCK_REALTIME）・`timer_delay_us(us)`。コア 0 では 10ms（1 ティック）より長い分は眠り、残りは時計を見て回って待つ。コア 1〜3 ではずっと回って待つ。
+- 待つ: `nanosleep`・`clock_nanosleep`（`TIMER_ABSTIME` で決まった時刻まで。CLOCK_MONOTONIC・CLOCK_REALTIME）・`timer_delay_us(us)`。`nanosleep` などはどのコアでも、終わりの約 10µs まで眠り（短い待ちでは約 7µs ごとに起きて時計を見る。2026-12-26 から）、残りは時計を見て回って待つ。`timer_delay_us` は、コア 0 で 10ms より長い分だけ眠り、ほかは回って待つ。
 - 起きる時刻の精度（2026-12-03、実機、`tools/timing/latency.c` で 1ms ごと 30 秒）: pthread のスレッド（コア 1・2）も main（コア 0）も、Pi 5 から scp で送り続けている間でも遅れは最大 1µs 未満。アプリが動いている間は、Wi-Fi の受信の処理（チップからの読み出しと lwIP）をサービスのコア（3）がするため（シェルが待っているだけのときはコア 0 の割り込みでする）。代わりに、アプリの間に Monocs へ大きなファイルを送ると遅くなる（scp で 3 分の 1 くらい）。コア 0 には 10ms ごとのタイマーが残る（2026-12-10 から、アプリの間は Wi-Fi の受信の割り込みもコア 0 に来ない。代わりにサービスのコアが約 0.85ms ごとに見回るので、受信に気づくのが最大 約 0.85ms 遅れうる。ping の往復の平均で 0.3〜0.7ms 増えた）。同じ Zero 2 W の Linux との比べは docs/timing.md。
 - タイマーの割り込みは 100Hz（`timer_ticks()`）。
 
