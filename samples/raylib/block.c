@@ -1,5 +1,6 @@
-// ブロック崩し（run -lraylib block.c）。板は左右の矢印かマウスで動かす。スペースかクリックで始め、ESC で終わる
-// BASIC の見本 block.bas と同じゲーム。広さは窓に合わせる。段ごとに違う高さの音が鳴る（Windows Terminal・postty で）
+// ブロック崩し（run -lraylib block.c）。板は左右の矢印かマウスで動かす。スペースかクリックで始め、M で音楽、ESC で終わる
+// BASIC の見本 block.bas と同じゲーム。広さは窓に合わせる。段ごとに違う高さの音が鳴る（Windows Terminal・postty で。
+// 音楽は postty で。Windows Terminal は音が鳴り終わるまで画面を変えないので、カクカクする）
 #include "raylib.h"
 #include <math.h>
 #include <stdio.h>
@@ -12,11 +13,45 @@ static int blocks, score, high, lives, level;
 static float W, H, bw, bh, top, bar_x, bar_w, bar_y, r, wait;     // 1 つのブロックは bw × bh、玉の半径は r
 static Vector2 ball, speed;
 
-// 端末に音を鳴らしてもらう（DECPS: ESC [ 音量 0〜7 ; 長さ（1/32 秒ごと） ; 音… , ~。音は 1〜25 が C5〜C7）
-static void play(int length, const char *notes)
+// 端末に音を鳴らしてもらう（DECPS: ESC [ 音量 0〜7 ; 長さ（1/32 秒ごと） ; 音… , ~。音は 1〜25 が C5〜C7）。
+// 送るだけで、鳴り終わるのは待たない。端末は一度に 1 音で、続けて送った音は前の音の後に鳴る
+static double sound_end;                            // 送った音が鳴り終わる時刻
+
+static void send_sound(int volume, int length, const char *notes, int count)
 {
-    printf("\033[4;%d;%s,~", length, notes);
+    printf("\033[%d;%d;%s,~", volume, length, notes);
     fflush(stdout);
+    sound_end = fmax(sound_end, GetTime()) + length * count / 32.0;
+}
+
+static void play(int length, const char *notes)     // 音の並びは「;」で区切る
+{
+    int count = 1;
+    for (const char *p = notes; *p; p++)
+        count += *p == ';';
+    send_sound(4, length, notes, count);
+}
+
+// 音楽。1 コマに 1 回呼ばれ、次の音の時間になっていたら 1 音だけ送って戻る（だからスレッドは要らない）
+static bool music;
+
+static void play_music(void)
+{
+    enum { STEP = 4, NOTE = 2 };                    // 1/32 秒ごと: 1 音ごとの間と、鳴らす長さ
+    static const char tune[] = {                    // 0 は休み
+        10, 13, 17, 13, 22, 17, 13, 17,   6, 10, 13, 10, 18, 13, 10, 13,
+         5,  8, 13,  8, 17, 13,  8, 13,   8, 12, 15, 12, 20, 15, 12, 15,
+        10,  0, 10, 13, 17,  0, 15, 13,  10,  0,  6, 10, 13,  0, 12, 10,
+         8,  0,  8, 12, 15,  0, 17, 15,  13,  0, 12,  0, 10,  0,  0,  0,
+    };
+    static int last;
+    int step = GetTime() * 32 / STEP;               // 時計から決めるので、コマが遅れても曲はずれない
+    if (step == last)
+        return;
+    last = step;
+    int note = tune[step % (int)sizeof(tune)];
+    if (music && state == PLAYING && note && sound_end < GetTime() + 0.02)      // 当たった音が鳴っていれば譲る
+        send_sound(2, NOTE, TextFormat("%d", note), 1);
 }
 
 static float ball_speed(void) { return fminf(H * (0.7f + 0.1f * level), H * 1.4f); }       // 1 秒に進む点の数
@@ -84,6 +119,9 @@ static void move_ball(float t)
 
 static void update(float t)
 {
+    if (IsKeyPressed(KEY_M))
+        music = !music;
+    play_music();
     bool start = IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     if (state != OVER) {
         bar_x += (IsKeyDown(KEY_RIGHT) - IsKeyDown(KEY_LEFT)) * W * 0.9f * t;
@@ -150,7 +188,7 @@ static void draw(void)
     if (state != CLEARED)
         DrawCircleV(ball, r, RAYWHITE);
     if (state == READY)
-        draw_center("space or click: start", size);
+        draw_center(TextFormat("space or click: start   M: music %s", music ? "off" : "on"), size);
     if (state == CLEARED)
         draw_center("CLEAR!", size * 2);
     if (state == OVER)
