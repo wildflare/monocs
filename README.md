@@ -39,6 +39,49 @@ Pictures are sent as Sixel, so connect with a terminal that shows it (such as Wi
 A browser is enough, too: put the web terminal [postty](https://github.com/wildflare/postty) on Monocs and you get both pictures and sound.
 [Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
+## Close to the metal
+
+An OS is there when you need it, and out of the way when you don't. Your C program runs almost as it would on bare metal: machine code on the CPU, with the same privilege as the OS, and with addresses that are the physical ones. You still get `printf`, files and the network.
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    volatile unsigned *timer = (unsigned *)0x3F003004;   // a hardware register: microseconds
+    unsigned start = *timer;
+    printf("Hello from bare metal!\n");
+    printf("printf took %u us\n", *timer - start);
+}
+```
+
+```
+/root> run timer.c
+Hello from bare metal!
+printf took 11 us
+```
+
+| | An application on Linux | An application on Monocs |
+|---|---|---|
+| CPU privilege | User mode | The same as the OS (EL1) |
+| Calling the OS | A system call | An ordinary function call |
+| Memory | Virtual addresses for each process | Physical addresses |
+| Hardware | Through drivers | Registers can be read and written directly, or use the libraries (GPIO, I2C, …) |
+| Other programs | Share the CPU | None. Your threads get whole cores |
+
+It shows in the timing. A program that wakes up every millisecond, while a large file arrives over Wi-Fi, on the same board (30 seconds, [how it was measured](docs/en/timing.md)):
+
+| | Latest wake-up |
+|---|---|
+| **Monocs**, threads | 0.31 µs |
+| **Monocs**, main | 0.73 µs |
+| Linux, tuned (real-time priority, isolated cores) | 78 µs |
+| Linux, as installed | 5,234 µs |
+
+Monocs waits by watching the clock instead of sleeping, so the core stays busy. Linux waiting in the same way, tuned, was up to 86 µs late.
+
+Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust.
+
 ## Features
 
 | Feature | What it means |

@@ -37,6 +37,49 @@ Hello, Monocs!
 ブラウザだけでも遊べます。ブラウザの端末 [postty](https://github.com/wildflare/postty) を Monocs に入れると、絵も音も出ます。
 [BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
+## ほぼベアメタル
+
+必要なときは OS があり、要らないときは邪魔をしません。C のプログラムは、ほとんどベアメタルと同じように動きます。CPU が機械語を直接実行し、特権は OS と同じ、番地は物理番地のままです。それでいて、`printf` もファイルもネットワークも使えます。
+
+```c
+#include <stdio.h>
+
+int main(void)
+{
+    volatile unsigned *timer = (unsigned *)0x3F003004;   // ハードウェアのレジスタ（マイクロ秒）
+    unsigned start = *timer;
+    printf("Hello from bare metal!\n");
+    printf("printf took %u us\n", *timer - start);
+}
+```
+
+```
+/root> run timer.c
+Hello from bare metal!
+printf took 11 us
+```
+
+| | Linux のアプリ | Monocs のアプリ |
+|---|---|---|
+| CPU の特権 | ユーザーモード | OS と同じ（EL1） |
+| OS を呼ぶ | システムコール | ふつうの関数呼び出し |
+| メモリ | プロセスごとの仮想番地 | 物理番地 |
+| ハードウェア | ドライバを通す | レジスタを直接読み書きできる。ライブラリ（GPIO・I2C など）も使える |
+| ほかのプログラム | CPU を分け合う | ない。スレッドはコアを独り占めする |
+
+時刻の正確さに表れます。同じ基板で、Wi-Fi から大きなファイルを受け取りながら、1ms ごとに起きるプログラムがいちばん遅れたとき（30 秒。[測り方](docs/timing.md)）:
+
+| | いちばん遅れたとき |
+|---|---|
+| **Monocs** のスレッド | 0.31 µs |
+| **Monocs** の main | 0.73 µs |
+| Linux、調整したもの（リアルタイムの優先度、コアの切り離し） | 78 µs |
+| Linux、入れたまま | 5,234 µs |
+
+Monocs は、眠らずに時計を見て待つので、その間コアは動き続けます。調整した Linux で同じ待ち方をすると、最大 86 µs でした。
+
+本当のベアメタルと違い、まちがえてもリセットになることはあまりありません。プログラムが落ちたら、ソースの行を表示して、たいていはシェルに戻ります。その代わり、プログラムと OS を隔てるものはないので、信頼できるプログラムだけを動かしてください。
+
 ## 特徴
 
 | 特徴 | 中身 |
