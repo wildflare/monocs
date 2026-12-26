@@ -36,7 +36,7 @@ The samples ship as source. Change one, `run` it again, and it changes.
 | **Compute** — `basic basic/mandel.bas`. 13 lines of BASIC, under a second | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
 
 Pictures are sent as Sixel, so connect with a terminal that shows it (such as Windows Terminal 1.22 or later). Other terminals get pictures drawn with characters.
-A browser is enough, too: put the web terminal [postty](https://github.com/wildflare/postty) on Monocs and you get both pictures and sound.
+A browser is enough, too: put the web terminal [postty](https://github.com/wildflare/postty) on Monocs ([how](#from-a-web-browser)) and you get both pictures and sound.
 [Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
 ## Close to the metal
@@ -91,7 +91,7 @@ Unlike real bare metal, a mistake rarely means a reset: when a program crashes, 
 | **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s. In our benchmarks the generated code runs at about the speed of GCC -O2 without vectorization, and loops are vectorized with NEON ([measurements, in Japanese](docs/slimcc-codegen.md)) |
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
-| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
+| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, a web browser (with [postty](#from-a-web-browser)), HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
 | **BASIC** | `basic`, in the style of N88-BASIC, with graphics (Sixel), sound and mouse. A program that runs for long is turned into C while it runs, and the compiler in the OS makes machine code of it ([how to use](docs/en/manual/basic.md)) |
 | **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
@@ -110,8 +110,30 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 | telnet | `telnet 192.168.7.2` |
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB serial | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` (quit with Ctrl-A, Ctrl-X) |
+| Web browser | `http://192.168.7.2:22888/`, after adding postty (below) |
 
 Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
+
+### From a web browser
+
+With [postty](https://github.com/wildflare/postty) on the board, a browser is all you need: the same shell, pictures and sound, and a panel for uploading and downloading files. On the PC:
+
+```sh
+git clone https://github.com/wildflare/postty && cd postty
+ssh root@192.168.7.2 mkdir -p /root/postty
+scp -r src web tools Makefile root@192.168.7.2:/root/postty/
+```
+
+Then in the Monocs shell:
+
+```sh
+passwd                                      # the user name and password for the browser
+cd /root/postty && sh tools/page.sh && make
+cp tools/,files.c /root/apps/               # the ,files command opens the file panel
+svc start /root/postty
+```
+
+Open `http://192.168.7.2:22888/`. Over Wi-Fi, use the address of the board. To start it at every power-on, add the line `/root/postty` to `/etc/services.txt`. It is plain HTTP, so use it only inside your own network.
 
 The editors are GNU nano (`nano FILE.c`, save with Ctrl-O, quit with Ctrl-X) and mi (`mi FILE.c`), and the file manager is fd. They are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
 Sample programs are in `/usr/share/samples`.

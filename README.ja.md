@@ -34,7 +34,7 @@ Hello, Monocs!
 | **計算** — `basic basic/mandel.bas`。13 行の BASIC で、1 秒かからない | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
 
 絵は Sixel で出すので、Sixel の出る端末（Windows Terminal 1.22 以降など）でつなぎます。出ない端末では、絵を文字で代わりに描きます。
-ブラウザだけでも遊べます。ブラウザの端末 [postty](https://github.com/wildflare/postty) を Monocs に入れると、絵も音も出ます。
+ブラウザだけでも遊べます。ブラウザの端末 [postty](https://github.com/wildflare/postty) を Monocs に入れると（[入れ方](#ブラウザからつなぐ)）、絵も音も出ます。
 [BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
 ## ほぼベアメタル
@@ -89,7 +89,7 @@ Monocs は、眠らずに時計を見て待つので、その間コアは動き�
 | **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル。出すコードは、手元のベンチマークで GCC -O2（ベクトル化なし）とほぼ同じ速さ。ループは NEON の命令にまとめる（[測り方と結果](docs/slimcc-codegen.md)） |
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
-| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
+| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、ブラウザ（[postty](#ブラウザからつなぐ)）、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
 | **BASIC** | N88-BASIC 風の `basic`。絵（Sixel）・音・マウス。長く動くプログラムは、動いている途中で C に直し、OS の中のコンパイラで機械語にする（[使い方](docs/manual/basic.md)） |
 | **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
@@ -108,8 +108,30 @@ Monocs は、眠らずに時計を見て待つので、その間コアは動き�
 | telnet | `telnet 192.168.7.2` |
 | ssh | `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.168.7.2` |
 | USB シリアル | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00`（終わりは Ctrl-A、Ctrl-X） |
+| ブラウザ | `http://192.168.7.2:22888/`（下の postty を入れてから） |
 
 Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
+
+### ブラウザからつなぐ
+
+[postty](https://github.com/wildflare/postty) を Monocs に入れると、ブラウザだけで使えます。同じシェルに、絵と音、ファイルを上げ下げするパネルも付きます。PC で:
+
+```sh
+git clone https://github.com/wildflare/postty && cd postty
+ssh root@192.168.7.2 mkdir -p /root/postty
+scp -r src web tools Makefile root@192.168.7.2:/root/postty/
+```
+
+続けて、Monocs のシェルで:
+
+```sh
+passwd                                      # ブラウザでログインする名前とパスワード
+cd /root/postty && sh tools/page.sh && make
+cp tools/,files.c /root/apps/               # ,files でファイルのパネルが開く
+svc start /root/postty
+```
+
+`http://192.168.7.2:22888/` を開きます。Wi-Fi なら、Monocs のアドレスで開きます。電源を入れるたびに始めるには、`/etc/services.txt` に `/root/postty` の行を足します。暗号化のない HTTP なので、自分のネットワークの中だけで使ってください。
 
 エディタは GNU nano（`nano FILE.c`、保存 Ctrl-O、終了 Ctrl-X）と mi（`mi FILE.c`）、ファイルマネージャーは fd です。どれもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
 サンプルは `/usr/share/samples` にあります。
