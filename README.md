@@ -14,11 +14,18 @@ Hello, Monocs!
 
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
-No display cable needed: pictures and even games appear inside your terminal. Everything below is running on a Zero 2 W.
+**Games, graphics and sound, all inside your terminal.** No display cable and no special app. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
 
 ![Breakout, written in C with raylib](docs/images/block.gif)
 
-## Play
+## Play: your terminal is the game console
+
+A terminal normally shows only text. Monocs draws pictures in it, plays sound through it and reads the mouse from it.
+
+- **Smooth**: Breakout runs at 60 frames per second. Only the parts that changed are sent, so it is playable over ssh on Wi-Fi.
+- **3D as well**: [raylib](https://www.raylib.com/), the C graphics library, works as it is (except its sound functions and shaders).
+- **Sound**: simple, one note at a time, but enough for effects and background music. In BASIC it takes just `PLAY "CDEFG"`.
+- **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
 
 The samples ship as source. Change one, `run` it again, and it changes.
 
