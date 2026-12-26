@@ -36,6 +36,7 @@ The samples ship as source. Change one, `run` it again, and it changes.
 | **Compute** — `basic basic/mandel.bas`. 13 lines of BASIC, under a second | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
 
 Pictures are sent as Sixel, so connect with a terminal that shows it (such as Windows Terminal 1.22 or later). Other terminals get pictures drawn with characters.
+A browser is enough, too: put the web terminal [postty](https://github.com/wildflare/postty) on Monocs and you get both pictures and sound.
 [Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
 ## Features

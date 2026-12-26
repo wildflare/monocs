@@ -34,6 +34,7 @@ Hello, Monocs!
 | **計算** — `basic basic/mandel.bas`。13 行の BASIC で、1 秒かからない | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
 
 絵は Sixel で出すので、Sixel の出る端末（Windows Terminal 1.22 以降など）でつなぎます。出ない端末では、絵を文字で代わりに描きます。
+ブラウザだけでも遊べます。ブラウザの端末 [postty](https://github.com/wildflare/postty) を Monocs に入れると、絵も音も出ます。
 [BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
 ## 特徴

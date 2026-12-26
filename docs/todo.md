@@ -104,4 +104,4 @@ Linux のプログラムで当たりやすい順に並べています。
 ## README の画像と postty（2026-12-26）
 
 - README の「遊ぶ」は、画像（docs/images）と BASIC・raylib まで載せた。**block.c と block.bas は Release 0.1.8 より後の版**なので、README を push するのは、次の Release と一緒に。
-- postty を公開したら、「遊ぶ」に足す: ブラウザの端末 postty（リンク）。Monocs の上でサービスとして動き、PC に端末ソフトがなくても、ブラウザだけで絵とゲームが出る。
+- postty は公開した（https://github.com/wildflare/postty。2026-12-26）。README の「遊ぶ」にも紹介を足した。
