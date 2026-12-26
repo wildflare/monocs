@@ -6,7 +6,7 @@
 
 ```
 /> basic
-Monocs BASIC 0.1 (N88-BASIC style)
+Monocs BASIC 0.1
 Ok
 PRINT 2+3
  5

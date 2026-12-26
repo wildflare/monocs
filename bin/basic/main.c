@@ -51,7 +51,7 @@ int main(int argc, char **argv)
         term_exit();
         return !ok;
     }
-    printf("Monocs BASIC 0.1 (N88-BASIC style)\n");
+    printf("Monocs BASIC 0.1\n");
     static char buf[1024];
     bool ok = true;
     for (;;) {
