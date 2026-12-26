@@ -33,8 +33,12 @@ Hello, Monocs!
 | ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
 | **計算** — `basic basic/mandel.bas`。13 行の BASIC で、1 秒かからない | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
 
-絵は Sixel で出すので、Sixel の出る端末（Windows Terminal 1.22 以降など）でつなぎます。出ない端末では、絵を文字で代わりに描きます。
-ブラウザだけでも遊べます。ブラウザの端末 [postty](https://github.com/wildflare/postty) を Monocs に入れると（[入れ方](#ブラウザからつなぐ)）、絵も音も出ます。
+**追加で入れるものはありません。** 上のものはどれも最初から SD カードに入っていて、いつもの端末から ssh や telnet でつなぐだけで動きます。
+
+- 絵は、Sixel の出る端末（Windows Terminal 1.22 以降など）でそのまま出ます。出ない端末では、文字で代わりに描きます。
+- 音は、Windows Terminal など、音を鳴らす命令（DECPS）のわかる端末で鳴ります。
+- 端末のソフトの代わりにブラウザを使いたいときだけ、[postty](https://github.com/wildflare/postty) を Monocs に入れます（[入れ方](#ブラウザからつなぐ)）。絵も音も出ます。
+
 [BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
 ## ほぼベアメタル

@@ -35,8 +35,12 @@ The samples ship as source. Change one, `run` it again, and it changes.
 | ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
 | **Compute** — `basic basic/mandel.bas`. 13 lines of BASIC, under a second | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
 
-Pictures are sent as Sixel, so connect with a terminal that shows it (such as Windows Terminal 1.22 or later). Other terminals get pictures drawn with characters.
-A browser is enough, too: put the web terminal [postty](https://github.com/wildflare/postty) on Monocs ([how](#from-a-web-browser)) and you get both pictures and sound.
+**There is nothing extra to install.** Everything above is already on the SD card; just connect from your usual terminal with ssh or telnet.
+
+- Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters.
+- Sound plays in terminals that know the command for it (DECPS), such as Windows Terminal.
+- Only if you want to use a web browser instead of a terminal program, put [postty](https://github.com/wildflare/postty) on Monocs ([how](#from-a-web-browser)). You get both pictures and sound.
+
 [Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
 ## Close to the metal
