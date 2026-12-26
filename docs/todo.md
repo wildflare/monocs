@@ -100,8 +100,3 @@ Linux のプログラムで当たりやすい順に並べています。
 - 実際に使いたい Linux のプログラムを置いて動かし、足りないものが出たら足す（ユーザーの方針「Linux で作ったコードをそのまま動かす」の続き）
 - 別のボードへの移植（上の 6）
 - Monocs の中から ssh で Claude を使う案は、ユーザーが後回しにしました（2026-11-29）。
-
-## README の画像と postty（2026-12-26）
-
-- README の「遊ぶ」は、画像（docs/images）と BASIC・raylib まで載せた。**block.c と block.bas は Release 0.1.8 より後の版**なので、README を push するのは、次の Release と一緒に。
-- postty は公開した（https://github.com/wildflare/postty。2026-12-26）。README の「遊ぶ」にも紹介を足した。

@@ -6,9 +6,9 @@
 
 ## 0. 今の状態（2026-12-26）
 
-- **公開しているもの**: GitHub の main と Release 0.1.8。その後のコミットは手元の main にある（push は、ユーザーが言ったときにまとめて）。
+- **公開しているもの**: GitHub の main と Release 0.1.9。その後のコミットは手元の main にある（push は、ユーザーが言ったときにまとめて）。
   何が公開されていないかは `git log --oneline origin/main..main`
-- **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.8+N.gコミット`）、手元の版は `git describe --tags`
+- **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.9+N.gコミット`）、手元の版は `git describe --tags`
 - **コードの形**: カーネル（os/）もコンパイラ（cc/）もハードウェアのライブラリ（lib/）も、役割ごとに 1 ファイル 500 行くらいまでに
   分けてある。どこに何があるかは `docs/os-files.md`（カーネル・ドライバ）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）
 - **やることの一覧**: `docs/todo.md`。始める前にユーザーと相談する
