@@ -144,7 +144,7 @@ SlimccImage *load_executable(const char *path, bool service)
                 atomic_store(&job.failed, true);
         ok = !atomic_load(&job.failed);
         if (ok)
-            img = run_link_objs(objs, (int)cnt, service);
+            img = run_link_objs(objs, (int)cnt, service, EXEC_KEEP);
     }
     if (!ok)
         fprintf(stderr, "%s: broken executable\n", path);
@@ -185,7 +185,7 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
     run_free_libs(&ls);
     if (!objs)
         return false;
-    SlimccImage *img = run_link_objs(objs, n, false);
+    SlimccImage *img = run_link_objs(objs, n, false, EXEC_KEEP);
     // サービス（svc start）は main の代わりに service_poll を持つ
     bool entry = img && (slimcc_symbol(img, "main") || slimcc_symbol(img, "service_poll"));
     if (img && !entry)

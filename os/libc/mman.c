@@ -5,6 +5,8 @@
 //   - ファイル: 確保したメモリにファイルの中身を読む（ファイルより先は 0）。MAP_SHARED で PROT_WRITE なら、msync・
 //     munmap のときにファイルへ書き戻す（Linux のように書いたそばからファイルに見えるわけではない。同じところを
 //     2 回 mmap すると別々のメモリになる）
+//   - PROT_EXEC（自分で機械語を作るプログラム）: そこを含む 2MB の区切りを実行できるようにし、アプリの終わりに戻す
+//     （mprotect でも。os/kernel/execmem.c）。付けなければ、Linux と同じく実行できない
 // 確保はふつうの malloc なので、アプリが終わると（munmap しなくても）アプリ用のヒープごと消える。MAP_FIXED はない
 #define _DEFAULT_SOURCE     // pread・pwrite の宣言
 #include <errno.h>
@@ -16,6 +18,7 @@
 #include "posix.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
+#include "../kernel/execmem.h"
 
 #define MMAP_MAX  64
 #define PAGE_SIZE 4096
@@ -91,6 +94,8 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
         errno = ENOMEM;
         return MAP_FAILED;
     }
+    if (prot & PROT_EXEC)
+        exec_mark(p, size);
     return p;
 }
 
@@ -141,13 +146,15 @@ int msync(void *addr, size_t len, int flags)
     return write_back(&copy);
 }
 
-// 守りの種類は変えられない（読み書きできるまま）。調べるだけ
+// 変えられるのは、実行できるようにする（PROT_EXEC）だけ。読み書きはいつもできる
 int mprotect(void *addr, size_t len, int prot)
 {
-    (void)len;
-    (void)prot;
     if ((uintptr_t)addr & (PAGE_SIZE - 1)) {
         errno = EINVAL;
+        return -1;
+    }
+    if ((prot & PROT_EXEC) && len && !exec_mark(addr, len)) {
+        errno = ENOMEM;
         return -1;
     }
     return 0;

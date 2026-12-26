@@ -99,11 +99,19 @@ bool slimcc_line_entry(SlimccImage *img, int i, const void **addr, const char **
 // run -g（debug_vars）の変数の表の i 番目の範囲（.slimcc_vars。形は cc/gen_debug.c の emit_var_table）。なければ false
 bool slimcc_debug_vars(SlimccImage *img, int i, const void **data, size_t *size);
 void slimcc_free_image(SlimccImage *img);
-// 配置したメモリ（コード・データ・BSS がひと続き）の場所と大きさ（Monocs がつないだ結果を覚えて使い回すため）
-void slimcc_image_range(SlimccImage *img, void **mem, size_t *size);
+// つないだプログラムの置き場所は 3 つに分かれる: 機械語、書き換えない定数（文字列リテラル・const・GOT）、データ
+// （.data・.bss・TLS のひな形）
+typedef enum { SLIMCC_CODE, SLIMCC_CONST, SLIMCC_DATA, SLIMCC_NAREA } SlimccArea;
+// 場所と大きさ（なければ大きさ 0）。Monocs がつないだ結果を覚えて使い回すため
+void slimcc_image_range(SlimccImage *img, SlimccArea area, void **mem, size_t *size);
+// 次に（呼んだコアで）つなぐプログラムを、場所ごとに別々に確保する（2026-12-26。Monocs は、機械語と定数を読み出し専用、
+// 機械語のほかを実行禁止にする）。呼ばなければ、3 つを slimcc_link の alloc の 1 つの確保に並べる
+typedef void *SlimccAreaAlloc(size_t size, SlimccArea area);
+typedef void SlimccAreaFree(void *p, size_t size, SlimccArea area);
+void slimcc_link_areas(SlimccAreaAlloc *alloc, SlimccAreaFree *free_area);
 // アプリの TLS の変数（_Thread_local。2026-12-11）: 次に（呼んだコアで）つなぐプログラムの TLS の変数を、TP から
 // base バイト先から置く（境界にそろえる）。負なら置かない（つなぐときの誤り。前からの振る舞い）
 void slimcc_link_tls_base(long long base);
 // つないだプログラムの TLS: TP からの位置 *off から *size バイト。初めの *init_size バイトは *init の写し、残りは 0。
-// TLS の変数がなければ false。*init は配置したメモリの中（slimcc_image_range の範囲）
+// TLS の変数がなければ false。*init はデータの中
 bool slimcc_image_tls(SlimccImage *img, const void **init, size_t *init_size, size_t *size, size_t *off);

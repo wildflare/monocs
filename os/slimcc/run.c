@@ -34,6 +34,7 @@
 #include "sd.h"
 #include "timer.h"
 #include "../kernel/apptls.h"
+#include "../kernel/execmem.h"
 #include "../libc/env.h"
 #include "run_int.h"
 
@@ -158,7 +159,7 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
             atomic_store(&run_prog.done, n);
             progress_write("linking");
         }
-        img = objs ? run_link_objs(objs, n, false) : nullptr;
+        img = objs ? run_link_objs(objs, n, false, EXEC_KEEP) : nullptr;
         if (shown)
             fputs("\r\033[K", stderr);
         uint64_t t2 = timer_now_us();
@@ -341,6 +342,9 @@ static void app_leave(const AppState *a, SlimccImage *img, const char *path)
     capture_close_owner(a->owner);  // パケットの写し（tcpdump）
     led_set_blink(a->blink);
     img_release(img);
+    exec_free_owner(a->owner);  // monocs_cc_load で読み込んだまま外さなかったもの
+    if (a->user_outer)
+        exec_unmark();          // mmap・mprotect の PROT_EXEC で実行できるようにしたところ
     env_app_end();              // 環境変数を親のものに戻す（自分用のものはアプリのヒープにある。捨てる前に）
     malloc_app_discard();
     posix_app_end(&a->posix);

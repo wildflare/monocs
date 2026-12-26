@@ -263,6 +263,8 @@ static const char *const gcc_builtin_macros[] = {
   // 先読みの合図（2026-12-18。zstd・xz の liblzma）。合図なので何もしなくても結果は同じ。番地の式は 1 回評価する
   // （GCC も副作用は評価する）。prfm の命令にするのは、速さが要るとわかってから
   "__builtin_prefetch(p, ...)=((void)(p))",
+  // 自分で機械語を作るプログラム（mmap の PROT_EXEC）が、書いた後に呼ぶ
+  "__builtin___clear_cache(b, e)=({ extern void __clear_cache(void *, void *); __clear_cache((b), (e)); })",
   // GCC の __atomic_*・__sync_*（2026-11-20。SQLite は __has_extension(c_atomic) を見て __atomic_load_n などを使う）。
   // slimcc の C11 のアトミック（stdatomic.h と同じ組み込み）で作る。メモリの順序の引数は見ず、いつも seq_cst
   // （どの順序を頼まれても、より強い順序で正しい）。nand はない。__GCC_HAVE_SYNC_COMPARE_AND_SWAP_* は

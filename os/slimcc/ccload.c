@@ -13,7 +13,7 @@
 #include "run_int.h"
 
 // コンパイルはカーネル用のヒープで（os/slimcc/cmd.c の slimcc_cmd_app と同じ理由）、つないだ結果はアプリのヒープに
-// 置く。外さずに終わっても、アプリのヒープと一緒に捨てられる
+// 置く（機械語は実行できる塊に）。外さずに終わっても、アプリの終わりに捨てられる（ヒープと一緒に・exec_free_owner）
 void *slimcc_app_load(const char *path, const char *text, const char *const *flags)
 {
     if (cpu_id() != 0 || svc_owner() > 0)
@@ -23,7 +23,7 @@ void *slimcc_app_load(const char *path, const char *text, const char *const *fla
     malloc_kernel_begin();
     SlimccObj **objs = run_compile_program(path, text, flags, false, &n);
     malloc_kernel_end();
-    SlimccImage *img = objs ? run_link_objs(objs, n, false) : nullptr;
+    SlimccImage *img = objs ? run_link_objs(objs, n, false, svc_owner()) : nullptr;
     malloc_kernel_begin();
     if (objs)
         run_free_objs(objs, n);

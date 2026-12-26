@@ -40,16 +40,23 @@ static void *resolve(const char *name, void *ctx)
     return nullptr;
 }
 
-// 恒等マップで RAM はすべて実行できるので、普通に確保する（命令キャッシュとの整合は memlink.c が取る）
-static void *alloc_code(size_t size)
+// 機械語と定数は書けない塊から（os/kernel/execmem.c。命令キャッシュとの整合は memlink.c が取る）、データはふつうに確保する
+static int code_owner;
+
+static void *alloc_area(size_t size, SlimccArea area)
 {
+    if (area != SLIMCC_DATA)
+        return exec_alloc(size, area == SLIMCC_CODE ? EXEC_CODE : EXEC_CONST, code_owner);
     return aligned_alloc(CODE_ALIGN, (size + CODE_ALIGN - 1) / CODE_ALIGN * CODE_ALIGN);
 }
 
-static void free_code(void *p, size_t size)
+static void free_area(void *p, size_t size, SlimccArea area)
 {
     (void)size;
-    free(p);
+    if (area != SLIMCC_DATA)
+        exec_free(p);
+    else
+        free(p);
 }
 
 int run_compare_names(const void *a, const void *b)
@@ -325,12 +332,15 @@ static int64_t tls_base_for(bool service)
     return service ? svc_tls_base() : apptls_next_base();
 }
 
-SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service)
+SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
 {
+    code_owner = owner;
+    slimcc_link_areas(alloc_area, free_area);
     slimcc_link_tls_base(tls_base_for(service));
-    if (n == 1)
-        return slimcc_link(objs[0], resolve, nullptr, alloc_code, free_code);
-    return slimcc_link_many(objs, n, resolve, nullptr, alloc_code, free_code);
+    exec_write_begin();
+    SlimccImage *img = slimcc_link_many(objs, n, resolve, nullptr, nullptr, nullptr);
+    exec_write_end();
+    return img;
 }
 
 // プログラムを読み込んで、OS の関数とつなぐ（実行はしない。サービス、os/kernel/svc.c）: 実行ファイルならそれを、
@@ -345,7 +355,7 @@ SlimccImage *slimcc_load_program(const char *path, bool service)
     SlimccObj **objs = run_compile_program(path, nullptr, nullptr, true, &n);
     if (!objs)
         return nullptr;
-    SlimccImage *img = run_link_objs(objs, n, service);
+    SlimccImage *img = run_link_objs(objs, n, service, EXEC_KEEP);
     run_free_objs(objs, n);
     return img;
 }

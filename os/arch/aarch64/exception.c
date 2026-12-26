@@ -132,8 +132,10 @@ static void dump_frame(uint64_t type, const struct trap_frame *f)
                 guard = true;
         if (guard)
             uart_puts("\n (stack guard page: the stack overflowed)");
+        else if (fsc >= 0x0C && fsc <= 0x0F && ec == EC_INST_ABORT_CUR)
+            uart_puts("\n (tried to run data as code: a bad function pointer, or memory without PROT_EXEC)");
         else if (fsc >= 0x0C && fsc <= 0x0F)
-            uart_puts("\n (write to read-only memory: the kernel's code or constants)");
+            uart_puts("\n (write to read-only memory: code, a string literal, or a constant)");
         else if (f->far < 0x1000)
             uart_puts("\n (NULL pointer)");
     }

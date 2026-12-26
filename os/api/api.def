@@ -204,6 +204,7 @@ API_AS(monocs_core_start, smp_run)       // コア 1〜3 で関数を動かす
 API_AS(monocs_core_wait, smp_wait)       // その関数が終わるのを待つ
 API_AS(monocs_mutex_lock, app_mutex_lock)   // コア間のロック（os/kernel/lock.c）
 API_AS(monocs_mutex_unlock, app_mutex_unlock)
+API_EXT(__clear_cache)               // 命令キャッシュとの整合（GCC の __builtin___clear_cache。機械語を作るプログラム）
 API_AS(monocs_cc, slimcc_cmd_app)    // ファイルをコンパイルして .o を書く（シェルの slimcc と同じ）
 API_AS(monocs_cc_cache, slimcc_app_cache)   // 読んだヘッダーを monocs_cc の間で使い回す
 API_AS(monocs_cc_load, slimcc_app_load)     // C のソースをコンパイルして、動いているプログラムの中に読み込む

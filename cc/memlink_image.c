@@ -32,7 +32,7 @@ void link_lines(MemLink *l) {
       AsmSection *sec = o->sects[i];
       if (!sec->nline || !(sec->flags & ASM_SHF_ALLOC))
         continue;
-      const uint8_t *base = img->mem + l->sect_ofs[k][i];
+      const uint8_t *base = link_at(l, l->sect_ofs[k][i]);
       for (int j = 0; j < sec->nline; j++) {
         AsmLine *ln = &sec->lines[j];
         const char *name = ln->file < (uint32_t)o->nlfile ? o->lfiles[ln->file] : NULL;
@@ -77,7 +77,7 @@ void link_debug_vars(MemLink *l) {
         continue;
       img->dv_start = realloc(img->dv_start, sizeof(*img->dv_start) * (img->ndv + 1));
       img->dv_size = realloc(img->dv_size, sizeof(*img->dv_size) * (img->ndv + 1));
-      img->dv_start[img->ndv] = img->mem + l->sect_ofs[k][i];
+      img->dv_start[img->ndv] = link_at(l, l->sect_ofs[k][i]);
       img->dv_size[img->ndv++] = sec->size;
     }
 }
@@ -145,7 +145,10 @@ static int cmp_sorted(const void *a, const void *b) {
 // addr を含む（addr 以下でいちばん近い）シンボルの名前。addr が img の外なら NULL。off に addr との差
 const char *slimcc_symbol_at(SlimccImage *img, const void *addr, size_t *off) {
   const uint8_t *a = addr;
-  if (a < img->mem || a >= img->mem + img->size)
+  bool inside = false;
+  for (int k = 0; k < SLIMCC_NAREA; k++)
+    inside |= a >= img->area[k].mem && a < img->area[k].mem + img->area[k].size;
+  if (!inside)
     return NULL;
   if (!img->sorted) {
     img->sorted = calloc(img->syms.used + 1, sizeof(SortedSym));
@@ -179,16 +182,15 @@ const char *slimcc_symbol_at(SlimccImage *img, const void *addr, size_t *off) {
   return img->sorted[best].name;
 }
 
-void slimcc_image_range(SlimccImage *img, void **mem, size_t *size) {
-  *mem = img->mem;
-  *size = img->size;
+void slimcc_image_range(SlimccImage *img, SlimccArea area, void **mem, size_t *size) {
+  *mem = img->area[area].mem;
+  *size = img->area[area].size;
 }
 
 void slimcc_free_image(SlimccImage *img) {
   if (!img)
     return;
-  if (img->free_mem)
-    img->free_mem(img->mem, img->size);
+  link_free_image_memory(img);
   for (int i = 0; i < img->syms.capacity; i++)
     if (img->syms.buckets[i].key && img->syms.buckets[i].key != TOMBSTONE)
       free((void *)img->syms.buckets[i].key);

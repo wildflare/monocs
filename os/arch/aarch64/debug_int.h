@@ -5,6 +5,7 @@
 
 #include "debug.h"
 #include "../../kernel/smp.h"
+#include "../../kernel/execmem.h"
 
 #define BRK_STOP    (0xD4200000u | (0x7D0u << 5))   // brk #0x7d0: ブレークポイント
 
@@ -93,7 +94,7 @@ void dbg_plan_next(uint64_t pc, uint64_t fp, bool step);
 // ---- debug_brk.c ----
 extern Inserted *dbg_ins;
 extern int dbg_nins, dbg_capins;
-extern uint32_t dbg_slot[SMP_MAX_CORES][4] __attribute__((aligned(16)));
+extern uint32_t (*dbg_slot)[4];     // [コア]。実行できる塊に取る（debug.c の debug_session_begin）
 extern uint64_t dbg_slot_pc[SMP_MAX_CORES];
 bool dbg_readable(uint64_t a, uint64_t n);
 bool dbg_mem_read(uint64_t a, void *buf, uint64_t n);

@@ -144,7 +144,7 @@ static uint8_t *got_entry(MemLink *l, uint64_t X) {
     link_error(l, "too many GOT entries");
     return NULL;
   }
-  G = l->mem + l->got_base + (int64_t)l->ngot_used++ * 8;
+  G = link_at(l, l->got_base) + (int64_t)l->ngot_used++ * 8;
   wr64(G, X);
   hashmap_put(&l->got, strdup(key), G);
   return G;
@@ -157,7 +157,7 @@ static uint8_t *branch_stub(MemLink *l, uint64_t X) {
   uint8_t *stub = hashmap_get(&l->stubs, key);
   if (stub)
     return stub;
-  stub = l->mem + l->stub_base + (int64_t)l->nstub++ * STUB_SIZE;
+  stub = link_at(l, l->stub_base) + (int64_t)l->nstub++ * STUB_SIZE;
   wr32(stub, 0x58000050);     // ldr x16, #8
   wr32(stub + 4, 0xD61F0200); // br x16
   wr64(stub + 8, X);
@@ -286,7 +286,7 @@ void link_relocs(MemLink *l) {
         continue;
       if ((sec->flags & ASM_SHF_TLS) && (l->tls_base < 0 || sec->type == ASM_SHT_NOBITS))
         continue;
-      uint8_t *base = l->mem + l->sect_ofs[k][i];
+      uint8_t *base = link_at(l, l->sect_ofs[k][i]);
       for (int j = 0; j < sec->nrel; j++)
         link_reloc(l, k, &sec->rels[j], base + sec->rels[j].offset);
     }

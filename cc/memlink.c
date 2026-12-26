@@ -10,6 +10,14 @@ void slimcc_link_tls_base(long long base) {
   tls_base_next = base;
 }
 
+TLS static SlimccAreaAlloc *area_alloc_next; // slimcc_link_areas（次の 1 回だけ）
+TLS static SlimccAreaFree *area_free_next;
+
+void slimcc_link_areas(SlimccAreaAlloc *alloc, SlimccAreaFree *free_area) {
+  area_alloc_next = alloc;
+  area_free_next = free_area;
+}
+
 void link_error(MemLink *l, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -33,16 +41,22 @@ static bool is_placed(const AsmSection *sec) {
   return (sec->flags & ASM_SHF_ALLOC) && sec->size;
 }
 
-// ふつうのセクションの位置を決める
-static void place_sections(MemLink *l) {
-  l->tls_align = 1;
+static SlimccArea area_of(const AsmSection *sec) {
+  if (sec->flags & ASM_SHF_EXECINSTR)
+    return SLIMCC_CODE;
+  // .data.rel.ro: 番地を含む const の変数（つないだ後は書き換えない）
+  if (!(sec->flags & (ASM_SHF_WRITE | ASM_SHF_TLS)) || !strncmp(sec->name, ".data.rel.ro", 12))
+    return SLIMCC_CONST;
+  return SLIMCC_DATA;
+}
+
+// 場所 area に置く、ふつうのセクションの位置を決める
+static void place_sections(MemLink *l, SlimccArea area) {
   for (int k = 0; k < l->nobj; k++) {
     AsmObj *obj = l->objs[k];
-    l->sect_ofs[k] = calloc(obj->nsect ? obj->nsect : 1, sizeof(int64_t));
-    l->tls_pos[k] = calloc(obj->nsect ? obj->nsect : 1, sizeof(int64_t));
     for (int i = 0; i < obj->nsect; i++) {
       AsmSection *sec = obj->sects[i];
-      if (!is_placed(sec))
+      if (!is_placed(sec) || area_of(sec) != area)
         continue;
       if (sec->flags & ASM_SHF_TLS) {
         if (l->tls_base < 0)
@@ -137,7 +151,7 @@ static void place_commons(MemLink *l) {
   free(calign.buckets);
 }
 
-// 中継コードと GOT の場所を、いちばん多いときの数だけ取る
+// 中継コードの場所を、いちばん多いときの数だけ取り、GOT の項目の数も数える
 static void place_stubs(MemLink *l) {
   int nbranch = 0;
   for (int k = 0; k < l->nobj; k++)
@@ -152,8 +166,61 @@ static void place_stubs(MemLink *l) {
   l->size = align_to(l->size, 16);
   l->stub_base = l->size;
   l->size += (int64_t)nbranch * STUB_SIZE;
+}
+
+static void place_got(MemLink *l) {
+  l->size = align_to(l->size, 16);
   l->got_base = l->size;
   l->size += (int64_t)l->ngot * 8;
+}
+
+// 場所 area を終える（機械語・定数は、次の場所と同じページに入らないように）
+static void end_area(MemLink *l, SlimccArea area) {
+  if (area != SLIMCC_DATA)
+    l->size = align_to(l->size, 4096);
+  l->end[area] = l->size;
+}
+
+void link_free_image_memory(SlimccImage *img) {
+  if (img->free_area) {
+    for (int a = 0; a < SLIMCC_NAREA; a++)
+      if (img->area[a].mem)
+        img->free_area(img->area[a].mem, img->area[a].size, a);
+  } else if (img->free_mem && img->whole) {
+    img->free_mem(img->whole, img->whole_size);
+  }
+}
+
+// 数えた大きさのメモリを取り、0 にする。取れなければ NULL
+static SlimccImage *alloc_image(MemLink *l, SlimccAlloc *alloc, SlimccFree *free_mem, SlimccAreaAlloc *area_alloc,
+                                SlimccAreaFree *free_area) {
+  SlimccImage *img = calloc(1, sizeof(SlimccImage));
+  if (!img)
+    return NULL;
+  img->free_mem = free_mem;
+  img->free_area = area_alloc ? free_area : NULL;
+  img->whole_size = l->size + 1;
+  if (!area_alloc)
+    img->whole = alloc(img->whole_size);
+  bool ok = area_alloc || img->whole;
+  for (int a = 0; a < SLIMCC_NAREA && ok; a++) {
+    int64_t from = a ? l->end[a - 1] : 0;
+    size_t size = l->end[a] - from;
+    if (a == SLIMCC_DATA && !size)
+      size = 1;      // データの場所はいつもある（大きさのない変数の番地になる）
+    img->area[a].size = size;
+    if (size)
+      img->area[a].mem = area_alloc ? area_alloc(size, a) : img->whole + from;
+    ok = !size || img->area[a].mem;
+    if (size && ok)
+      memset(img->area[a].mem, 0, size);
+  }
+  if (ok)
+    return img;
+  fprintf(stderr, "link error: out of memory (%" PRIi64 " bytes)\n", l->size);
+  link_free_image_memory(img);
+  free(img);
+  return NULL;
 }
 
 static void copy_sections(MemLink *l) {
@@ -161,7 +228,7 @@ static void copy_sections(MemLink *l) {
     for (int i = 0; i < l->objs[k]->nsect; i++) {
       AsmSection *sec = l->objs[k]->sects[i];
       if (is_placed(sec) && sec->type != ASM_SHT_NOBITS)
-        memcpy(l->mem + l->sect_ofs[k][i], sec->data, sec->size);
+        memcpy(link_at(l, l->sect_ofs[k][i]), sec->data, sec->size);
     }
 }
 
@@ -169,7 +236,7 @@ static void copy_sections(MemLink *l) {
 static void define_symbol(MemLink *l, int k, AsmSymbol *s) {
   if (s->is_common) {
     if (!hashmap_get(&l->gdef, s->name))
-      hashmap_put(&l->img->syms, strdup(s->name), l->mem + get_num(&l->common, s->name) - 1);
+      hashmap_put(&l->img->syms, strdup(s->name), link_at(l, get_num(&l->common, s->name) - 1));
     return;
   }
   if (!s->defined)
@@ -184,7 +251,7 @@ static void define_symbol(MemLink *l, int k, AsmSymbol *s) {
               l->tls_off + l->tls_pos[k][s->sect->index] + s->value);
     return;
   }
-  void *addr = s->sect ? l->mem + l->sect_ofs[k][s->sect->index] + s->value
+  void *addr = s->sect ? link_at(l, l->sect_ofs[k][s->sect->index]) + s->value
                        : (void *)(intptr_t)s->value;   // 絶対値（.set NAME, 定数）
   if (local)
     hashmap_put(&l->locals[k], s->name, addr);
@@ -195,7 +262,7 @@ static void define_symbol(MemLink *l, int k, AsmSymbol *s) {
 static void define_symbols(MemLink *l) {
   for (int k = 0; k < l->nobj; k++)
     for (int i = 0; i < l->objs[k]->nsect; i++)
-      hashmap_put(&l->sect_addr[k], l->objs[k]->sects[i]->name, l->mem + l->sect_ofs[k][i]);
+      hashmap_put(&l->sect_addr[k], l->objs[k]->sects[i]->name, link_at(l, l->sect_ofs[k][i]));
   for (int k = 0; k < l->nobj; k++)
     for (int i = 0; i < l->objs[k]->nsym; i++)
       define_symbol(l, k, l->objs[k]->syms[i]);
@@ -210,19 +277,15 @@ static void define_symbols(MemLink *l) {
     }
 }
 
-static SlimccImage *new_image(MemLink *l, SlimccFree *free_mem) {
-  SlimccImage *img = calloc(1, sizeof(SlimccImage));
-  img->mem = l->mem;
-  img->size = l->size;
-  img->free_mem = free_mem;
+static void set_image_tls(MemLink *l) {
+  SlimccImage *img = l->img;
   if (l->any_tls && l->tls_base >= 0) {
     img->has_tls = true;
-    img->tls_init = l->mem + l->tls_mem;
+    img->tls_init = link_at(l, l->tls_mem);
     img->tls_init_size = l->tls_init_size;
     img->tls_size = l->tls_size;
     img->tls_off = l->tls_off;
   }
-  return img;
 }
 
 static void free_state(MemLink *l) {
@@ -253,29 +316,43 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   MemLink l = {.objs = (AsmObj *const *)sobjs, .nobj = nobj, .resolve = resolve, .ctx = ctx,
                .tls_base = tls_base_next};
   tls_base_next = -1;
+  SlimccAreaAlloc *area_alloc = area_alloc_next;
+  SlimccAreaFree *free_area = area_free_next;
+  area_alloc_next = NULL;
+  area_free_next = NULL;
   l.sect_ofs = calloc(nobj, sizeof(int64_t *));
   l.tls_pos = calloc(nobj, sizeof(int64_t *));
   l.tls_locals = calloc(nobj, sizeof(HashMap));
   l.locals = calloc(nobj, sizeof(HashMap));
   l.sect_addr = calloc(nobj, sizeof(HashMap));
 
-  // 1. 大きさを数える（セクション、コモンシンボル、中継コード、GOT）
-  place_sections(&l);
+  for (int k = 0; k < nobj; k++) {
+    l.sect_ofs[k] = calloc(MAX(l.objs[k]->nsect, 1), sizeof(int64_t));
+    l.tls_pos[k] = calloc(MAX(l.objs[k]->nsect, 1), sizeof(int64_t));
+  }
+
+  // 1. 大きさを数える: 機械語（セクション、中継コード）、定数（セクション、GOT）、データ（セクション、コモンシンボル）
+  l.tls_align = 1;
+  place_sections(&l, SLIMCC_CODE);
+  place_stubs(&l);
+  end_area(&l, SLIMCC_CODE);
+  place_sections(&l, SLIMCC_CONST);
+  place_got(&l);
+  end_area(&l, SLIMCC_CONST);
+  place_sections(&l, SLIMCC_DATA);
   place_tls(&l);
   collect_globals(&l);
   place_commons(&l);
-  place_stubs(&l);
+  end_area(&l, SLIMCC_DATA);
 
-  l.mem = alloc(l.size ? l.size : 1);
-  if (!l.mem) {
-    fprintf(stderr, "link error: out of memory (%" PRIi64 " bytes)\n", l.size);
+  l.img = alloc_image(&l, alloc, free_mem, area_alloc, free_area);
+  if (!l.img) {
     free_state(&l);
     return NULL;
   }
-  memset(l.mem, 0, l.size);
 
   // 2. 中身を置き、シンボルの番地を決めて、リロケーションを解決する
-  l.img = new_image(&l, free_mem);
+  set_image_tls(&l);
   copy_sections(&l);
   define_symbols(&l);
   link_relocs(&l);
@@ -287,7 +364,9 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
     slimcc_free_image(l.img);
     return NULL;
   }
-  __clear_cache(l.mem, l.mem + l.size);   // 命令キャッシュとの整合を取る
+  uint8_t *code = l.img->area[SLIMCC_CODE].mem;
+  if (code)
+    __clear_cache(code, code + l.end[SLIMCC_CODE]);   // 命令キャッシュとの整合を取る
   return l.img;
 }
 

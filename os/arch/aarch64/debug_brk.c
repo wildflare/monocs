@@ -15,7 +15,7 @@ int dbg_nins, dbg_capins;     // 足りなければ dbg_grow で広げる
 static atomic_flag ins_lock = ATOMIC_FLAG_INIT;
 
 // 元の命令を別の場所で動かす（コアごと。元の命令、brk #0x7d1）
-uint32_t dbg_slot[SMP_MAX_CORES][4] __attribute__((aligned(16)));
+uint32_t (*dbg_slot)[4];
 uint64_t dbg_slot_pc[SMP_MAX_CORES];
 
 // ---- メモリ ----

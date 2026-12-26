@@ -17,11 +17,12 @@ python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:c
     'keys:svc start bad.c stop; svc stop bad; svc\r' 'until:app cores:60' \
     'keys:svc start bad.c lock; sleep 9; svc; sleep 6; svc; echo lock""-done\r' 'until:lock-done:60' \
     'keys:svc start bad.c wait; sleep 1; run hold.c; sleep 1; svc; svc stop bad; echo wait""-done\r' 'until:wait-done:90' \
-    'keys:svc stop ok; echo done""-1\r' 'until:done-1:30' 'rawtail:300000' > "$T/log" 2>&1 || true
-# rawtail は送られたバイト列を Python の bytes の形で 1 行に出すので、文字に戻してから行で見る
-python3 -c "import ast,sys
+    'keys:svc stop ok; echo done""-1\r' 'until:done-1:30' 'rawtail:30000' > "$T/log" 2>&1 || true
+# rawtail は送られたバイト列を Python の bytes の形で 1 行に出すので、文字に戻してから行で見る。混んだときに出る
+# 「compiling …」の表示は、消す印（ESC [ K）までを除く（残すと、知らせの行の頭に付いて見落とした）
+python3 -c "import ast,re,sys
 for l in open(sys.argv[1], errors='replace'):
-    if l.startswith(\"b'\") or l.startswith('b\"'): sys.stdout.write(ast.literal_eval(l.strip()).decode(errors='replace').replace('\r', ''))
+    if l.startswith(\"b'\") or l.startswith('b\"'): sys.stdout.write(re.sub(r'[^\n]*\x1b\[K', '', ast.literal_eval(l.strip()).decode(errors='replace')).replace('\r', ''))
     elif 'TIMEOUT' in l: sys.stdout.write(l)" "$T/log" | grep -a "^svc: bad\|ok polled\|^  bad \|^  ok \|done-1\|hold done\|TIMEOUT" > "$T/got" || true
 cat "$T/got"; [ -n "${KEEP:-}" ] && cp "$T/log" "$KEEP"
 fail=0

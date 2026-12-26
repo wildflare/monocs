@@ -6,6 +6,7 @@
 #include "plan.h"
 #include "debug.h"
 #include "../kernel/spin.h"
+#include "../kernel/execmem.h"
 
 // 共有のライブラリ（-l名前）の置き場所。ライブラリは C のソースのまま置き、アプリと一緒にコンパイルしてつなぐ
 #define LIB_DIR "/usr/lib"
@@ -97,7 +98,7 @@ void progress_end(void);
 SlimccObj **run_compile_many(Sources *s, bool cached);
 void run_free_objs(SlimccObj **objs, int n);
 SlimccObj **run_compile_program(const char *path, const char *src, const char *const *flags, bool cached, int *n);
-SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service);
+SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner);  // owner: 機械語の持ち主（exec_alloc）
 
 // ---- exefile.c ----
 SlimccImage *load_executable(const char *path, bool service);

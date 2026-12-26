@@ -17,7 +17,10 @@
 //   movz・movk に書き換える（GNU ld と同じ）
 // - 外部の TLS の変数（errno など）への initial-exec の参照は、resolve に "tls:名前" で
 //   TP からのオフセットを問い合わせ、同じく movz・movk に書き換える
-// - コモンシンボルは、配置したメモリの最後に置く
+// - 機械語（SHF_EXECINSTR のセクションと中継コード）、定数（書けないセクション・.data.rel.ro・GOT）、データの順に、
+//   4KB の境界で分けて置く。slimcc_link_areas で確保の関数をもらえば、3 つを別々の場所に置く（2026-12-26）。
+//   中では 1 つの続いた位置（0〜size）で数え、番地にするのは link_at だけ
+// - コモンシンボルは、データの最後に置く
 // - 外部のシンボルは resolve で探す（Monocs では OS API 表、Linux では dlsym）
 // - bl/b が届かない（±128MB を超える）ときは、x16 を使う 16 バイトの中継コードを置く
 // - 定義していない変数は GOT 経由で参照される（slimcc_compile は PIE と同じ扱いでコンパイルする）。
@@ -45,9 +48,14 @@ typedef struct SortedSym {
 } SortedSym;
 
 struct SlimccImage {
-  uint8_t *mem;
-  size_t size;
+  struct {
+    uint8_t *mem;
+    size_t size;
+  } area[SLIMCC_NAREA];
+  uint8_t *whole;        // 1 つの確保に並べたとき（free_area が NULL）の先頭と大きさ
+  size_t whole_size;
   SlimccFree *free_mem;
+  SlimccAreaFree *free_area;
   HashMap syms; // 名前 → アドレス（定義したグローバル・ローカルのシンボル）
   SortedSym *sorted; // 番地の順（slimcc_symbol_at）
   int nsorted;
@@ -74,11 +82,11 @@ typedef struct {
   void *ctx;
   int64_t tls_base;          // 今のアプリの TLS の置き場所（TP からの位置の下限）。負なら TLS の変数は置けない
   SlimccImage *img;
-  uint8_t *mem;              // = img->mem
+  int64_t end[SLIMCC_NAREA]; // 場所ごとの終わりの位置（機械語・定数は 4KB にそろえる）
   int64_t size;              // 数えている間は、ここまでの大きさ
   bool failed;
 
-  int64_t **sect_ofs;        // [オブジェクト][セクション] の、mem からの位置
+  int64_t **sect_ofs;        // [オブジェクト][セクション] の位置
   int64_t **tls_pos;         // TLS のセクションの、TLS の先頭からの位置
   bool any_tls;
   int64_t tls_align, tls_mem, tls_init_size, tls_size, tls_off;
@@ -96,9 +104,18 @@ typedef struct {
   int nstub, ngot, ngot_used;
 } MemLink;
 
+// 位置 → 番地
+static inline uint8_t *link_at(const MemLink *l, int64_t ofs) {
+  int a = 0;
+  while (a < SLIMCC_DATA && ofs >= l->end[a])
+    a++;
+  return l->img->area[a].mem + (ofs - (a ? l->end[a - 1] : 0));
+}
+
 // memlink.c
 FMTCHK(2, 3)
 void link_error(MemLink *l, const char *fmt, ...);
+void link_free_image_memory(SlimccImage *img);
 
 // memlink_reloc.c
 void link_relocs(MemLink *l);

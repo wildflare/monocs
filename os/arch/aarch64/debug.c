@@ -292,6 +292,7 @@ static void on_irq(struct trap_frame *f)
 // 1 回の run -d の間だけ持つものを、すべて解放する
 static void session_free(void)
 {
+    exec_write_end();
     free(dbg.ls);
     free(dbg.bps);
     free(dbg.temps);
@@ -308,12 +309,16 @@ static void session_free(void)
 
 bool debug_session_begin(SlimccImage *img, const char *path)
 {
+    if (!dbg_slot && !(dbg_slot = exec_alloc(SMP_MAX_CORES * sizeof *dbg_slot, EXEC_CODE, EXEC_KEEP))) {
+        printf("mdb: out of memory\n");
+        return false;
+    }
     memset(&dbg, 0, sizeof dbg);
     dbg.img = img;
     dbg.path = path;
     void *mem;
     size_t size;
-    slimcc_image_range(img, &mem, &size);
+    slimcc_image_range(img, SLIMCC_CODE, &mem, &size);
     dbg.lo = (uint64_t)mem;
     dbg.hi = dbg.lo + size;
     dbg.depth = app_depth() + 1;
@@ -328,6 +333,7 @@ bool debug_session_begin(SlimccImage *img, const char *path)
     }
     printf("mdb: debugging %s (%d lines). 'run' starts it, 'help' shows the commands.\n", path, dbg.nls);
     dbg.active = true;
+    exec_write_begin();     // BRK を書く。session_free まで
     int r = dbg_repl(false);
     if (r == R_QUIT) {
         session_free();

@@ -16,6 +16,8 @@
 //   - カーネルの .text・.rodata（0x80000〜.tdata の終わりのページ）は読み出し専用。書くと例外になる
 //   - 各コアのスタックのいちばん下の 64KB（ガードページ）は無効。スタックがあふれたら例外になる
 //     （例外の入口で気づき、別のスタックに切り替えて表示する。os/arch/aarch64/vectors.S）
+//   - RAM は、カーネルのコードのほかは実行禁止（PXN。2026-12-26）。プログラムの機械語は実行できて書けない 2MB の塊に、
+//     定数は書けない塊に集める（os/kernel/execmem.c）。データ・ヒープ・スタックの番地に飛ぶと例外になる
 // アプリも EL1 で動くので、わざと MMU の設定を書き換えれば外せる。守るのは、うっかりからだけ。
 
 #include <stdint.h>
@@ -48,7 +50,7 @@
 
 // RAM は EL0 から実行させない（UXN。2026-11-26、サンドボックスのため。サンドボックスは 2026-12-15 に消したが、EL0 は使わないので害はなく残す。AP の 00・10 は EL0 のデータの読み書きを
 // 止めるが、命令を読むのは UXN で止める（D8.4.2））。EL1 には効かない
-#define ATTR_NORMAL         (DESC_ATTR(MAIR_IDX_NORMAL) | DESC_AP_EL1_RW | DESC_SH_INNER | DESC_AF | DESC_UXN)
+#define ATTR_NORMAL         (DESC_ATTR(MAIR_IDX_NORMAL) | DESC_AP_EL1_RW | DESC_SH_INNER | DESC_AF | DESC_UXN | DESC_PXN)
 #define ATTR_NORMAL_RO      (DESC_ATTR(MAIR_IDX_NORMAL) | DESC_AP_EL1_RO | DESC_SH_INNER | DESC_AF | DESC_UXN)
 #define ATTR_DEVICE         (DESC_ATTR(MAIR_IDX_DEVICE) | DESC_AP_EL1_RW | DESC_AF | DESC_PXN | DESC_UXN)
 
@@ -146,6 +148,24 @@ void mmu_init(void)
     // MMU 無効中の書き込みは直接メモリに届いているので、キャッシュ操作は不要
     dsb_sy();
     mmu_enable();
+}
+
+void mmu_protect(uint64_t addr, uint64_t size, bool exec, bool writable)
+{
+    for (uint64_t a = addr & ~(L2_BLOCK_SIZE - 1); a < addr + size && a < MMU_RAM_END; a += L2_BLOCK_SIZE) {
+        uint64_t *e = &l2_table[a / L2_BLOCK_SIZE];
+        int n = 1;
+        if (*e & DESC_TABLE) {      // 4KB ページに分けてある（カーネルの終わり・ガードページの近く）: 使えるページだけ
+            e = (uint64_t *)(*e & ADDR_MASK);
+            n = 512;
+        }
+        for (int i = 0; i < n; i++)
+            if (e[i] & DESC_VALID)
+                e[i] = (e[i] & ~(DESC_PXN | DESC_AP_EL1_RO)) | (exec ? 0 : DESC_PXN) | (writable ? 0 : DESC_AP_EL1_RO);
+    }
+    // 許可だけを変えるので、いったん無効にしなくてよい（execmem.c の頭）。全部のコアの TLB から古いものを消す
+    __asm__ volatile("dsb ishst\n\ttlbi vmalle1is\n\tdsb ish" ::: "memory");
+    isb();
 }
 
 // このコアで MMU とキャッシュを有効にする（ページ表はコア 0 の mmu_init が作ったもの。

@@ -9,11 +9,9 @@
 #include <ctype.h>
 #include "run_int.h"
 
-void __clear_cache(void *begin, void *end);     // 命令キャッシュとデータキャッシュの整合（cc/rt/clear_cache.c）
-
 // ---- つないだ結果の覚え（2026-11-20。vim の起動 2.1 秒のうち、キャッシュの確かめと読み込み 1.0 秒、つなぐ 0.9 秒、
 // 部品の解放 0.3 秒を、2 回目から省く） ----
-// run・名前で動かすソースのプログラムを、つないだ直後のメモリ（コード・データ・BSS のひと続き）の写しと一緒に覚え、
+// run・名前で動かすソースのプログラムを、つないだ直後のメモリのデータの写しと一緒に覚え、
 // 次は写しを戻して（アプリが書き換えたデータを最初に戻す）そのまま動かす。使わないのは:
 //   - 覚えたハッシュのファイル（ソース・ヘッダー）が書き換えられた（cache_src_gen が進んだ。os/slimcc/cache.c）
 //   - プログラムのフォルダ（ファイルならそのフォルダ）か /usr/lib の中で何かが変わった（.c が増えた、Makefile・
@@ -31,8 +29,9 @@ typedef struct {
     unsigned gen;           // つなぐ前の cache_src_gen
     bool stale, busy;
     SlimccImage *img;
-    void *pristine;         // つないだ直後の写し
-    size_t size;
+    void *pristine;         // つないだ直後のデータの写し（機械語と定数は書けないので、戻さなくてよい）
+    size_t size;            // 写しの大きさ
+    size_t total;           // 覚えておくのに使う量
     uint64_t used;
 } ImgEntry;
 
@@ -80,9 +79,8 @@ SlimccImage *img_take(const char *key)
             break;
         void *mem;
         size_t size;
-        slimcc_image_range(e->img, &mem, &size);
+        slimcc_image_range(e->img, SLIMCC_DATA, &mem, &size);
         memcpy(mem, e->pristine, size);
-        __clear_cache(mem, (char *)mem + size);
         e->busy = true;
         e->used = ++img_clock;
         img = e->img;
@@ -95,13 +93,16 @@ SlimccImage *img_take(const char *key)
 // つないだ結果を覚える（gen はつなぐ前の cache_src_gen）。覚えたら true（img はこれから覚えの持ち物）
 bool img_put(const char *key, const char *root, unsigned gen, SlimccImage *img)
 {
-    void *mem;
-    size_t size;
-    slimcc_image_range(img, &mem, &size);
-    if (size * 2 > IMG_CACHE_MAX || strlen(key) >= sizeof img_cache[0].key)
+    void *mem, *p;
+    size_t size, csize, ksize;
+    slimcc_image_range(img, SLIMCC_CODE, &p, &csize);
+    slimcc_image_range(img, SLIMCC_CONST, &p, &ksize);
+    slimcc_image_range(img, SLIMCC_DATA, &mem, &size);
+    size_t need = csize + ksize + size * 2;
+    if (need > IMG_CACHE_MAX || strlen(key) >= sizeof img_cache[0].key)
         return false;
     malloc_kernel_begin();
-    void *copy = malloc(size);
+    char *copy = malloc(size);
     malloc_kernel_end();
     if (!copy)
         return false;
@@ -109,13 +110,13 @@ bool img_put(const char *key, const char *root, unsigned gen, SlimccImage *img)
     spin_lock(&img_lock);
     // 場所: 空き、なければ使っていない古いもの。合計が上限を超えるなら、使っていない古いものから捨てる
     for (;;) {
-        size_t total = size * 2;
+        size_t total = need;
         int victim = -1;
         for (int i = 0; i < IMG_CACHE_N; i++) {
             ImgEntry *e = &img_cache[i];
             if (!e->img)
                 continue;
-            total += e->size * 2;
+            total += e->total;
             if (!e->busy && (victim < 0 || e->used < img_cache[victim].used))
                 victim = i;
         }
@@ -136,7 +137,7 @@ bool img_put(const char *key, const char *root, unsigned gen, SlimccImage *img)
     for (int i = 0; i < IMG_CACHE_N && !e; i++)
         if (!img_cache[i].img)
             e = &img_cache[i];
-    *e = (ImgEntry){.gen = gen, .busy = true, .img = img, .pristine = copy, .size = size, .used = ++img_clock};
+    *e = (ImgEntry){.gen = gen, .busy = true, .img = img, .pristine = copy, .size = size, .total = need, .used = ++img_clock};
     snprintf(e->key, sizeof e->key, "%s", key);
     snprintf(e->root, sizeof e->root, "%s", root);
     spin_unlock(&img_lock);
