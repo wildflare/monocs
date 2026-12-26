@@ -7,7 +7,8 @@
 //   0x00001000-0x1FFFFFFF  Normal（ライトバック、キャッシュ有効）  RAM 512MB
 //   0x20000000-0x3EFFFFFF  未マップ（実機に RAM がない領域）
 //   0x3F000000-0x3FFFFFFF  Device-nGnRnE  周辺機器
-//   0x40000000-0x7FFFFFFF  Device-nGnRnE  ARM ローカル周辺
+//   0x40000000-0x401FFFFF  Device-nGnRnE  ARM ローカル周辺（使うのは初めの 256 バイト。2026-12-26 まで 1GB 全部だった）
+// 使っていないヒープも無効にする（mmu_set_valid。2026-12-26。でたらめな番地への読み書きが、なるべくその場で止まるように）
 //
 // レベル 1 は 1GB 単位で 4 エントリ。最初の 1GB はレベル 2（2MB ブロック）に分け、
 // 先頭 2MB はさらにレベル 3（4KB ページ）に分けて 0 番地のページだけ外す。
@@ -45,6 +46,7 @@
 #define DESC_AP_EL1_RO      (2UL << 6)  // EL1 のみ読み出し可（D8.4.1、AP[2:1] = 0b10）
 #define DESC_SH_INNER       (3UL << 8)
 #define DESC_AF             (1UL << 10) // アクセスフラグ（立てないと初回アクセスで例外）
+#define DESC_CONTIG         (1UL << 52) // 続く 16 ページ（64KB の境界）が同じ属性: TLB の 1 つの項目で覚えてよい（D8.6.1）
 #define DESC_PXN            (1UL << 53)
 #define DESC_UXN            (1UL << 54)
 
@@ -72,6 +74,7 @@
 
 alignas(PAGE_SIZE) static uint64_t l1_table[512];
 alignas(PAGE_SIZE) static uint64_t l2_table[512];
+alignas(PAGE_SIZE) static uint64_t l2_local[512];   // 0x40000000 からの 1GB
 alignas(PAGE_SIZE) static uint64_t l3_table[512];
 // 2MB のブロックを 4KB ページに分けるときのレベル 3 の表（カーネルの読み出し専用の範囲と、4 つのガードページ）
 #define L3_POOL             12
@@ -137,7 +140,8 @@ void mmu_init(void)
 
     // レベル 1
     l1_table[0] = (uint64_t)l2_table | DESC_TABLE | DESC_VALID;
-    l1_table[1] = LOCAL_START | ATTR_DEVICE | DESC_BLOCK | DESC_VALID;
+    l2_local[0] = LOCAL_START | ATTR_DEVICE | DESC_BLOCK | DESC_VALID;
+    l1_table[1] = (uint64_t)l2_local | DESC_TABLE | DESC_VALID;
 
     // カーネルのコードと定数は読み出し専用（.tdata の初期値も読むだけ。.data が始まるページの手前まで）
     map_pages(0x80000, (uint64_t)__tbss_start & ~(PAGE_SIZE - 1), ATTR_NORMAL_RO);
@@ -148,6 +152,20 @@ void mmu_init(void)
     // MMU 無効中の書き込みは直接メモリに届いているので、キャッシュ操作は不要
     dsb_sy();
     mmu_enable();
+}
+
+// 書き換えたページ表をほかのコアにも見せ、全部のコアの TLB から古いものを消す
+static void flush_tlb(void)
+{
+    __asm__ volatile("dsb ishst\n\ttlbi vmalle1is\n\tdsb ish" ::: "memory");
+    isb();
+}
+
+// 無効だったところを有効にした（無効なものは TLB に入らないので、消さなくてよい。D8.13）
+static void new_entries(void)
+{
+    __asm__ volatile("dsb ish" ::: "memory");
+    isb();
 }
 
 void mmu_protect(uint64_t addr, uint64_t size, bool exec, bool writable)
@@ -163,9 +181,52 @@ void mmu_protect(uint64_t addr, uint64_t size, bool exec, bool writable)
             if (e[i] & DESC_VALID)
                 e[i] = (e[i] & ~(DESC_PXN | DESC_AP_EL1_RO)) | (exec ? 0 : DESC_PXN) | (writable ? 0 : DESC_AP_EL1_RO);
     }
-    // 許可だけを変えるので、いったん無効にしなくてよい（execmem.c の頭）。全部のコアの TLB から古いものを消す
-    __asm__ volatile("dsb ishst\n\ttlbi vmalle1is\n\tdsb ish" ::: "memory");
-    isb();
+    flush_tlb();    // 許可だけを変えるので、いったん無効にしなくてよい（execmem.c の頭）
+}
+
+void mmu_set_valid(uint64_t addr, uint64_t size, bool on)
+{
+    if (!size)
+        return;
+    for (uint64_t a = addr; a < addr + size; a += L2_BLOCK_SIZE)
+        l2_table[a / L2_BLOCK_SIZE] = on ? a | ATTR_NORMAL | DESC_BLOCK | DESC_VALID : 0;
+    if (on)
+        new_entries();
+    else
+        flush_tlb();
+}
+
+void mmu_split_block(uint64_t addr, uint64_t *table)
+{
+    l2_table[addr / L2_BLOCK_SIZE] = 0;     // 大きさを変えるので、いったん無効にする（break-before-make）
+    flush_tlb();
+    for (int i = 0; i < 512; i++)
+        table[i] = 0;
+    dsb_sy();
+    l2_table[addr / L2_BLOCK_SIZE] = (uint64_t)table | DESC_TABLE | DESC_VALID;
+    new_entries();
+}
+
+void mmu_join_block(uint64_t addr)
+{
+    l2_table[addr / L2_BLOCK_SIZE] = 0;
+    flush_tlb();
+    l2_table[addr / L2_BLOCK_SIZE] = addr | ATTR_NORMAL | DESC_BLOCK | DESC_VALID;
+    new_entries();
+}
+
+void mmu_set_pages(uint64_t addr, uint64_t size, bool on)
+{
+    const uint64_t group = 16 * PAGE_SIZE;
+    for (uint64_t a = addr; a < addr + size; a += PAGE_SIZE) {
+        uint64_t *t = (uint64_t *)(l2_table[a / L2_BLOCK_SIZE] & ADDR_MASK), g = a & ~(group - 1);
+        uint64_t contig = g >= addr && g + group <= addr + size ? DESC_CONTIG : 0;
+        t[a / PAGE_SIZE % 512] = on ? a | ATTR_NORMAL | contig | DESC_PAGE | DESC_VALID : 0;
+    }
+    if (on)
+        new_entries();
+    else
+        flush_tlb();
 }
 
 // このコアで MMU とキャッシュを有効にする（ページ表はコア 0 の mmu_init が作ったもの。

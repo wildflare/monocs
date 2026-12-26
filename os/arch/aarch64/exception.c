@@ -138,6 +138,8 @@ static void dump_frame(uint64_t type, const struct trap_frame *f)
             uart_puts("\n (write to read-only memory: code, a string literal, or a constant)");
         else if (f->far < 0x1000)
             uart_puts("\n (NULL pointer)");
+        else if (fsc >= 0x04 && fsc <= 0x07)
+            uart_puts("\n (no memory there: a wild pointer, or outside the program's variables or heap)");
     }
     uart_puts("\n SP  ");
     uart_puthex((uint64_t)f + sizeof(*f));

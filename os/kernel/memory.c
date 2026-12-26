@@ -14,6 +14,33 @@
 #include "uart.h"
 #include "cpu.h"
 
+// ---- 使っていないところを無効にする（2026-12-26） ----
+// カーネル用の終わりとアプリ用の下端の間を、2MB のブロックの単位で無効にしておき、広げるときに有効にする。
+// でたらめな番地への読み書きが、空いているメモリに当たれば、その場で例外になる。呼ぶのは malloc のロックの中だけ
+#define BLOCK   MMU_EXEC_BLOCK
+static uintptr_t hole_lo, hole_hi;      // 今、無効なところ
+
+static void set_valid(uintptr_t from, uintptr_t to, bool on)
+{
+    if (from < to)
+        mmu_set_valid(from, to - from, on);
+}
+
+static uintptr_t max_of(uintptr_t a, uintptr_t b) { return a > b ? a : b; }
+static uintptr_t min_of(uintptr_t a, uintptr_t b) { return a < b ? a : b; }
+
+// 無効なところを、[brk, low) に入る 2MB のブロックに合わせる
+static void fit_hole(uintptr_t brk, uintptr_t low)
+{
+    uintptr_t lo = (brk + BLOCK - 1) & ~(BLOCK - 1), hi = max_of(low & ~(BLOCK - 1), lo);
+    set_valid(hole_lo, min_of(lo, hole_hi), true);
+    set_valid(max_of(hi, hole_lo), hole_hi, true);
+    set_valid(lo, min_of(hi, hole_lo), false);
+    set_valid(max_of(lo, hole_hi), hi, false);
+    hole_lo = lo;
+    hole_hi = hi;
+}
+
 // linker.ld で定義
 extern char __heap_start[];
 
@@ -37,6 +64,9 @@ void memory_init(void)
         heap_end = BOARD_RAM_END;
     heap_brk = (uintptr_t)__heap_start;
     app_top = app_low = heap_end & ~(uintptr_t)0xFFF;
+    set_valid((heap_end + BLOCK - 1) & ~(BLOCK - 1), BOARD_RAM_END, false);     // GPU のメモリ（使わない）
+    hole_lo = hole_hi = (heap_brk + BLOCK - 1) & ~(BLOCK - 1);
+    fit_hole(heap_brk, app_low);
 }
 
 uintptr_t memory_heap_start(void) { return (uintptr_t)__heap_start; }
@@ -45,7 +75,11 @@ size_t memory_heap_used(void) { return heap_brk - (uintptr_t)__heap_start; }
 uintptr_t memory_heap_brk(void) { return heap_brk; }
 uintptr_t memory_app_low(void) { return app_low; }
 uintptr_t memory_app_top(void) { return app_top; }
-void memory_app_reset(void) { app_low = app_top; }
+void memory_app_reset(void)
+{
+    app_low = app_top;
+    fit_hole(heap_brk, app_low);
+}
 
 // 入れ子のアプリ（system()）: 子のアプリ用のヒープは、親の領域のすぐ下から始める。終わったら（memory_app_reset
 // の後に）親の領域に戻す。子の間、親の領域は広がらない（親は system() から戻るのを待っている）
@@ -108,6 +142,7 @@ void *memory_app_grow(size_t incr)
     if (incr > app_low - heap_brk)
         return (void *)-1;
     app_low -= incr;
+    fit_hole(heap_brk, app_low);
     check_low();
     return (void *)app_low;
 }
@@ -123,6 +158,7 @@ void *sbrk(ptrdiff_t incr)
         return (void *)-1;
     }
     heap_brk += incr;
+    fit_hole(heap_brk, app_low);
     if (incr > 0)
         check_low();
     return (void *)old;

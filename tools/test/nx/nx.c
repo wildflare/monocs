@@ -1,6 +1,7 @@
 // データを機械語として実行できないこと、mmap・mprotect の PROT_EXEC なら実行できること（Linux と同じ）
 //   nx MODE   動けば 42 を表示して 0、実行できなければ例外（139）
 // 機械語・文字列リテラル・const を書き換えられないこと（w-…。例外 139）
+// 変数のはみ出し・でたらめな番地が止まること（o-…。139）、大きな変数と malloc が使えること（u-…。0）
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +41,39 @@ static int overwrite(const char *m)
     return 0;
 }
 
+static char big[5 << 20];
+
+static int bounds(const char *m)
+{
+    if (!strcmp(m, "o-after"))
+        for (long i = 0; i < 64 << 20; i += 1024) (big + sizeof big)[i] = 1;
+    if (!strcmp(m, "o-before"))
+        for (long i = 1024; i < 64 << 20; i += 1024) (big - i)[0] = 1;
+    if (!strcmp(m, "o-wild")) *(volatile int *)0x12345678 = 1;
+    if (!strcmp(m, "o-wild2")) *(volatile int *)0x50000000 = 1;
+    if (!strcmp(m, "u-big")) {
+        unsigned long s = 0;
+        for (unsigned long i = 0; i < sizeof big; i++) big[i] = (char)i;
+        for (unsigned long i = 0; i < sizeof big; i++) s += (unsigned char)big[i];
+        printf("%lu\n", s);
+        return 0;
+    }
+    if (!strcmp(m, "u-malloc")) {
+        unsigned long s = 0;
+        for (int k = 0; k < 40; k++) {      // 広げては返す
+            unsigned long n = (unsigned long)(k % 8 + 1) << 24;
+            unsigned char *p = malloc(n);
+            if (!p) return 5;
+            for (unsigned long i = 0; i < n; i += 4096) p[i] = (unsigned char)(i >> 12);
+            for (unsigned long i = 0; i < n; i += 4096) s += p[i];
+            free(p);
+        }
+        printf("%lu\n", s);
+        return 0;
+    }
+    return 6;
+}
+
 static void *thread(void *p) { call(p); return NULL; }
 
 int main(int argc, char **argv)
@@ -50,6 +84,8 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     if (!strncmp(m, "w-", 2))
         return overwrite(m);
+    if (m[0] && m[1] == '-')
+        return bounds(m);
     if (!strcmp(m, "const")) p = (void *)code;
     if (!strcmp(m, "data")) p = in_data;
     if (!strcmp(m, "bss")) p = in_bss;

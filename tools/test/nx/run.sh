@@ -6,10 +6,10 @@
 set -e
 R=$(cd "$(dirname "$0")/../../.." && pwd); D=$R/tools/test/nx
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-MODES="heap mmap-exec heap mprotect heap mmap stack data bss tls thread w-data w-code w-data w-literal w-const w-names w-data"
+MODES="heap mmap-exec heap mprotect heap mmap stack data bss tls thread w-data w-code w-data w-literal w-const w-names w-data o-after u-big o-before o-wild o-wild2 u-malloc u-big w-data"
 gcc -w -o "$T/nx" "$D/nx.c" -lpthread
 for m in $MODES; do r=0; o=$( (ulimit -c 0; "$T/nx" $m) 2>/dev/null) || r=$?; echo "$m $r $o"; done > "$T/linux.txt" 2>/dev/null
-echo "cd /root/test; cc -o nx nx.c; for m in $MODES; do o=\$(./nx \$m 2>/dev/null); echo \"\$m \$? \$o\"; done > out.txt; dmesg | grep -c 'tried to run data as code' > n.txt; dmesg | grep -c 'write to read-only memory' >> n.txt" > "$T/t.sh"
+echo "cd /root/test; cc -o nx nx.c; for m in $MODES; do o=\$(./nx \$m 2>/dev/null); echo \"\$m \$? \$o\"; done > out.txt; dmesg | grep -c 'tried to run data as code' > n.txt; dmesg | grep -c 'write to read-only memory' >> n.txt; dmesg | grep -c 'no memory there' >> n.txt" > "$T/t.sh"
 if [ "$1" = hw ]; then
     n() { python3 "$R/tools/uart/nos.py" "$@"; }
     n push "$D/nx.c" /root/test/nx.c > /dev/null; n push "$T/t.sh" /root/test/t.sh > /dev/null
@@ -25,4 +25,4 @@ else
 fi
 sed 's/ *$//' "$T/linux.txt" > "$T/a"; sed 's/ *$//' "$T/out.txt" > "$T/b"
 diff "$T/a" "$T/b" && echo "ok: nx = Linux ($(wc -l < "$T/a") 行)" || { echo "NG: nx"; exit 1; }
-[ "$(tr "\n" " " < "$T/n.txt")" = "9 4 " ] && echo "ok: 例外の説明" || { echo "NG: 例外の説明"; exit 1; }
+[ "$(tr "\n" " " < "$T/n.txt")" = "9 4 4 " ] && echo "ok: 例外の説明" || { echo "NG: 例外の説明"; exit 1; }

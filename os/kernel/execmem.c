@@ -5,6 +5,10 @@
 // ブロックのままなので、TLB を余分に使わない（4KB ごとに分けると、データの読み書きも遅くなりうる）。ブロックの
 // 大きさ・番地・属性は変えず、許可だけを変えるので、ほかのコアが同じところを使っていても、いったん外さずに変えられる
 // （ARM DDI 0487 D8.16 の break-before-make が要るのは、大きさ・出力アドレス・メモリの種類などを変えるとき）。
+// プログラムの変数（.data・.bss）は「変数の塊」に集める（サービスのものは除く）。OS のヒープから離し、前後に無効な
+// ページをはさむので、配列をはみ出して書くと、OS のデータやほかのプログラムに当たる前に例外になる（終わりの端数の
+// 最大 4095 バイトは気づけない）。ここだけは 4KB のページに分ける。64KB 以上のものは 64KB の境界に置き、contiguous の
+// 印で TLB の項目を減らす
 // 書くとき（つなぐ・run -d の BRK）は、exec_write_begin 〜 end の間だけ、すべての塊を書けるようにする（ほかの
 // プログラムのものも、その間だけは書ける）
 
@@ -20,6 +24,7 @@
 
 #define BLOCK   MMU_EXEC_BLOCK      // 2MB
 #define PAGE    4096UL
+#define GROUP   (16 * PAGE)             // contiguous の印の単位
 
 typedef struct Piece {      // 配ったもの（塊の中で番地の順）
     struct Piece *next;
@@ -33,6 +38,7 @@ typedef struct Chunk {      // 塊
     enum exec_kind kind;
     char *base;
     size_t size;
+    uint64_t *tables;       // EXEC_DATA: 4KB のページの表（ブロックごとに 512 個）
     Piece *pieces;
 } Chunk;
 
@@ -47,10 +53,15 @@ static char *find_gap(Chunk *c, size_t size, Piece ***at)
     char *from = c->base;
     Piece **pp = &c->pieces;
     for (;; pp = &(*pp)->next) {
-        char *to = *pp ? (*pp)->p : c->base + c->size;
-        if ((size_t)(to - from) >= size) {
+        char *to = *pp ? (*pp)->p : c->base + c->size, *p = from;
+        if (c->kind == EXEC_DATA) {     // 前後に 1 ページずつ空ける
+            uintptr_t align = size >= GROUP ? GROUP : PAGE;
+            p = (char *)(((uintptr_t)from + PAGE + align - 1) & ~(align - 1));
+            to -= PAGE;
+        }
+        if (to >= p && (size_t)(to - p) >= size) {
             *at = pp;
-            return from;
+            return p;
         }
         if (!*pp)
             return nullptr;
@@ -60,6 +71,8 @@ static char *find_gap(Chunk *c, size_t size, Piece ***at)
 
 static void protect(const Chunk *c)
 {
+    if (c->kind == EXEC_DATA)
+        return;
     mmu_protect((uintptr_t)c->base, c->size, c->kind == EXEC_CODE, writers > 0);
 }
 
@@ -79,15 +92,21 @@ void exec_write_end(void) { set_writers(-1); }
 
 static Chunk *new_chunk(size_t size, enum exec_kind kind)
 {
+    if (kind == EXEC_DATA)
+        size += GROUP + PAGE;       // 前後の空きと境界合わせ
     size = (size + BLOCK - 1) & ~(BLOCK - 1);
     Chunk *c = malloc(sizeof *c);
     char *base = c ? memalign(BLOCK, size) : nullptr;
-    if (!base) {
+    uint64_t *tables = base && kind == EXEC_DATA ? memalign(PAGE, size / BLOCK * PAGE) : nullptr;
+    if (!base || (kind == EXEC_DATA && !tables)) {
+        free(base);
         free(c);
         return nullptr;
     }
-    *c = (Chunk){.next = chunks, .kind = kind, .base = base, .size = size};
+    *c = (Chunk){.next = chunks, .kind = kind, .base = base, .size = size, .tables = tables};
     protect(c);
+    for (size_t b = 0; tables && b < size / BLOCK; b++)
+        mmu_split_block((uintptr_t)base + b * BLOCK, tables + b * 512);
     return chunks = c;
 }
 
@@ -109,6 +128,8 @@ void *exec_alloc(size_t size, enum exec_kind kind, int owner)
         p = c ? find_gap(c, size, &at) : nullptr;
     }
     if (p) {
+        if (kind == EXEC_DATA)
+            mmu_set_pages((uintptr_t)p, size, true);
         *n = (Piece){.next = *at, .p = p, .size = size, .owner = owner};
         *at = n;
     } else {
@@ -119,9 +140,10 @@ void *exec_alloc(size_t size, enum exec_kind kind, int owner)
     return p;
 }
 
-// want が NULL なら owner のものすべて、そうでなければ want だけを解放する。空になった塊は、ふつうのメモリに戻して返す
-static void release(const void *want, int owner)
+// want が NULL なら owner のものすべて、そうでなければ want だけを解放する（あったら true）。空になった塊は、ふつうのメモリに戻して返す
+static bool release(const void *want, int owner)
 {
+    bool any = false;
     klock_acquire(&lock);
     for (Chunk **cp = &chunks; *cp;) {
         Chunk *c = *cp;
@@ -130,15 +152,21 @@ static void release(const void *want, int owner)
             Piece *n = *pp;
             if (want ? n->p == want : n->owner == owner) {
                 *pp = n->next;
+                if (c->kind == EXEC_DATA)
+                    mmu_set_pages((uintptr_t)n->p, n->size, false);
                 free(n);
-                freed = true;
+                any = freed = true;
             } else {
                 pp = &n->next;
             }
         }
         if (freed && !c->pieces) {
             *cp = c->next;
-            mmu_protect((uintptr_t)c->base, c->size, false, true);
+            for (size_t b = 0; c->tables && b < c->size / BLOCK; b++)
+                mmu_join_block((uintptr_t)c->base + b * BLOCK);
+            if (!c->tables)
+                mmu_protect((uintptr_t)c->base, c->size, false, true);
+            free(c->tables);
             free(c->base);
             free(c);
         } else {
@@ -146,13 +174,10 @@ static void release(const void *want, int owner)
         }
     }
     klock_release(&lock);
+    return any;
 }
 
-void exec_free(void *p)
-{
-    if (p)
-        release(p, 0);
-}
+bool exec_free(void *p) { return p && release(p, 0); }
 
 void exec_free_owner(int owner) { release(nullptr, owner); }
 

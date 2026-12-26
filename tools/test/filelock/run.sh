@@ -13,10 +13,10 @@ mcopy -i "$P" "$R"/tools/test/filelock/*.c ::/root/test/
 python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:cd /root/test\r' 'until:/root/test> :30' \
     'keys:run mix.c; mem | sed -n /FILE.locks/p\r' 'until:mix bad:90' \
     'keys:for i in 1 2 3; do run leave.c; done; run hold40.c; mem | sed -n /FILE.locks/p; run mix.c; echo filelock""-end\r' \
-    'until:filelock-end:90' 'rawtail:6000' > "$T/log" 2>&1 || true
-python3 -c "import ast,sys
+    'until:filelock-end:90' 'rawtail:60000' > "$T/log" 2>&1 || true
+python3 -c "import ast,re,sys
 for l in open(sys.argv[1], errors='replace'):
-    if l.startswith(\"b'\") or l.startswith('b\"'): sys.stdout.write(ast.literal_eval(l.strip()).decode(errors='replace').replace('\r', '\n'))
+    if l.startswith(\"b'\") or l.startswith('b\"'): sys.stdout.write(re.sub(r'[^\n]*\x1b\[K', '', ast.literal_eval(l.strip()).decode(errors='replace')).replace('\r', '\n'))
     elif 'TIMEOUT' in l: sys.stdout.write(l)" "$T/log" | grep -a "^left\|^mix bad\|^hold\|FILE locks:\|TIMEOUT\|^filelock-end" > "$T/got" || true
 cat "$T/got"
 fail=0

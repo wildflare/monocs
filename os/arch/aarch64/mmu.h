@@ -18,5 +18,12 @@ void mmu_map_page0(bool on);
 // カーネルのコードのあるところには使わない
 #define MMU_EXEC_BLOCK  0x200000UL
 void mmu_protect(uint64_t addr, uint64_t size, bool exec, bool writable);
+// RAM の [addr, addr + size)（2MB の倍数）を、読み書きできる・無効（触ると例外）にする（使っていないヒープ。os/kernel/memory.c）
+void mmu_set_valid(uint64_t addr, uint64_t size, bool on);
+// 2MB のブロックを、すべて無効な 4KB ページの表 table（4KB の境界、512 個）に分ける・元のブロックに戻す。だれも使っていないときに
+void mmu_split_block(uint64_t addr, uint64_t *table);
+void mmu_join_block(uint64_t addr);
+// 分けたブロックの中のページを、読み書きできる・無効にする（プログラムの変数の前後のガード。os/kernel/execmem.c）
+void mmu_set_pages(uint64_t addr, uint64_t size, bool on);
 uint64_t mmu_stack_guard(int core);  // コア core のガードページの先頭
 bool mmu_readable(uint64_t addr);   // EL1 で読めるか（AT S1E1R）

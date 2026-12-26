@@ -40,23 +40,23 @@ static void *resolve(const char *name, void *ctx)
     return nullptr;
 }
 
-// 機械語と定数は書けない塊から（os/kernel/execmem.c。命令キャッシュとの整合は memlink.c が取る）、データはふつうに確保する
+// 機械語・定数・変数は、それぞれの塊から（os/kernel/execmem.c。命令キャッシュとの整合は memlink.c が取る）。サービスの
+// 変数だけは、カーネル用のヒープから（アプリの変数の塊に入れない）
 static int code_owner;
+static bool data_in_heap;
 
 static void *alloc_area(size_t size, SlimccArea area)
 {
-    if (area != SLIMCC_DATA)
-        return exec_alloc(size, area == SLIMCC_CODE ? EXEC_CODE : EXEC_CONST, code_owner);
-    return aligned_alloc(CODE_ALIGN, (size + CODE_ALIGN - 1) / CODE_ALIGN * CODE_ALIGN);
+    if (area == SLIMCC_DATA && data_in_heap)
+        return aligned_alloc(CODE_ALIGN, (size + CODE_ALIGN - 1) / CODE_ALIGN * CODE_ALIGN);
+    return exec_alloc(size, area == SLIMCC_CODE ? EXEC_CODE : area == SLIMCC_CONST ? EXEC_CONST : EXEC_DATA, code_owner);
 }
 
 static void free_area(void *p, size_t size, SlimccArea area)
 {
     (void)size;
-    if (area != SLIMCC_DATA)
-        exec_free(p);
-    else
-        free(p);
+    if (!exec_free(p) && area == SLIMCC_DATA)
+        free(p);    // サービスの変数
 }
 
 int run_compare_names(const void *a, const void *b)
@@ -335,6 +335,7 @@ static int64_t tls_base_for(bool service)
 SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
 {
     code_owner = owner;
+    data_in_heap = service;
     slimcc_link_areas(alloc_area, free_area);
     slimcc_link_tls_base(tls_base_for(service));
     exec_write_begin();
