@@ -12,6 +12,30 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 Hello, Monocs!
 ```
 
+画面のケーブルは要りません。端末の中に、絵も、動くゲームも出ます。下はどれも、Zero 2 W の上で動いているものです。
+
+![ブロック崩し（C と raylib）](docs/images/block.gif)
+
+## 遊ぶ
+
+見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
+
+```
+/root> cd /usr/share/samples
+/usr/share/samples> run -lraylib raylib/block.c     # 上のブロック崩し。マウスか矢印キー、M で音楽
+/usr/share/samples> basic basic/block.bas           # 同じゲームの BASIC 版
+```
+
+| | |
+|---|---|
+| ![回る立方体](docs/images/cube.gif) | ![BASIC のブロック崩し](docs/images/basic-block.gif) |
+| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。N88-BASIC 風。長く動くプログラムは、動いている途中で C に直り、機械語になる |
+| ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
+| **計算** — `basic basic/mandel.bas`。13 行の BASIC で、1 秒かからない | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
+
+絵は Sixel で出すので、Sixel の出る端末（Windows Terminal 1.22 以降など）でつなぎます。出ない端末では、絵を文字で代わりに描きます。
+[BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
+
 ## 特徴
 
 | 特徴 | 中身 |

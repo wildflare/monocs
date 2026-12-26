@@ -14,6 +14,30 @@ Hello, Monocs!
 
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
+No display cable needed: pictures and even games appear inside your terminal. Everything below is running on a Zero 2 W.
+
+![Breakout, written in C with raylib](docs/images/block.gif)
+
+## Play
+
+The samples ship as source. Change one, `run` it again, and it changes.
+
+```
+/root> cd /usr/share/samples
+/usr/share/samples> run -lraylib raylib/block.c     # the game above: mouse or arrow keys, M for music
+/usr/share/samples> basic basic/block.bas           # the same game in BASIC
+```
+
+| | |
+|---|---|
+| ![A turning cube](docs/images/cube.gif) | ![Breakout in BASIC](docs/images/basic-block.gif) |
+| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. In the style of N88-BASIC. A program that runs for long is turned into C, then machine code, while it runs |
+| ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
+| **Compute** — `basic basic/mandel.bas`. 13 lines of BASIC, under a second | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
+
+Pictures are sent as Sixel, so connect with a terminal that shows it (such as Windows Terminal 1.22 or later). Other terminals get pictures drawn with characters.
+[Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
+
 ## Features
 
 | Feature | What it means |
