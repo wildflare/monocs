@@ -1375,4 +1375,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 試験 tools/test/diskfull/run.sh。気をつけること: qdrive.py は出力の「> 」をプロンプトと見る（「->」も）ので、試験の出力に書かない。
 - 短い眠りの間もコアを休ませる（2026-12-26。ユーザーの「CPU を休ませるとかってできないの？」から）: `nanosleep` などの終わりの 10ms を、回って待つ代わりに cpu_sleep_until（os/board/rpi3/timer.c）で。イベントストリームを約 7µs ごとにして wfe で眠り、終わりの約 10µs だけ回る。実機で、1ms ごとに起きるときの眠りは約 98%、遅れの最大は前と同じ（Wi-Fi の負荷の中で main 0.47µs・スレッド 0.10µs）。途中で止められたアプリの後は app.c の leave が元に戻す。`timer_delay_us` は前のまま。電気・温度がどれだけ減るかは測っていない。USB で受け取る間は main が 20〜40µs 遅れる（USB の割り込みがコア 0 のため。前から）。
 - postty を Release のイメージに標準で入れた（2026-12-26。ユーザーの希望）: `make sdimage-release` が `/root/postty`（ページは作り済み）と `/root/apps/,files.c` を入れる（tools/port/apps.sh の app_postty）。自動では始めない: `passwd` と `svc start /root/postty`。Release 0.1.10 から。
+- USB・UART の割り込みも、アプリの間はサービスのコアで受ける（2026-12-26。ユーザーの依頼）: GPU の割り込みの行き先（LOCAL_GPU_ROUTING 0x4000000C）を、Wi-Fi の offload と同じ間だけコア 3 に（os/board/rpi3/irq.c の irq_route_devices。切り替えは wifi.c の offload_update）。シェルで待つ間とサービスがないときはコア 0。タイマーはいつもコア 0。
+  - 実機（0.1.10+1、`tools/timing/usbload.sh`）: main の最大の遅れ 256 → 0.68µs（前に書いた 20〜40µs は軽い通信のとき）。アプリの間の HTTP の GET は 17.2 → 14.7MB/s、ほかは揺れの中。compat_dev.sh すべて ok、primes 44ms・primes_mc 484ms。
+  - コア 3 が答えないとき（上がったまま 3 ティック）は、コア 0 のタイマーが取り戻す（route_check。dmesg に「irq: core 3 does not take device interrupts」）。実機で、サービスの中で割り込みを止めて回らせて確かめた（0.07 秒で戻り、ping の取りこぼし 0）。QEMU では、コア 0 のタイマーが UART を読むので試せない。
+  - コア 0 が wfi で眠っていれば（cpu0_sleeping）、コア 3 がメールボックスで起こす。`uptime` に、コア 3 で受けた数。
+  - 気をつけること: `wifi offload [on|off]` のコマンドは今はない（上の古い記録にはある）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

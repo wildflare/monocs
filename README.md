@@ -91,7 +91,7 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 | Linux, tuned (real-time priority, isolated cores) | 78 µs |
 | Linux, as installed | 5,234 µs |
 
-And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. When the file arrives over USB instead, main was up to about 40 µs late, because core 0 handles USB; threads stayed under 1 µs.
+And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, too, both main and threads stay under 1 µs, because the service core handles USB.
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
 
@@ -176,9 +176,9 @@ The four Cortex-A53 cores each have a role (asymmetric multiprocessing). Service
 
 | Core | Role |
 |---|---|
-| 0 | The shell and the application's main. Interrupts (timer, UART, USB) also go here |
+| 0 | The shell and the application's main. The timer interrupt also goes here, and the UART and USB interrupts while the shell is waiting |
 | 1, 2 | Application work (pthreads, OpenMP, `monocs_core_start`) and parallel compiling. Threads take turns only when there are more threads than cores |
-| 3 | Background services (ssh, HTTP, telnet, Wi-Fi, time sync). Applications can use it when no service runs |
+| 3 | Background services (ssh, HTTP, telnet, Wi-Fi, time sync). Applications can use it when no service runs. While an application runs, it also takes the UART and USB interrupts and receives from Wi-Fi |
 
 **A core with nothing to do sleeps**, whether it is waiting for a key or, in `nanosleep`, for the next piece of work. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and still wakes just as precisely.
 

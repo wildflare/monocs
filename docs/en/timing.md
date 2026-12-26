@@ -51,12 +51,13 @@ Average and maximum delay (µs). "p99.99" means the delay exceeded once in 10,00
     was refused with "Operation not permitted" (a BCM2837 GPU-side interrupt; the exact path that causes this was not investigated).
   - nohz_full, which stops the timer interrupt on isolated cores, is not supported by the Raspberry Pi kernel
     (the boot log says "Housekeeping: nohz unsupported. Build with CONFIG_NO_HZ_FULL").
-- **Why Monocs is fast**: there are no processes and no scheduler, and an application's threads have their cores to themselves. All interrupts go to core 0,
-  and none to cores 1–3. While an application runs, Wi-Fi receive processing (reading from the chip and lwIP) is also done by the service core (3)
+- **Why Monocs is fast**: there are no processes and no scheduler, and an application's threads have their cores to themselves. No interrupts go to
+  cores 1 and 2. While an application runs, Wi-Fi receive processing (reading from the chip and lwIP) is also done by the service core (3)
   (`wifi offload`; 2026-12-03), so all that is left for main on core 0 is the 10 ms timer and the receive-notification interrupt (about 1 µs each).
   Before that change, main was up to 7.6 ms late under the scp load.
 - **What Monocs gives up for it**:
-  - While a file arrives over USB, main can be 20–40 µs late (core 0 also handles USB; threads stay under 1 µs; 2026-12-26).
+  - While an application runs, fetching a file over HTTP is about 15% slower (17.2 → 14.7 MB/s over USB), because since 2026-12-26 the service core also takes the USB and UART interrupts. In return, main stays under 1 µs under constant USB traffic. Maximum delay of main with `tools/timing/usbload.sh`, every 1 ms for 10 s each:
+    TCP echo 233 → 0.57 µs, HTTP PUT 111 → 0.68 µs, GET 256 → 0.26 µs.
   - Sending large files to Monocs while an application runs is slower (the service core does both Wi-Fi receiving and sshd's encryption).
   - Only one program runs at a time.
 
