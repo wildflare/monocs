@@ -217,6 +217,7 @@ static int cmd_return(int argc, char **argv);
 static int cmd_shift(int argc, char **argv);
 static int cmd_set(int argc, char **argv);
 static int cmd_source(int argc, char **argv);
+static int cmd_eval(int argc, char **argv);
 static int cmd_sh(int argc, char **argv);
 static int cmd_break(int argc, char **argv);
 static int cmd_continue(int argc, char **argv);
@@ -239,6 +240,7 @@ static const KCmd commands[] = {
     { "sh",       cmd_sh,       H_SHELL, "sh FILE [ARG...] | sh -c CMD", "別のシェルとして動かす", nullptr },
     { "source",   cmd_source,   H_SHELL, "source FILE [ARG...]", "今のシェルで動かす（. も同じ）", nullptr },
     { ".",        cmd_source,   H_NONE, nullptr, nullptr, nullptr },
+    { "eval",     cmd_eval,     H_SHELL, "eval [ARG...]", "引数をつないで、1 つの文として動かす", nullptr },
     { "test",     cmd_test,     H_SHELL, "test EXPR | [ EXPR ]", "条件を調べる（真なら 0）",
       "-e -f -d -s -n -z、= !=、-eq -ne -lt -le -gt -ge、! -a -o" },
     { "[",        cmd_test,     H_NONE, nullptr, nullptr, nullptr },
@@ -2518,6 +2520,7 @@ static void tmp_name(char *buf, size_t size, const char *kind, int n)
 }
 
 static int run_text(const char *text);
+static int run_here(const char *text);
 
 // $(...): cmd を入れ子で動かし、標準出力を一時ファイル（/.subN）に取って返す（malloc。終わりの改行は除く）。
 // 中の cd・export・代入は外に残さない（bash のサブシェルと同じ）
@@ -4160,6 +4163,37 @@ static int cmd_source(int argc, char **argv)
     return status;
 }
 
+// eval [ARG...]: 引数を空白でつないで、今のシェルの文として読み直して動かす（中の break・return・exit は外に効く）
+static int cmd_eval(int argc, char **argv)
+{
+    static int depth;
+    int i = 1;
+    if (i < argc && !strcmp(argv[i], "--")) {
+        i++;
+    } else if (i < argc && argv[i][0] == '-' && argv[i][1]) {
+        fprintf(stderr, "eval: %s: invalid option\nusage: eval [ARG...]\n", argv[i]);
+        return 2;
+    }
+    if (depth >= 100) {
+        fprintf(stderr, "eval: maximum eval nesting level exceeded\n");
+        return 1;
+    }
+    SBuf b = {0};
+    bool ok = sb_add(&b, "", 0);
+    for (int first = i; ok && i < argc; i++)
+        ok = (i == first || sb_add(&b, " ", 1)) && sb_add(&b, argv[i], strlen(argv[i]));
+    int status = 1;
+    if (ok) {
+        depth++;
+        status = run_here(b.p);
+        depth--;
+    } else {
+        fprintf(stderr, "eval: %s\n", strerror(ENOMEM));
+    }
+    free(b.p);
+    return status;
+}
+
 // sh FILE [ARG...]・sh -c 'コマンド' [ARG0 ARG...]: 別のシェルとして動かす（変数・関数・cd を戻す。export
 // していない変数・関数は見えない。Linux の sh と同じ）
 static int cmd_sh(int argc, char **argv)
@@ -4284,39 +4318,40 @@ static void parsed_free(Parsed *pd)
     free(pd->p.nodes);
 }
 
-// 文（1 行か、改行を含む複数の行）を動かす。最後の終了状態
-static int run_text(const char *text)
+// 文（1 行か、改行を含む複数の行）を、今の繰り返しの中の続きとして動かす（eval）。最後の終了状態
+static int run_here(const char *text)
 {
     Parsed pd;
     Node *root = nullptr;
     int r = parse_text(text, &pd, &root);
     int status = 0;
-    if (r == TOK_INCOMPLETE) {
-        if (!quiet_errors)
-            fprintf(stderr, "syntax error: unexpected end of input\n");
-        status = 2;
-    } else if (r != 0) {
-        status = 2;
-    } else if (root) {
-        // 繰り返し・中断の状態は、この文の中だけ（入れ子の $(...)・system() は外のものを持ち越さない）
-        int depth = loop_depth, brk = brk_count, cont = cont_count;
-        unsigned mark = intr_mark;
-        loop_depth = brk_count = cont_count = 0;
-        intr_mark = monocs_interrupt_count();
-        status = exec_node(&pd.p, root);
-        if (monocs_interrupt_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
-            fflush(stdout);
-            fprintf(stderr, "^C\n");   // 画面に（リダイレクトしたファイルに混ぜない）
-            status = last_status = 130;
-        }
-        loop_depth = depth;
-        brk_count = brk;
-        cont_count = cont;
-        intr_mark = mark;
-    }
+    if (r == TOK_INCOMPLETE && !quiet_errors)
+        fprintf(stderr, "syntax error: unexpected end of input\n");
     if (r != 0)
-        last_status = status;
+        status = last_status = 2;
+    else if (root)
+        status = exec_node(&pd.p, root);
     parsed_free(&pd);
+    return status;
+}
+
+// 文を動かす。繰り返し・中断の状態は、この文の中だけ（入れ子の $(...)・system() は外のものを持ち越さない）
+static int run_text(const char *text)
+{
+    int depth = loop_depth, brk = brk_count, cont = cont_count;
+    unsigned mark = intr_mark;
+    loop_depth = brk_count = cont_count = 0;
+    intr_mark = monocs_interrupt_count();
+    int status = run_here(text);
+    if (monocs_interrupt_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
+        fflush(stdout);
+        fprintf(stderr, "^C\n");   // 画面に（リダイレクトしたファイルに混ぜない）
+        status = last_status = 130;
+    }
+    loop_depth = depth;
+    brk_count = brk;
+    cont_count = cont;
+    intr_mark = mark;
     return status;
 }
 

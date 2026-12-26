@@ -62,7 +62,7 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 
 ## シェル
 
-`cd` `pwd` `help` `which` `history` `export` `unset` `env` `test` `[` `source` `sh` `set` `shift` `local` `return` `break` `continue` `true` `false` `write`（打った内容をファイルに）`exit`
+`cd` `pwd` `help` `which` `history` `export` `unset` `env` `test` `[` `source` `eval` `sh` `set` `shift` `local` `return` `break` `continue` `true` `false` `write`（打った内容をファイルに）`exit`
 
 ## アプリ（/root/apps など）
 

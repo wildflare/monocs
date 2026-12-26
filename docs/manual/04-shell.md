@@ -36,10 +36,11 @@ case "$x" in a|b) …;; *) …;; esac
 name() { echo "$1"; }                  # 関数（local・return も）
 ( … )   { …; }   cat <<END … END
 time prog                              # かかった時間
+eval "$CMD"                            # 文字列をコマンドとして動かす
 timeout 5 prog                         # 5 秒で止める
 ```
 
-ないもの: `&`、`[[ ]]`、配列、`set -e`、`trap`、`read`、`eval`。
+ないもの: `&`、`[[ ]]`、配列、`set -e`、`trap`、`read`。
 
 ## スクリプト
 

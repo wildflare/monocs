@@ -166,3 +166,17 @@ here $((1+1))
 EOF1
 echo gone 2>&- > r10.txt; cat r10.txt >> o.txt; echo a2>r11.txt; cat r11.txt >> o.txt
 [ -t 0 ] < /dev/null; echo $? >> o.txt; [ -t 1 ] > /dev/null; echo $? >> o.txt; [ -t 9 ]; echo $? >> o.txt
+eval 'echo ev1; echo ev2' >> o.txt; v='echo "a  b" | tr a A'; eval "$v" >> o.txt; eval $v >> o.txt; eval echo '$((1+2))' '"x  y"' >> o.txt
+n=EVX; eval $n=5; eval "echo \$$n" >> o.txt; set -- p q r; i=2; eval "echo \${$i} \$#" >> o.txt; eval 'set -- z "y w"'; echo $# "$2" >> o.txt
+false; eval 'echo $?' >> o.txt; false; eval; echo $? >> o.txt; false; eval ''; echo $? >> o.txt; eval false; echo $? >> o.txt; eval 'if' 2> /dev/null; echo $? >> o.txt; eval 'echo )' 2> /dev/null; echo $? >> o.txt; eval -- echo dd >> o.txt; eval -x 2> /dev/null; echo $? >> o.txt
+for i in 1 2 3; do eval 'echo $i; [ $i = 2 ] && break'; done >> o.txt; for i in 1 2; do for j in 1 2; do eval 'continue 2'; echo no; done; done >> o.txt; echo $i $j >> o.txt
+f() { eval 'local lv=in; return 4'; echo no; }; lv=out; f >> o.txt; echo $? $lv >> o.txt; sh -c "eval 'exit 9'; echo no" >> o.txt; echo $? >> o.txt
+eval 'g() { echo "g:$1"; }'; g 1 >> o.txt; eval 'for k in a b; do eval "echo \$k-$k"; done' | cat >> o.txt; x=$(eval 'echo s1; echo s2'); echo $x >> o.txt; EA=7 eval 'echo $EA' >> o.txt; echo "[$EA]" >> o.txt
+d=$(pwd); eval 'cd /'; pwd >> "$d/o.txt"; cd "$d"; eval 'echo e1; echo e2 >&2' > r1.txt 2> r2.txt; cat r2.txt r1.txt >> o.txt; false || eval 'echo or' >> o.txt; if eval '[ a = b ]'; then echo t; else echo e; fi >> o.txt
+eval 'while true; do
+i=$((i+1))
+[ $i -gt 6 ] && break
+done
+cat <<EOH
+here $i
+EOH' >> o.txt

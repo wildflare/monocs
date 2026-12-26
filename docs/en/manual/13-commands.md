@@ -62,7 +62,7 @@ Commands that share a name with a Linux command work almost the same way. `help 
 
 ## Shell
 
-`cd` `pwd` `help` `which` `history` `export` `unset` `env` `test` `[` `source` `sh` `set` `shift` `local` `return` `break` `continue` `true` `false` `write` (what you type goes to a file) `exit`
+`cd` `pwd` `help` `which` `history` `export` `unset` `env` `test` `[` `source` `eval` `sh` `set` `shift` `local` `return` `break` `continue` `true` `false` `write` (what you type goes to a file) `exit`
 
 ## Applications (in /root/apps and so on)
 

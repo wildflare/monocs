@@ -36,10 +36,11 @@ case "$x" in a|b) …;; *) …;; esac
 name() { echo "$1"; }                  # functions (with local and return)
 ( … )   { …; }   cat <<END … END
 time prog                              # how long it takes
+eval "$CMD"                            # run a string as a command
 timeout 5 prog                         # stop it after 5 seconds
 ```
 
-Not available: `&`, `[[ ]]`, arrays, `set -e`, `trap`, `read`, `eval`.
+Not available: `&`, `[[ ]]`, arrays, `set -e`, `trap`, `read`.
 
 ## Scripts
 
