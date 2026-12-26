@@ -31,7 +31,7 @@ bool malloc_reclaim(size_t need)
     dep_forget_all();
     malloc_trim_kernel();
     abort_defer_end();
-    klog_printf("memory: dropped %zu MB of caches to allocate %zu KB; %zu MB can be used now", caches >> 20, need >> 10,
-                malloc_room() >> 20);
+    klog_printf("memory: dropped %zu MB of caches to allocate %zu KB; %zu MB is free in total (maybe not in one piece)",
+                caches >> 20, need >> 10, malloc_room() >> 20);
     return true;
 }
