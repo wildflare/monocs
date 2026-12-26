@@ -160,6 +160,13 @@ SlimccImage *load_executable(const char *path, bool service)
 // 1 つの実行ファイルにする
 bool slimcc_make_executable_files(const char *const *files, int nfiles, const char *const *flags, const char *out)
 {
+    for (int i = 0; i < nfiles; i++) {
+        struct stat st;
+        if (stat(files[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+            fprintf(stderr, "cc: %s: is a directory (name its .c files, or use run or make for a folder)\n", files[i]);
+            return false;
+        }
+    }
     Flags f;
     init_flags(&f);
     add_flags(&f, flags, "cc");
@@ -179,7 +186,11 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
     if (!objs)
         return false;
     SlimccImage *img = run_link_objs(objs, n, false);
-    ok = img && write_executable(out, objs, n);
+    // サービス（svc start）は main の代わりに service_poll を持つ
+    bool entry = img && (slimcc_symbol(img, "main") || slimcc_symbol(img, "service_poll"));
+    if (img && !entry)
+        fprintf(stderr, "link error: undefined symbol 'main'\n");
+    ok = entry && write_executable(out, objs, n);
     if (img)
         slimcc_free_image(img);
     run_free_objs(objs, n);

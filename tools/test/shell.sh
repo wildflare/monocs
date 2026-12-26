@@ -48,6 +48,8 @@ python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' ${start
     'keys:timeout -s NOPE 1 ./spin; echo badsig $? >> t.txt\r' 'until:/root/test> :60' \
     'keys:timeout 1 run -w exit7.c > /dev/null; echo watch $? >> t.txt\r' 'until:/root/test> :120' \
     'keys:while true; do true; done\r' 'wait:2' 'keys:\x03' 'until:/root/test> :30' 'keys:echo loop-stop $? >> t.txt\r' 'until:/root/test> :60' \
+    'keys:cc -o x.out . 2> e.txt; echo cc-dir $? $(ls x.out 2> /dev/null) >> t.txt\r' 'until:/root/test> :60' \
+    'keys:echo "int f;" > f.c; cc -o x.out f.c 2> e.txt; echo cc-nomain $? $(ls x.out 2> /dev/null) >> t.txt\r' 'until:/root/test> :60' \
     'keys:echo bg &\r' 'until:/root/test> :30' 'keys:echo amp $? >> t.txt\r' 'until:/root/test> :60' \
     'keys:dmesg > d.txt; echo done""-t\r' 'until:done-t:120' > "$T/qemu.log" 2>&1 || true
 for f in o t d; do mcopy -n -i "$P" ::/root/test/$f.txt "$T/$f.txt" 2>/dev/null || echo "($f.txt がない)"; done
@@ -76,6 +78,8 @@ int 124
 badsig 125
 watch 124
 loop-stop 130
+cc-dir 1
+cc-nomain 1
 amp 2
 E
 if diff "$T/want.txt" "$T/t.txt" > "$T/diff"; then echo "ok: timeout と止められたときの値"; else echo "DIFF timeout (< want, > Monocs)"; cat "$T/diff"; fail=1; fi
