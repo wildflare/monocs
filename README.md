@@ -158,7 +158,7 @@ It is plain HTTP, so use it only inside your own network. The browser loads part
 
 ### Memory map
 
-There is no virtual memory. The OS and applications share one address space. The MMU keeps every address equal to the physical address (an identity map) and is used only for caching and protection (read-only kernel code, stack guard pages). There are no per-process address spaces and no swap.
+There is no virtual memory. The OS and applications share one address space. The MMU keeps every address equal to the physical address (an identity map) and is used only for caching and protection (read-only code and constants, non-executable data, stack guard pages). There are no per-process address spaces and no swap.
 
 | Address | Contents |
 |---|---|
@@ -199,18 +199,19 @@ Monocs **protects the OS from mistakes in your own programs. It does not protect
 
 ### Memory protection
 
-**Monocs uses the memory protection of the Arm CPU (the MMU).** The code and constants of the OS are read-only, and address 0 and the area below the stack of each core are invalid pages. Touching them raises an exception in the CPU, and the OS stops only that program. The CPU does the checking, so programs do not get slower.
+**Monocs uses the memory protection of the Arm CPU (the MMU).** Code and constants, of both the OS and the program, are read-only, and machine code cannot run from data memory. Address 0 and the area below the stack of each core are invalid pages. Breaking these rules raises an exception in the CPU, and the OS stops only that program. The CPU does the checking, so programs do not get slower.
 
 | Mistake | What happens |
 |---|---|
 | Reading or writing through a NULL pointer | The program is stopped, the source line is shown, and you are back in the shell |
-| Overwriting the code of the OS | The same (read-only pages) |
+| Overwriting the code of the OS, or the program's own code, string literals or `const` data | The same (read-only) |
+| Jumping to data through a broken function pointer | The same (heap, stack and variables are not executable) |
 | Stack overflow | The same (invalid pages below the stack) |
 | Forgetting `free` or `fclose` | The OS cleans everything up when the program ends |
 | A service hangs or crashes | Only that service is stopped |
 | The whole OS freezes | The watchdog reboots it and leaves the last log in `/var/log/dmesg.crash` |
 
-What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. Machine code placed in data memory can be executed (only the area of the peripherals is marked non-executable). There is no address randomization (ASLR) and there are no per-user permissions. The separation of privilege that would isolate applications from the OS (EL0) is left out on purpose, so that the OS can be called as plain functions and the hardware touched directly.
+What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. There is no address randomization (ASLR) and there are no per-user permissions. The separation of privilege that would isolate applications from the OS (EL0) is left out on purpose, so that the OS can be called as plain functions and the hardware touched directly.
 
 ### Network
 

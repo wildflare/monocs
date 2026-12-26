@@ -1380,4 +1380,10 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - コア 3 が答えないとき（上がったまま 3 ティック）は、コア 0 のタイマーが取り戻す（route_check。dmesg に「irq: core 3 does not take device interrupts」）。実機で、サービスの中で割り込みを止めて回らせて確かめた（0.07 秒で戻り、ping の取りこぼし 0）。QEMU では、コア 0 のタイマーが UART を読むので試せない。
   - コア 0 が wfi で眠っていれば（cpu0_sleeping）、コア 3 がメールボックスで起こす。`uptime` に、コア 3 で受けた数。
   - 気をつけること: `wifi offload [on|off]` のコマンドは今はない（上の古い記録にはある）。
+- データを実行禁止に、プログラムの機械語と定数を読み出し専用に（2026-12-26。ユーザーの依頼）: 上の「システムを守る」の続き。RAM はカーネルのコードのほか、すべて PXN。リンカ（cc/memlink.c の slimcc_link_areas）が機械語・定数・データを 3 つに分けて置き、機械語は「実行できて書けない」、定数（文字列リテラル・const・.data.rel.ro・GOT）は「書けない」2MB の塊に集める（os/kernel/execmem.c）。データは今までどおり、そのときのヒープから。
+  - **ページ表は 2MB のブロックのまま、許可だけを変える**（mmu_protect）。4KB に分けると TLB が足りなくなって遅くなりうる・使っている最中に大きさを変えられない（break-before-make）ため。塊に書くのは exec_write_begin 〜 end の間だけ（つなぐとき・run -d の間）。カーネルの中で機械語を作るものは exec_alloc で取る（デバッガーの dbg_slot）。
+  - `mmap`・`mprotect` の `PROT_EXEC` は、そこを含む 2MB を実行できるようにし、いちばん外側のアプリの終わりに戻す。`__builtin___clear_cache` を足した。
+  - つないだ結果の覚え（imgcache.c）は、データの写しだけを戻す（機械語・定数は書けないので）。
+  - 試験 tools/test/nx/run.sh [KERNEL|hw]（18 通りが Linux と同じ）。const に置いた機械語は、Linux では動き（GNU ld が機械語と同じ区画に置く）、Monocs では止まる。
+  - 実機（0.1.10+3）: primes 44ms・primes_mc 484ms、コンパイル・ベンチマーク 19 本・プログラムの起動は前と同じ。入れてあるアプリはどれも引っかからない。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

@@ -19,7 +19,7 @@
 | `0x1C000000` | 64 MB for the GPU |
 | `0x3F000000` | Peripherals |
 
-An application's heap is thrown away as a whole when it ends. The kernel's code is read-only and there is an invalid page below each stack, so bugs stop there.
+An application's heap is thrown away as a whole when it ends. Code and constants are read-only, data is not executable, and there is an invalid page below each stack, so bugs stop there.
 
 ## Cores
 
@@ -57,8 +57,9 @@ To give applications a new function, add it to `api.def`.
 
 Applications and the OS run with the same privilege (EL1) in the same memory. The protection is against mistakes, not against malicious programs.
 
-- Protected by the MMU: the page at address 0 (NULL) is invalid, the code and constants of the OS are read-only, and the 64 KB below the stack of each core are invalid. Touching them stops only the program, and you are back in the shell.
-- Not protected: the data of the OS, string literals of an application (they can be overwritten), executing data memory (no NX), ASLR, per-user permissions. A local variable larger than 64 KB can jump over the invalid pages.
+- Protected by the MMU: the page at address 0 (NULL) is invalid, code and constants (those of the OS, and the string literals and `const` data of a program) are read-only, the heap, stacks and variables are not executable, and the 64 KB below the stack of each core are invalid. Breaking these rules stops only the program, and you are back in the shell.
+- A program that generates machine code and runs it uses `PROT_EXEC` with `mmap` or `mprotect`, as on Linux.
+- Not protected: the data of the OS, ASLR, per-user permissions. A local variable larger than 64 KB can jump over the invalid pages.
 - The memory and files of an application are cleaned up when it ends. A service that does not return for 5 seconds, or crashes, is stopped on its own.
 - Ways in: USB is trusted (only postty asks for a password); Wi-Fi needs a password or a key ([chapter 3](03-connect.md)). Connections from outside the LAN over IPv6 are not accepted. Ports opened by your own programs have no password.
 

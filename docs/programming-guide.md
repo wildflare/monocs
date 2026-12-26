@@ -260,7 +260,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **glibc と同じく `_GNU_SOURCE` で宣言されるもの（2026-11-21）**: `environ`（`<unistd.h>`）、`malloc_usable_size`（`<stdlib.h>` にも。glibc は `<malloc.h>` だけ）。`setuid` `setgid`（0 だけ成功）
 - **そのほか（2026-11-20）**: `umask`（覚えるだけ）、`getgrgid` `getgrnam`（root だけ）、`setitimer` `getitimer`（ITIMER_REAL だけ。alarm と同じく、アプリが待っているところで届く）、`environ`、`_exit`、`<utime.h>` の `utime`。`struct winsize` は Linux と同じ形（`ws_xpixel`・`ws_ypixel` は 0）。`SSIZE_MAX` は `#if` に書ける
 - **SQLite などが使うもの**（2026-11-20）:
-  - `mmap` `munmap` `msync` `mprotect` `madvise`: `MAP_ANONYMOUS` は 0 で埋めたメモリ。ファイルは、確保したメモリに中身を読んだもの（`MAP_SHARED` で `PROT_WRITE` なら `msync`・`munmap` のときに書き戻す。書いたそばからファイルに見えるわけではなく、同じところを 2 回 mmap すると別々のメモリ）。`MAP_FIXED` はない。アプリが終わると消える（書き戻さない）
+  - `mmap` `munmap` `msync` `mprotect` `madvise`: `MAP_ANONYMOUS` は 0 で埋めたメモリ。ファイルは、確保したメモリに中身を読んだもの（`MAP_SHARED` で `PROT_WRITE` なら `msync`・`munmap` のときに書き戻す。書いたそばからファイルに見えるわけではなく、同じところを 2 回 mmap すると別々のメモリ）。`MAP_FIXED` はない。アプリが終わると消える（書き戻さない）。自分で作った機械語を動かすには `PROT_EXEC` を付ける（`mprotect` でも。書いた後に `__builtin___clear_cache`。2026-12-26 から、付けないと実行できない）
   - `getrusage`（`ru_utime` はアプリを始めてからの、アプリのコアの CPU 時間。`ru_maxrss` はアプリ用のヒープ。`<sys/resource.h>` は Linux と同じ形）、`getrlimit` `setrlimit`（開けるファイル 256、スタック 8MB、ほかは上限なし）
   - ユーザー: `getuid` `geteuid` `getgid` `getegid`（いつも 0）、`getpwuid` `getpwnam`（root だけ。ホームは /root）。`struct passwd` は picolibc の形（`pw_gecos`・`pw_passwd` はない）
   - `dlopen` `dlsym` `dlclose` `dlerror`（`<dlfcn.h>`）: 共有ライブラリはないので、`dlopen` はいつも NULL を返し、理由を `dlerror` で返す（読み込めなかったときの道で動く）
@@ -759,7 +759,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 ## 16. デバッグ
 
 - **コンパイル・リンクのエラー**: 4.4。
-- **例外**: `ESR`（原因）、`ELR`（止まった命令の番地）、`FAR`（触ろうとした番地）と、原因の推測（`(NULL pointer)`、`(write to read-only memory ...)`、`(stack guard page ...)`）を出し、続けて止まった場所を関数名で出す（`at outer+0x3c`、呼び出し元の `from main+0x6c`。OS の関数の中なら `strlen+0xc [kernel]`。2026-11-16 から）。アプリの関数なら、ソースのファイルと行（`at outer+0x3c (prog.c:13)`）とその行も出す（2026-12-03 から。コンパイラが命令ごとに行を覚え、行の表を作る。コンパイルの速さは変わらない）。`run -g` なら最適化せずにコンパイルし、止まった関数と呼び出し元の局所変数の値も出す（`parse_line: p = 0x0 (struct item *), total = 3 (int)`。2026-12-03。止まったときのスタックを写しておき、コンパイラが出した変数の表（名前・型・フレームの中の位置）で読む）。小さな関数はインライン展開されて、呼び出し元の関数の中に見える。Ctrl-C で止めたときも同じ。記録（dmesg・`/var/log/dmesg`）にも止まった関数が残る。
+- **例外**: `ESR`（原因）、`ELR`（止まった命令の番地）、`FAR`（触ろうとした番地）と、原因の推測（`(NULL pointer)`、`(write to read-only memory ...)`（コード・文字列リテラル・`const` への書き込み）、`(tried to run data as code ...)`、`(stack guard page ...)`）を出し、続けて止まった場所を関数名で出す（`at outer+0x3c`、呼び出し元の `from main+0x6c`。OS の関数の中なら `strlen+0xc [kernel]`。2026-11-16 から）。アプリの関数なら、ソースのファイルと行（`at outer+0x3c (prog.c:13)`）とその行も出す（2026-12-03 から。コンパイラが命令ごとに行を覚え、行の表を作る。コンパイルの速さは変わらない）。`run -g` なら最適化せずにコンパイルし、止まった関数と呼び出し元の局所変数の値も出す（`parse_line: p = 0x0 (struct item *), total = 3 (int)`。2026-12-03。止まったときのスタックを写しておき、コンパイラが出した変数の表（名前・型・フレームの中の位置）で読む）。小さな関数はインライン展開されて、呼び出し元の関数の中に見える。Ctrl-C で止めたときも同じ。記録（dmesg・`/var/log/dmesg`）にも止まった関数が残る。
 - **デバッガー（`run -d`、2026-12-04）**: gdb と同じ名前のコマンド（break・run・next・step・finish・continue・print・info locals・bt・up・down・list・quit）で、止めて調べる。止める場所の命令を BRK に書き換え（アプリは EL1 で OS と同じアドレス空間なので、OS が直接書ける）、BRK の例外の中でコマンドを受ける。最適化せずにコンパイルする（`run -g` と同じ表で変数を読む）。止まるのはコア 0 だけで、ほかのコアのスレッドは止まらない。使い方はマニュアルの 6 章。
 - **止まらない・遅い**: Ctrl-C で止めると、止めた番地と呼び出し元の番地を出す。`perf record -e cycles` なら、アプリの関数名で、どこで時間を使っているかがわかる。
 - **一時ファイル**: `tmpnam`・`tmpfile` は `/tmp` に作る（なければ作る。2026-11-16）。`tmpfile` のファイルは、FAT が開いたままのファイルを消せないので、アプリの終わりに消す。`L_tmpnam` は 20、`P_tmpdir` は `"/tmp"`（Linux と同じ）。
