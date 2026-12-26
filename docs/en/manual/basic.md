@@ -27,7 +27,7 @@ Ok
 - The up and down keys bring back earlier lines. `EDIT number` shows a program line so that you can change it in place.
 - `basic FILE.bas` runs a program and returns to the shell.
 - Every statement and function is explained with an example in the [BASIC reference](basic-reference.md).
-- Examples are in `/usr/share/samples/basic` (`graph`, `ball`, `guess`, `stars`, `music`, `led`, `mandel`).
+- Examples are in `/usr/share/samples/basic` (`graph`, `ball`, `guess`, `stars`, `music`, `block`, `led`, `mandel`).
 
 ## Statements
 

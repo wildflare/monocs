@@ -27,7 +27,7 @@ Ok
 - ↑ ↓ で前に打った行を出せます。直したい行は `EDIT 番号` で出して、その場で直せます。
 - `basic FILE.bas` で、プログラムを動かしてそのままシェルに戻ります。
 - 文と関数の詳しい説明と例は [BASIC リファレンス](basic-reference.md) にあります。
-- 例は `/usr/share/samples/basic`（`graph`・`ball`・`guess`・`stars`・`music`・`led`・`mandel`）。
+- 例は `/usr/share/samples/basic`（`graph`・`ball`・`guess`・`stars`・`music`・`block`・`led`・`mandel`）。
 
 ## 文
 
