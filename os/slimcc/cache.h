@@ -12,6 +12,10 @@ void cache_file_changed(const char *key);
 unsigned cache_src_gen(void);
 // つないだ結果の覚え（os/slimcc/run.c）: key（絶対パス・小文字、NULL ならすべて）のファイルが変わった
 void image_cache_changed(const char *key);
+// メモリが足りないとき（os/kernel/reclaim.c）: 動いていないつないだ結果・ファイルのハッシュの覚えを捨てる
+size_t image_cache_size(void);
+void image_cache_drop(void);
+void dep_forget_all(void);
 
 // path をコンパイルする。前の結果が使えればそれを読み込む。optkey はオプションを表す文字列
 // （オプションが違えば別のもの）。失敗したら NULL

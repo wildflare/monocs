@@ -251,6 +251,21 @@ void asm_abort(void) {
   tmp_free_all();
 }
 
+// 次のアセンブルのために取ってある表を返す（slimcc_release）
+void asm_release(void) {
+  asm_abort();
+  free(asm_symmap.buckets);
+  free(asm_sectmap.buckets);
+  asm_symmap = asm_sectmap = (HashMap){0};
+  free(asm_fixups);
+  asm_fixups = NULL;
+  asm_nfix = asm_capfix = 0;
+  free(asm_literals);
+  asm_literals = NULL;
+  asm_nlit = asm_caplit = 0;
+  asm_free_macros();
+}
+
 AsmObj *asm_assemble(const char *text, const char *filename) {
   tmp_free_all();
   free(asm_symmap.buckets);

@@ -189,6 +189,7 @@ int slimcc_cmd(int argc, char **argv)
     if (!out && !made)
         return 1;
     int r = slimcc_compile_file(in, out ? out : made, &opt);
+    slimcc_release();
     free(made);
     return r;
 }

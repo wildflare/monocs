@@ -132,6 +132,14 @@ void deps_reset(void) {
   deps_volatile = false;
 }
 
+// 覚えそのものも返す（slimcc_release）
+void deps_release(void) {
+  deps_reset();
+  heap_free(dep_paths);
+  dep_paths = NULL;
+  capdeps = 0;
+}
+
 void deps_mark_volatile(void) {
   deps_volatile = true;
 }

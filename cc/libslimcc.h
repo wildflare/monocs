@@ -75,6 +75,10 @@ const char *const *slimcc_absent(int *n);
 // __TIMESTAMP__ を使ったら false）
 bool slimcc_cacheable(void);
 
+// 次のコンパイルまで持っているもの（上の slimcc_deps・slimcc_absent、オプションの表）を返す。呼んだコアの分だけ。
+// 小さなものでも、コンパイルの大きなメモリの上に残ると、使う側のヒープを縮められない（Monocs。2026-12-27）
+void slimcc_release(void);
+
 // コンパイルした結果をファイルに書く・読む（キャッシュ用。形式は asm_save.c の asm_obj_save）。
 // 読み込みは、壊れていれば NULL
 bool slimcc_obj_save(SlimccObj *obj, FILE *out);

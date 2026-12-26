@@ -452,6 +452,24 @@ static AsmObj *compile(const char *path, const char *source, const SlimccOptions
   return obj;
 }
 
+void slimcc_release(void) {
+  if (compile_busy)
+    return;
+  asm_release();
+  deps_release();
+  absent_reset();
+  free(absent_paths);
+  absent_paths = NULL;
+  capabsent = 0;
+  StringArray *a[] = {&include_paths, &iquote_paths, &sysincl_paths};
+  for (int i = 0; i < 3; i++) {
+    free(a[i]->data);
+    *a[i] = (StringArray){0};
+  }
+  free(macrodefs.data);
+  macrodefs = (MacroChangeArr){0};
+}
+
 const char *const *slimcc_deps(int *n) {
   return deps_get(n);
 }

@@ -25,9 +25,9 @@ An application's heap is thrown away as a whole when it ends. Code and constants
 
 | Core | Role |
 |---|---|
-| 0 | The shell, the application's main, interrupts |
+| 0 | The shell, the application's main, the timer interrupt (UART and USB only while the shell waits) |
 | 1, 2 | Threads, shared compiling |
-| 3 | Services |
+| 3 | Services. While an application runs, also the UART and USB interrupts and Wi-Fi receiving |
 
 A core with nothing to do sleeps. That goes for the shell waiting for a key, a program waiting in `nanosleep` or `usleep`, and the core of a thread that has no work.
 

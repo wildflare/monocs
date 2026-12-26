@@ -46,6 +46,7 @@ static inline void note_use(heap_t *h)
 
 // 確保できなかった（領域を広げられなかった）ときに呼ぶ（カーネルが定義すれば。os/kernel/memory.c が dmesg に書く。
 // Linux の試験 tools/picolibc/test_malloc.c では定義しない）
+__attribute__((weak)) bool malloc_reclaim(size_t need);      // os/kernel/reclaim.c
 __attribute__((weak)) void malloc_out_of_memory(size_t n, bool app, size_t k_in_use, size_t a_in_use);
 
 // 確保に使うヒープ
@@ -259,6 +260,25 @@ static block_t *find_free(heap_t *h, size_t size)
     return nullptr;
 }
 
+// いちばん低い番地の空きを取り出す（malloc_low_begin の間。2026-12-27）: プログラムが動いている間ずっと残るもの（つないだ
+// 結果）が、コンパイルの後の広い空きの上のほうに置かれると、ヒープを縮められない
+static block_t *find_lowest(heap_t *h, size_t size)
+{
+    block_t *best = nullptr;
+    int fl0, sl0;
+    mapping(size, &fl0, &sl0);
+    for (int fl = fl0; fl < FL_COUNT; fl++) {
+        uint32_t m = h->sl_map[fl] & (fl == fl0 ? ~0U << sl0 : ~0U);
+        for (; m; m &= m - 1)
+            for (block_t *b = h->heads[fl][__builtin_ctz(m)]; b; b = b->next_free)
+                if (bsize(b) >= size && (!best || b < best))
+                    best = b;
+    }
+    if (best)
+        malloc_remove_free(h, best);
+    return best;
+}
+
 // 小さな確保の近道（2026-12-23）: ちょうどの区分に空きがなく、大きな空きの頭を切り取るとき、残りが同じ区分のままなら、
 // リストから外して入れ直さずに、その場で残りにずらす（続けて確保するとき、ほとんどがこれ）。選ぶ空きは find_free と同じ。
 // 使えなければ nullptr（ふつうの道へ）
@@ -354,19 +374,17 @@ static void *alloc_locked(heap_t *h, size_t n)
     size_t size;
     if (!block_size_for(n, &size))
         return nullptr;
-    block_t *b = carve(h, size);
+    bool low = malloc_low && h == &malloc_kheap;
+    block_t *b = low ? nullptr : carve(h, size);
     if (b) {
         h->in_use += size;
         note_use(h);
         return payload(b);
     }
-    b = find_free(h, size);
+    b = low ? find_lowest(h, size) : find_free(h, size);
     if (!b) {
-        if (!grow(h, size)) {
-            if (malloc_out_of_memory)
-                malloc_out_of_memory(n, h->app, malloc_kheap.in_use, malloc_aheap.in_use);
+        if (!grow(h, size))
             return nullptr;
-        }
         b = find_free(h, size);
         if (!b)
             return nullptr;
@@ -410,14 +428,31 @@ static void bad_free(void *p)
 #endif
 }
 
-void *malloc(size_t n)
+// ふつうの確保（malloc のロックの外から）。足りなければ、キャッシュを捨ててもう一度
+static void *alloc(heap_t *h, size_t n)
 {
     malloc_lock();
-    void *p = alloc_any(current(), n);
+    void *p = alloc_any(h, n);
     malloc_unlock();
-    if (!p)
-        errno = ENOMEM;
-    return p;
+    if (!p && malloc_reclaim && malloc_reclaim(n)) {
+        malloc_lock();
+        p = alloc_any(h, n);
+        malloc_unlock();
+    }
+    if (p)
+        return p;
+    if (malloc_out_of_memory) {
+        malloc_lock();
+        malloc_out_of_memory(n, h->app, malloc_kheap.in_use, malloc_aheap.in_use);
+        malloc_unlock();
+    }
+    errno = ENOMEM;
+    return nullptr;
+}
+
+void *malloc(size_t n)
+{
+    return alloc(current(), n);
 }
 
 void free(void *p)
@@ -498,14 +533,12 @@ void *realloc(void *p, size_t n)
         malloc_unlock();
         return p;
     }
-    void *q = alloc_any(app_flag ? &malloc_aheap : h, n);   // アプリのものは、動かしてもアプリのもの
+    malloc_unlock();
+    void *q = alloc(app_flag ? &malloc_aheap : h, n);   // アプリのものは、動かしてもアプリのもの
     if (q) {
         memcpy(q, p, cur - HDR);
-        malloc_free_locked(h, p);
+        free(p);
     }
-    malloc_unlock();
-    if (!q)
-        errno = ENOMEM;
     return q;
 }
 
@@ -517,14 +550,15 @@ void *memalign(size_t align, size_t n)
         errno = EINVAL;
         return nullptr;
     }
-    malloc_lock();
     // 余分に取り、境界にそろった位置から始まるブロックを切り出す（前の余りは空きにする）
-    char *p = alloc_any(current(), n + align + MIN_BLOCK);
-    if (!p) {
-        malloc_unlock();
+    if (n > SIZE_MAX - align - MIN_BLOCK) {
         errno = ENOMEM;
         return nullptr;
     }
+    char *p = alloc(current(), n + align + MIN_BLOCK);
+    if (!p)
+        return nullptr;
+    malloc_lock();
     heap_t *h = heap_of(p);
     block_t *b = from_payload(p);
     size_t app_flag = b->size & F_APP;

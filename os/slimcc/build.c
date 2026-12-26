@@ -224,6 +224,7 @@ static void compile_worker(void *arg)
         progress_tick();
     }
     slimcc_cache_files(false);
+    slimcc_release();
     malloc_kernel_end();
 }
 
@@ -313,6 +314,7 @@ SlimccObj **run_compile_program(const char *path, const char *src, const char *c
     } else {
         obj = slimcc_compile(path ? path : "<cc>", src, &f.opt);
     }
+    slimcc_release();
     if (!obj)
         return nullptr;
     objs = malloc(sizeof *objs);
@@ -339,7 +341,9 @@ SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
     slimcc_link_areas(alloc_area, free_area);
     slimcc_link_tls_base(tls_base_for(service));
     exec_write_begin();
+    malloc_low_begin();
     SlimccImage *img = slimcc_link_many(objs, n, resolve, nullptr, nullptr, nullptr);
+    malloc_low_end();
     exec_write_end();
     return img;
 }

@@ -8,6 +8,7 @@
 #include "../slimcc.h"
 #include "../libslimcc.h"
 #include <sys/mman.h>
+#include <time.h>
 
 // 確保を自分で数える（glibc の mallinfo2 は、使い回しのために取ってある分が混ざって揺れる）。生きている塊を 1 本の
 // 鎖に持ち、もれの元（呼び出し元の番地。addr2line で関数に直す）も出せるようにする
@@ -59,6 +60,8 @@ void *realloc(void *p, size_t n) {
     memcpy(q, p, old < n ? old : n);
     free(p);
   }
+  if (q)
+    ((Live *)q - 1)->from = __builtin_return_address(0);
   return q;
 }
 
@@ -158,6 +161,14 @@ int main(int argc, char **argv) {
   if (!freopen("/dev/null", "w", stderr))
     return 2;
   int bad = 0;
+  // glibc が初めの 1 回だけ取るもの（標準エラーの入れ物、時差）は先に
+  fputs("x\n", stderr);
+  localtime(&(time_t){0});
+  // slimcc_release の後は、コンパイルする前から何も増えない（いちばん初めに 1 回だけ作るものは除く: 空のソースで先に作る）
+  slimcc_free_obj(slimcc_compile("empty.c", "int x;", &(SlimccOptions){.include_paths = incs}));
+  slimcc_release();
+  Live *first = live.prev;
+  size_t at_first = in_use();
   for (int i = 1; i < argc; i++)
     for (int mode = 0; mode < 4; mode++) {
       for (int k = 0; k < 3; k++)
@@ -173,6 +184,12 @@ int main(int argc, char **argv) {
         bad = 1;
       }
     }
+  slimcc_release();
+  if (in_use() != at_first) {
+    printf("KEPT after slimcc_release: %+ld bytes\n", (long)(in_use() - at_first));
+    show_live(first);
+    bad = 1;
+  }
   bad |= load_failed;
   if (!bad)
     printf("leak: %d files, no growth\n", argc - 1);

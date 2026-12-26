@@ -90,13 +90,18 @@ static void set_writers(int d)
 void exec_write_begin(void) { set_writers(1); }
 void exec_write_end(void) { set_writers(-1); }
 
-static Chunk *new_chunk(size_t size, enum exec_kind kind)
+// below が NULL でなければ、それより低い番地に取れたときだけ作る
+static Chunk *new_chunk(size_t size, enum exec_kind kind, const char *below)
 {
     if (kind == EXEC_DATA)
         size += GROUP + PAGE;       // 前後の空きと境界合わせ
     size = (size + BLOCK - 1) & ~(BLOCK - 1);
     Chunk *c = malloc(sizeof *c);
     char *base = c ? memalign(BLOCK, size) : nullptr;
+    if (below && base > below) {
+        free(base);
+        base = nullptr;
+    }
     uint64_t *tables = base && kind == EXEC_DATA ? memalign(PAGE, size / BLOCK * PAGE) : nullptr;
     if (!base || (kind == EXEC_DATA && !tables)) {
         free(base);
@@ -110,6 +115,15 @@ static Chunk *new_chunk(size_t size, enum exec_kind kind)
     return chunks = c;
 }
 
+// 空きのある塊 c が、使っている量のわりに高い番地にあるか（大きなコンパイルの直後に作った塊）。その余りに入れると、動いて
+// いる間は塊ごと残って、ヒープを縮められない（reclaim.c）
+static bool too_high(const Chunk *c)
+{
+    size_t arena, in_use, a, b;
+    malloc_heap_info(&arena, &in_use, &a, &b);
+    return (uintptr_t)c->base > memory_heap_start() + 2 * in_use;
+}
+
 void *exec_alloc(size_t size, enum exec_kind kind, int owner)
 {
     size = (size + PAGE - 1) & ~(PAGE - 1);
@@ -119,13 +133,22 @@ void *exec_alloc(size_t size, enum exec_kind kind, int owner)
     Piece **at = nullptr;
     klock_acquire(&lock);
     malloc_kernel_begin();      // アプリの間でも、カーネル用のヒープから
+    malloc_low_begin();
     Piece *n = malloc(sizeof *n);
-    for (Chunk *c = chunks; n && c && !p; c = c->next)
-        if (c->kind == kind)
+    Chunk *in = nullptr;        // 空きのある塊のうち、いちばん低いもの
+    for (Chunk *c = chunks; n && c; c = c->next) {
+        Piece **gap;
+        char *q = c->kind == kind && (!in || c->base < in->base) ? find_gap(c, size, &gap) : nullptr;
+        if (q) {
+            in = c;
+            p = q;
+            at = gap;
+        }
+    }
+    if (n && (!p || too_high(in))) {
+        Chunk *c = new_chunk(size, kind, p ? in->base : nullptr);
+        if (c)
             p = find_gap(c, size, &at);
-    if (n && !p) {
-        Chunk *c = new_chunk(size, kind);
-        p = c ? find_gap(c, size, &at) : nullptr;
     }
     if (p) {
         if (kind == EXEC_DATA)
@@ -135,6 +158,7 @@ void *exec_alloc(size_t size, enum exec_kind kind, int owner)
     } else {
         free(n);
     }
+    malloc_low_end();
     malloc_kernel_end();
     klock_release(&lock);
     return p;

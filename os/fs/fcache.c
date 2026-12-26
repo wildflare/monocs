@@ -257,6 +257,17 @@ void neg_forget(const char *path)
     FC_UNLOCK();
 }
 
+void vfs_cache_drop(void)
+{
+    FC_LOCK();
+    for (struct fcache *c = fc_head, *next; c; c = next) {
+        next = c->next;
+        if (c->refs == 0)
+            fc_unlink(c);
+    }
+    FC_UNLOCK();
+}
+
 void vfs_cache_info(struct vfs_cache_info *info)
 {
     FC_LOCK();

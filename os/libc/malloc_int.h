@@ -71,6 +71,7 @@ void malloc_park_free(heap_t *h);           // 大きな空きの中を無効に
 // ---- malloc_app.c ----
 extern bool malloc_app_on;                  // アプリの実行中（確保をアプリ用から取る）
 extern saved_heap_t malloc_saved[APP_NEST_MAX];
+extern _Thread_local int malloc_low;        // カーネル用は低い番地から取る（malloc_low_begin）
 extern int malloc_nest;                     // 入れ子の深さ
 // 人から見て外側のアプリの入れ子の段（2026-12-15）: シェル /usr/bin/sh が動かすプログラムは、シェルの中の入れ子
 // だが、前の外側のアプリと同じく、始めにカーネル用の終わりの空きを返し（trim_kernel）、足りなければカーネル用の

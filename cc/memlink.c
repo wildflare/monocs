@@ -272,9 +272,33 @@ static void define_symbols(MemLink *l) {
   for (int k = 0; k < l->nobj; k++)
     for (int i = 0; i < l->locals[k].capacity; i++) {
       HashEntry *e = &l->locals[k].buckets[i];
-      if (e->key && e->key != TOMBSTONE && !hashmap_get2(syms, e->key, e->keylen))
+      // .L（コンパイラの作るラベル）は、つないだ後はだれも引かない（slimcc_symbol_at も除く）
+      if (e->key && e->key != TOMBSTONE && strncmp(e->key, ".L", 2) && !hashmap_get2(syms, e->key, e->keylen))
         hashmap_put2(syms, strndup(e->key, e->keylen), e->keylen, e->val);
     }
+}
+
+// 名前を 1 つの塊にまとめる（プログラムが動いている間ずっと持つので、小さなものを散らばらせない。2026-12-27）
+static void pool_names(SlimccImage *img) {
+  size_t total = 0;
+  for (int i = 0; i < img->syms.capacity; i++) {
+    HashEntry *e = &img->syms.buckets[i];
+    if (e->key && e->key != TOMBSTONE)
+      total += e->keylen + 1;
+  }
+  char *p = img->names = malloc(total + 1);
+  if (!p)
+    return;
+  for (int i = 0; i < img->syms.capacity; i++) {
+    HashEntry *e = &img->syms.buckets[i];
+    if (!e->key || e->key == TOMBSTONE)
+      continue;
+    memcpy(p, e->key, e->keylen);
+    p[e->keylen] = '\0';
+    free((void *)e->key);
+    e->key = p;
+    p += e->keylen + 1;
+  }
 }
 
 static void set_image_tls(MemLink *l) {
@@ -359,6 +383,7 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   link_lines(&l);
   link_debug_vars(&l);
   free_state(&l);
+  pool_names(l.img);
 
   if (l.failed) {
     slimcc_free_image(l.img);

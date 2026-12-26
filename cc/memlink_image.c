@@ -192,8 +192,9 @@ void slimcc_free_image(SlimccImage *img) {
     return;
   link_free_image_memory(img);
   for (int i = 0; i < img->syms.capacity; i++)
-    if (img->syms.buckets[i].key && img->syms.buckets[i].key != TOMBSTONE)
+    if (!img->names && img->syms.buckets[i].key && img->syms.buckets[i].key != TOMBSTONE)
       free((void *)img->syms.buckets[i].key);
+  free(img->names);
   free(img->syms.buckets);
   free(img->sorted);
   free(img->lines);

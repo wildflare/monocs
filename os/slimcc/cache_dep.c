@@ -91,6 +91,13 @@ static void dep_clear_locked(void)
     dep_count = 0;
 }
 
+void dep_forget_all(void)
+{
+    lock();
+    dep_clear_locked();
+    unlock();
+}
+
 // VFS がファイルを書き換える・消す・名前を変える（key は絶対パス、小文字。NULL ならすべて）: そのパスと、その下の
 // パス（フォルダの名前を変えたとき）を忘れる
 void cache_file_changed(const char *key)

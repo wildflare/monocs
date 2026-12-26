@@ -102,7 +102,9 @@ bool img_put(const char *key, const char *root, unsigned gen, SlimccImage *img)
     if (need > IMG_CACHE_MAX || strlen(key) >= sizeof img_cache[0].key)
         return false;
     malloc_kernel_begin();
+    malloc_low_begin();
     char *copy = malloc(size);
+    malloc_low_end();
     malloc_kernel_end();
     if (!copy)
         return false;
@@ -156,6 +158,26 @@ void img_release(SlimccImage *img)
         }
     spin_unlock(&img_lock);
     slimcc_free_image(img);
+}
+
+size_t image_cache_size(void)
+{
+    size_t total = 0;
+    spin_lock(&img_lock);
+    for (int i = 0; i < IMG_CACHE_N; i++)
+        if (img_cache[i].img && !img_cache[i].busy)
+            total += img_cache[i].total;
+    spin_unlock(&img_lock);
+    return total;
+}
+
+void image_cache_drop(void)
+{
+    spin_lock(&img_lock);
+    for (int i = 0; i < IMG_CACHE_N; i++)
+        if (img_cache[i].img && !img_cache[i].busy)
+            img_drop(&img_cache[i]);
+    spin_unlock(&img_lock);
 }
 
 // 鍵（パスとオプション）とフォルダ（絶対パス・小文字）。作れなければ false

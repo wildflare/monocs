@@ -318,6 +318,7 @@ void heap_free(void *p);
 #endif
 void file_cache_set(bool on);
 void deps_reset(void);
+void deps_release(void);
 void deps_add(const char *path);
 void deps_mark_volatile(void);
 bool deps_is_volatile(void);

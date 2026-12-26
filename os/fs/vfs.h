@@ -91,6 +91,7 @@ struct vfs_cache_info {
     uint64_t missing_hits; // 負のキャッシュで答えた回数
 };
 void vfs_cache_info(struct vfs_cache_info *info);
+void vfs_cache_drop(void);      // 開いていないファイルのキャッシュを全部捨てる（メモリが足りないとき。os/kernel/reclaim.c）
 
 // ファイルの日時を変える（POSIX の utime。picolibc の utime.h は宣言しないので、ここに書く。times が NULL なら今）
 struct utimbuf;

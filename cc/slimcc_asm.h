@@ -111,6 +111,7 @@ typedef struct {
 } AsmObj;
 
 AsmObj *asm_assemble(const char *text, const char *filename);
+void asm_release(void);
 void asm_abort(void); // 誤りで asm_assemble の途中から抜けたとき、作りかけのものを捨てる
 void asm_set_line_files(char **files, int n);   // 次の asm_assemble の行の表のファイルの名前（持ち主が移る）
 void asm_dump(AsmObj *obj, FILE *out);

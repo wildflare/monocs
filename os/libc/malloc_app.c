@@ -5,7 +5,7 @@
 bool malloc_app_on;
 saved_heap_t malloc_saved[APP_NEST_MAX];
 int malloc_nest, malloc_user_nest;
-_Thread_local int malloc_kernel_depth;
+_Thread_local int malloc_kernel_depth, malloc_low;
 static size_t last_app_arena, last_app_leaked;  // 最後に捨てたアプリ用のヒープの大きさと、free されなかった量
 
 // mem: 使用中の量のいちばん多かったとき（カーネル用、アプリ用、合計）。reset なら今の量に戻す
@@ -66,6 +66,21 @@ static void trim_kernel(void)
     sbrk(-(ptrdiff_t)(brk - new_brk));
 }
 
+void malloc_trim_kernel(void)
+{
+    malloc_lock();
+    trim_kernel();
+    malloc_unlock();
+}
+
+size_t malloc_room(void)
+{
+    malloc_lock();
+    size_t room = memory_app_low() - memory_heap_brk() + malloc_kheap.arena - malloc_kheap.in_use + malloc_aheap.arena - malloc_aheap.in_use;
+    malloc_unlock();
+    return room;
+}
+
 bool malloc_app_begin(bool user_outer)
 {
     malloc_lock();
@@ -110,7 +125,7 @@ void malloc_app_stop(void)
 {
     malloc_lock();
     malloc_app_on = false;
-    malloc_kernel_depth = 0;
+    malloc_kernel_depth = malloc_low = 0;
     malloc_unlock();
 }
 
@@ -161,8 +176,12 @@ void malloc_kernel_end(void)
         malloc_kernel_depth--;
 }
 
+void malloc_low_begin(void) { malloc_low++; }
+void malloc_low_end(void) { malloc_low--; }
+
 void malloc_kernel_reset(void)
 {
+    malloc_low = 0;
     malloc_kernel_depth = 0;
 }
 

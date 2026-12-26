@@ -57,6 +57,7 @@ struct SlimccImage {
   SlimccFree *free_mem;
   SlimccAreaFree *free_area;
   HashMap syms; // 名前 → アドレス（定義したグローバル・ローカルのシンボル）
+  char *names;  // 名前の塊（まとめる前は NULL: 名前ごとに確保）
   SortedSym *sorted; // 番地の順（slimcc_symbol_at）
   int nsorted;
   // 行の表（slimcc_line_at。コンパイルのときに opt_line_info なら。番地の順、file NULL はそこから先の位置がわからない）
