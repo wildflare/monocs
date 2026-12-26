@@ -41,7 +41,7 @@ class Term:
                 if e < 0: return
                 s.do_sixel(b[2:e]); s.buf = b[e + 2:]
             elif b[1] == '[':
-                m = re.match(r'\x1b\[([?>=]?)([0-9;:]*)([@-~])', b)
+                m = re.match(r'\x1b\[([?>=]?)([0-9;:]*)[ -/]*([@-~])', b)
                 if not m: return
                 s.buf = b[m.end():]; s.csi(*m.groups())
             else:

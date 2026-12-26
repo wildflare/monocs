@@ -53,7 +53,7 @@ The colors are 0 black, 1 blue, 2 red, 3 magenta, 4 green, 5 cyan, 6 yellow and 
 
 - Numbers: `ABS` `INT` `FIX` `SGN` `SQR` `SIN` `COS` `TAN` `ATN` `EXP` `LOG` `RND` `CINT` `CSNG` `CDBL`
 - Strings: `LEN` `LEFT$` `RIGHT$` `MID$` `INSTR` `CHR$` `ASC` `STR$` `VAL` `STRING$` `SPACE$` `HEX$` `OCT$`
-- Other: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `POINT(x,y)` (the color of a dot) `GPIO(pin)` (an input with a pull-up), and `TAB` and `SPC` inside `PRINT`
+- Other: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `POINT(x,y)` (the color of a dot) `KEY(n)` (keys held down) `MOUSE(n)` (the mouse) `GPIO(pin)` (an input with a pull-up), and `TAB` and `SPC` inside `PRINT`
 
 Operators, strongest first: `^`, minus sign, `*` `/`, `\` (integer division), `MOD`, `+` `-`, comparisons, `NOT` `AND` `OR` `XOR` `EQV` `IMP`.
 

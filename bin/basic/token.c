@@ -14,7 +14,7 @@ static const struct { const char *s; uint16_t op; } words[] = {
     {"IF", K_IF}, {"IMP", K_IMP}, {"INKEY$", F_INKEY}, {"INPUT", K_INPUT}, {"INPUT$", F_INPUT}, {"INSTR", F_INSTR},
     {"INT", F_INT}, {"KEY", F_KEY}, {"KILL", K_KILL}, {"LEFT$", F_LEFT}, {"LEN", F_LEN}, {"LET", K_LET}, {"LINE", K_LINE},
     {"LIST", K_LIST}, {"LOAD", K_LOAD}, {"LOCATE", K_LOCATE}, {"LOF", F_LOF}, {"LOG", F_LOG}, {"MERGE", K_MERGE},
-    {"MID$", F_MID}, {"MOD", K_MOD}, {"NAME", K_NAME}, {"NEW", K_NEW}, {"NEXT", K_NEXT}, {"NOT", K_NOT},
+    {"MID$", F_MID}, {"MOD", K_MOD}, {"MOUSE", F_MOUSE}, {"NAME", K_NAME}, {"NEW", K_NEW}, {"NEXT", K_NEXT}, {"NOT", K_NOT},
     {"OCT$", F_OCT}, {"ON", K_ON}, {"OPEN", K_OPEN}, {"OPTION", K_OPTION}, {"OR", K_OR}, {"PAINT", K_PAINT}, {"PLAY", K_PLAY}, {"POINT", F_POINT}, {"POS", F_POS},
     {"PRESET", K_PRESET}, {"PRINT", K_PRINT}, {"PSET", K_PSET}, {"PUT", K_PUT}, {"QUIT", K_SYSTEM}, {"RANDOMIZE", K_RANDOMIZE}, {"READ", K_READ}, {"REM", K_REM}, {"RENUM", K_RENUM},
     {"RESTORE", K_RESTORE}, {"RESUME", K_RESUME}, {"RETURN", K_RETURN}, {"RIGHT$", F_RIGHT}, {"RND", F_RND},

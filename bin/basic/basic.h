@@ -9,7 +9,7 @@
 //   exec.c   文を動かす（流れを変える文と、文の振り分け）
 //   stmt.c   ほかの文（DIM・READ・DEF FN など）
 //   io.c     PRINT・INPUT・ファイル、using.c  PRINT USING
-//   term.c   画面・GPIO、keys.c  キー（打ったキーと、今押しているキー）、edit.c  行の編集（シェルと同じもの）
+//   term.c   画面・GPIO、keys.c  キー（打ったキーと、今押しているキー）とマウス、edit.c  行の編集（シェルと同じもの）
 //   play.c   PLAY（曲の文字列を、端末が鳴らす音に）
 //   gfx.c    絵を描く（LINE・CIRCLE・PAINT など。点の配列 vram に）
 //   gshow.c  絵を端末に出す（Sixel か点字）。そのために、画面にどの文字があるかも覚えておく
@@ -99,7 +99,7 @@ enum {
     K_AND, K_EQV, K_IMP, K_MOD, K_NOT, K_OR, K_XOR,
     // 関数（F_FIRST から後ろ）
     F_ABS, F_ASC, F_ATN, F_CDBL, F_CHR, F_CINT, F_COS, F_CSNG, F_CSRLIN, F_DATE, F_EOF, F_ERL, F_ERR, F_EXP, F_FIX,
-    F_FRE, F_GHEIGHT, F_GPIO, F_GWIDTH, F_HEX, F_INKEY, F_INPUT, F_INSTR, F_INT, F_KEY, F_LEFT, F_LEN, F_LOF, F_LOG, F_MID, F_OCT, F_POINT, F_POS, F_RIGHT,
+    F_FRE, F_GHEIGHT, F_GPIO, F_GWIDTH, F_HEX, F_INKEY, F_INPUT, F_INSTR, F_INT, F_KEY, F_LEFT, F_LEN, F_LOF, F_LOG, F_MID, F_MOUSE, F_OCT, F_POINT, F_POS, F_RIGHT,
     F_RND, F_SGN, F_SIN, F_SPACE, F_SPC, F_SQR, F_STR, F_STRING, F_TAB, F_TAN, F_TIME, F_TIMER, F_VAL,
     T_LAST,
 };
@@ -271,9 +271,11 @@ int gpio_value(int pin);
 extern bool have_term;
 void keys_init(void);
 int key_down(int n);                                // KEY(n)。押していれば -1
+int mouse_get(int n);                               // MOUSE(n)
 void keys_poll(void);
 double now_sec(void);
 void wait_until(double t);                          // now_sec() が t になるまで。Ctrl-C で止まる
+bool show_cell_size(int *w, int *h);                // gshow.c。端末の 1 文字の大きさ（点）。わからなければ false
 bool ask_term(const char *query, char last, char *buf, int size);   // gshow.c。端末に聞いて、答えを buf に
 void stmt_play(void);
 void play_reset(void);                              // オクターブ・速さなどを初めに戻す

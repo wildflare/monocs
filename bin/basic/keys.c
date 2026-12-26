@@ -1,9 +1,10 @@
-// キー。打ったキー（INKEY$・INPUT$）と、今押しているキー（KEY）
+// キーとマウス。打ったキー（INKEY$・INPUT$）、今押しているキー（KEY）、マウスの位置とボタン（MOUSE）
 //
 // ふつうの端末は、キーを放したことを送らない。Windows Terminal の win32-input-mode（ESC [ ? 9001 h。Microsoft の
 // 「Improved keyboard handling in Conpty」。postty も同じ）では、押す・放すたびに ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _ が
 // 届く（Kd が 1 なら押した）。KEY を使ったときだけこれにし、ここでいつものキーの並びに直す。この間は Ctrl-C も
-// シグナルにならないので、ここで見て止める。行の編集に渡す前と終わるときに、必ず元に戻す
+// シグナルにならないので、ここで見て止める。行の編集に渡す前と終わるときに、必ず元に戻す。
+// マウスも MOUSE を使ったときだけ頼み（ESC [ ? 1003 h・1006 h・1016 h）、ESC [ < ボタン ; X ; Y M（放すと m）をここで読み取る
 #include "basic.h"
 #include <ctype.h>
 #include <errno.h>
@@ -41,6 +42,7 @@ static void term_raw(void)          // 1 文字ずつ・打った文字を出さ
 // ---- 押しているキー ----
 
 static bool reports;                        // 押す・放すが届く状態にしている
+static bool mouse;                          // マウスの知らせが届く状態にしている
 static enum { NOT_ASKED, SUPPORTED, UNSUPPORTED } support;
 static bool down[256], hit[256];            // hit は、前に調べてから押された（すぐ放しても見逃さない）
 static uint8_t inq[256];                    // 直したキー。読む人がいなければ、古いものから捨てる
@@ -89,7 +91,25 @@ static void key_event(const int *v)         // Vk, Sc, Uc, Kd, Cs, Rc
     }
 }
 
-// 端末から 1 つ（キーの知らせか、ほかの並びか、1 バイト）読んで inq へ。ms の間に来なければ false
+static bool mouse_dots;                     // 位置は、文字の数でなく点の数で届く
+static int dot_w, dot_h;                    // 1 文字の大きさ（点）
+static double mouse_x, mouse_y;             // 位置（左上から何文字目か。小数）
+static bool mouse_seen, button[2], clicked[2];      // 0 左、1 右。clicked は、前に調べてから押された
+
+static void mouse_event(int b, int x, int y, bool up)
+{
+    if (b & 64)                             // ホイール
+        return;
+    mouse_x = mouse_dots ? (x - 1.0) / dot_w : x - 0.5;
+    mouse_y = mouse_dots ? (y - 1.0) / dot_h : y - 0.5;
+    mouse_seen = true;
+    if (!(b & 32) && (b & 3) != 1 && (b & 3) != 3) {        // 動いただけでなく、左か右のボタン
+        button[(b & 3) / 2] = !up;
+        clicked[(b & 3) / 2] |= !up;
+    }
+}
+
+// 端末から 1 つ（キー・マウスの知らせか、ほかの並びか、1 バイト）読んで inq へ。ms の間に来なければ false
 static bool take(int ms)
 {
     int c = raw_byte(ms), v[6] = {[5] = 1}, n = 0, nb = 0;
@@ -97,7 +117,7 @@ static bool take(int ms)
         return false;
     uint8_t seq[64] = {c};
     if (c == 0x1B && (seq[++nb] = c = raw_byte(50)) == '[' && nb++) {
-        bool digit = false;
+        bool digit = false, less = false;
         while ((c = raw_byte(50)) >= 0 && nb < (int)sizeof(seq)) {
             seq[nb++] = c;
             if (isdigit(c)) {
@@ -107,9 +127,15 @@ static bool take(int ms)
             } else if (c == ';' && n < 5) {
                 n++;
                 digit = false;
+            } else if (c == '<' && nb == 3) {
+                less = true;
             } else {
                 break;
             }
+        }
+        if (less && (c == 'M' || c == 'm')) {
+            mouse_event(v[0], v[1], v[2], c == 'm');
+            return true;
         }
         if (c == '_') {
             key_event(v);
@@ -125,9 +151,18 @@ static bool take(int ms)
 
 static void on_kill(int sig)                // timeout などで止められるとき。端末をそのままにしない
 {
-    write(1, "\033[?9001l", 9);
+    static const char off[] = "\033[?9001l\033[?1016l\033[?1006l\033[?1003l";
+    write(1, off, sizeof(off) - 1);
     tcsetattr(0, TCSANOW, &cooked);
     _exit(128 + sig);
+}
+
+static void restore_on_kill(void)
+{
+    struct sigaction sa = {.sa_handler = on_kill};
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
+    sigaction(SIGQUIT, &sa, NULL);
 }
 
 static bool reports_on(void)
@@ -153,27 +188,55 @@ static bool reports_on(void)
         reports = false;
         return false;
     }
-    struct sigaction sa = {.sa_handler = on_kill};
-    sigaction(SIGTERM, &sa, NULL);
-    sigaction(SIGHUP, &sa, NULL);
-    sigaction(SIGQUIT, &sa, NULL);
+    restore_on_kill();
     return true;
+}
+
+static bool mouse_on(void)
+{
+    static bool asked;
+    if (mouse || !have_term || !isatty(1))
+        return mouse;
+    term_raw();
+    if (!asked) {                           // 位置を点で送れる端末なら、そのほうが細かい
+        char buf[128];
+        asked = true;
+        mouse_dots = show_cell_size(&dot_w, &dot_h) && ask_term("\033[?1016$p\033[c", 'c', buf, sizeof(buf)) &&
+                     (strstr(buf, "[?1016;1$y") || strstr(buf, "[?1016;2$y"));
+        restore_on_kill();
+    }
+    memset(button, 0, sizeof(button));
+    memset(clicked, 0, sizeof(clicked));
+    fputs(mouse_dots ? "\033[?1003h\033[?1006h\033[?1016h" : "\033[?1003h\033[?1006h", stdout);
+    fflush(stdout);
+    return mouse = true;
 }
 
 static void reports_off(void)
 {
-    if (!reports)
+    if (!reports && !mouse)
         return;
     char buf[128];
-    ask_term("\033[?9001l\033[c", 'c', buf, sizeof(buf));  // 途中まで届いている知らせを読み切ってから
-    reports = false;
+    if (mouse)
+        fputs(mouse_dots ? "\033[?1016l\033[?1006l\033[?1003l" : "\033[?1006l\033[?1003l", stdout);
+    ask_term(reports ? "\033[?9001l\033[c" : "\033[c", 'c', buf, sizeof(buf));  // 途中まで届いている知らせを読み切ってから
+    reports = mouse = false;
     nin = 0;
 }
 
 void keys_poll(void)                        // 計算し続けている間も、Ctrl-C を見る
 {
-    while (reports && take(0))
+    while ((reports || mouse) && take(0))
         ;
+}
+
+static void catch_up(void)                  // 描いたものを出し、届いている知らせを全部読む
+{
+    show_flush(false);
+    fflush(stdout);
+    keys_poll();
+    if (break_flag)
+        longjmp(top_jmp, JMP_BREAK);
 }
 
 int key_down(int n)                         // KEY(n)。n は INKEY$ と同じ番号。0 なら、放したことがわかる端末か
@@ -182,16 +245,30 @@ int key_down(int n)                         // KEY(n)。n は INKEY$ と同じ�
         err(E_ILLEGAL);
     if (!reports_on())
         return 0;
-    show_flush(false);
-    fflush(stdout);
-    keys_poll();
-    if (break_flag)
-        longjmp(top_jmp, JMP_BREAK);
+    catch_up();
     static const uint8_t arrows[4] = {39, 37, 38, 40};      // 28 右、29 左、30 上、31 下
     int vk = n >= 28 && n <= 31 ? arrows[n - 28] : toupper(n);
     bool on = !n || down[vk] || hit[vk];
     hit[vk] = false;
     return on ? -1 : 0;
+}
+
+int mouse_get(int n)                        // MOUSE(n)。0・1 は位置（絵の点で。まだわからなければ -1）、2・3 は左・右のボタン
+{
+    if (n < 0 || n > 3)
+        err(E_ILLEGAL);
+    if (!mouse_on())
+        return n < 2 ? -1 : 0;
+    catch_up();
+    if (n >= 2) {
+        bool on = button[n - 2] || clicked[n - 2];
+        clicked[n - 2] = false;
+        return on ? -1 : 0;
+    }
+    if (!mouse_seen)
+        return -1;
+    int size = n ? gheight : gwidth, at = (int)(n ? mouse_y * gheight / grows : mouse_x * gwidth / gcols);
+    return at < 0 ? 0 : at >= size ? size - 1 : at;
 }
 
 // ---- 待つ ----
@@ -207,10 +284,10 @@ void wait_until(double t)                   // now_sec() が t になるまで�
 {
     double d;
     while (!break_flag && (d = t - now_sec()) > 0) {
-        if (reports) {
-            int ms = d < 1000 ? (int)(d * 1000) : 1000000;
-            if (take(ms) || ms)
-                continue;
+        // 知らせを読みながら待つ。poll は Monocs では 10ms 刻みで戻るので、終わりの 10ms は nanosleep で正確に
+        if ((reports || mouse) && d > 0.011) {
+            take(d < 1000 ? (int)(d * 1000) - 10 : 1000000);
+            continue;
         }
         struct timespec ts = {.tv_sec = (time_t)d, .tv_nsec = (long)((d - (time_t)d) * 1e9)};
         if (nanosleep(&ts, NULL) < 0 && errno != EINTR)
@@ -250,7 +327,7 @@ int pushed_key(void)
 static bool key_ready(int ms)
 {
     struct pollfd p = {.fd = 0, .events = POLLIN};
-    if (reports) {
+    if (reports || mouse) {
         double end = now_sec() + ms / 1000.0;
         while (!npushed && !nin && !break_flag && take(ms > 0 ? (int)((end - now_sec()) * 1000) : 0))
             ;
@@ -264,7 +341,7 @@ int read_key(int ms)
 {
     term_raw();
     fflush(stdout);
-    if (!reports)
+    if (!reports && !mouse)
         return raw_byte(ms);
     while (!nin)
         if (!take(ms))
@@ -284,7 +361,7 @@ int read_key_wait(void)
     fflush(stdout);
     if (!have_term)
         return getchar();
-    if (reports) {
+    if (reports || mouse) {
         while ((k = read_key(100)) < 0 && !break_flag)
             ;
         if (break_flag)

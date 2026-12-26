@@ -53,7 +53,7 @@ Ok
 
 - 数: `ABS` `INT` `FIX` `SGN` `SQR` `SIN` `COS` `TAN` `ATN` `EXP` `LOG` `RND` `CINT` `CSNG` `CDBL`
 - 文字列: `LEN` `LEFT$` `RIGHT$` `MID$` `INSTR` `CHR$` `ASC` `STR$` `VAL` `STRING$` `SPACE$` `HEX$` `OCT$`
-- ほか: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `POINT(x,y)`（点の色）`GPIO(ピン)`（プルアップの入力）、`PRINT` の中の `TAB` `SPC`
+- ほか: `INKEY$` `INPUT$` `TIME$` `DATE$` `TIMER` `POS` `CSRLIN` `EOF` `LOF` `ERR` `ERL` `FRE` `POINT(x,y)`（点の色）`KEY(n)`（押しているキー）`MOUSE(n)`（マウス）`GPIO(ピン)`（プルアップの入力）、`PRINT` の中の `TAB` `SPC`
 
 演算は、強い順に `^`、負の符号、`*` `/`、`\`（整数の割り算）、`MOD`、`+` `-`、比べる、`NOT` `AND` `OR` `XOR` `EQV` `IMP`。
 

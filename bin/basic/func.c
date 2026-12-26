@@ -246,6 +246,7 @@ Value builtin(int op, const Value *a, int n)
         return num(size, VT_DBL);
     }
     case F_KEY: return num(key_down((int)number(a[0])), VT_INT);
+    case F_MOUSE: return num(mouse_get((int)number(a[0])), VT_INT);
     case F_GPIO: return num(gpio_value((int)number(a[0])), VT_INT);
     }
     return math_func(op, a[0]);

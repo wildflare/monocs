@@ -24,6 +24,7 @@ static bool dirty[ROWS_MAX][COLS_MAX], shown[ROWS_MAX][COLS_MAX];       // 出�
 static bool any_dirty, used;                    // used: 絵の文を使った（それまでは何もしない）
 static enum { ASK, NONE, SIXEL, BRAILLE } mode;
 static int cell_w = 10, cell_h = 20;            // 端末の 1 文字の大きさ（Sixel の点で）
+static bool cell_told;                          // それを端末が答えた
 
 // ---- 送るもの ----
 
@@ -219,11 +220,20 @@ static void choose_mode(void)
             if (p != da && atoi(p + 1) == 4)
                 mode = SIXEL;
         if (size && sscanf(size, "[6;%d;%dt", &h, &w) == 2 && h >= 4 && h <= 100 && w >= 2 && w <= 60)
-            cell_h = h, cell_w = w;
+            cell_h = h, cell_w = w, cell_told = true;
     }
     const char *e = getenv("BASIC_GRAPHICS");
     if (e)
         mode = !strcmp(e, "sixel") ? SIXEL : !strcmp(e, "none") ? NONE : BRAILLE;
+}
+
+bool show_cell_size(int *w, int *h)
+{
+    if (mode == ASK)
+        choose_mode();
+    *w = cell_w;
+    *h = cell_h;
+    return cell_told;
 }
 
 // 端末に絵を出せるなら、大きさと位置を合わせて true
