@@ -26,7 +26,7 @@ A terminal normally shows only text. Monocs draws pictures in it, plays sound th
 
 - **Smooth**: Breakout runs at 60 frames per second. Only the parts that changed are sent, so it is playable over ssh on Wi-Fi.
 - **3D as well**: [raylib](https://www.raylib.com/), the C graphics library, works as it is (except its sound functions and shaders).
-- **Sound**: simple, one note at a time, but enough for effects and background music. In BASIC it takes just `PLAY "CDEFG"`.
+- **Sound**: simple, one note at a time, but enough for effects and background music.
 - **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
 
 The samples ship as source. Change one, `run` it again, and it changes.
@@ -34,15 +34,15 @@ The samples ship as source. Change one, `run` it again, and it changes.
 ```
 /root> cd /usr/share/samples
 /usr/share/samples> run -lraylib raylib/block.c     # the game above: mouse or arrow keys, M for music
-/usr/share/samples> basic basic/block.bas           # the same game in BASIC
+/usr/share/samples> run -fopenmp mandel.c           # explore the Mandelbrot set
 ```
 
 | | |
 |---|---|
 | ![A turning cube](docs/images/cube.gif) | ![Breakout in BASIC](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. In the style of N88-BASIC. A program that runs for long is turned into C, then machine code, while it runs |
+| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. The same game, written in BASIC |
 | ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **Compute** — `basic basic/mandel.bas`. 13 lines of BASIC, under a second | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
+| **GPU** — `run -fopenmp mandel.c`. This picture took 0.04 s to compute. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
 
 **There is nothing extra to install.** Everything above is already on the SD card; just connect from your usual terminal with ssh or telnet.
 
@@ -50,7 +50,7 @@ The samples ship as source. Change one, `run` it again, and it changes.
 - Sound plays in terminals that know the command for it (DECPS), such as Windows Terminal.
 - Only if you want to use a web browser instead of a terminal program, put [postty](https://github.com/wildflare/postty) on Monocs ([how](#from-a-web-browser)). You get both pictures and sound.
 
-[Using BASIC](docs/en/manual/basic.md) / [Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
+[Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
 
 ## Close to the metal
 
@@ -105,10 +105,10 @@ Unlike real bare metal, a mistake rarely means a reset: when a program crashes, 
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, a web browser (with [postty](#from-a-web-browser)), HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
-| **BASIC** | `basic`, in the style of N88-BASIC, with graphics (Sixel), sound and mouse. A program that runs for long is turned into C while it runs, and the compiler in the OS makes machine code of it ([how to use](docs/en/manual/basic.md)) |
 | **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
 | **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |
+| **BASIC** | `basic`, in the style of N88-BASIC, is included too ([how to use](docs/en/manual/basic.md)) |
 
 ## Getting started
 

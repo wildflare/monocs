@@ -24,7 +24,7 @@ Hello, Monocs!
 
 - **なめらかに動く**: ブロック崩しは 1 秒に 60 コマ。変わった所だけを送るので、Wi-Fi の ssh 越しでも遊べます。
 - **3D も描ける**: C のグラフィックスのライブラリ [raylib](https://www.raylib.com/) がそのまま使えます（音の関数とシェーダーは除く）。
-- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます。BASIC なら `PLAY "CDEFG"` だけです。
+- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます。
 - **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応する端末で）。
 
 見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
@@ -32,15 +32,15 @@ Hello, Monocs!
 ```
 /root> cd /usr/share/samples
 /usr/share/samples> run -lraylib raylib/block.c     # 上のブロック崩し。マウスか矢印キー、M で音楽
-/usr/share/samples> basic basic/block.bas           # 同じゲームの BASIC 版
+/usr/share/samples> run -fopenmp mandel.c           # マンデルブロ集合の中を見て回る
 ```
 
 | | |
 |---|---|
 | ![回る立方体](docs/images/cube.gif) | ![BASIC のブロック崩し](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。N88-BASIC 風。長く動くプログラムは、動いている途中で C に直り、機械語になる |
+| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。同じゲームの BASIC 版 |
 | ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **計算** — `basic basic/mandel.bas`。13 行の BASIC で、1 秒かからない | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
+| **GPU** — `run -fopenmp mandel.c`。この絵の計算は 0.04 秒。矢印と + - で見て回る | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
 
 **追加で入れるものはありません。** 上のものはどれも最初から SD カードに入っていて、いつもの端末から ssh や telnet でつなぐだけで動きます。
 
@@ -48,7 +48,7 @@ Hello, Monocs!
 - 音は、Windows Terminal など、音を鳴らす命令（DECPS）のわかる端末で鳴ります。
 - 端末のソフトの代わりにブラウザを使いたいときだけ、[postty](https://github.com/wildflare/postty) を Monocs に入れます（[入れ方](#ブラウザからつなぐ)）。絵も音も出ます。
 
-[BASIC の使い方](docs/manual/basic.md) / [raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
+[raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
 
 ## ほぼベアメタル
 
@@ -103,10 +103,10 @@ printf took 11 us
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
 | **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、ブラウザ（[postty](#ブラウザからつなぐ)）、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
-| **BASIC** | N88-BASIC 風の `basic`。絵（Sixel）・音・マウス。長く動くプログラムは、動いている途中で C に直し、OS の中のコンパイラで機械語にする（[使い方](docs/manual/basic.md)） |
 | **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
 | **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
+| **BASIC** | N88-BASIC 風の `basic` も入っている（[使い方](docs/manual/basic.md)） |
 
 ## 動かす
 
