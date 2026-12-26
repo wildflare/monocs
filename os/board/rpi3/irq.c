@@ -13,9 +13,38 @@
 #include "wifi.h"
 #include "../../net/net.h"
 #include "pmu.h"
+#include "../../kernel/klog.h"
+#include "../../kernel/smp.h"
+#include "../../kernel/spin.h"
+#include "../../kernel/svc.h"
+#include <stdatomic.h>
+
+// ---- GPU の割り込み（USB・UART・EMMC）を受けるコア ----
+// ふだんはコア 0。アプリが動いていてサービスのコアが回っている間は、サービスのコア（3）で受ける（2026-12-26。wifi.c の
+// offload_update から）。USB イーサネットで受け取り続けると、その処理（FIFO の読み出しと lwIP）でコア 0 の main が
+// 20〜40µs 遅れていた。サービスのコアが止まった・答えないときは、コア 0 のタイマーが取り戻す（route_check）
+static atomic_int gpu_core;             // 今、受けるコア
+static atomic_flag route_lock = ATOMIC_FLAG_INIT;
+static atomic_ulong device_irqs;        // コア 0 のほかで受けた数
+
+void irq_route_devices(int core)
+{
+    if (atomic_load(&gpu_core) == core)
+        return;
+    // コア 0（アプリの始め・終わり）とサービスのコア（回り始め・終わり）が重なっても、覚えた値とレジスタを同じに
+    uint64_t daif = spin_lock_irq(&route_lock);
+    atomic_store(&gpu_core, core);
+    mmio_write32(LOCAL_GPU_ROUTING, (uint32_t)core);    // 上がったままの割り込みは、新しいコアに届く
+    dsb_sy();
+    spin_unlock_irq(&route_lock, daif);
+}
+
+int irq_device_core(void) { return atomic_load(&gpu_core); }
+unsigned long irq_device_count(void) { return atomic_load(&device_irqs); }
 
 void irq_init(void)
 {
+    mmio_write32(LOCAL_GPU_ROUTING, 0);     // リセットの前の値が残っているかもしれない
     // 非セキュア物理タイマーの割り込みをコア 0 の IRQ に配送する
     mmio_write32(CORE0_TIMER_IRQCNTL, IRQ_SOURCE_CNTPNS);
     // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。irq_wake_core0）
@@ -51,6 +80,39 @@ static void dispatch_gpu(void)
         wifi_handle_irq();  // 内蔵 Wi-Fi のチップが「読むものがある」と知らせた
 }
 
+// サービスのコアで受けたもの（os/kernel/smp.c の smp_handle_irq から）。コア 0 が wfi で眠って待っていれば起こす。
+// 起きていれば知らせない（main の邪魔をしない）。眠る直前と重なると見逃すが、次の 10ms のタイマーで起きる
+void board_device_irq(void)
+{
+    atomic_fetch_add_explicit(&device_irqs, 1, memory_order_relaxed);
+    dispatch_gpu();
+    cpu_wake_others();
+    dsb_sy();
+    if (cpu0_sleeping())
+        irq_wake_core0();
+}
+
+// コア 0 のタイマーから: サービスのコアに任せたのに、USB・UART の割り込みが 3 回続けて（約 30ms）上がったまま
+// 1 つも受けていない（割り込みを止めて固まった）か、例外で待機に戻ったら、コア 0 で受ける形に戻す
+static void route_check(void)
+{
+    static unsigned long last;
+    static int waited;
+    if (atomic_load_explicit(&gpu_core, memory_order_relaxed) == 0) {
+        waited = 0;
+        return;
+    }
+    bool pending = (mmio_read32(IRQ_PENDING_2) & IRQ_UART) || (mmio_read32(IRQ_PENDING_1) & IRQ_USB);
+    unsigned long now = atomic_load_explicit(&device_irqs, memory_order_relaxed);
+    waited = pending && now == last ? waited + 1 : 0;
+    last = now;
+    if (waited >= 3 || !smp_busy(SVC_CORE)) {
+        irq_route_devices(0);
+        klog_printf("irq: core %d does not take device interrupts; back to core 0", SVC_CORE);
+        waited = 0;
+    }
+}
+
 void irq_dispatch(void)
 {
     uint32_t source = mmio_read32(CORE0_IRQ_SOURCE);
@@ -80,6 +142,7 @@ void irq_dispatch(void)
         pmu_handle_irq();   // 性能カウンタのあふれ（シェルの perf の間。os/arch/aarch64/pmu.c）
     if (source & IRQ_SOURCE_CNTPNS) {
         timer_handle_irq();
+        route_check();
         net_timer();        // lwIP のタイマー（TCP の再送など）
     }
     if (source & IRQ_SOURCE_GPU)

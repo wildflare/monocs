@@ -110,6 +110,8 @@ int cmd_uptime(int, char **)
     unsigned long sp = irq_spurious();
     if (sp)
         printf(", spurious irqs %lu", sp);
+    if (irq_device_count())
+        printf(", device irqs on core %d: %lu", SVC_CORE, irq_device_count());
     printf("\n");
     return 0;
 }

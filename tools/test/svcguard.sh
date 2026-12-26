@@ -17,7 +17,7 @@ python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:c
     'keys:svc start bad.c stop; svc stop bad; svc\r' 'until:app cores:60' \
     'keys:svc start bad.c lock; sleep 9; svc; sleep 6; svc; echo lock""-done\r' 'until:lock-done:60' \
     'keys:svc start bad.c wait; sleep 1; run hold.c; sleep 1; svc; svc stop bad; echo wait""-done\r' 'until:wait-done:90' \
-    'keys:svc stop ok; echo done""-1\r' 'until:done-1:30' 'rawtail:30000' > "$T/log" 2>&1 || true
+    'keys:svc stop ok; echo done""-1\r' 'until:done-1:30' 'rawtail:300000' > "$T/log" 2>&1 || true
 # rawtail は送られたバイト列を Python の bytes の形で 1 行に出すので、文字に戻してから行で見る
 python3 -c "import ast,sys
 for l in open(sys.argv[1], errors='replace'):

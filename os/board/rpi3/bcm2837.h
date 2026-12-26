@@ -56,6 +56,7 @@
 // ARM ローカル周辺（コアごとのタイマー・割り込み）
 // 出典: BCM2836 ARM-local peripherals（QA7_rev3.4）4.6 節、4.10 節
 #define LOCAL_BASE              0x40000000UL
+#define LOCAL_GPU_ROUTING       (LOCAL_BASE + 0x0C) // GPU の割り込みを受けるコア（ビット 1:0 が IRQ、3:2 が FIQ。QA7_rev3.4 4.4 節）
 #define CORE0_TIMER_IRQCNTL     (LOCAL_BASE + 0x40) // コア 0 の汎用タイマー割り込みの配送先
 #define CORE0_IRQ_SOURCE        (LOCAL_BASE + 0x60) // コア 0 の IRQ 要因
 // コアごとのメールボックス（QA7_rev3.4 4.7、4.8 節）。コア n の値は + 4n（制御・要因）、+ 16n（メールボックス）

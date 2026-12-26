@@ -259,6 +259,8 @@ void smp_handle_irq(uint64_t *elr)
 {
     int core = cpu_id();
     unsigned src = board_core_irq_source(core);
+    if (src & BOARD_IRQ_DEVICE)     // アプリの間、サービスのコアが受ける USB・UART（os/board/rpi3/irq.c）
+        board_device_irq();
     if (src & BOARD_IRQ_PMU) {
         // elr は例外のフレームの中を指す（exception.c の smp_handle_irq(&frame->elr)）
         const struct trap_frame *f = (const struct trap_frame *)((const char *)elr - offsetof(struct trap_frame, elr));

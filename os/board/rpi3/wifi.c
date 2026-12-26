@@ -161,6 +161,7 @@ static void offload_update(void)
 {
     bool on = atomic_load(&service_core_on) && atomic_load(&app_on);
     atomic_store(&offload, on);
+    irq_route_devices(on ? SVC_CORE : 0);   // USB・UART の割り込みも同じ間だけサービスのコアで（irq.c。2026-12-26）
     // サービスのコアがバスを持ったまま止まった（例外）: 外す（そのコアはもう動いていない）
     if (!on && cpu_id() != SVC_CORE && atomic_load(&wifi_bus_owner) == SVC_CORE && !smp_busy(SVC_CORE)) {
         wifi_bus_depth = 0;

@@ -1,6 +1,7 @@
 // ARM 汎用タイマー（EL1 物理タイマー CNTP）で TIMER_HZ のティックを作る
 // 出典: ARM DDI 0487 D11（Generic Timer）、D13.8（CNTP_CTL_EL0 など）
 
+#include <stdatomic.h>
 #include "timer.h"
 #include "../../kernel/smp.h"
 #include "../../kernel/tryboot.h"
@@ -23,6 +24,10 @@ static uint64_t interval;
 static bool running;            // ティックの割り込みが動いている（cpu_idle で眠っても起きられる）
 static uint64_t idle_count;     // cpu_idle で眠っていた時間（CNTPCT の数）
 
+// コア 0 が wfi で眠っている（ほかのコアが USB などの割り込みを受けたとき、起こすかを決める: irq.c の board_device_irq）
+static atomic_bool sleeping;
+bool cpu0_sleeping(void) { return atomic_load_explicit(&sleeping, memory_order_relaxed); }
+
 void timer_init(void)
 {
     // CNTFRQ_EL0 はファームウェア（実機）または QEMU が設定済み
@@ -44,7 +49,9 @@ void cpu_idle(void)
     if (!running || cpu_id() != 0)
         return;
     uint64_t t0 = read_sysreg(cntpct_el0);
+    atomic_store_explicit(&sleeping, true, memory_order_relaxed);
     __asm__ volatile("dsb sy\n\twfi" ::: "memory");
+    atomic_store_explicit(&sleeping, false, memory_order_relaxed);
     idle_count += read_sysreg(cntpct_el0) - t0;
     if (!(read_sysreg(daif) & DAIF_I))
         signal_point();     // 割り込みが入る状態で待っていたら、届いたシグナルを渡す（os/libc/signal.c）

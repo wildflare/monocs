@@ -27,6 +27,7 @@ void board_probe_taken(void);
 // このコアの割り込みの要因
 enum { BOARD_IRQ_IPI = 1, BOARD_IRQ_PMU = 2, BOARD_IRQ_TIMER = 4, BOARD_IRQ_DEVICE = 8 };
 unsigned board_core_irq_source(int core);
+void board_device_irq(void);    // BOARD_IRQ_DEVICE（USB・UART など）を、コア 0 のほかのコアで受けたとき
 
 // ---- 電源・ウォッチドッグ（os/board/rpi3/power.c）----
 bool board_watchdog_usable(void);   // 使えるか（QEMU は使わない）
