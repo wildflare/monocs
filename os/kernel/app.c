@@ -129,6 +129,7 @@ static int run_atexit(struct app_ctx *c, int status)
 // app_call の中の、アプリが終わった後の共通の片付け（ctx を外して、外側のアプリに戻す）
 static void leave(struct app_ctx *c)
 {
+    cpu_event_stream(false);        // 短い眠り（cpu_sleep_until）の途中で止められたときに残さない
     console_error_end(c->outer_error);
     if (c->outer)
         abort_defer_begin();        // system() に戻る（また後回しにする）

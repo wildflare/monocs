@@ -21,4 +21,6 @@ void cpu_idle(void);
 void cpu_wait(void);
 uint64_t timer_idle_us(void);           // コア 0 が眠っていた時間の合計
 void cpu_idle_account(uint64_t ticks);  // wfe などで眠った時間（CNTPCT の数）を、このコアの眠っていた時間に足す
+// 時計の値 end（timer_count）まで、このコアを眠らせて待つ（10ms より短い待ち用。どのコアでも）。遅れは回って待つのと同じ
+void cpu_sleep_until(uint64_t end);
 void cpu_event_stream(bool on);         // このコアの wfe を約 0.85ms ごとに起こす（タイマーのイベントストリーム）

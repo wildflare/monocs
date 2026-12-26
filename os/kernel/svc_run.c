@@ -223,6 +223,7 @@ void svc_runner(void *arg)
         if (!busy && svc_cmd == CMD_NONE) {
             uint64_t t0 = cpu_counter();
             sleeps++;
+            cpu_event_stream(true);     // サービスが短い眠り（cpu_sleep_until）の途中で止められた後でも、いつもの間隔に
             // 溜まったイベントを消してから眠る（sevl で立てて wfe で 1 回消し、次の wfe で眠る）。Cortex-A53 では、
             // アトミック操作（ldaxr・stlxr。サービスの中のロックの取り外しなど）の後の wfe はすぐ戻り（実機で確かめた。
             // tools/perf/wfe.c）、サービスのコアは一度も眠れていなかった（2026-11-16、top で見つけた。1 秒に 36 万回

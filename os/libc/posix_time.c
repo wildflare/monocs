@@ -146,7 +146,8 @@ int usleep(useconds_t us)
 
 // 時計の値 end（timer_count）まで待つ。0 か、シグナルの関数が呼ばれたら EINTR（Linux と同じ。os/libc/signal.c）。
 // 1 ティック（10ms）より長く残っていれば、次の割り込みまで眠る（cpu_idle がシグナルを渡す。コア 1〜3 では
-// 何もしないので回る）。残りは時計を見て回る（起きる時刻の精度のため。2026-12-03 から時計の刻みで。前はマイクロ秒）
+// 何もしないので回る）。残りは cpu_sleep_until
+// （短く眠りながら時計を見て、終わりの約 10µs だけ回る。起きる時刻の精度のため。2026-12-26。前は 10ms 近くを回っていた）
 // コア 1〜3（pthread のスレッドなど）は割り込みが来ないので、cpu_idle では眠れない。タイマーのイベントストリーム
 // （約 0.85ms ごとに wfe を起こす）を入れて wfe で眠る（2026-12-04。前は回り続けて、sleep(3600) のスレッドが
 // コアを 1 つ使い続けた）。止める合図（メールボックスの割り込み）でも起きる。サービスのコアはもとから入っている
@@ -168,8 +169,7 @@ static int sleep_other_core(uint64_t end)
     }
     if (!had)
         cpu_event_stream(false);
-    while (timer_count() < end)
-        ;
+    cpu_sleep_until(end);
     return 0;
 }
 
@@ -186,8 +186,7 @@ static int sleep_until_count(uint64_t end)
         if (end - now > tick)
             cpu_idle();
         else
-            while (timer_count() < end)
-                ;
+            cpu_sleep_until(end);
         if (signal_delivered() != sigs)
             return EINTR;
     }

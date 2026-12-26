@@ -65,10 +65,40 @@ static uint64_t read_cntkctl(void)
     return v;
 }
 
+static void write_cntkctl(uint64_t v)
+{
+    __asm__ volatile("msr S3_0_C14_C1_0, %0\n\tisb" : : "r"(v));
+}
+
 void cpu_event_stream(bool on)
 {
-    uint64_t v = (read_cntkctl() & ~EVNT_BITS) | (on ? EVNT_ON : 0);
-    __asm__ volatile("msr S3_0_C14_C1_0, %0\n\tisb" : : "r"(v));
+    write_cntkctl((read_cntkctl() & ~EVNT_BITS) | (on ? EVNT_ON : 0));
+}
+
+// 短い待ち（nanosleep などの終わりの 10ms まで）で、コアを休ませる（2026-12-26。前は時計を見て回り続けた）。
+// イベントストリームを約 7µs ごと（8µs 以下でいちばん長い 2 のべき乗）にして wfe で眠り、寝過ごさないよう、
+// その 1 回分と 3µs ほど手前からは回って待つ。実機で 1ms ごとに起きるとき、眠っているのは約 98%、遅れは変わらない。
+// 設定は眠る前に毎回書く（同じコアで交代したほかのスレッドが変えていることがある）。眠っている途中でアプリ・サービスが
+// 止められると戻す所を通らないので、app.c の leave・smp.c の secondary_main・svc_run.c が戻す
+void cpu_sleep_until(uint64_t end)
+{
+    uint64_t freq = read_sysreg(cntfrq_el0), old = read_cntkctl(), t0 = read_sysreg(cntpct_el0);
+    unsigned bit = 0;
+    while (bit < 15 && (4UL << bit) <= freq / 125000)
+        bit++;
+    uint64_t margin = (2UL << bit) + freq / 300000;     // カウンタのビット bit が立つのは 2^(bit + 1) 回に 1 回
+    if (t0 + margin < end) {
+        do {
+            write_cntkctl((old & ~EVNT_BITS) | (uint64_t)bit << 4 | 1UL << 2);
+            __asm__ volatile("wfe" ::: "memory");
+            uint64_t t1 = read_sysreg(cntpct_el0);
+            cpu_idle_account(t1 - t0);
+            t0 = t1;
+        } while (t0 + margin < end);
+        write_cntkctl(old);
+    }
+    while (timer_count() < end)
+        ;
 }
 
 void cpu_wait(void)
