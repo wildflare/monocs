@@ -80,8 +80,45 @@ static void mapping(size_t size, int *fl, int *sl)
     }
 }
 
+// ---- 大きな空きの中を無効にする（2026-12-26） ----
+// カーネル用のヒープは、終わりのほうに小さなものが残ると縮められず、大きなコンパイルの後は 200MB ほどが空きのまま残る。
+// アプリの間はそこを無効にして、でたらめな番地への読み書きが止まるようにする（os/kernel/memory.c の、ヒープの間の
+// 無効と同じ考え）。見出しと空きリストの前後は、無効にする 2MB の区切りの外にある。使う（リストから外す・切り取る・
+// つなげる）ときに有効に戻す
+__attribute__((weak)) void memory_park(uintptr_t from, uintptr_t to, bool on);  // os/kernel/memory.c（Linux の試験にはない）
+#define PARK_UNIT   (2UL << 20)
+#define PARK_MIN    (4UL << 20)
+
+static void park(block_t *b, bool on)
+{
+    uintptr_t from = ((uintptr_t)(b + 1) + PARK_UNIT - 1) & ~(PARK_UNIT - 1);
+    uintptr_t to = ((uintptr_t)b + bsize(b)) & ~(PARK_UNIT - 1);
+    if (from >= to)
+        return;
+    memory_park(from, to, on);
+    b->size = on ? b->size | F_PARK : b->size & ~F_PARK;
+}
+
+static inline void unpark(block_t *b)
+{
+    if (b->size & F_PARK)
+        park(b, false);
+}
+
+void malloc_park_free(heap_t *h)
+{
+    if (!memory_park)
+        return;
+    for (int fl = fls_size(PARK_MIN) - FL_SHIFT + 1; fl < FL_COUNT; fl++)
+        for (int sl = 0; sl < SL_COUNT; sl++)
+            for (block_t *b = h->heads[fl][sl]; b; b = b->next_free)
+                if (!(b->size & F_PARK))
+                    park(b, true);
+}
+
 static void list_remove(heap_t *h, block_t *b, int fl, int sl)
 {
+    unpark(b);
     if (b->prev_free)
         b->prev_free->next_free = b->next_free;
     else
@@ -124,6 +161,7 @@ static bool merge(heap_t *h, block_t *b, block_t *n, size_t size, bool prev)
     size_t old = bsize(f), total = old + size;
     if (f->prev_free || old < SMALL_BLOCK)
         return false;
+    unpark(f);
     int k = fls_size(old) - SL_LOG2;
     if (old >> k != total >> k)
         return false;                       // 区分が変わる
@@ -233,6 +271,7 @@ static block_t *carve(heap_t *h, size_t size)
         return nullptr;
     int fl = __builtin_ctz(f), sl = __builtin_ctz(h->sl_map[fl]);
     block_t *b = h->heads[fl][sl];
+    unpark(b);
     size_t left = bsize(b) - size;
     if (left < (size_t)(SL_COUNT + sl) << (fl - 1 + FL_SHIFT - SL_LOG2))   // この区分の始め（mapping の逆）
         return nullptr;

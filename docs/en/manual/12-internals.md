@@ -57,7 +57,7 @@ To give applications a new function, add it to `api.def`.
 
 Applications and the OS run with the same privilege (EL1) in the same memory. The protection is against mistakes, not against malicious programs.
 
-- Protected by the MMU: the page at address 0 (NULL) is invalid, code and constants (those of the OS, and the string literals and `const` data of a program) are read-only, the heap, stacks and variables are not executable, and the 64 KB below the stack of each core are invalid. Breaking these rules stops only the program, and you are back in the shell.
+- Protected by the MMU: the page at address 0 (NULL) is invalid, code and constants (those of the OS, and the string literals and `const` data of a program) are read-only, the heap, stacks and variables are not executable, and the 64 KB below the stack of each core, the pages on each side of a program's global variables, and most unused memory are invalid. Breaking these rules stops only the program, and you are back in the shell.
 - A program that generates machine code and runs it uses `PROT_EXEC` with `mmap` or `mprotect`, as on Linux.
 - Not protected: the data of the OS, ASLR, per-user permissions. A local variable larger than 64 KB can jump over the invalid pages.
 - The memory and files of an application are cleaned up when it ends. A service that does not return for 5 seconds, or crashes, is stopped on its own.

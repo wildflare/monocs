@@ -207,11 +207,12 @@ Monocs **protects the OS from mistakes in your own programs. It does not protect
 | Overwriting the code of the OS, or the program's own code, string literals or `const` data | The same (read-only) |
 | Jumping to data through a broken function pointer | The same (heap, stack and variables are not executable) |
 | Stack overflow | The same (invalid pages below the stack) |
+| Running past the end or the start of the global variables, or using a wild pointer | The same if it lands on an invalid page: there is one on each side of the program's variables, and most unused memory is invalid |
 | Forgetting `free` or `fclose` | The OS cleans everything up when the program ends |
 | A service hangs or crashes | Only that service is stopped |
 | The whole OS freezes | The watchdog reboots it and leaves the last log in `/var/log/dmesg.crash` |
 
-What is not covered: a write to a wrong address can hit the data of the OS and corrupt it. There is no address randomization (ASLR) and there are no per-user permissions. The separation of privilege that would isolate applications from the OS (EL0) is left out on purpose, so that the OS can be called as plain functions and the hardware touched directly.
+What is not covered: a write to a wrong address that lands on memory in use, such as the data of the OS, is not stopped and can corrupt it. Overrunning one variable into the next, or one `malloc` block into another, is not detected either. There is no address randomization (ASLR) and there are no per-user permissions. The separation of privilege that would isolate applications from the OS (EL0) is left out on purpose, so that the OS can be called as plain functions and the hardware touched directly.
 
 ### Network
 

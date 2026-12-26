@@ -15,6 +15,7 @@ uintptr_t memory_app_low(void);
 uintptr_t memory_app_top(void);
 void *memory_app_grow(size_t incr);
 void memory_app_reset(void);
+void memory_park(uintptr_t from, uintptr_t to, bool on);    // カーネル用のヒープの大きな空きを無効に・有効に
 // 入れ子のアプリ（system()）の間だけ、親の領域の下に子の領域を作る（os/libc/malloc.c）
 bool memory_app_push(void);
 void memory_app_pop(void);

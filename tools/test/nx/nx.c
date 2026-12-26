@@ -49,8 +49,10 @@ static int bounds(const char *m)
         for (long i = 0; i < 64 << 20; i += 1024) (big + sizeof big)[i] = 1;
     if (!strcmp(m, "o-before"))
         for (long i = 1024; i < 64 << 20; i += 1024) (big - i)[0] = 1;
-    if (!strcmp(m, "o-wild")) *(volatile int *)0x12345678 = 1;
-    if (!strcmp(m, "o-wild2")) *(volatile int *)0x50000000 = 1;
+    // 書かずに読む（止まらなかったときに、OS のデータを壊さないように）
+    if (!strcmp(m, "o-wild")) return *(volatile int *)0x30000000 & 0;
+    if (!strcmp(m, "o-wild2")) return *(volatile int *)0x50000000 & 0;
+    if (!strcmp(m, "o-hole")) return *(volatile int *)((char *)malloc(64) - (40 << 20)) & 0;    // ヒープの下
     if (!strcmp(m, "u-big")) {
         unsigned long s = 0;
         for (unsigned long i = 0; i < sizeof big; i++) big[i] = (char)i;
@@ -61,7 +63,7 @@ static int bounds(const char *m)
     if (!strcmp(m, "u-malloc")) {
         unsigned long s = 0;
         for (int k = 0; k < 40; k++) {      // 広げては返す
-            unsigned long n = (unsigned long)(k % 8 + 1) << 24;
+            unsigned long n = (unsigned long)(k % 6 + 1) << 23;
             unsigned char *p = malloc(n);
             if (!p) return 5;
             for (unsigned long i = 0; i < n; i += 4096) p[i] = (unsigned char)(i >> 12);

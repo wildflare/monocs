@@ -24,6 +24,7 @@ void *sbrk(ptrdiff_t incr);    // os/kernel/memory.c
 #define F_FREE          1UL
 #define F_PREV_FREE     2UL
 #define F_APP           4UL                 // カーネル用のヒープにある、アプリのもの（alloc_any。アプリの終わりに解放）
+#define F_PARK          8UL                 // 空きのブロックで、中の 2MB の区切りを無効にしてある（malloc_park_free）
 #define SIZE_MASK       (~(size_t)15)
 
 #define SL_LOG2         5                   // 第 2 段の区分は 32
@@ -65,6 +66,7 @@ extern heap_t malloc_kheap, malloc_aheap;   // カーネル用・アプリ用
 extern size_t malloc_peak_total;            // カーネル用とアプリ用の使用中の合計の、いちばん多かったとき
 void malloc_remove_free(heap_t *h, block_t *b);     // 空きのブロックをリストから外す
 void malloc_free_locked(heap_t *h, void *p);
+void malloc_park_free(heap_t *h);           // 大きな空きの中を無効にする（アプリの始め。使うときに戻る）
 
 // ---- malloc_app.c ----
 extern bool malloc_app_on;                  // アプリの実行中（確保をアプリ用から取る）

@@ -89,6 +89,8 @@ bool malloc_app_begin(bool user_outer)
     } else {
         trim_kernel();
     }
+    if (user_outer)
+        malloc_park_free(&malloc_kheap);
     malloc_user_nest = user_outer ? malloc_nest : -1;
     malloc_kernel_depth = 0;
     malloc_app_on = true;

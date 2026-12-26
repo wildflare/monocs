@@ -41,6 +41,9 @@ static void fit_hole(uintptr_t brk, uintptr_t low)
     hole_hi = hi;
 }
 
+// カーネル用のヒープの中の、大きな空き（os/libc/malloc.c の malloc_park_free）
+void memory_park(uintptr_t from, uintptr_t to, bool on) { set_valid(from, to, !on); }
+
 // linker.ld で定義
 extern char __heap_start[];
 

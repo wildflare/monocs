@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 // malloc.c が使うものを用意し、関数名を変えて取り込む（Linux の malloc とぶつからないように）
 struct __lock { int dummy; };
@@ -47,6 +48,13 @@ void *memory_app_grow(size_t incr)
         return (void *)-1;
     app_off -= incr;
     return heap + app_off;
+}
+// 大きな空きの中を本当に無効にする（触れば SIGSEGV で落ちる）
+static size_t parked, parks;
+void memory_park(uintptr_t from, uintptr_t to, bool on)
+{
+    if (mprotect((void *)from, to - from, on ? PROT_NONE : PROT_READ | PROT_WRITE)) { perror("mprotect"); exit(1); }
+    if (on) parked += to - from, parks++; else parked -= to - from;
 }
 #define sbrk t_sbrk
 #define malloc t_malloc
@@ -164,6 +172,33 @@ int main(void)
     printf("kernel: %ld ops, arena %zu KB, in use %zu, free blocks %d\n", ops, mi.arena / 1024, mi.uordblks, nfree);
     if (mi.uordblks != 0 || nfree != 1)
         return 1;
+
+    // 大きな空きの中を無効にしながら、小さなものから 20MB までを乱数で確保・解放・realloc・memalign
+    {
+        static unsigned char *p[64];
+        static size_t n[64];
+        size_t most = 0;
+        for (long k = 0; k < 200000; k++) {
+            int i = rnd() % 64;
+            size_t want = rnd() % 8 ? rnd() % 5000 + 2 : rnd() % (20 << 20) + 2;
+            if (p[i] && (p[i][0] != (unsigned char)i || p[i][n[i] - 1] != (unsigned char)i)) { printf("parked: block corrupted\n"); return 1; }
+            if (p[i] && rnd() % 2) { t_free(p[i]); p[i] = NULL; }
+            else {
+                p[i] = p[i] ? t_realloc(p[i], want) : rnd() % 4 ? t_malloc(want) : t_memalign(1 << (rnd() % 10 + 4), want);
+                if (!p[i]) { printf("parked: out of memory\n"); return 1; }
+                n[i] = want;
+                p[i][0] = p[i][want - 1] = (unsigned char)i;
+            }
+            if (k % 7 == 0) malloc_park_free(&malloc_kheap);
+            if (parked > most) most = parked;
+        }
+        for (int i = 0; i < 64; i++) t_free(p[i]);
+        nfree = count_free(&malloc_kheap);
+        printf("parked: %zu times, up to %zu MB; at the end %zu, free blocks %d\n", parks, most >> 20, parked, nfree);
+        if (parks < 1000 || nfree != 1 || t_mallinfo().uordblks) return 1;
+        malloc_park_free(&malloc_kheap);
+        if (!parked) { printf("the free block is not parked\n"); return 1; }
+    }
 
     // カーネル用に残しておくもの
     unsigned char *keep[64];
