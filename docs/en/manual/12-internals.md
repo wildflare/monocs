@@ -29,6 +29,12 @@ An application's heap is thrown away as a whole when it ends. The kernel's code 
 | 1, 2 | Threads, shared compiling |
 | 3 | Services |
 
+A core with nothing to do sleeps. That goes for the shell waiting for a key, a program waiting in `nanosleep` or `usleep`, and the core of a thread that has no work.
+
+- In short waits the core wakes about every 7 µs to look at the clock, and keeps watching it only for the last 10 µs or so. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and usually wakes less than 1 µs late (main can be about 40 µs late while data arrives over USB).
+- What does not sleep: a waiting loop you write yourself, `gpio_wait`, and `timer_delay_us` for less than 10 ms (always, in a thread).
+- `top` shows how much each core rests, and `clock` shows the temperature.
+
 ## Boot
 
 Firmware → `boot.S` → `kernel_main` (MMU, memory, USB, SD card) → services → `/usr/bin/sh`.

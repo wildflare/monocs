@@ -176,6 +176,8 @@ The four Cortex-A53 cores each have a role (asymmetric multiprocessing). Service
 | 1, 2 | Application work (pthreads, OpenMP, `monocs_core_start`) and parallel compiling. Threads take turns only when there are more threads than cores |
 | 3 | Background services (ssh, HTTP, telnet, Wi-Fi, time sync). Applications can use it when no service runs |
 
+**A core with nothing to do sleeps**, whether it is waiting for a key or, in `nanosleep`, for the next piece of work. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and still wakes just as precisely.
+
 ### Threads
 
 pthreads and OpenMP work as on Linux. main runs on core 0 and never takes turns with other threads.
