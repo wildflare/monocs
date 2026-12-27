@@ -22,6 +22,8 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
 bool slimcc_is_executable(const char *path);
 void *slimcc_program_symbol(SlimccImage *img, const char *name);
 void slimcc_unload_program(SlimccImage *img);
+// run -n: 動かさずに、コンパイルしてつなぐところまで。結果はキャッシュに残る（flags は run と同じ）
+bool slimcc_check_source(const char *path, const char *const *flags);
 // run -w: ソース（FILE.c とそのフォルダのヘッダー、フォルダならその下のソース・Makefile など）が書き換わるたびに
 // 動かし直す（動いていれば止めて）。Ctrl-C で終わる（2026-12-03）
 int slimcc_run_watch(const char *path, const char *const *flags, int argc, char **argv);

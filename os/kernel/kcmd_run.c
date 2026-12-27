@@ -20,7 +20,7 @@ int cmd_run(int argc, char **argv)
     const char *flags[argc + 1];    // 引数の数だけ（前は 31 個で、それより後のオプションをファイル名と取り違えた）
     int nflags = 0;
     bool watch = false;     // -w: ソースが書き換わるたびに動かし直す（2026-12-03）
-    bool no_run = false;    // -n: コンパイルしてつなげるかを確かめ、キャッシュに入れるだけ（/usr/bin/make が使う。2026-12-15）
+    bool no_run = false;    // -n: 動かさずに、コンパイルしてつなぐところまで（/usr/bin/make も使う。2026-12-15）
     while (argc >= 2 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "-n"))) {
         if (argv[1][1] == 'w')
             watch = true;
@@ -45,8 +45,8 @@ int cmd_run(int argc, char **argv)
         printf("usage: run [-w|-n] [-g] [-d] [-std=STD] [-DNAME[=VALUE]] [-UNAME] [-IDIR] [-lLIB] [-fopenmp] [-fno-schedule-insns2] [-fno-unroll-loops] [-fno-tree-vectorize] [-fno-strict-aliasing] FILE[.c]|DIR|- [ARGS...]\n");
         return 1;
     }
-    if (watch && !strcmp(argv[1], "-")) {
-        fprintf(stderr, "run: -w needs a file or a folder\n");
+    if ((watch || no_run) && !strcmp(argv[1], "-")) {
+        fprintf(stderr, "run: -%c needs a file or a folder\n", watch ? 'w' : 'n');
         return 2;
     }
     if (!strcmp(argv[1], "-")) {
@@ -66,17 +66,8 @@ int cmd_run(int argc, char **argv)
         if (stat(withc, &st) == 0 && S_ISREG(st.st_mode))
             argv[1] = withc;
     }
-    if (no_run) {
-        if (nflags) {
-            fprintf(stderr, "run: -n takes no compiler options (put them in the Makefile or compile_flags.txt)\n");
-            return 2;
-        }
-        SlimccImage *img = slimcc_load_program(argv[1], false);
-        if (!img)
-            return 1;
-        slimcc_free_image(img);
-        return 0;
-    }
+    if (no_run)
+        return slimcc_check_source(argv[1], flags) ? 0 : 1;
     // プログラムには argv[1]（ファイル名）を argv[0] として渡す
     if (watch)
         return slimcc_run_watch(argv[1], flags, argc - 1, argv + 1);

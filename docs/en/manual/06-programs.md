@@ -32,6 +32,7 @@ run hello.c
 |---|---|
 | `-lNAME` | Use a library |
 | `-w` | Run again every time you save |
+| `-n` | Compile only, without running (the next run starts at once) |
 | `-g` | Also show the variables when it crashes |
 | `-d` | Debugger |
 | `-fopenmp`, `-std=c17`, `-D`, `-I` | Same as GCC |

@@ -22,7 +22,7 @@ Commands that share a name with a Linux command work almost the same way. `help 
 
 | Command | Meaning |
 |---|---|
-| `run [-w\|-g\|-d] FILE.c\|DIR [ARGS]` | Run on the spot |
+| `run [-w\|-n\|-g\|-d] FILE.c\|DIR [ARGS]` | Run on the spot |
 | `cc -o PROG FILE.c…` | Make an executable (`ld` is only for building the kernel) |
 | `cc --report FILE.c` | Show which OS features a program uses, without running it |
 | `make [TARGET]` | Build with a Makefile |

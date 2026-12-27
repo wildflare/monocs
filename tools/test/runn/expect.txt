@@ -1,0 +1,16 @@
+opts 0
+ran 7 1 x
+run 3
+from the cache
+again 0
+no opts 1
+bad 1
+none 1
+run: -n needs a file or a folder
+stdin 2
+name 0
+usage: run
+usage 1
+make: compiling 'prog' (1 file)
+make: 'prog' is ready (run it with ./prog)
+make 4

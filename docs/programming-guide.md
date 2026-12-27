@@ -102,7 +102,7 @@ int main(int argc, char **argv)
 
 ### 3.2.1 すぐ試す（run）
 
-- `run FILE.c [引数]`（`.c` は省ける: `run hello`）・`run DIR [引数]`・`run -`（打ち込んだ C。`.` だけの行か Ctrl-D で終わり）: その場でコンパイルして動かす。ファイルは作らない（Linux の `tcc -run` と同じ使い方）。オプションはファイルの前に（`run -std=c17 -DDEBUG -lgpio prog.c`）。
+- `run FILE.c [引数]`（`.c` は省ける: `run hello`）・`run DIR [引数]`・`run -`（打ち込んだ C。`.` だけの行か Ctrl-D で終わり）: その場でコンパイルして動かす。ファイルは作らない（Linux の `tcc -run` と同じ使い方）。オプションはファイルの前に（`run -std=c17 -DDEBUG -lgpio prog.c`）。`run -n` は動かさずにコンパイルだけする（同じオプションが使え、結果はキャッシュに残る）。
 - コンパイルの結果は `/var/cache/slimcc` に覚え、ソースと読んだヘッダーの中身・オプションが同じなら、次からは読み込むだけ（中身で比べる。2026-11-21 から、大きさと FAT の日時が前と同じなら中身を読まない。時計を戻して同じ大きさで書き換えたときなどに見逃したら `cache clear NAME`）。`cache` で量、`cache clear` で全部消す。`cache clear vim`（名前はシェルが動かすものと同じ探し方）・`cache clear /root/apps/vim`・`cache clear hello.c` なら、そのプログラムのソースのものだけ（/usr/lib の共有のライブラリの分は残す）。消すとメモリに覚えたつないだ結果も捨てるので、次はコンパイルし直す。
 - ちょっと書いて試すのは run、作って置く・名前で使うのは make・cc -o（下）。
 
@@ -759,7 +759,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 ## 16. デバッグ
 
 - **コンパイル・リンクのエラー**: 4.4。
-- **例外**: `ESR`（原因）、`ELR`（止まった命令の番地）、`FAR`（触ろうとした番地）と、原因の推測（`(NULL pointer)`、`(write to read-only memory ...)`（コード・文字列リテラル・`const` への書き込み）、`(tried to run data as code ...)`、`(no memory there ...)`（壊れたポインタか、変数・ヒープの外）、`(stack guard page ...)`）を出し、続けて止まった場所を関数名で出す（`at outer+0x3c`、呼び出し元の `from main+0x6c`。OS の関数の中なら `strlen+0xc [kernel]`。2026-11-16 から）。アプリの関数なら、ソースのファイルと行（`at outer+0x3c (prog.c:13)`）とその行も出す（2026-12-03 から。コンパイラが命令ごとに行を覚え、行の表を作る。コンパイルの速さは変わらない）。`run -g` なら最適化せずにコンパイルし、止まった関数と呼び出し元の局所変数の値も出す（`parse_line: p = 0x0 (struct item *), total = 3 (int)`。2026-12-03。止まったときのスタックを写しておき、コンパイラが出した変数の表（名前・型・フレームの中の位置）で読む）。小さな関数はインライン展開されて、呼び出し元の関数の中に見える。Ctrl-C で止めたときも同じ。記録（dmesg・`/var/log/dmesg`）にも止まった関数が残る。
+- **例外**: 原因（`NULL pointer`、`write to read-only memory ...`（コード・文字列リテラル・`const` への書き込み）、`tried to run data as code ...`、`no memory there ...`（壊れたポインタか、変数・ヒープの外）、`stack overflow`）と触ろうとした番地（`(address 0x10)`）を出し、続けて止まった場所を関数名で出す（`at outer+0x3c`、呼び出し元の `from main+0x6c`。OS の関数の中なら `strlen+0xc [kernel]`。2026-11-16 から）。アプリの関数なら、ソースのファイルと行（`at outer+0x3c (prog.c:13)`）とその行も出す（2026-12-03 から。コンパイラが命令ごとに行を覚え、行の表を作る。コンパイルの速さは変わらない）。`run -g` なら最適化せずにコンパイルし、止まった関数と呼び出し元の局所変数の値も出す（`parse_line: p = 0x0 (struct item *), total = 3 (int)`。2026-12-03。止まったときのスタックを写しておき、コンパイラが出した変数の表（名前・型・フレームの中の位置）で読む）。小さな関数はインライン展開されて、呼び出し元の関数の中に見える。Ctrl-C で止めたときも同じ。レジスタの値（`ESR`・`ELR`（止まった命令の番地）・`FAR`・x0〜x30）は画面には出さず、`dmesg` に残す。記録（dmesg・`/var/log/dmesg`）にも止まった関数が残る。
 - **デバッガー（`run -d`、2026-12-04）**: gdb と同じ名前のコマンド（break・run・next・step・finish・continue・print・info locals・bt・up・down・list・quit）で、止めて調べる。止める場所の命令を BRK に書き換え（アプリは EL1 で OS と同じアドレス空間なので、OS が直接書ける）、BRK の例外の中でコマンドを受ける。最適化せずにコンパイルする（`run -g` と同じ表で変数を読む）。止まるのはコア 0 だけで、ほかのコアのスレッドは止まらない。使い方はマニュアルの 6 章。
 - **止まらない・遅い**: Ctrl-C で止めると、止めた番地と呼び出し元の番地を出す。`perf record -e cycles` なら、アプリの関数名で、どこで時間を使っているかがわかる。
 - **一時ファイル**: `tmpnam`・`tmpfile` は `/tmp` に作る（なければ作る。2026-11-16）。`tmpfile` のファイルは、FAT が開いたままのファイルを消せないので、アプリの終わりに消す。`L_tmpnam` は 20、`P_tmpdir` は `"/tmp"`（Linux と同じ）。

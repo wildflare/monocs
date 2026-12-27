@@ -22,7 +22,7 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 
 | コマンド | 意味 |
 |---|---|
-| `run [-w\|-g\|-d] FILE.c\|DIR [引数]` | その場で動かす |
+| `run [-w\|-n\|-g\|-d] FILE.c\|DIR [引数]` | その場で動かす |
 | `cc -o PROG FILE.c…` | 実行ファイルを作る（`ld` はカーネルを作る専用） |
 | `cc --report FILE.c` | 使う OS の機能を、動かさずに調べる |
 | `make [目標]` | Makefile で作る |

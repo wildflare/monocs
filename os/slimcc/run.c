@@ -119,28 +119,13 @@ static int run_program(const char *path, int argc, char **argv)
     return run_image(img, path, argc, argv);
 }
 
-// run: ソース（.c・フォルダ）か src の文字列をその場でコンパイルして動かす（ファイルは作らない。2 回目からは
-// コンパイルのキャッシュ /var/cache/slimcc で速い。2026-11-19 に戻した。tcc -run と同じ使い方）。
-// path が実行ファイルなら、それを動かす
-int slimcc_last_signal;
-unsigned slimcc_interrupted_apps;
-
-int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv)
+// ソース（.c・フォルダ）か src の文字列をコンパイルして、OS の関数とつなぐ。前につないだ結果があれば、それを使う。
+// 失敗したら NULL。使い終わったら img_release。
+// debug（run -d。os/arch/aarch64/debug.c）はコードに BRK を書くので、つないだ結果を覚えない
+static SlimccImage *source_image(const char *path, const char *src, const char *const *flags, bool debug)
 {
-    bool as_shell = run_as_shell;   // make --plan・コンパイルの間に動くものには付けない（run_image の直前に戻す）
-    run_as_shell = false;
-    if (path && !src && slimcc_plan_hook)
-        slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
-    if (path && !src && slimcc_is_executable(path)) {
-        run_as_shell = as_shell;
-        return run_program(path, argc, argv);
-    }
     AppMark start;
     app_mark(&start);
-    bool debug = false;     // run -d（os/arch/aarch64/debug.c）。コードに BRK を書くので、つないだ結果は覚えない
-    for (int i = 0; flags && flags[i]; i++)
-        if (!strcmp(flags[i], "-d"))
-            debug = true;
     // つないだ結果の覚え（外側のアプリのときだけ。シェル /usr/bin/sh が動かすものは外側。os/kernel/app.c）
     char key[1024], root[512];
     bool cacheable = !debug && !src && !app_user_running() && img_key(path, flags, key, sizeof key, root, sizeof root);
@@ -174,11 +159,47 @@ int slimcc_run_source(const char *path, const char *src, const char *const *flag
     }
     app_slow_log("start", path, &start);
     slow_phases[0] = '\0';
+    return img;
+}
+
+// run: ソースをその場でコンパイルして動かす（ファイルは作らない。2 回目からはコンパイルのキャッシュ
+// /var/cache/slimcc で速い。2026-11-19 に戻した。tcc -run と同じ使い方）。path が実行ファイルなら、それを動かす
+int slimcc_last_signal;
+unsigned slimcc_interrupted_apps;
+
+int slimcc_run_source(const char *path, const char *src, const char *const *flags, int argc, char **argv)
+{
+    bool as_shell = run_as_shell;   // make --plan・コンパイルの間に動くものには付けない（run_image の直前に戻す）
+    run_as_shell = false;
+    if (path && !src && slimcc_plan_hook)
+        slimcc_plan_hook(path);     // Makefile が変わっていれば .monocs-plan を書き直させる（os/slimcc/plan.c）
+    if (path && !src && slimcc_is_executable(path)) {
+        run_as_shell = as_shell;
+        return run_program(path, argc, argv);
+    }
+    bool debug = false;     // run -d
+    for (int i = 0; flags && flags[i]; i++)
+        if (!strcmp(flags[i], "-d"))
+            debug = true;
+    SlimccImage *img = source_image(path, src, flags, debug);
     if (!img)
         return -1;
     debug_next = debug && !app_user_running();
     run_as_shell = as_shell;
     return run_image(img, path ? path : "-", argc, argv);
+}
+
+// run -n: 動かさずに、コンパイルしてつなぐところまで（結果は run と同じキャッシュに残る）
+bool slimcc_check_source(const char *path, const char *const *flags)
+{
+    if (slimcc_plan_hook)
+        slimcc_plan_hook(path);
+    SlimccImage *img = slimcc_is_executable(path) ? load_executable(path, false)
+                                                  : source_image(path, nullptr, flags, false);
+    if (!img)
+        return false;
+    img_release(img);
+    return true;
 }
 
 // アプリを動かす前の様子。終わったら、すべて戻す（Linux で、子のプロセスの変更が親に残らないのと同じ）
