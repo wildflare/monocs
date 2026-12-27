@@ -316,7 +316,7 @@ What to do: write small things yourself. If something really must be in the OS, 
 | How | What happens |
 |---|---|
 | Return from `main` / `exit(n)` | The exit status is the return value / n |
-| Exception (NULL, a bad address, stack overflow and so on) | The details (ESR, ELR, FAR, a guess at the cause) and `*** program stopped by exception` are shown on standard error, followed by the function and source line where it stopped. The exit status is 139 (the same as SIGSEGV in a Linux shell). The details also stay in `dmesg` |
+| Exception (NULL, a bad address, stack overflow and so on) | `*** program stopped by exception: CAUSE (address ADDR)` is shown on standard error, followed by the function and source line where it stopped. The exit status is 139 (the same as SIGSEGV in a Linux shell). The register values (ESR, ELR, FAR, x0 to x30) stay in `dmesg` |
 | Ctrl-C | It stops and shows where (Ctrl-C is noticed by the timer interrupt, every 10 ms; an infinite loop with interrupts disabled cannot be stopped). The exit status is 130 (131 for Ctrl-\) |
 | The deadline of the shell's `timeout SECS command` | SIGTERM (changeable with `-s`) is delivered. Without a handler, the program stops silently (the same mechanism as Ctrl-C). Handlers are called where core 0 waits (sleep, input, socket waits and so on). With `-k SECS`, it is always stopped after that time. The exit status of `timeout` is 124 |
 | While curses is in `raw()` mode or termios has `ISIG` cleared | Ctrl-C arrives as a key. Use Ctrl-\ to stop |

@@ -1,0 +1,40 @@
+== null
+*** program stopped by exception: NULL pointer (address 0x10)
+  at main+OFF (fault.c:32)
+     32 |         return *(volatile int *)16;                 // null
+rc 139
+== ro
+*** program stopped by exception: write to read-only memory: code, a string literal, or a constant (address 0xADDR)
+  at main+OFF (fault.c:34)
+     34 |         *(volatile int *)&table[1] = 5;             // ro
+rc 139
+== stack
+*** program stopped by exception: stack overflow
+  at deep+OFF (fault.c:24)
+     24 |     big[n % 1000] = (char)n;
+  from deep+OFF (fault.c:25)
+     25 |     return deep(n + 1) + big[0];                    // stack
+rc 139
+== thread
+*** program stopped by exception: NULL pointer (address 0x0)
+  at thread+OFF (fault.c:17) (on another core: a thread)
+     17 |     *(volatile int *)arg = 1;                       // thread
+  from trampoline+OFF [kernel]
+  from host_main+OFF [kernel]
+  from secondary_main+OFF [kernel]
+  from secondary_entry+OFF [kernel]
+rc 139
+== job
+job 0
+rc 5
+== job-null
+job 0
+*** program stopped by exception: NULL pointer (address 0x10)
+  at main+OFF (fault.c:47)
+     47 |         return *(volatile int *)16;                 // job-null
+rc 139
+== svc
+*** program stopped by exception: NULL pointer (address 0x10)
+  at main+OFF (fault.c:52)
+     52 |         return *(volatile int *)16;                 // svc
+rc 139

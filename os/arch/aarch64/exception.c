@@ -107,51 +107,108 @@ static const char *ec_name(uint32_t ec)
     }
 }
 
-static void dump_frame(uint64_t type, const struct trap_frame *f)
+// 止まった原因（わからなければ例外の種類）。データアボートは ESR の DFSC（D13.2.37）から: 読み出し専用のカーネル、
+// ガードページ、0 番地
+static const char *cause_of(const struct trap_frame *f)
 {
     uint32_t ec = (f->esr >> ESR_EC_SHIFT) & ESR_EC_MASK;
+    if (ec != EC_DATA_ABORT_CUR && ec != EC_INST_ABORT_CUR)
+        return ec_name(ec);
+    uint32_t fsc = f->esr & 0x3F;
+    for (int c = 0; c < 4; c++)
+        if (f->far - mmu_stack_guard(c) < MMU_STACK_GUARD_SIZE)
+            return "stack overflow (the stack guard page)";
+    if (fsc >= 0x0C && fsc <= 0x0F)
+        return ec == EC_INST_ABORT_CUR ? "tried to run data as code: a bad function pointer, or memory without PROT_EXEC"
+                                       : "write to read-only memory: code, a string literal, or a constant";
+    if (f->far < 0x1000)
+        return "NULL pointer";
+    if (fsc >= 0x04 && fsc <= 0x07)
+        return "no memory there: a wild pointer, or outside the program's variables or heap";
+    return ec_name(ec);
+}
 
-    uart_puts("\n*** exception: ");
-    uart_puts(type < 16 ? type_names[type] : "?");
-    uart_puts(" / ");
-    uart_puts(ec_name(ec));
-    uart_puts("\n ESR ");
-    uart_puthex(f->esr);
-    uart_puts("  ELR ");
-    uart_puthex(f->elr);
-    uart_puts("\n FAR ");
-    uart_puthex(f->far);
-    uart_puts("  SPSR ");
-    uart_puthex(f->spsr);
-    // データアボートの原因（ESR の DFSC、D13.2.37）。読み出し専用のカーネル、ガードページ、0 番地
-    if (ec == EC_DATA_ABORT_CUR || ec == EC_INST_ABORT_CUR) {
-        uint32_t fsc = f->esr & 0x3F;
-        bool guard = false;
-        for (int c = 0; c < 4; c++)
-            if (f->far - mmu_stack_guard(c) < MMU_STACK_GUARD_SIZE)
-                guard = true;
-        if (guard)
-            uart_puts("\n (stack guard page: the stack overflowed)");
-        else if (fsc >= 0x0C && fsc <= 0x0F && ec == EC_INST_ABORT_CUR)
-            uart_puts("\n (tried to run data as code: a bad function pointer, or memory without PROT_EXEC)");
-        else if (fsc >= 0x0C && fsc <= 0x0F)
-            uart_puts("\n (write to read-only memory: code, a string literal, or a constant)");
-        else if (f->far < 0x1000)
-            uart_puts("\n (NULL pointer)");
-        else if (fsc >= 0x04 && fsc <= 0x07)
-            uart_puts("\n (no memory there: a wild pointer, or outside the program's variables or heap)");
+static bool has_address(const struct trap_frame *f)
+{
+    uint32_t ec = (f->esr >> ESR_EC_SHIFT) & ESR_EC_MASK;
+    return ec == EC_DATA_ABORT_CUR || ec == EC_INST_ABORT_CUR;
+}
+
+// 例外の内容（レジスタも）を出す。screen なら画面に（klog_tee_begin の間なら記録にも）、でなければ記録（dmesg）だけに
+static void put(bool screen, const char *s)
+{
+    if (screen) {
+        uart_puts(s);
+        return;
     }
-    uart_puts("\n SP  ");
-    uart_puthex((uint64_t)f + sizeof(*f));
+    while (*s)
+        klog_console_char(*s++, true);
+}
+
+static void put_hex(bool screen, const char *label, uint64_t v)
+{
+    char b[19] = "0x";
+    for (int i = 0; i < 16; i++)
+        b[2 + i] = "0123456789abcdef"[(v >> (60 - 4 * i)) & 15];
+    b[18] = '\0';
+    put(screen, label);
+    put(screen, b);
+}
+
+static void dump_frame(uint64_t type, const struct trap_frame *f, bool screen)
+{
+    put(screen, "\n*** exception: ");
+    put(screen, type < 16 ? type_names[type] : "?");
+    put(screen, " / ");
+    put(screen, ec_name((f->esr >> ESR_EC_SHIFT) & ESR_EC_MASK));
+    put_hex(screen, "\n ESR ", f->esr);
+    put_hex(screen, "  ELR ", f->elr);
+    put_hex(screen, "\n FAR ", f->far);
+    put_hex(screen, "  SPSR ", f->spsr);
+    if (has_address(f)) {
+        put(screen, "\n (");
+        put(screen, cause_of(f));
+        put(screen, ")");
+    }
+    put_hex(screen, "\n SP  ", (uint64_t)f + sizeof(*f));
     for (int i = 0; i < 31; i++) {
-        uart_puts(i % 2 == 0 ? "\n x" : "  x");
-        if (i < 10)
-            uart_putc('0');
-        uart_putdec(i);
-        uart_putc(' ');
-        uart_puthex(f->x[i]);
+        char label[] = "  x00 ";
+        label[3] = (char)('0' + i / 10);
+        label[4] = (char)('0' + i % 10);
+        put(screen, i % 2 == 0 ? "\n" : " ");
+        put_hex(screen, label + 1, f->x[i]);
     }
-    uart_puts("\n");
+    put(screen, "\n");
+}
+
+// 内容を記録（dmesg）だけに残す。画面には原因と行だけを出す（2026-12-27。レジスタの値はふだん要らない）
+static void log_frame(uint64_t type, const struct trap_frame *f)
+{
+    klog_tee_begin();
+    dump_frame(type, f, false);
+    klog_tee_end();
+}
+
+// コア 1〜3 で止まった。スレッドならアプリ全体が止まり、原因と行は os/slimcc/run.c が出す。ほかのコアの仕事・
+// サービスなら、アプリはそのまま続く（アプリの止まった場所として記録しない）ので、その場で 1 行だけ画面に出す
+static void core_stopped(uint64_t type, struct trap_frame *f, const char *cause)
+{
+    if (smp_on_thread()) {
+        fault_record(f, cause, has_address(f));
+    } else {
+        uart_puts("\n*** core ");
+        uart_putdec(cpu_id());
+        uart_puts(" stopped by exception: ");
+        uart_puts(cause);
+        put_hex(true, " (pc ", f->elr);
+        uart_puts(")\n");
+    }
+    klog_tee_begin();
+    put(false, "\n*** core ");
+    put(false, (const char[]){(char)('0' + cpu_id()), '\0'});
+    dump_frame(type, f, false);
+    klog_tee_end();
+    smp_fault(&f->elr);
 }
 
 bool (*debug_brk_hook)(struct trap_frame *f);
@@ -169,21 +226,14 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
 
     // BRK は内容を表示して次の命令から再開する（デバッグ用のブレークポイント）
     if (ec == EC_BRK64 && type == EXC_SYNC) {
-        dump_frame(type, f);
+        dump_frame(type, f, true);
         f->elr += 4;
         return;
     }
 
-    // コア 1〜3: 内容を表示し、そのコアの仕事を止めて待機に戻す
+    // コア 1〜3: そのコアの仕事を止めて待機に戻す
     if (cpu_id() != 0) {
-        if (app_is_running())
-            fault_record(f);    // スレッドの例外ならアプリ全体が止まる。その表示で関数名に直す（os/slimcc/run.c）
-        klog_tee_begin();   // 例外の表示は記録にも残す（dmesg。os/kernel/klog.c）
-        uart_puts("\n*** core ");
-        uart_putdec(cpu_id());
-        dump_frame(type, f);
-        klog_tee_end();
-        smp_fault(&f->elr);
+        core_stopped(type, f, cause_of(f));
         return;
     }
 
@@ -191,18 +241,18 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
     void (*fh)(struct trap_frame *) = debug_fault_hook;
     if (fh && app_is_running() && type == EXC_SYNC)
         fh(f);
-    // アプリの実行中なら、内容を表示してシェルへ戻す（端末のモードを戻し、代わりの画面から出てから表示する）
+    // アプリの実行中なら、内容を記録に残してシェルへ戻す（端末のモードを戻し、代わりの画面から出る）。画面に出す
+    // 原因と場所は、アプリが終わった後で、関数名に直して出す（os/slimcc/run.c）
     if (app_is_running()) {
         term_modes_restore_base();
-        fault_record(f);        // 止まった場所（アプリが終わった後で、関数名に直して出す。os/slimcc/run.c）
-    }
-    klog_tee_begin();
-    dump_frame(type, f);
-    klog_tee_end();
-    if (app_is_running()) {
+        fault_record(f, cause_of(f), has_address(f));
+        log_frame(type, f);
         app_abort_from_exception(&f->elr, APP_FAULTED);
         return;
     }
+    klog_tee_begin();
+    dump_frame(type, f, true);  // この後は再起動するので、画面にもすべて出す
+    klog_tee_end();
     kernel_halt("exception in the kernel");     // 数秒後に再起動する（os/kernel/watchdog.c）
 }
 
@@ -210,7 +260,7 @@ static void handle_sync(uint64_t type, struct trap_frame *f)
 // アドレスは、GCC 版は nm build/kernel.elf、slimcc 版は build/kslim/kernel.map で関数に直せる
 static void print_interrupted_at(const struct trap_frame *f)
 {
-    fault_record(f);        // 関数名に直した表示は、アプリが終わった後で（os/slimcc/run.c）
+    fault_record(f, nullptr, false);    // 関数名に直した表示は、アプリが終わった後で（os/slimcc/run.c）
     uart_puts("\n");
     uart_puts(uart_interrupt_key_name());
     uart_puts(" at ");
@@ -233,26 +283,21 @@ static void print_interrupted_at(const struct trap_frame *f)
 // 割り込みでも同期例外でも、アプリ（コア 1〜3 は仕事）を止める。カーネルなら止まる
 static void handle_overflow(uint64_t type, struct trap_frame *f)
 {
-    if (cpu_id() == 0 && app_is_running())
-        term_modes_restore_base();
-    if (app_is_running())
-        fault_record(f);
-    klog_tee_begin();
-    uart_puts("\n*** stack overflow");
     if (cpu_id() != 0) {
-        uart_puts(" on core ");
-        uart_putdec(cpu_id());
-    }
-    dump_frame(type, f);
-    klog_tee_end();
-    if (cpu_id() != 0) {
-        smp_fault(&f->elr);
+        core_stopped(type, f, "stack overflow");
         return;
     }
     if (app_is_running()) {
+        term_modes_restore_base();
+        fault_record(f, "stack overflow", false);
+        log_frame(type, f);
         app_abort_from_exception(&f->elr, APP_FAULTED);
         return;
     }
+    klog_tee_begin();
+    uart_puts("\n*** stack overflow");
+    dump_frame(type, f, true);
+    klog_tee_end();
     kernel_halt("stack overflow in the kernel");
 }
 
@@ -305,7 +350,7 @@ void handle_exception(uint64_t type, struct trap_frame *frame)
         [[fallthrough]];
     default:
         klog_tee_begin();
-        dump_frame(type, frame);
+        dump_frame(type, frame, true);
         kernel_halt("unexpected exception");
     }
 }

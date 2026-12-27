@@ -63,11 +63,14 @@ void fault_clear(void)
     rec.valid = false;
 }
 
-void fault_record(const struct trap_frame *f)
+void fault_record(const struct trap_frame *f, const char *cause, bool has_addr)
 {
     if (rec.valid)
         return;
     rec.core = cpu_id();
+    rec.cause = cause;
+    rec.has_addr = has_addr;
+    rec.addr = f->far;
     rec.pc = f->elr;
     rec.lr = f->x[30];
     rec.nframes = 0;

@@ -13,11 +13,10 @@
 
 ## An application crashed
 
-You see the function and the source line where it stopped. `run -g` also shows the variables, and `run -d` lets you go line by line.
+You see the cause, and the function and source line where it stopped. `run -g` also shows the variables, and `run -d` lets you go line by line. The register values are in `dmesg`.
 
 ```
-*** exception: Sync / data abort
- (NULL pointer)
+*** program stopped by exception: NULL pointer (address 0x10)
   at crash_fn+0x8 (calc.c:13)
      13 |         total += p->value;
   from main+0x6c (calc.c:22)

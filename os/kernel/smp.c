@@ -305,6 +305,12 @@ void smp_check_abort(void)
     }
 }
 
+bool smp_on_thread(void)
+{
+    const int core = cpu_id();
+    return core != 0 && cores[core].state == CORE_RUNNING && !cores[core].reserved && cores[core].thread;
+}
+
 void smp_fault(uint64_t *elr)
 {
     int core = cpu_id();

@@ -24,7 +24,7 @@ cheese は売っていないので、`found` は NULL のままです。NULL の
 /root/tut> run crash.c
 total = 550
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x164 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
@@ -43,7 +43,7 @@ total = 550
 /root/tut> run -g crash.c
 total = 550
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x208 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
@@ -129,14 +129,12 @@ The program cannot continue; 'quit' or 'continue' ends it.
 $3 = 0x0
 (mdb) quit
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x208 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```
-
-（`quit` の後には、2.1 と同じ例外の詳しい表示も出ます。）
 
 - `break 関数` か `break 行` で止める場所を決めて、`run` で始めます。
 - `next`（n）で 1 行進めます。`step`（s）は、呼んだ関数の中に入ります。`finish` は今の関数から戻るまで、`continue`（c）は次に止まる場所まで進めます。何も打たずに Enter を押すと、前の `next`・`step` をもう一度します。

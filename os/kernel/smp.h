@@ -43,6 +43,8 @@ void smp_abort_level(int min_level);
 // 例外ハンドラから呼ぶ（コア 1〜3）。IRQ（メールボックス）と、仕事中の同期例外
 void smp_handle_irq(uint64_t *elr);
 void smp_fault(uint64_t *elr);
+// このコアが、いまアプリのスレッド（pthread）を動かしているか（例外の表示の出し分け）
+bool smp_on_thread(void);
 
 // 後回しにしていた中断があれば、ここで止める（コア 1〜3。lock.c が最後のロックを外したときに呼ぶ）
 void smp_check_abort(void);

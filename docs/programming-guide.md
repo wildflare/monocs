@@ -317,7 +317,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 | 終わり方 | 動き |
 |---|---|
 | `main` から戻る / `exit(n)` | 終了状態は戻り値 / n |
-| 例外（NULL、変な番地、スタックのあふれなど） | 内容（ESR・ELR・FAR、原因の推測）を表示して `*** program stopped by exception`。終了状態は 139（Linux のシェルで SIGSEGV のときと同じ）。内容は `dmesg` にも残る |
+| 例外（NULL、変な番地、スタックのあふれなど） | `*** program stopped by exception: 原因 (address 番地)` と、止まった関数・ソースの行を標準エラーに出す。終了状態は 139（Linux のシェルで SIGSEGV のときと同じ）。レジスタの値（ESR・ELR・FAR、x0〜x30）は `dmesg` に残る |
 | Ctrl-C | `^C at 番地, called from ...` を表示して止まる（Ctrl-C はタイマー割り込み（10ms ごと）で気づく。割り込みを止めて無限ループすると止められない）。終了状態は 130（Ctrl-\ は 131） |
 | シェルの `timeout 秒 コマンド` の期限 | SIGTERM（`-s` で変えられる）が届く。関数を登録していなければ、何も表示せずに止まる（Ctrl-C と同じしくみ）。関数は、コア 0 が待つところ（sleep・入力・ソケットの待ちなど）で呼ばれる。`-k 秒` を付けると、その時間の後は必ず止まる。`timeout` の終了状態は 124 |
 | curses の `raw()` の間、termios で `ISIG` を外した間 | Ctrl-C はキーとして届く。止めるのは Ctrl-\ |

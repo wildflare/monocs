@@ -190,7 +190,7 @@ ls samples
 cc -o /tmp/hello samples/hello.c && /tmp/hello
 cc -o /tmp/primes samples/primes.c && /tmp/primes
 cc -o /tmp/blink samples/blink.c && /tmp/blink      ← LED が速く点滅します。Ctrl-C で止めてください
-cc -o /tmp/crash samples/crash.c && /tmp/crash      ← 例外の内容が表示され、シェルに戻れば成功です
+cc -o /tmp/crash samples/crash.c && /tmp/crash      ← 落ちた原因と行が表示され、シェルに戻れば成功です
 ```
 
 ## 6. 確認していただきたい点

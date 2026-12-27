@@ -13,11 +13,10 @@
 
 ## アプリが落ちた
 
-止まった関数とソースの行が出ます。`run -g` なら変数の値も出ます。`run -d` で 1 行ずつ調べられます。
+原因と、止まった関数・ソースの行が出ます。`run -g` なら変数の値も出ます。`run -d` で 1 行ずつ調べられます。レジスタの値は `dmesg` にあります。
 
 ```
-*** exception: Sync / data abort
- (NULL pointer)
+*** program stopped by exception: NULL pointer (address 0x10)
   at crash_fn+0x8 (calc.c:13)
      13 |         total += p->value;
   from main+0x6c (calc.c:22)

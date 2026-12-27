@@ -24,7 +24,7 @@ The shop does not sell cheese, so `found` stays NULL. Reading what a NULL pointe
 /root/tut> run crash.c
 total = 550
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x164 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
@@ -43,7 +43,7 @@ Knowing the line does not always tell you why it crashed. Run it with `run -g` a
 /root/tut> run -g crash.c
 total = 550
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x208 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
@@ -129,14 +129,12 @@ The program cannot continue; 'quit' or 'continue' ends it.
 $3 = 0x0
 (mdb) quit
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x208 (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
   local variables:
     main: shop = {...} (struct item[3]), found = 0x0 (struct item *), i = 3 (int)
 ```
-
-(After `quit`, the detailed exception report from 2.1 appears as well.)
 
 - Choose where to stop with `break FUNCTION` or `break LINE`, and start with `run`.
 - `next` (n) goes one line forward. `step` (s) goes into called functions. `finish` runs until the current function returns, and `continue` (c) until the next stop. Pressing Enter on an empty line repeats the last `next` or `step`.

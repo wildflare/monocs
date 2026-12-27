@@ -69,7 +69,7 @@ USB で通信し続ける間も、USB の処理はサービスのコアがする
 /usr/share/samples/tutorial> run crash.c
 total = 550
 
-*** program stopped by exception
+*** program stopped by exception: NULL pointer (address 0x10)
   at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```

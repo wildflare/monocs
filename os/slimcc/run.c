@@ -258,7 +258,13 @@ static enum app_result app_main(SlimccImage *img, const char *path, const AppTls
 static void print_stopped(SlimccImage *img, const char *what, char *where, size_t size)
 {
     fflush(stdout);
-    fprintf(stderr, "\n%s\n", what);
+    const FaultRecord *r = fault_get();
+    fprintf(stderr, "\n%s", what);
+    if (r && r->cause)      // 例外の原因。レジスタの値は dmesg に（os/arch/aarch64/exception.c）
+        fprintf(stderr, ": %s", r->cause);
+    if (r && r->cause && r->has_addr)
+        fprintf(stderr, " (address 0x%llx)", (unsigned long long)r->addr);
+    fputc('\n', stderr);
     run_print_fault(img, where, size);
 }
 
