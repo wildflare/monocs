@@ -218,6 +218,10 @@ static bool index_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h,
     for (int y = 0; y < h; y++) {
         const uint32_t *q = shown + (size_t)(y0 + y) * term.pic_w + x0;
         uint8_t *d = idx + (size_t)y * w;
+        if (y > 0 && !memcmp(q, q - term.pic_w, w * sizeof(*q))) {     // 絵を縦に広げて出すとき、同じ行が続く
+            memcpy(d, d - w, w);
+            continue;
+        }
         for (int x = 0, e; x < w; x = e) {
             if (q[x] != last) {
                 last = q[x];
@@ -296,16 +300,23 @@ static bool pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, 
 // 縦 6 点の帯ごとに、使う色の数だけ「どの点に打つか」の列を並べる。1 文字が縦 6 点（? に 6 ビットを足した文字）で、
 // !n は次の文字の n 回の繰り返し、$ は帯の頭へ戻る、- は次の帯へ
 
+static char *put_number(char *o, int n)     // sprintf は、色の数 × 帯の数だけ呼ぶと時間の 1 割になる
+{
+    char d[12];
+    int k = 0;
+    do
+        d[k++] = '0' + n % 10;
+    while (n /= 10);
+    while (k)
+        *o++ = d[--k];
+    return o;
+}
+
 static char *put_run(char *o, int bits, int n)
 {
     if (n > 3) {
-        char d[8];
-        int k = 0;
-        for (; n; n /= 10)
-            d[k++] = '0' + n % 10;
         *o++ = '!';
-        while (k)
-            *o++ = d[--k];
+        o = put_number(o, n);
         n = 1;
     }
     while (n-- > 0)
@@ -317,15 +328,26 @@ typedef struct { int16_t x, bits, len; int next; } Dot;        // 色ごとに�
 
 static void encode_band(Text *t, const uint8_t *p, int w, int h, const uint8_t *map, Dot *e)     // map: 番号の読み替え（なければ NULL）
 {
-    int head[256], tail[256], n = 0;
+    int head[256], tail[256], n = 0, rows = 0;
+    const uint8_t *row[6];                                  // 違う行だけと、その行の点（同じ行が続くのは 1 つに）
+    uint8_t dots[6];
+    for (int y = 0; y < h; y++) {
+        const uint8_t *q = p + y * w;
+        if (y > 0 && !memcmp(q, q - w, w)) {
+            dots[rows - 1] |= 1 << y;
+        } else {
+            row[rows] = q;
+            dots[rows++] = 1 << y;
+        }
+    }
     memset(head, -1, sizeof(head));
     for (int x = 0, start = 0; x < w;) {
         if (x > 0) {                                        // 左どなりと同じ列は、8 列ずつまとめて飛ばす
             int same = 0;
             for (; x + same + 8 <= w; same += 8) {
                 uint64_t diff = 0;
-                for (int y = 0; y < h; y++)
-                    diff |= load8(p + y * w + x + same) ^ load8(p + y * w + x + same - 1);
+                for (int k = 0; k < rows; k++)
+                    diff |= load8(row[k] + x + same) ^ load8(row[k] + x + same - 1);
                 if (diff) {
                     for (; !(diff & 255); diff >>= 8)       // 下のバイトが左の点
                         same++;
@@ -341,13 +363,13 @@ static void encode_band(Text *t, const uint8_t *p, int w, int h, const uint8_t *
             }
         }
         start = n;
-        for (int y = 0; y < h; y++) {
-            int c = p[y * w + x];
+        for (int k = 0; k < rows; k++) {
+            int c = row[k][x];
             if (head[c] >= 0 && tail[c] >= start) {
-                e[tail[c]].bits |= 1 << y;
+                e[tail[c]].bits |= dots[k];
                 continue;
             }
-            e[n] = (Dot){.x = x, .bits = 1 << y, .len = 1, .next = -1};
+            e[n] = (Dot){.x = x, .bits = dots[k], .len = 1, .next = -1};
             if (head[c] < 0)
                 head[c] = n;
             else
@@ -361,7 +383,11 @@ static void encode_band(Text *t, const uint8_t *p, int w, int h, const uint8_t *
     for (int c = 0; c < 256; c++) {
         if (head[c] < 0)
             continue;
-        t->len += sprintf(room(t, 16), first ? "#%d" : "$#%d", map ? map[c] : c);
+        char *name = room(t, 16), *q = name;
+        if (!first)
+            *q++ = '$';
+        *q++ = '#';
+        t->len += put_number(q, map ? map[c] : c) - name;
         first = false;
         int at = 0;
         for (int i = head[c]; i >= 0;) {
