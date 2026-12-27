@@ -39,10 +39,7 @@ int dgt_tty(void)
 // いちばん大きなもの（MAX_K まで。DOOM_SCALE で決められる）
 #define MAX_K 2
 
-static uint32_t *big;
 static int k, bw, bh;
-static uint8_t last[SW * SH];           // 前に出した絵
-static uint32_t last_palette[256];
 
 static void choose_size(void)
 {
@@ -56,16 +53,10 @@ static void choose_size(void)
     if (n == k)
         return;
     k = n, bw = SW * k, bh = 240 * k;
-    free(big);
-    big = malloc(bw * bh * sizeof *big);
-    if (!big)
-        abort();
-    memset(last_palette, 0xFF, sizeof last_palette);
 }
 
 void dgt_show(const uint8_t *screen, const uint32_t palette[256])
 {
-    static uint64_t rows[240 * 4];
     open_term();
     if (!term.is_open)
         return;
@@ -73,36 +64,7 @@ void dgt_show(const uint8_t *screen, const uint32_t palette[256])
         choose_size();
     if (!term_ready())
         return;
-    bool all = memcmp(palette, last_palette, sizeof last_palette) != 0;
-    int shift = 0;                      // 1 ビットが横 1 << shift 点（64 ビットで足りるように）
-    while (bw >> shift > 64)
-        shift++;
-    for (int y = 0; y < bh; y++) {      // big は下の行から
-        int sy = y * SH / bh;
-        const uint8_t *s = screen + sy * SW, *o = last + sy * SW;
-        uint32_t *d = big + (size_t)(bh - 1 - y) * bw;
-        uint64_t *m = &rows[bh - 1 - y];
-        if (y && (y - 1) * SH / bh == sy) {     // 上と同じ行
-            *m = m[1];
-            if (*m)
-                memcpy(d, d + bw, bw * sizeof *d);
-            continue;
-        }
-        *m = 0;
-        for (int x = 0; x < SW; x += 8) {
-            if (!all && !memcmp(s + x, o + x, 8))
-                continue;
-            for (int b = x * k >> shift; b <= ((x + 8) * k - 1) >> shift; b++)
-                *m |= 1ull << b;
-            uint32_t *p = d + x * k;
-            for (int i = 0; i < 8; i++)
-                for (int j = 0; j < k; j++)
-                    *p++ = palette[s[x + i]];
-        }
-    }
-    memcpy(last, screen, sizeof last);
-    memcpy(last_palette, palette, sizeof last_palette);
-    term_show(big, bw, bh, rows, shift);
+    term_show_indexed(screen, SW, SH, palette, bw, bh);
     dgt_shown++;
 }
 

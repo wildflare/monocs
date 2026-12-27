@@ -22,6 +22,9 @@ bool term_ready(void);                      // 前の絵を端末が描き終え
 // 絵を出す（変わった所だけ送る。大きすぎれば縮める）。rgba は下の行から。rows は、前に出してから描かれた所の印
 // （rgba の行ごとに、1 ビットが横 1 << shift 点）で、ここにない所は前と同じとみなす
 void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shift);
+// 1 点 1 バイトの色の番号の絵（上の行から。色は pal の 0xBBGGRR）を、out_w × out_h に広げて出す。変わった所は自分で調べる。
+// term_show で広げた絵を出すより、ずっと軽い（2026-12-27。DOOM が使う）
+void term_show_indexed(const uint8_t *pix, int w, int h, const uint32_t pal[256], int out_w, int out_h);
 void term_wait(int ms);                     // 端末から何か届くまで待つ
 bool term_event(TermEvent *e);              // 届いたキー・マウスを 1 つずつ。なければ false
 void term_unget(const TermEvent *e);        // 最後に取ったものを 1 つ戻す

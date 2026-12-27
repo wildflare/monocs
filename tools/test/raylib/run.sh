@@ -35,6 +35,9 @@ gcc -std=gnu2x -Wall $SAN -I"$L" "$T/random.c" "$D"/term*.san.o "$D"/mine/rcore.
 bad=0
 (cd "$D" && ./same.real real.txt > /dev/null && RAYLIB_TERMINAL=none ./same mine.txt < /dev/null > /dev/null) || bad=1
 if cmp -s "$D/real.txt" "$D/mine.txt"; then echo "ok    same pictures as the unmodified raylib ($(wc -l < "$D/real.txt") scenes)"; else echo "FAIL  pictures"; diff "$D/real.txt" "$D/mine.txt"; bad=1; fi
+# 色の番号の絵（term_show_indexed。DOOM が使う）: 出した Sixel を絵に戻して比べる
+if gcc -std=gnu11 -Wall $SAN -fopenmp -Wl,--wrap=write -I"$L/src" -I"$L" -o "$D/indexed" "$T/indexed.c" && ASAN_OPTIONS=detect_leaks=0 "$D/indexed" 2> "$D/indexed.log"
+then echo "ok    $(cat "$D/indexed.log")"; else echo "FAIL  indexed"; tail -n 3 "$D/indexed.log"; bad=1; fi
 case "$1" in
 quick) exit $bad ;;
 monocs | hw)        # Linux で描いたものと比べる（計算は最後の桁まで同じではないので、絵で比べる: same.py）
