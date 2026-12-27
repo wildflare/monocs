@@ -1439,4 +1439,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **10ms 以下の眠りや、待たない poll だけを繰り返すプログラムに、シグナルの関数が呼ばれなかった**: DOOM がゲームの間、窓の大きさの変化に気づかなかった。signal_check を sleep・poll・select・epoll_wait の入口で呼ぶ。待つ所のない計算だけのプログラムに届かないのは、今も同じ。試験 tools/test/ttyintr/shortsleep.c。
   - 引数なしの `cat` が 1 文字ずつ写していて、毎秒 1.7MB だった（rexec の輪と、遅さが 2 つ重なっていた）。
   - 教訓: 速さの原因は、直した後に測って確かめる。試験が本当に見つけられるかは、直す前のカーネルで確かめる（negcache の初めの版は、直す前でも通った）。
+- 速さをまとめて測る `tools/bench/run.py`（2026-12-28。ユーザーの希望）: 実機で 20 項目（CoreMark・nbody・STREAM・素数・DOOM・コンパイル・起動・SD カード・ssh・iperf3・起きる時刻の遅れ）を約 1 分半で測り、tools/bench/history.tsv に足して、1 つ前の版と比べる。使い方と読み方は tools/bench/README.md。**カーネル・コンパイラ・sshd を直したら、実機に入れた後にこれを流す**（ユーザーの許可は、カーネルを入れるときと同じ）。CoreMark・STREAM・iperf3 はリポジトリに入れず、tools/bench/fetch.sh が取ってくる。iperf3 はソースを変えず、tools/bench/iperf_monocs.h を -include で読ませるだけ。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

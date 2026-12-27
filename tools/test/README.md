@@ -54,6 +54,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/jq/run.sh` | jq: 公式の試験 879 個と、コマンドとしての使い方が Linux の jq と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
 | `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
+| `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
 | `sh tools/test/negcache/run.sh` | VFS の「ないとわかっているパス」の覚えと、ファイルのキャッシュ（中身・日時）。作る・消す・ファイルやフォルダの名前を変えるを乱数で | QEMU（先に `make sdimage`） |
 | `sh tools/test/ttyintr/run.sh` | 端末の read とシグナル（EINTR・SA_RESTART）、短い眠りだけを繰り返すプログラムへのシグナルが Linux と同じ | QEMU（先に `make sdimage`） |
 | `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
