@@ -113,7 +113,7 @@ pthread and OpenMP (`-fopenmp`) work as on Linux. Each thread takes a free core;
 
 ## Linux software
 
-Put the sources and Makefile in `/root/apps/NAME/`, run `make`, and start it by its name. Lua (`make posix`), SQLite, vim, QuickJS and others run. `mi` (editor), `nano` and `fd` (file manager) are in the Release image.
+Put the sources and Makefile in `/root/apps/NAME/`, run `make`, and start it by its name. Lua (`make posix`), SQLite, vim, QuickJS and others run. `mi` (editor), `nano`, `fd` (file manager) and `micropython` ([Running MicroPython](../micropython.md)) are in the Release image.
 
 ## The cache
 

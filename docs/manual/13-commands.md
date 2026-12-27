@@ -67,4 +67,4 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 
 ## アプリ（/root/apps など）
 
-`mi`（エディタ。Ctrl-S で保存、Ctrl-Q で終わる）、`nano`、`fd`（ファイルマネージャー）
+`mi`（エディタ。Ctrl-S で保存、Ctrl-Q で終わる）、`nano`、`fd`（ファイルマネージャー）、`micropython`（[使い方](../micropython.md)）

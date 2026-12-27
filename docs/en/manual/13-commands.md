@@ -67,4 +67,4 @@ Commands that share a name with a Linux command work almost the same way. `help 
 
 ## Applications (in /root/apps and so on)
 
-`mi` (editor; Ctrl-S saves, Ctrl-Q quits), `nano`, `fd` (file manager)
+`mi` (editor; Ctrl-S saves, Ctrl-Q quits), `nano`, `fd` (file manager), `micropython` ([how to use it](../micropython.md))

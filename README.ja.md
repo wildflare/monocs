@@ -125,6 +125,7 @@ PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）で�
 | **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
 | **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`jq`・`tar`・`tcpdump` など |
 | **Linux 用の C を動かす** | C23 と、POSIX・ソケット・epoll・pthread・OpenMP・ncurses。Lua・SQLite・vim・QuickJS も、ソースのまま動いた（この 4 つは入っていないので、使うなら自分で入れる） |
+| **Python で動かす** | MicroPython（配布のイメージに入っている）。`micropython hello.py`。ピン・I2C・SPI・PWM も使える（[使い方](docs/micropython.md)） |
 | **GPU で計算する** | ループに `#pragma omp target` を付ける。GPU と CPU のどちらで動かすかは Monocs が決める（[GPU の手引き](docs/qpu.md)） |
 | **ブラウザで** | ターミナルのソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
 
@@ -299,7 +300,7 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 
 x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずですが、まだ試していません。
 
-配布と同じイメージ（mi・fd・postty・nano 入り）は `make sdimage-release` です。前の 3 つは別のリポジトリなので、clone して `MI_SRC=miniedit の場所 FD_SRC=filedeck の場所 POSTTY_SRC=postty の場所` を前に付けます。
+配布と同じイメージ（mi・fd・postty・nano・MicroPython 入り）は `make sdimage-release` です。前の 3 つは別のリポジトリなので、clone して `MI_SRC=miniedit の場所 FD_SRC=filedeck の場所 POSTTY_SRC=postty の場所` を前に付けます。
 
 ## 文書
 

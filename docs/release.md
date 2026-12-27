@@ -6,7 +6,7 @@ GitHub の Releases に置く SD カードのイメージの作り方（2026-12-
 
 | ファイル | 中身 |
 |---|---|
-| `monocs-X.Y.Z-sdcard.img.xz` | `make sdimage-release` のイメージ（128MB。2026-12-26 から。64MB では、nano・mdv・raylib・curl を一度ずつ使うとコンパイルのキャッシュで一杯になった）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano と ファイルマネージャー fd を `/root/apps` に足したもの |
+| `monocs-X.Y.Z-sdcard.img.xz` | `make sdimage-release` のイメージ（128MB。2026-12-26 から。64MB では、nano・mdv・raylib・curl を一度ずつ使うとコンパイルのキャッシュで一杯になった）: `make sdimage` と同じ中身（エディタ mi は `/usr/bin/mi`）に、エディタ GNU nano・MicroPython（2026-12-27 から）・ファイルマネージャー fd を `/root/apps` に足したもの |
 | `monocs-X.Y.Z-sdcard.img.xz.sha256` | `sha256sum` の形 |
 
 タグは `vX.Y.Z`、Release の名前は `Monocs X.Y.Z (YYYY-MM-DD)`（2026-12-15 から。それまでの 3 つはタグ
@@ -32,7 +32,7 @@ Release を見て出す。
 
 そのため **イメージを作る前に、手元でタグを付ける**（付けないと、イメージの版が前のタグの「+N.g…」になる）。
 
-## nano・mi・fd・postty
+## nano・mi・fd・postty・MicroPython
 
 - 初めての人がすぐに C を書けるように、エディタを 1 つ入れる。前は自作の mi を `/usr/bin/mi` に入れていたが、
   mi のフォルダに LICENSE がなく入らなかったので、nano にした（README・入門・マニュアルも nano）。2026-12-04 に mi・fd の
@@ -45,7 +45,9 @@ Release を見て出す。
 - ブラウザの端末 postty（2026-12-26 から。ユーザーの希望）: `/root/postty` と `/root/apps/,files.c`。apps.sh の `POSTTY_SRC`（既定は
   公開用のフォルダ `~/dev/tools/postty-public`）のコミットから写し、ページ（build/page.h）は作っておく。暗号化のない入口なので
   自動では始めない（/etc/services.txt にコメントの行だけ）。
-- 取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。
+- MicroPython（2026-12-27 から。ユーザーと合意: 標準のコマンドにはせず、Release のイメージにだけ入れる）: `/root/apps/micropython`。
+  `tools/port/micropython.sh` が、決めた版（コミットのハッシュ）を取ってきて作る。初めの 1 回のコンパイルは実機で約 21 秒。
+- nano を取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。
 - vim・Lua・SQLite・QuickJS も `APPS='vim lua sqlite3 qjs' sh tools/port/apps.sh DIR` で同じ形に集められる（作者の公開して
   いるハッシュで確かめる。Release には入れないことにした、2026-12-04）。入れたイメージは
   `SIZE_MB=256 APPS=DIR tools/mkimg.sh`（vim の runtime だけで約 30MB）。
@@ -56,7 +58,7 @@ Release を見て出す。
    その前に、比べる用の GCC 版のカーネルでも確かめる: `GCC=1 sh tools/test/verify.sh quick`（2026-12-15 から、ふだんの検証は標準の slimcc 版だけ。docs/simplify.md の B6）。
    作業ツリーに変更がないこと（あると版が `.dirty` になる）。
 2. `git tag vX.Y.Z` してから `make sdimage-release`（できるのは `build/sdcard-release.img`。sdcard.img を作り直して移す）。
-3. QEMU で確かめる: イメージの写しで `nano --version` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。
+3. QEMU で確かめる: イメージの写しで `nano --version`・`micropython -c "print(1)"` と `run /usr/share/samples/hello.c` など（`tools/test/qdrive.py`）。
    起動の表示・`uname -r` が `X.Y.Z` だけ（「+」・`.dirty` がない）ことも確かめる。
 4. イメージに Pi 5 のパス・家のネットワークの情報が入っていないかを調べる:
    `grep -a -o -e '/home/[^" ]*' -e '192\.168\.3\.[0-9]*' build/sdcard-release.img | sort | uniq -c`

@@ -127,6 +127,7 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
 | **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `jq`, `tar`, `tcpdump` and more |
 | **Run C written for Linux** | C23 with POSIX, sockets, epoll, pthreads, OpenMP and ncurses. Lua, SQLite, vim and QuickJS have run from unmodified source too (these four are not included; add them yourself) |
+| **Run Python** | MicroPython, included in the published image: `micropython hello.py`. Pins, I2C, SPI and PWM work too ([how to use it](docs/en/micropython.md)) |
 | **Compute on the GPU** | Mark a loop with `#pragma omp target`, and Monocs chooses whether to run it on the GPU or the CPU ([the GPU guide](docs/en/qpu.md)) |
 | **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |
 
@@ -301,7 +302,7 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 
 On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
 
-`make sdimage-release` builds the same image as the published one, with mi, fd, postty and nano. The first three are separate repositories: clone them and put `MI_SRC=PATH-TO-miniedit FD_SRC=PATH-TO-filedeck POSTTY_SRC=PATH-TO-postty` before the command.
+`make sdimage-release` builds the same image as the published one, with mi, fd, postty, nano and MicroPython. The first three are separate repositories: clone them and put `MI_SRC=PATH-TO-miniedit FD_SRC=PATH-TO-filedeck POSTTY_SRC=PATH-TO-postty` before the command.
 
 ## Documents
 

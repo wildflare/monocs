@@ -2,18 +2,18 @@
 
 [日本語](../micropython.md) | English
 
-[MicroPython](https://micropython.org/) 1.29.0, a small implementation of Python 3, runs on Monocs. The REPL, files, `asyncio`, `_thread`, sockets, `ssl` (https) and `machine` (pins, I2C, SPI, PWM, UART, timers) work. It is not one of the standard commands: build it once on a PC and send it.
+[MicroPython](https://micropython.org/) 1.29.0, a small implementation of Python 3, runs on Monocs. The REPL, files, `asyncio`, `_thread`, sockets, `ssl` (https) and `machine` (pins, I2C, SPI, PWM, UART, timers) work. The published image (Release, from 0.1.13) includes it.
 
 ## Install
 
-On a PC (a Raspberry Pi 5, for example), in this repository:
+With a Release image there is nothing to do. To add it to an image you built yourself, on a PC (a Raspberry Pi 5, for example), in this repository:
 
 ```sh
 sh tools/port/micropython.sh                                    # fetches the source and collects it in build/port/micropython-monocs
 python3 tools/uart/nos.py pushdir build/port/micropython-monocs /root/apps/micropython
 ```
 
-On Monocs, it runs by its name. The first run takes a while to compile; after that it starts at once.
+On Monocs, it runs by its name. The first run compiles it, which takes about 20 seconds (the progress is shown); after that it starts at once.
 
 ```sh
 micropython                     # the REPL (Ctrl-D ends it)

@@ -2,18 +2,18 @@
 
 日本語 | [English](en/micropython.md)
 
-[MicroPython](https://micropython.org/)（Python 3 の小さな実装）1.29.0 が Monocs で動きます。REPL、ファイル、`asyncio`、`_thread`、ソケット、`ssl`（https）、`machine`（ピン・I2C・SPI・PWM・UART・タイマー）が使えます。標準のコマンドには入っていないので、PC で一度作って送ります。
+[MicroPython](https://micropython.org/)（Python 3 の小さな実装）1.29.0 が Monocs で動きます。REPL、ファイル、`asyncio`、`_thread`、ソケット、`ssl`（https）、`machine`（ピン・I2C・SPI・PWM・UART・タイマー）が使えます。公開しているイメージ（Release。0.1.13 から）には初めから入っています。
 
 ## 入れる
 
-PC（Raspberry Pi 5 など）で、このリポジトリから:
+Release のイメージなら、何もしなくても使えます。自分で作ったイメージに足すときは、PC（Raspberry Pi 5 など）で、このリポジトリから:
 
 ```sh
 sh tools/port/micropython.sh                                    # 元のソースを取ってきて、build/port/micropython-monocs に集める
 python3 tools/uart/nos.py pushdir build/port/micropython-monocs /root/apps/micropython
 ```
 
-Monocs では名前だけで動きます。初めの 1 回はコンパイルに時間がかかり、次からはすぐ始まります。
+Monocs では名前だけで動きます。初めの 1 回はコンパイルに約 20 秒かかり（進み具合が出ます）、次からはすぐ始まります。
 
 ```sh
 micropython                     # REPL（Ctrl-D で終わる）

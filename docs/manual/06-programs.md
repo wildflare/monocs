@@ -113,7 +113,7 @@ pthread と OpenMP（`-fopenmp`）が Linux と同じに使えます。スレッ
 
 ## Linux のソフト
 
-ソースと Makefile を `/root/apps/名前/` に置いて `make` し、名前で動かします。Lua（`make posix`）、SQLite、vim、QuickJS などが動いています。`mi`（エディタ）・`nano`・`fd`（ファイルマネージャー）は Release のイメージに入っています。
+ソースと Makefile を `/root/apps/名前/` に置いて `make` し、名前で動かします。Lua（`make posix`）、SQLite、vim、QuickJS などが動いています。`mi`（エディタ）・`nano`・`fd`（ファイルマネージャー）・`micropython`（[MicroPython で動かす](../micropython.md)）は Release のイメージに入っています。
 
 ## キャッシュ
 

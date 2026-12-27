@@ -7,12 +7,13 @@
 #   /root/apps/lua    Lua 5.4.9（MIT）。src をそのまま。作り方は make posix（.monocs-make）
 #   /root/apps/sqlite3  SQLite 3.54.1 の amalgamation（パブリックドメイン）
 #   /root/apps/qjs    QuickJS e585640f（MIT）。repl.c は Pi 5 で qjsc が作る
+#   /root/apps/micropython  MicroPython 1.29.0（MIT。tools/port/micropython.sh）
 #   /root/postty      ブラウザの端末 postty（作者の別のプロジェクト、MIT。POSTTY_SRC。始めるのは使う人が svc start）
 #   /root/apps/fd・mi 作者の別のプロジェクト（FD_SRC・MI_SRC。LICENSE があるときだけ入れる）
 # 取ってきたものは、作者が公開しているハッシュ・署名か、git の版のハッシュで確かめる（下の SHA256 は 2026-12-04 に
 # 公式のページ・GitHub の API と照らした値）。
-# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano fd mi postty
-#   から選ぶ。既定は全部。Release のイメージは nano・fd・postty: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
+# 使い方: [APPS='nano vim …'] sh tools/port/apps.sh [OUTDIR]（既定 build/apps。APPS は lua sqlite3 qjs vim nano micropython fd mi postty
+#   から選ぶ。既定は micropython・postty のほか全部。Release のイメージは nano・micropython・fd・postty: make sdimage-release）。前に make sdimage（build/lib・build/monocs-root）
 set -e
 cd "$(dirname "$0")/../.."
 R=$(pwd)
@@ -110,6 +111,11 @@ mkdir -p "$RT"
 # --- nano --------------------------------------------------------------------------------------------
 app_nano() {
 sh tools/port/nano.sh "$A/nano" > /dev/null
+}
+
+# --- MicroPython -------------------------------------------------------------------------------------
+app_micropython() {
+sh tools/port/micropython.sh "$A/micropython" > /dev/null
 }
 
 # --- fd・mi（作者の別のプロジェクト。MIT）----------------------------------------------------------

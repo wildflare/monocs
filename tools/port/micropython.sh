@@ -60,6 +60,8 @@ cat $(find "$U/build" -name '*.P' -o -name '*.d') | tr ' \\' '\n\n' | sed 's/:$/
     [ -f "$OUT/$p" ] || { mkdir -p "$OUT/$(dirname "$p")"; cp "$G/$p" "$OUT/$p"; case $p in *.c) echo "$p" >> "$OUT/.runignore";; esac; }
 done
 cp "$G/LICENSE" "$OUT/"
+cp "$G/lib/micropython-lib/LICENSE" "$OUT/LICENSE.micropython-lib"        # 組み込みの Python（neopixel など）
+cp "$G/lib/berkeley-db-1.xx/README.Impt.License.Change" "$OUT/lib/berkeley-db-1.xx/"
 # オプション: main.c をコンパイルした行から（パスは、このフォルダからのものに）
 {
     grep -a -- '-c -MD -MF build/main\.d' "$G/make.log" | head -1 | tr ' ' '\n' | sed 's/\\"/"/g' | grep -E '^-(std=|D|I)' |
