@@ -162,13 +162,7 @@ This is `run -lraylib raylib/cube.c`, drawn by three CPU cores without the GPU.
 
 ![Quake (LibreQuake), started from the shell in an ssh terminal](docs/images/quake.webp)
 
-The game shown is [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), freely distributable game data ([how to install and play it](docs/en/quake.md)).
-
-**It runs DOOM too.** A Zero 2 W draws this at about 34 frames per second and sends it to a terminal over ssh. Play with the mouse and keys, and with sound in terminals that support it.
-
-![DOOM (Freedoom)](docs/images/doom.png)
-
-Both are compiled on Monocs itself. The game shown is [Freedoom](https://freedoom.github.io/), freely distributable game data. Neither game is in the published image; [one command collects it for you to install](docs/en/doom.md).
+It is compiled on Monocs itself. Play with the mouse and keys, and with sound in terminals that support it. The game shown is [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), freely distributable game data. It is not in the published image; [one command collects it for you to install](docs/en/quake.md).
 
 You can write games in BASIC too. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)), and `basic basic/block.bas` is the same Breakout written in BASIC.
 
@@ -325,7 +319,6 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/en/tutorial/](docs/en/tutorial/README.md) | A hands-on tutorial in English, from your first C program to LEDs, sensors, cores, the GPU and a device that starts at power-on |
 | [docs/en/programming-guide.md](docs/en/programming-guide.md) | A guide to writing programs: available functions, quirks and pitfalls |
 | [docs/en/micropython.md](docs/en/micropython.md) | Running MicroPython |
-| [docs/en/doom.md](docs/en/doom.md) | Playing DOOM in an ssh terminal |
 | [docs/en/quake.md](docs/en/quake.md) | Playing Quake in an ssh terminal |
 | [docs/en/qpu.md](docs/en/qpu.md) | The GPU guide |
 | [docs/en/timing.md](docs/en/timing.md) | Wake-up timing compared with Linux |

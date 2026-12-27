@@ -160,13 +160,7 @@ PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）で�
 
 ![Quake（LibreQuake）。ssh のターミナルでコマンドから起動](docs/images/quake.webp)
 
-遊んでいるのは、自由に配れるゲームデータの [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) です（[入れ方と遊び方](docs/quake.md)）。
-
-**DOOM も動きます。** Zero 2 W が 1 秒に約 34 コマで描き、ssh でつないだターミナルに送ってくる画面です。マウスとキーで遊べ、対応するターミナルなら音も鳴ります。
-
-![DOOM（Freedoom）](docs/images/doom.png)
-
-どちらも、コンパイルは Monocs の上でします。遊んでいるのは、自由に配れるゲームデータの [Freedoom](https://freedoom.github.io/) です。どちらのゲームもイメージには入っていないので、[1 つのコマンドで集めて入れます](docs/doom.md)。
+コンパイルも Monocs の上でします。マウスとキーで遊べ、対応するターミナルなら音も鳴ります。遊んでいるのは、自由に配れるゲームデータの [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) です。イメージには入っていないので、[1 つのコマンドで集めて入れます](docs/quake.md)。
 
 BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い方](docs/manual/basic.md)）、同じブロック崩しの BASIC 版が `basic basic/block.bas` で動きます。
 
@@ -322,7 +316,6 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/tutorial/](docs/tutorial/README.md) | 入門（はじめての C から LED・センサー・コア・GPU まで。英語版は [docs/en/tutorial](docs/en/tutorial/README.md)） |
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き（英語版は [docs/en/programming-guide.md](docs/en/programming-guide.md)） |
 | [docs/micropython.md](docs/micropython.md) | MicroPython で動かす（英語版は [docs/en/micropython.md](docs/en/micropython.md)） |
-| [docs/doom.md](docs/doom.md) | ssh の端末で DOOM を遊ぶ（英語版は [docs/en/doom.md](docs/en/doom.md)） |
 | [docs/quake.md](docs/quake.md) | ssh の端末で Quake を遊ぶ（英語版は [docs/en/quake.md](docs/en/quake.md)） |
 | [docs/qpu.md](docs/qpu.md) | GPU の手引き（英語版は [docs/en/qpu.md](docs/en/qpu.md)） |
 | [docs/timing.md](docs/timing.md) | 起きる時刻の精度を Linux と比べた結果（英語版は [docs/en/timing.md](docs/en/timing.md)） |
