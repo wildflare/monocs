@@ -358,13 +358,13 @@ static void drop_state(void) {
 }
 
 // コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
-// そうでなければメモリ上の実行用（定義していない変数は GOT 経由。memlink.c が GOT を作る。
+// そうでなければメモリ上の実行用（near_externs でなければ、定義していない変数は GOT 経由。memlink.c が GOT を作る。
 // 外部の変数がどれだけ離れていても届くようにするため。__PIE__ などのマクロは定義しない）
 static AsmObj *compile_body(const char *path, const char *source, const SlimccOptions *opt, bool object,
                             SrcKind kind) {
   // main.c のオプションの既定値と後処理に合わせる
   opt_fpic = 0;
-  opt_fpie = object ? 0 : 2;
+  opt_fpie = object || (opt && opt->near_externs) ? 0 : 2;
   opt_no_pic_macros = !object;
   opt_pie = false;
   opt_g = false;

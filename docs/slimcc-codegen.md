@@ -1367,3 +1367,9 @@ zstd・mbedTLS・lwIP・curl・自分のソースに 1,700 か所以上ある。
   関数はフレームを取らない（呼び出しになることはない）。強度の削減で、0 から始まるもの・1 ずつ増えるものの掛け算を作らない。
 - 試験: cc-test の 8B（gvar_gen.py。2 つのファイルを slimcc と GCC で作って混ぜる）、gccmatch/gvar_ops.c・lit_trim.c。
 - コンパイラの手間は 0.3% 増。
+- **ほかのファイル・OS の変数を GOT を通さずに**（libslimcc.h の `near_externs`。os/slimcc/flags.c が立てる）: アプリのコンパイル（`run`・名前・
+  `cc -o`）だけは、その .c で定義していない変数の番地を、表（GOT）から読んでいた。Linux のメモリ上の実行（`slimcc-jit`）で libc が遠くに
+  あるための形で、Monocs は全部が 512MB の中なので要らない。複数のファイルのアプリすべてに効く。DOOM で命令 1.8%・時間 6%。
+  届かなければ、つなぐときに誤りになる。試験 tools/test/extvar/run.sh。
+  **教訓**: `doombench.sh`・`gccbench.sh` は `slimcc -S` の出力を包むので、アプリのコンパイルだけの違いは見えない。ふつうに `run` した
+  時間とも比べる。測るときは、つないだ直後の 1 回目を外す（1 割ほど遅いことがあり、関数の並びのせいと見誤った）。

@@ -3,6 +3,7 @@
 # C のプログラムの物差し。実機のカーネル（の中のコンパイラ）は入れ替えなくてよい: Pi 5 で作ったアセンブリを C の __asm__ に包んで送る。
 #   NOS_HOST=… sh tools/slimcc/doombench.sh gcc new=cc/slimcc-monocs old=/tmp/slimcc-monocs-old
 # 先に sh tools/port/doom.sh（build/port/doom-monocs を作る）。freedoom1.wad は実機の /root/apps/doom のもの。1 つにつき約 1 分。
+# アプリのコンパイル（run・名前）だけの違いは出ないので、ふつうに doom -timedemo demo1 した時間とも比べる。
 # 出るのは、関数ごとの CPU サイクル（百万。perf record の数え方）。GCC の版は、内蔵アセンブラにない命令を使うファイル（NOGCC）だけ
 # slimcc で作り、アセンブラが持たない形（section anchors・表引きの switch）も切ってある
 set -eu

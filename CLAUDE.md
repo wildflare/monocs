@@ -1427,5 +1427,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - DOOM を物差しにして、カーネルとコンパイラを速くした（2026-12-27。ユーザーの提案。docs/slimcc-codegen.md の 49）: `sh tools/slimcc/doombench.sh gcc new=cc/slimcc-monocs`（`-timedemo demo1` を関数ごとに。カーネルを入れ替えずに比べられる）。
   - **大きなファイルのキャッシュ**（os/fs/blockcache.c）: 4MB を超えるファイルは、同じ所を読むたびに SD カードから読み直していた。32KB の塊ごとに、読んだセクタだけを 32MB まで覚える。diskio.c だけが VFS のロックの中で使う。**覚えるのは「まだ書いていない分を重ねた後の中身」**（読んだままを覚えると、書き出した後に古くなる）。空きが 64MB を切ったら増やさず、アプリの malloc が足りなければ捨てる（reclaim.c）。`mem` の big files。試験 tools/test/blockcache/run.sh と crashsim。
   - コンパイラ: 大域変数を `adrp`・`:lo12:` の 2 命令で、`abs` を命令に、`subs`・`ubfx`、`int` の戻り値・引数を広げない。DOOM の計算が 10% 速く、GCC -O2 との差は 1.19 → 1.07 倍。
+  - アプリのコンパイルでも、ほかのファイル・OS の変数を直接読む（SlimccOptions の near_externs。前は GOT を通していて、`cc -c` の道より 6% 遅かった。複数のファイルのアプリすべてに効く）。試験 tools/test/extvar/run.sh。
   - raylib・DOOM の絵を Sixel に直す計算（lib/raylib/termscreen.c）: 縦に広げた絵で同じ行が続くのをまとめる・`sprintf` をやめる。出すものは 1 バイトも変わらず、DOOM の 1 枚 9.9 → 6.3ms（3 コア）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

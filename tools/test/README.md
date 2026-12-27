@@ -67,6 +67,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/loopback/run.sh [KERNEL\|hw]` | `loopback/lotest.c`（127.0.0.1 の TCP・UDP、ECONNREFUSED、待たない connect）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/ipv6/run.sh [KERNEL\|hw]` | `ipv6/ip6test.c`（::1 の TCP・UDP・ping、IPv4 も受ける口、アドレスの文字列、getaddrinfo）を Linux と比べる。QEMU では ping・ip・ss・nc・host も。文字列だけは `sh tools/libc/test_inet6.sh`（Linux で glibc と） | QEMU か実機 |
 | `sh tools/test/tls/run.sh [KERNEL\|hw]` | アプリの `_Thread_local` 変数（初期値・.tbss・スレッド・system() の子・ほかのファイルの extern）を Linux と比べる。サービスでは使えないこと | QEMU か実機 |
+| `sh tools/test/extvar/run.sh [KERNEL\|hw]` | ほかのファイル・OS の変数と関数の番地（`run` と `cc -o`、ない弱い参照は 0）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/complex/run.sh [KERNEL\|hw]` | `_Complex`（演算・inf と NaN・変換・* / の結果の指紋・GCC との呼び合い・`<complex.h>`）を Linux と比べる | QEMU か実機 |
 | `sh tools/test/tcpdump/run.sh [KERNEL]` | tcpdump・libpcap: 公式の試験 606 通りが Linux と同じ、`lo` から取る（-D・-c・-w・-r・Ctrl-C・`-lpcap` のプログラム） | QEMU |
 | `sh tools/test/mdv/run.sh [KERNEL\|hw\|linux]` | マークダウンを読む `mdv`: 出した文字が Linux と Monocs で同じ、乱数の文書とキーで「送った画面」と「描き直した画面」が同じ（端末の代わり `mdv/screen.py`。画面を PNG に書ける）、手元の文書を全部読む | 約 1 分 |

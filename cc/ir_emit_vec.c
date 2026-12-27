@@ -4,7 +4,7 @@
 
 // ベクトルのレジスタ v（IR_VEC の値）を、並びの名前（v16.4s など）で
 AOp ir_varr(AOp r, const char *arr) {
-  char b[16];
+  char b[32];
   int n = 0;
   b[n++] = 'v';
   n += ao_putd(b + n, r.r);

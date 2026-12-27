@@ -27,6 +27,8 @@ typedef struct {
   bool no_vectorize;                // -fno-tree-vectorize（ループをベクトルの命令にしない。cc/ir_vec.c）
   bool debug_vars;                  // run -g: 最適化しない今までのコード生成で、変数の表（.slimcc_vars）を出す（2026-12-03）
   bool line_info;                   // 命令にソースの行を付け、行の表を作る（slimcc_line_at。落ちたときの表示。2026-12-03）
+  bool near_externs;                // 定義していない変数も、GOT を通さず adrp で直接（つなぐ相手がすべて ±4GB の中にあるとき。Monocs の
+                                    // アプリ。届かなければ、つなぐときに誤りになる。2026-12-27）
   const char *const *forced_includes; // -include FILE（ソースの頭で #include "FILE" したのと同じ。NULL で終わる。NULL 可）
 } SlimccOptions;
 

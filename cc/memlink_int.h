@@ -23,7 +23,7 @@
 // - コモンシンボルは、データの最後に置く
 // - 外部のシンボルは resolve で探す（Monocs では OS API 表、Linux では dlsym）
 // - bl/b が届かない（±128MB を超える）ときは、x16 を使う 16 バイトの中継コードを置く
-// - 定義していない変数は GOT 経由で参照される（slimcc_compile は PIE と同じ扱いでコンパイルする）。
+// - 定義していない変数は GOT 経由で参照される（slimcc_compile は PIE と同じ扱いでコンパイルする。near_externs なら直接）。
 //   GOT は配置したメモリの中に作るので、参照先がどれだけ離れていても届く
 #pragma once
 

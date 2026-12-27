@@ -106,7 +106,10 @@ bool add_flag(Flags *f, const char *a)
 
 void init_flags(Flags *f)
 {
-    *f = (Flags){.opt = {.std = "gnu23", .line_info = true}};  // 行の表（落ちたときの「ファイル:行」。2026-12-03）
+    *f = (Flags){.opt = {.std = "gnu23", .line_info = true,   // 行の表（落ちたときの「ファイル:行」。2026-12-03）
+                        // カーネルもアプリも同じ RAM（512MB）の中なので、ほかのファイル・OS の変数も直接読む（2026-12-27。前は
+                        // GOT から番地を読んでいて、DOOM の計算が 6% 遅かった）
+                        .near_externs = true}};
     for (int i = 0; app_defines[i]; i++) {
         f->defines[f->ndef++] = app_defines[i];
         key_add(f, app_defines[i]);
