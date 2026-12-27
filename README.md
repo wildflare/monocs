@@ -111,7 +111,7 @@ The [tutorial](docs/en/tutorial/README.md) takes you through it step by step, st
 
 ## Plenty to do in the terminal
 
-Just connect from your PC, over USB or Wi-Fi, with the terminal you already use (ssh or telnet). A terminal normally shows only text; Monocs draws pictures in it too. Everything below is already on the SD card.
+Just connect from your PC, over USB or Wi-Fi, with the terminal you already use (ssh or telnet). A terminal normally shows only text; Monocs shows graphics in it too. Everything below is already on the SD card.
 
 | To | Use |
 |---|---|
@@ -125,9 +125,11 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | | |
 |---|---|
 | ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **Draw** — `run -fopenmp /usr/share/samples/mandel.c`. Computed on the GPU, 0.04 s for this picture. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. `mdv` also runs on Linux and Windows |
+| **Graphics** — `run -fopenmp /usr/share/samples/mandel.c`. Computed on the GPU, 0.04 s for this screen. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. `mdv` also runs on Linux and Windows |
 
-Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters. The commands are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
+Graphics (pictures, charts, game screens and so on) appear as they are in a terminal that supports Sixel, such as Windows Terminal 1.22 or later. In other terminals they are drawn with characters.
+
+The commands are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
 
 ### Games too
 
@@ -186,7 +188,7 @@ Sample programs are in `/usr/share/samples`. For details, see [chapter 2](docs/e
 
 ### From a web browser
 
-The web terminal [postty](https://github.com/wildflare/postty) is included. It gives you the same shell, pictures and sound, and a panel for uploading and downloading files. In the Monocs shell:
+The web terminal [postty](https://github.com/wildflare/postty) is included. It gives you the same shell, with graphics and sound, and a panel for uploading and downloading files. In the Monocs shell:
 
 ```sh
 passwd                     # the user name and password for the browser
