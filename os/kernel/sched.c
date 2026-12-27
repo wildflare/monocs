@@ -38,12 +38,28 @@ static struct {
     int idle_round;         // 続けて「待っているので交代」した回数（n に届いたら眠る）
     bool active;            // スレッドの仕事が動いている
     int nopreempt;
+    void *dying;            // 終わったばかりのスレッドのスタック（次に動くものが zombies に移す: bury）
     uint64_t core_tp, core_el1;     // コアの TLS とスタックの基準（捨てるときに戻す）
 } rq[SMP_MAX_CORES];
 
 static atomic_flag zlock;
 static void *zombies[256];          // 終わったスレッドのスタック（ふつうの文脈で返す）
 static int nzombies;
+
+// 切り替わった後で（割り込みを止めて）: このコアで終わったスレッドのスタックを、返してよいものの一覧に。終わる本人が
+// 切り替える前に入れてはいけない: まだそのスタックの上で動いているのに、ほかのコアが free して使い回し、0 番地へ飛んだ
+// （2026-12-27 まで。QEMU で混んでいるときに見つけた。実機では隙間がごく短い）
+static void bury(int core)
+{
+    void *m = rq[core].dying;
+    if (!m)
+        return;
+    rq[core].dying = nullptr;
+    spin_lock(&zlock);
+    if (nzombies < (int)(sizeof zombies / sizeof zombies[0]))
+        zombies[nzombies++] = m;    // いっぱいなら、アプリの終わりにヒープごと捨てられる
+    spin_unlock(&zlock);
+}
 
 // このコアのタイマー（CNTP）。2 本以上のときだけ入れる
 static void timer_set(bool on)
@@ -135,9 +151,10 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
 
 [[noreturn]] void sched_thread_main(SchedThread *t)
 {
+    bury(t->core);
     cpu_irq_on();   // 割り込みを受ける（時間で交代、中断の知らせ）
     t->fn(t->arg);
-    // 終わり: 輪から外して次へ（戻らない）。スタックは、次に動くもののふつうの文脈で返す（sched_reap）
+    // 終わり: 輪から外して次へ（戻らない）。スタックは、切り替わった後で返す（bury・sched_reap）
     int core = t->core;
     cpu_irq_save();
     spin_lock(&rq[core].lock);
@@ -150,10 +167,7 @@ bool sched_start_host(int core, void (*fn)(void *), void *arg)
     rq[core].cur = nx;
     rq[core].idle_round = 0;
     spin_unlock(&rq[core].lock);
-    spin_lock(&zlock);
-    if (nzombies < (int)(sizeof zombies / sizeof zombies[0]))
-        zombies[nzombies++] = t->mem;   // いっぱいなら、アプリの終わりにヒープごと捨てられる
-    spin_unlock(&zlock);
+    rq[core].dying = t->mem;
     if (rq[core].n < 2)
         timer_set(false);
     struct sched_ctx dead;
@@ -240,6 +254,7 @@ static void switch_next(int core)
     rq[core].cur = nx;
     spin_unlock(&rq[core].lock);
     sched_switch(&prev->ctx, &nx->ctx);
+    bury(core);
 }
 
 static bool can_switch(int core)
@@ -314,6 +329,7 @@ void sched_core_reset(int core)
     rq[core].n = 0;
     rq[core].cur = nullptr;
     rq[core].nopreempt = 0;
+    rq[core].dying = nullptr;
 }
 
 void sched_reap(void)

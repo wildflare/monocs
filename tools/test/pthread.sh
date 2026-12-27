@@ -17,13 +17,14 @@ gcc -std=gnu2x -O1 -pthread -o "$T/oversub" "$D/oversub.c"
 cp "$R/build/sdcard.img" "$T/sd.img"
 P="$T/sd.img@@1048576"
 mmd -i "$P" ::/root/test 2>/dev/null || true
-mcopy -i "$P" "$D/pthtest.c" "$D/oversub.c" ::/root/test/
+mcopy -i "$P" "$D/pthtest.c" "$D/oversub.c" "$D/churn.c" ::/root/test/
 python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' 'keys:cd /root/test\r' 'until:/root/test> :30' \
     'keys:cc -o pthtest pthtest.c && ./pthtest > p.txt; cc -o pthtest pthtest.c && ./pthtest > p2.txt; echo done""-1\r' 'until:done-1:300' \
     'keys:cc -o pthtest pthtest.c && ./pthtest exit; echo exit $? > s.txt; cc -o pthtest pthtest.c && ./pthtest crash; echo crash $? >> s.txt\r' 'until:/root/test> :120' \
     'keys:cc -o pthtest pthtest.c && ./pthtest many >> s.txt; echo done""-2\r' 'until:done-2:120' \
     'keys:cc -o oversub oversub.c && ./oversub > o.txt; echo done""-3\r' 'until:done-3:600' \
-    'keys:./oversub exit; echo oexit $? >> s.txt; ./oversub crash; echo ocrash $? >> s.txt; ./oversub leave; echo oleave $? >> s.txt; echo done""-4\r' 'until:done-4:120' > "$T/qemu.log" 2>&1 || true
+    'keys:./oversub exit; echo oexit $? >> s.txt; ./oversub crash; echo ocrash $? >> s.txt; ./oversub leave; echo oleave $? >> s.txt; echo done""-4\r' 'until:done-4:120' \
+    'keys:cc -o churn churn.c && ./churn >> s.txt; echo churn $? >> s.txt; echo done""-5\r' 'until:done-5:120' > "$T/qemu.log" 2>&1 || true
 for f in p p2 s o; do mcopy -n -i "$P" ::/root/test/$f.txt "$T/$f.txt" 2>/dev/null || echo "($f.txt がない)"; done
 fail=0
 for f in p p2; do
@@ -40,6 +41,8 @@ again 0
 oexit 7
 ocrash 139
 oleave 3
+churn 20 rounds, 4800000
+churn 0
 W
 if diff "$T/want.txt" "$T/s.txt" > "$T/d"; then echo "ok: exit・例外・コアより多く"; else echo "DIFF (< want, > Monocs)"; cat "$T/d"; fail=1; fi
 grep -a "invalid pointer\|does not stop" "$T/qemu.log" && fail=1
