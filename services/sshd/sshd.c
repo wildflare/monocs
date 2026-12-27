@@ -15,16 +15,18 @@
 //     公開鍵は Ed25519（2026-12-18。確かめは自作の ed25519.c。RFC 8032）、ECDSA（nistp256）、RSA
 //   - 続けて 5 回まちがえたら、30 秒は Wi-Fi からの接続を断る
 //
-// 対応する方式は 1 つずつ（どれも OpenSSH が既定で受けるもの）:
-//   鍵交換 curve25519-sha256、ホスト鍵 ecdsa-sha2-nistp256、暗号 aes128-ctr、MAC hmac-sha2-256、圧縮なし
+// 対応する方式（どれも OpenSSH が既定で受けるもの）:
+//   鍵交換 curve25519-sha256、ホスト鍵 ecdsa-sha2-nistp256、圧縮なし
+//   暗号 chacha20-poly1305@openssh.com（2026-12-27。自作の chachapoly.c。OpenSSH はこれを選ぶ。A53 では軽い）か、
+//   aes128-ctr と MAC hmac-sha2-256。向きごとに、相手の一覧で先にあるほう
 // ホスト鍵は最初に動かしたときに作って /etc/ssh/monocs_host_key に置く（P-256 の秘密の数 32 バイト）。
 //
 // できないこと: コマンドの実行（ssh host コマンド）、scp・sftp、ポートの転送、複数のチャンネル。
 //
-// 暗号の部品は BearSSL（/lib/bearssl。SHA-256・HMAC・AES-CTR・X25519・ECDSA・RSA の検証）。SSH の手順は自作:
+// ほかの暗号の部品は BearSSL（/lib/bearssl。SHA-256・HMAC・AES-CTR・X25519・ECDSA・RSA の検証）。SSH の手順は自作:
 //   RFC 4253（トランスポート: 版のやりとり、パケット、鍵交換、鍵の導出）、RFC 4252（認証）、RFC 4254（接続）、
 //   RFC 5656（ECDSA の鍵と署名の形）、RFC 8731（curve25519-sha256）、RFC 8332（rsa-sha2-256・512）、
-//   RFC 8308（EXT_INFO の server-sig-algs）、RFC 8709（ssh-ed25519 の鍵と署名の形）、OpenSSH の PROTOCOL（strict KEX: kex-strict-s-v00@openssh.com）
+//   RFC 8308（EXT_INFO の server-sig-algs）、RFC 8709（ssh-ed25519 の鍵と署名の形）、OpenSSH の PROTOCOL（strict KEX: kex-strict-s-v00@openssh.com）と PROTOCOL.chacha20poly1305
 // 専門家の検査を受けた実装ではない。家の LAN の中で telnet の代わりに使うためのもの。
 //
 // サービスのコア（コア 3）が service_poll を繰り返し呼ぶ。待たない形で少しずつ進める。
@@ -38,6 +40,7 @@
 #include <inc/bearssl.h>
 #include "sftp.h"
 #include "ed25519.h"
+#include "chachapoly.h"
 
 #ifndef SSHD_PORT
 #define SSHD_PORT       22
@@ -50,6 +53,7 @@
 #define AUTHORIZED_KEYS "/root/.ssh/authorized_keys"
 #endif
 #define VERSION         "SSH-2.0-Monocs_1.0"
+#define CHAPOLY_NAME    "chacha20-poly1305@openssh.com"
 
 #define MAX_PACKET      35000       // 受け取るパケットの上限（RFC 4253 6.1 の 35000）
 #define RX_SIZE         (MAX_PACKET + 64)
@@ -209,9 +213,10 @@ static void rng_bytes(void *p, int n)
     br_hmac_drbg_generate(&rng, p, (size_t)n);
 }
 
-// 片方向の暗号と MAC（aes128-ctr、hmac-sha2-256）
+// 片方向の暗号と MAC（chapoly なら chacha20-poly1305@openssh.com、でなければ aes128-ctr と hmac-sha2-256）
 typedef struct {
-    bool on;
+    bool on, chapoly;
+    ChaPoly cp;
     br_aes_ct64_ctr_keys aes;
     uint8_t ctr[16];            // 128 ビットのカウンタ（上位から。ブロックごとに 1 増える。RFC 4344 4）
     br_hmac_key_context mac;
@@ -247,6 +252,17 @@ static void mac_compute(Cipher *c, const uint8_t *packet, int len, uint8_t out[3
     br_hmac_update(&h, seq, 4);
     br_hmac_update(&h, packet, (size_t)len);
     br_hmac_out(&h, out);
+}
+
+// p[0..len-1]（長さから詰め物まで）を暗号化し、後ろに MAC・タグを付ける
+static void seal(Cipher *c, uint8_t *p, int len)
+{
+    if (c->chapoly) {
+        chapoly_seal(&c->cp, c->seq, p, len);
+        return;
+    }
+    mac_compute(c, p, len, p + len);        // MAC は暗号化する前のものに付ける
+    ctr_crypt(c, p, len);
 }
 
 static bool equal_ct(const uint8_t *a, const uint8_t *b, int n)
@@ -318,7 +334,9 @@ typedef struct {
     uint64_t started_us;
     uint8_t rx[RX_SIZE];
     int rx_len;
-    bool rx_head_done;              // 今のパケットの最初のブロックを復号した
+    bool rx_head_done;              // 今のパケットの長さを読んだ（aes128-ctr では、最初のブロックを復号した）
+    uint32_t rx_plen;               // その長さ
+    bool chapoly_c2s, chapoly_s2c;  // KEXINIT で決めた暗号が chacha20-poly1305
     uint8_t tx[TX_SIZE];
     int tx_len, tx_pos;
     Cipher c2s, s2c;                // 受け取る向き・送る向き
@@ -427,14 +445,33 @@ static void end_conn(void)
 }
 
 // ---- 送る ----
+static int mac_len(const Cipher *c)
+{
+    return !c->on ? 0 : c->chapoly ? CHAPOLY_TAG : 32;
+}
+
+// 詰め物の乱数。パケットごとに乱数の計算（SHA-256 が 10 回あまり）をしないよう、まとめて作っておく
+static void pad_bytes(uint8_t *p, int n)
+{
+    static uint8_t pool[1024];
+    static int left;
+    if (n > left) {
+        rng_bytes(pool, sizeof pool);
+        left = sizeof pool;
+    }
+    left -= n;
+    memcpy(p, pool + left, (size_t)n);
+}
+
 // payload をパケットにして（詰め物、MAC、暗号化）、送る待ちに足す。RFC 4253 6
 static void send_packet(const uint8_t *payload, int len)
 {
-    int block = C->s2c.on ? 16 : 8;
-    int pad = block - (5 + len) % block;
+    bool chapoly = C->s2c.on && C->s2c.chapoly;
+    int block = C->s2c.on && !chapoly ? 16 : 8;
+    int pad = block - ((chapoly ? 1 : 5) + len) % block;    // chacha20-poly1305 では、長さの 4 バイトを数えない
     if (pad < 4)
         pad += block;
-    int total = 5 + len + pad, maclen = C->s2c.on ? 32 : 0;
+    int total = 5 + len + pad, maclen = mac_len(&C->s2c);
     if (C->conn < 0 || C->tx_len + total + maclen > TX_SIZE) {
         end_conn();     // 送る待ちがあふれた（相手が受け取らない）
         return;
@@ -447,11 +484,9 @@ static void send_packet(const uint8_t *payload, int len)
     p[3] = (uint8_t)plen;
     p[4] = (uint8_t)pad;
     memcpy(p + 5, payload, (size_t)len);
-    rng_bytes(p + 5 + len, pad);
-    if (C->s2c.on) {
-        mac_compute(&C->s2c, p, total, p + total);     // MAC は暗号化する前のものに付ける
-        ctr_crypt(&C->s2c, p, total);
-    }
+    pad_bytes(p + 5 + len, pad);
+    if (C->s2c.on)
+        seal(&C->s2c, p, total);
     C->s2c.seq++;
     C->tx_len += total + maclen;
 }
@@ -491,9 +526,9 @@ static void send_kexinit(void)
     put_cstr(&b, C->rekeying ? "curve25519-sha256,curve25519-sha256@libssh.org"
                           : "curve25519-sha256,curve25519-sha256@libssh.org,kex-strict-s-v00@openssh.com");
     put_cstr(&b, "ecdsa-sha2-nistp256");
-    put_cstr(&b, "aes128-ctr");         // 暗号（相手 → こちら）
-    put_cstr(&b, "aes128-ctr");         // 暗号（こちら → 相手）
-    put_cstr(&b, "hmac-sha2-256");      // MAC
+    put_cstr(&b, CHAPOLY_NAME ",aes128-ctr");   // 暗号（相手 → こちら）
+    put_cstr(&b, CHAPOLY_NAME ",aes128-ctr");   // 暗号（こちら → 相手）
+    put_cstr(&b, "hmac-sha2-256");      // MAC（chacha20-poly1305 では使わない）
     put_cstr(&b, "hmac-sha2-256");
     put_cstr(&b, "none");               // 圧縮
     put_cstr(&b, "none");
@@ -503,6 +538,21 @@ static void send_kexinit(void)
     put_u32(&b, 0);
     C->server_kexinit_len = b.len;
     send_buf(&b);
+}
+
+// 相手の一覧で先にある、使える暗号（RFC 4253 7.1）。1 が chacha20-poly1305、0 が aes128-ctr（MAC も要る）、-1 はない
+static int pick_cipher(const uint8_t *list, int n, const uint8_t *macs, int nmacs)
+{
+    for (int i = 0, j; i < n; i = j + 1) {
+        j = i;
+        while (j < n && list[j] != ',')
+            j++;
+        if (str_is(list + i, j - i, CHAPOLY_NAME))
+            return 1;
+        if (str_is(list + i, j - i, "aes128-ctr") && list_has(macs, nmacs, "hmac-sha2-256"))
+            return 0;
+    }
+    return -1;
 }
 
 static void handle_kexinit(const uint8_t *payload, int len)
@@ -524,12 +574,14 @@ static void handle_kexinit(const uint8_t *payload, int len)
         return;
     }
     bool kex_ok = list_has(l[0], n[0], "curve25519-sha256") || list_has(l[0], n[0], "curve25519-sha256@libssh.org");
-    if (!kex_ok || !list_has(l[1], n[1], "ecdsa-sha2-nistp256") || !list_has(l[2], n[2], "aes128-ctr") ||
-        !list_has(l[3], n[3], "aes128-ctr") || !list_has(l[4], n[4], "hmac-sha2-256") ||
-        !list_has(l[5], n[5], "hmac-sha2-256") || !list_has(l[6], n[6], "none") || !list_has(l[7], n[7], "none")) {
-        disconnect(3, "no common algorithm (curve25519-sha256, ecdsa-sha2-nistp256, aes128-ctr, hmac-sha2-256)");
+    int c2s = pick_cipher(l[2], n[2], l[4], n[4]), s2c = pick_cipher(l[3], n[3], l[5], n[5]);
+    if (!kex_ok || !list_has(l[1], n[1], "ecdsa-sha2-nistp256") || c2s < 0 || s2c < 0 ||
+        !list_has(l[6], n[6], "none") || !list_has(l[7], n[7], "none")) {
+        disconnect(3, "no common algorithm (curve25519-sha256, ecdsa-sha2-nistp256, " CHAPOLY_NAME " or aes128-ctr with hmac-sha2-256)");
         return;
     }
+    C->chapoly_c2s = c2s > 0;
+    C->chapoly_s2c = s2c > 0;
     if (!C->rekeying) {
         C->strict_kex = list_has(l[0], n[0], "kex-strict-c-v00@openssh.com");
         C->ext_info = list_has(l[0], n[0], "ext-info-c");
@@ -556,12 +608,27 @@ static void derive(br_sha256_context *base, char letter, uint8_t out[32])
     br_sha256_out(&h, out);
 }
 
-static void setup_cipher(Cipher *c, const uint8_t iv[32], const uint8_t key[32], const uint8_t mac[32])
+// letter は IV の文字（A・B）。鍵は 2 つ後、MAC の鍵は 4 つ後の文字
+static void setup_cipher(Cipher *c, br_sha256_context *base, char letter, bool chapoly)
 {
+    uint8_t iv[32], key[CHAPOLY_KEY], mac[32];
+    derive(base, letter, iv);
+    derive(base, letter + 2, key);
+    derive(base, letter + 4, mac);
+    c->chapoly = chapoly;
+    if (chapoly) {          // 64 バイトの鍵: 足りない分は HASH(K || H || それまでの鍵)（RFC 4253 7.2）
+        br_sha256_context h = *base;
+        br_sha256_update(&h, key, 32);
+        br_sha256_out(&h, key + 32);
+        chapoly_init(&c->cp, key);
+    }
     c->on = true;
     br_aes_ct64_ctr_init(&c->aes, key, 16);
     memcpy(c->ctr, iv, 16);
     br_hmac_key_init(&c->mac, &br_sha256_vtable, mac, 32);
+    memset(iv, 0, sizeof iv);
+    memset(key, 0, sizeof key);
+    memset(mac, 0, sizeof mac);
 }
 
 static void handle_ecdh_init(const uint8_t *payload, int len)
@@ -642,18 +709,8 @@ static void handle_ecdh_init(const uint8_t *payload, int len)
     br_sha256_init(&sha);
     br_sha256_update(&sha, b.p + k_off, (size_t)(b.len - k_off));
     br_sha256_update(&sha, H, 32);
-    uint8_t iv[32], key[32], mac[32];
-    derive(&sha, 'A', iv);
-    derive(&sha, 'C', key);
-    derive(&sha, 'E', mac);
-    setup_cipher(&C->next_c2s, iv, key, mac);
-    derive(&sha, 'B', iv);
-    derive(&sha, 'D', key);
-    derive(&sha, 'F', mac);
-    setup_cipher(&C->next_s2c, iv, key, mac);
-    memset(iv, 0, sizeof iv);
-    memset(key, 0, sizeof key);
-    memset(mac, 0, sizeof mac);
+    setup_cipher(&C->next_c2s, &sha, 'A', C->chapoly_c2s);
+    setup_cipher(&C->next_s2c, &sha, 'B', C->chapoly_s2c);
     memset(shared, 0, sizeof shared);
     memset(hb, 0, sizeof hb);
     // こちらの NEWKEYS。この後に送るものから新しい鍵
@@ -1415,23 +1472,31 @@ static bool process_rx(void)
             work = true;
             continue;
         }
-        int block = C->c2s.on ? 16 : 8, maclen = C->c2s.on ? 32 : 0;
+        bool chapoly = C->c2s.on && C->c2s.chapoly;
+        int block = C->c2s.on && !chapoly ? 16 : 8, maclen = mac_len(&C->c2s);
         if (C->rx_len < block)
             break;
         if (!C->rx_head_done) {
-            if (C->c2s.on)
+            if (C->c2s.on && !chapoly)
                 ctr_crypt(&C->c2s, C->rx, 16);    // 最初のブロックを復号して、長さを読む
+            // chacha20-poly1305 の長さは、暗号のまま残す（タグが暗号化したものに付いているので）
+            C->rx_plen = chapoly ? chapoly_length(&C->c2s.cp, C->c2s.seq, C->rx)
+                                 : (uint32_t)C->rx[0] << 24 | C->rx[1] << 16 | C->rx[2] << 8 | C->rx[3];
             C->rx_head_done = true;
         }
-        uint32_t plen = (uint32_t)C->rx[0] << 24 | C->rx[1] << 16 | C->rx[2] << 8 | C->rx[3];
-        if (plen < 5 || plen > MAX_PACKET || (plen + 4) % (uint32_t)block != 0) {
+        uint32_t plen = C->rx_plen;
+        if (plen < 5 || plen > MAX_PACKET || (chapoly ? plen : plen + 4) % (uint32_t)block != 0) {
             disconnect(2, "bad packet length");
             break;
         }
         int total = (int)plen + 4;
         if (C->rx_len < total + maclen)
             break;
-        if (C->c2s.on) {
+        if (chapoly && !chapoly_open(&C->c2s.cp, C->c2s.seq, C->rx, total)) {
+            disconnect(5, "MAC error");
+            break;
+        }
+        if (C->c2s.on && !chapoly) {
             ctr_crypt(&C->c2s, C->rx + 16, total - 16);
             uint8_t mac[32];
             mac_compute(&C->c2s, C->rx, total, mac);

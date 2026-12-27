@@ -5,6 +5,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 python3 tools/ssh/ed25519_test.py 200 || exit 1     # Ed25519 の確かめ（services/sshd/ed25519.c）
+python3 tools/ssh/chachapoly_test.py 300 || exit 1  # chacha20-poly1305（services/sshd/chachapoly.c）
 T=$(mktemp -d)
 PORT=$((20000 + $$ % 20000))
 B=third_party/bearssl
@@ -13,7 +14,7 @@ gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -c -o "$T/linux
 gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -c -o "$T/sftp.o" services/sshd/sftp.c 2>&1 | grep -E "sftp.c|error"
 gcc -std=gnu23 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-function -DSSHD_PORT=22 \
     -DHOST_KEY_DIR="\"$T\"" -DAUTHORIZED_KEYS="\"$T/authorized_keys\"" -DMONOCS_AUTH_FILE="\"$T/htdigest\"" \
-    -Ios/api/include -I$B -I$B/src -I$B/inc -o "$T/sshd" services/sshd/sshd.c services/sshd/ed25519.c "$T/linux_main.o" "$T/sftp.o" \
+    -Ios/api/include -I$B -I$B/src -I$B/inc -o "$T/sshd" services/sshd/sshd.c services/sshd/ed25519.c services/sshd/chachapoly.c "$T/linux_main.o" "$T/sftp.o" \
     $(find $B/src -name '*.c') -lutil 2>&1 | grep -E "sshd.c|error"
 [ -x "$T/sshd" ] || exit 1
 cd "$T"
@@ -52,6 +53,18 @@ SSH_ASKPASS=$T/askbad.sh run "unknown ed25519 key is refused" "Permission denied
 SSH_ASKPASS=$T/askpass.sh run "rekey (RekeyLimit 16K)" "marker-42" -o PubkeyAuthentication=no -o RekeyLimit=16K
 out=$(timeout 10 ssh -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i id_ecdsa -c aes256-gcm@openssh.com tester@127.0.0.1 true 2>&1)
 echo "$out" | grep -q "no matching cipher" && echo "ok   other ciphers are refused" || { fail=$((fail + 1)); echo "FAIL other ciphers: $out"; }
+# 暗号の 2 つの方式: 選ばれたもの、3MB の往復、鍵の交換し直し（向きごとに違う方式も。ssh は両方の向きに同じ一覧を送るので、選ぶ順だけ）
+head -c 3000000 /dev/urandom > c.bin
+for c in chacha20-poly1305@openssh.com aes128-ctr aes256-gcm@openssh.com,chacha20-poly1305@openssh.com; do
+    want=${c##*,}
+    timeout 60 ssh -v -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -i id_ecdsa -o RekeyLimit=500K -c $c tester@127.0.0.1 cat < c.bin > c.out 2> c.log
+    got=$(sed -n 's/.*kex: server->client cipher: \([^ ]*\).*/\1/p' c.log | tr -d '\r' | sort | uniq -c | awk '{print $2, $1}')
+    set -- $got
+    cmp -s c.bin c.out && [ "$1" = "$want" ] && [ "$2" -ge 5 ] && echo "ok   cipher $c: 3MB, $2 key exchanges" || { fail=$((fail + 1)); echo "FAIL cipher $c: $got, $(wc -c < c.out) bytes"; }
+done
+# 選ばなければ chacha20-poly1305
+timeout 20 ssh -v -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i id_ecdsa tester@127.0.0.1 true 2>&1 < /dev/null | grep -q "cipher: chacha20-poly1305@openssh.com MAC: <implicit>" &&
+    echo "ok   chacha20-poly1305 by default" || { fail=$((fail + 1)); echo "FAIL default cipher"; }
 # シェルで exit を打つと、ssh が終了の値 0 で終わる（exit を打たずに切ると 255）
 (sleep 1; echo exit; sleep 5) | timeout 20 ssh -tt $O -i id_ecdsa tester@127.0.0.1 > /dev/null 2>&1
 rc=$?

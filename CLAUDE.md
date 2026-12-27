@@ -1429,4 +1429,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - コンパイラ: 大域変数を `adrp`・`:lo12:` の 2 命令で、`abs` を命令に、`subs`・`ubfx`、`int` の戻り値・引数を広げない。DOOM の計算が 10% 速く、GCC -O2 との差は 1.19 → 1.07 倍。
   - アプリのコンパイルでも、ほかのファイル・OS の変数を直接読む（SlimccOptions の near_externs。前は GOT を通していて、`cc -c` の道より 6% 遅かった。複数のファイルのアプリすべてに効く）。試験 tools/test/extvar/run.sh。
   - raylib・DOOM の絵を Sixel に直す計算（lib/raylib/termscreen.c）: 縦に広げた絵で同じ行が続くのをまとめる・`sprintf` をやめる。出すものは 1 バイトも変わらず、DOOM の 1 枚 9.9 → 6.3ms（3 コア）。
+- DOOM の続き（2026-12-27。ユーザーと合意した順: ssh の暗号 → 色の番号のまま送る → ゲームの計算の残り）。遊んでいる最中を `perf record` で測ると、重いのはゲーム（2 割弱）でなく、絵を端末に出すまで（6〜7 割）と ssh の暗号（サービスのコアの 2 割）だった。
+  - コンパイラ（docs/slimcc-codegen.md の 50）: 1 バイトずつの読み書きを 1 回にまとめる（cc/ir_bytes.c）、割り当て前の並べ替えを整数にも（cc/ir_presched.c）。
+  - `term_show_indexed`（lib/raylib/termscreen.c）: 1 点 1 バイトの色の番号の絵を、広げず・色に直さずに Sixel にする。DOOM の絵を出す仕事が半分に。試験 tools/test/raylib/indexed.c（run.sh の中。Sixel を絵に戻して比べる）。
+  - **ssh の暗号に chacha20-poly1305@openssh.com**（services/sshd/chachapoly.c。自作、RFC 8439 と OpenSSH の PROTOCOL.chacha20poly1305）: OpenSSH はこれを選ぶ。aes128-ctr + hmac-sha2-256 は GCC でも 1 バイト約 77 サイクルかかり、コンパイラでは縮まらなかった。前の方式も残す（`ssh -c aes128-ctr`）。試験 tools/ssh/chachapoly_test.py（RFC の例と OpenSSL）、tools/ssh/test.sh（本物の ssh で 2 つの方式と鍵の交換し直し）。実機（USB、20MB の `cat`）: 2.4 → 1.3 秒。詰め物の乱数もまとめて作る（pad_bytes）。
+  - ssh のコマンドの標準入力（os/kernel/rexec.c）が毎秒 1.7MB だった（暗号によらず）: 16KB の輪を、コア 0 が 10ms のタイマーごとにしか見ていなかった。届いたらコア 0 を起こし、輪は 64KB に。**割り込みを止めて cpu_idle で眠る形にしたら、その後で signal_point を呼ぶ**（cpu_idle の中では呼ばれなくなるので）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

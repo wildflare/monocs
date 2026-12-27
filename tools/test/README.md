@@ -19,7 +19,7 @@
 
 | コマンド | 内容 |
 |---|---|
-| `sh tools/ssh/test.sh` | SSH のサーバー（`services/sshd`）を Linux 用にコンパイルし、本物の ssh でつなぐ（認証、鍵の交換し直し、大きな出力、壊れた入力、exec（`ssh host 'コマンド'`: 出力と終了の値、3MB を標準入力から標準出力へ、途中で切った後）） |
+| `sh tools/ssh/test.sh` | SSH のサーバー（`services/sshd`）を Linux 用にコンパイルし、本物の ssh でつなぐ（認証、鍵の交換し直し、大きな出力、壊れた入力、exec（`ssh host 'コマンド'`: 出力と終了の値、3MB を標準入力から標準出力へ、途中で切った後））。暗号の 2 つの方式と、`chachapoly_test.py`（ChaCha20-Poly1305 が RFC 8439 の例・OpenSSL と同じ）も |
 | `sh tools/inflate/test.sh` | 展開のライブラリ（`lib/inflate`）を gzip・zlib の出力と比べる。壊した入力でも落ちないこと |
 | `sh tools/inflate/tartest.sh` | `tar`・`gunzip`・`zcat` を GNU の tar・gzip と比べる |
 | `sh tools/tls/files.sh` | `/usr/lib/bearssl` に入れるファイルの一覧を作り直す |
