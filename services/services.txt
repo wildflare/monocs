@@ -3,10 +3,11 @@
 /usr/sbin/telnetd.c
 # SSH（ポート 22）。USB からはパスワードなし、Wi-Fi からはパスワード（passwd）か公開鍵（/.ssh/authorized_keys）
 /usr/sbin/sshd
-# 内蔵 Wi-Fi に自動でつなぐ（/etc/wpa_supplicant.conf にネットワークがあれば。なければ何もしない）
-/usr/sbin/wifid.c
 # 日時を合わせる。sntp.c [SERVER...] [-i 秒] [-z +0900]。まず Pi 5（chrony。tools/pi5/setup-chrony.sh）、
 # 答えがなければ Wi-Fi の先の NTP サーバー（2.pool.ntp.org は IPv6 のサーバーもある。pool.ntp.org は IPv4 だけ）
 /usr/sbin/sntp.c 192.168.7.1 2.pool.ntp.org -i 3600 -z +0900
+# wifid は sntp の後に: 始まるとチップの準備で約 0.4 秒サービスのコアを使い、次のサービスの開始を待たせる（2026-12-28）
+# 内蔵 Wi-Fi に自動でつなぐ（/etc/wpa_supplicant.conf にネットワークがあれば。なければ何もしない）
+/usr/sbin/wifid.c
 # ブラウザの端末 postty（ポート 22888。Release のイメージに入っている）。先に passwd で名前とパスワードを決め、次の行の「# 」を外す
 # /root/postty
