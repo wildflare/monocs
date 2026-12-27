@@ -59,7 +59,18 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 
 And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, too, both main and threads stay under 1 µs, because the service core handles USB.
 
-Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
+Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell.
+
+```
+/usr/share/samples/tutorial> run crash.c
+total = 550
+
+*** program stopped by exception
+  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
+```
+
+The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
 
 ## Sensors and servos over GPIO
 
@@ -104,24 +115,12 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 
 | To | Use |
 |---|---|
-| **Write** | The editors `mi FILE.c` ([miniedit](https://github.com/wildflare/miniedit): mouse, menus and tabs, with keys close to those of VS Code; quit with Ctrl-Q; its messages are in Japanese) and `nano FILE.c` (quit with Ctrl-X) |
+| **Write** | The editor `nano FILE.c` (save with Ctrl-O, quit with Ctrl-X) |
 | **Run as you write** | `run -w FILE.c` compiles and runs it again every time you save |
 | **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
-| **Look through files** | `fd` ([filedeck](https://github.com/wildflare/filedeck)), with a preview. `e` opens the file in mi, `q` quits |
 | **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
 | **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `tar`, `tcpdump` and more |
 | **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |
-
-When something goes wrong, you see which line it was:
-
-```
-/usr/share/samples/tutorial> run crash.c
-total = 550
-
-*** program stopped by exception
-  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
-```
 
 | | |
 |---|---|

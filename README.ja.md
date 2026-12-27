@@ -57,7 +57,18 @@ printf took 11 us
 
 しかも、待つ間はコアを休ませています。時間の約 98% は眠り、時計を見続けるのは最後の約 10 µs だけです。調整した Linux でずっと時計を見て待つと、最大 86 µs でした。USB で通信し続ける間も、USB の処理はサービスのコアがするので、main もスレッドも 1 µs 未満のままです。
 
-本当のベアメタルと違い、まちがえてもリセットになることはあまりありません。プログラムが落ちたら、ソースの行を表示して、たいていはシェルに戻ります。その代わり、プログラムと OS を隔てるものはないので、信頼できるプログラムだけを動かしてください（[守りとセキュリティ](#守りとセキュリティ)）。
+本当のベアメタルと違い、まちがえてもリセットになることはあまりありません。プログラムが落ちたら、ソースの行を表示して、たいていはシェルに戻ります。
+
+```
+/usr/share/samples/tutorial> run crash.c
+total = 550
+
+*** program stopped by exception
+  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
+```
+
+その代わり、プログラムと OS を隔てるものはないので、信頼できるプログラムだけを動かしてください（[守りとセキュリティ](#守りとセキュリティ)）。
 
 ## GPIO でセンサーやサーボも
 
@@ -102,24 +113,12 @@ PC から USB か Wi-Fi で、いつもの端末（ssh・telnet）でつなぐ�
 
 | したいこと | 使うもの |
 |---|---|
-| **書く** | エディタ `mi FILE.c`（[miniedit](https://github.com/wildflare/miniedit)。マウス・メニュー・タブが使え、キーは VS Code に近い。終了 Ctrl-Q）と `nano FILE.c`（終了 Ctrl-X） |
+| **書く** | エディタ `nano FILE.c`（保存 Ctrl-O、終了 Ctrl-X） |
 | **書きながら動かす** | `run -w FILE.c`。保存するたびに、コンパイルして動かし直す |
 | **まちがいを探す** | 落ちたら、その行を表示する。`run -g` は変数の値も、`run -d` はデバッガー |
-| **ファイルを見て回る** | `fd`（[filedeck](https://github.com/wildflare/filedeck)）。右に中身が出る。`e` で mi を開く（終了 q） |
 | **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
 | **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`tar`・`tcpdump` など |
 | **ブラウザで** | 端末のソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
-
-まちがえても、どの行かがすぐわかります。
-
-```
-/usr/share/samples/tutorial> run crash.c
-total = 550
-
-*** program stopped by exception
-  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
-     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
-```
 
 | | |
 |---|---|
