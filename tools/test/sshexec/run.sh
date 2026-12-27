@@ -20,6 +20,15 @@ else
 fi
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# 入力を待つ間のシグナル、輪（64KB）の端をまたぐ大きな入力の中身（Linux と同じか）
+cc -O1 -Wall -o "$T/stdinsig" tools/test/sshexec/stdinsig.c
+head -c 3000000 /dev/urandom > "$T/in"
+python3 tools/uart/nos.py push tools/test/sshexec/stdinsig.c /tmp/sshexec/stdinsig.c > /dev/null
+python3 tools/uart/nos.py --timeout 300 cmd 'cd /tmp/sshexec && make stdinsig > /dev/null && ./stdinsig < /dev/null > /dev/null' > /dev/null
+(sleep 2; cat "$T/in") | "$T/stdinsig" > "$T/want" &
+(sleep 2; cat "$T/in") | ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$KEY" "monocs@$NOS_HOST" /tmp/sshexec/stdinsig > "$T/got"
+wait
+diff "$T/want" "$T/got" && echo "ok: ssh exec: a signal while waiting, 3MB of input" || exit 1
 cc -Wall -o "$T/ttyprobe" tools/test/sshexec/ttyprobe.c
 python3 tools/uart/nos.py push tools/test/sshexec/ttyprobe.c /tmp/sshexec/ttyprobe.c > /dev/null
 python3 tools/uart/nos.py --timeout 300 cmd 'cd /tmp/sshexec && make ttyprobe > /dev/null' > /dev/null

@@ -20,7 +20,7 @@
 
 #define CMD_MAX     8192
 #define OUT_SIZE    (64 * 1024)
-#define IN_SIZE     (16 * 1024)
+#define IN_SIZE     (64 * 1024)
 #define STALL_US    10000000
 
 enum { IDLE, QUEUED, RUNNING, DONE };
@@ -131,6 +131,8 @@ static int write_tty(const uint8_t *s, int n)
         in_ring[h++ % IN_SIZE] = s[k];
         atomic_store_explicit(&in_head, h, memory_order_release);
     }
+    if (k)
+        board_wake_core0();
     return k;
 }
 
@@ -140,17 +142,23 @@ int rexec_write(const void *p, int n)
         return write_tty(p, n);
     unsigned h = atomic_load_explicit(&in_head, memory_order_relaxed);
     unsigned t = atomic_load_explicit(&in_tail, memory_order_acquire);
-    int k = 0;
-    const uint8_t *s = p;
-    while (k < n && h - t < IN_SIZE)
-        in_ring[h++ % IN_SIZE] = s[k++];
-    atomic_store_explicit(&in_head, h, memory_order_release);
-    return k;
+    unsigned k = IN_SIZE - (h - t);
+    if (n <= 0 || !k)
+        return 0;
+    if (k > (unsigned)n)
+        k = (unsigned)n;
+    unsigned first = IN_SIZE - h % IN_SIZE < k ? IN_SIZE - h % IN_SIZE : k;
+    memcpy(in_ring + h % IN_SIZE, p, first);
+    memcpy(in_ring, (const uint8_t *)p + first, k - first);
+    atomic_store_explicit(&in_head, h + k, memory_order_release);
+    board_wake_core0();     // 待っているコア 0 を起こす（2026-12-27。前は 10ms ごとのタイマーまで気づかず、毎秒 1.7MB だった）
+    return (int)k;
 }
 
 void rexec_write_eof(void)
 {
     atomic_store(&in_eof, true);
+    board_wake_core0();
 }
 
 int rexec_status(void)
@@ -262,12 +270,17 @@ int rexec_read_in(void *buf, int n)
 {
     unsigned t = atomic_load_explicit(&in_tail, memory_order_relaxed);
     unsigned h = atomic_load_explicit(&in_head, memory_order_acquire);
-    int k = 0;
-    uint8_t *p = buf;
-    while (k < n && t != h)
-        p[k++] = in_ring[t++ % IN_SIZE];
-    atomic_store_explicit(&in_tail, t, memory_order_release);
-    return k;
+    unsigned k = h - t;
+    if (n <= 0 || !k)
+        return 0;
+    if (k > (unsigned)n)
+        k = (unsigned)n;
+    unsigned first = IN_SIZE - t % IN_SIZE < k ? IN_SIZE - t % IN_SIZE : k;
+    memcpy(buf, in_ring + t % IN_SIZE, first);
+    memcpy((uint8_t *)buf + first, in_ring, k - first);
+    atomic_store_explicit(&in_tail, t + k, memory_order_release);
+    cpu_wake_others();      // 空きを待っているサービスのコアを起こす
+    return (int)k;
 }
 
 // 次に読む位置（止めるキーで捨てた分は飛ばす）
@@ -309,6 +322,12 @@ int rexec_getc(void)
         }
         if (atomic_load(&in_eof) || atomic_load(&cancelled))
             return -1;
-        cpu_idle();
+        // 割り込みを止めて調べてから眠る（調べた後に届いた合図でも起きる）
+        uint64_t f = cpu_irq_save();
+        if (!rexec_input_ready())
+            cpu_idle();
+        cpu_irq_restore(f);
+        if (!cpu_irqs_off())
+            signal_point();
     }
 }
