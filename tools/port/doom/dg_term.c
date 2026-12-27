@@ -54,18 +54,28 @@ static double take(double *left, double limit)
 
 #define HALF_TURN   4096                // DOOM のマウスの値で 180 度
 
-int dgt_mouse(int menu, int *buttons, int *dx, int *dy)
+static GtMouse m;                       // 最後に聞いたもの
+
+double dgt_aim(void)
+{
+    return m.aim ? m.x * 2 - 1 : 0;
+}
+
+int dgt_mouse(int menu, int relative, int strafe, int *buttons, int *dx, int *dy)
 {
     static double turn_left, walk_left, up_left;    // まだ渡していない動き（up はメニュー用）
     static int sent;                                // 最後に渡したボタン
-    GtMouse m;
     if (!gt_mouse(&m))
         return 0;
-    turn_left += m.dx * HALF_TURN;                  // 絵の幅で半回転
+    if (relative || (strafe && m.held & 2))
+        turn_left += m.dx * HALF_TURN;              // 絵の幅で半回転（右を押している間は、横歩きの量）
     walk_left = fmax(-200, fmin(200, walk_left - m.dy * HALF_TURN));    // 止めたら、すぐ止まるように
     up_left -= m.dy * 320;
     double turn = take(&turn_left, 1e9), walk = take(&walk_left, 50);   // 50 は走る速さ
-    turn += m.edge_x * 90;                          // 1 秒に約 140 度
+    if (relative)
+        turn += m.edge_x * 90;                      // 1 秒に約 140 度
+    else if (!(strafe && m.held & 2))
+        turn += gt_turn(&m, m.x * 2 - 1) * 130;     // 矢印が端のほうにあれば、そちらへ（1 秒に 200 度まで）
     walk -= m.edge_y * 25;                          // 歩く速さ
     *dx = (int)lround(turn);
     *dy = (int)lround(menu ? up_left : walk);

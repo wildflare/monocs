@@ -27,6 +27,7 @@ void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shi
 void term_show_indexed(const uint8_t *pix, int w, int h, const uint32_t pal[256], int out_w, int out_h);
 // term_show_indexed は、送り終えるのを待たずに戻る。送り終えるまで待つ（次の絵を出す・閉じる・term_put のときは、自分で待つ）
 void term_flush(void);
+void term_put_soon(const char *s);          // 絵でないもの（音など）を、送っている絵の後に送る。待たない。残りは、次に呼んだとき（s は NULL でもよい）
 void term_wait(int ms);                     // 端末から何か届くまで待つ
 bool term_event(TermEvent *e);              // 届いたキー・マウスを 1 つずつ。なければ false
 void term_unget(const TermEvent *e);        // 最後に取ったものを 1 つ戻す

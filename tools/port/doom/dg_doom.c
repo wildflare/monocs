@@ -1,5 +1,6 @@
 // doomgeneric（GPLv2 の DOOM のソース）が求める関数。Monocs でも Linux でも同じソースで動く
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,7 @@
 #include "m_argv.h"
 #include "m_controls.h"
 #include "m_misc.h"
+#include "r_state.h"
 #include "w_wad.h"
 #include "z_zone.h"
 #include "gameterm.h"
@@ -41,13 +43,30 @@ void DG_SleepMs(uint32_t ms)
     nanosleep(&t, NULL);
 }
 
+static int is_relative(void)            // -relative: 動かした分だけ向きを変え、真ん中を撃つ（元の DOOM と同じ）
+{
+    static int v = -1;
+    return v < 0 ? v = M_CheckParm("-relative") > 0 : v;
+}
+
+static angle_t last_aim;                // 試験用
+
+// 撃つ向きの、見ている向きからのずれ（p_user.c の P_PlayerThink から。tools/port/doom.sh が足す）: マウスの矢印の場所
+angle_t dgd_aim(player_t *player)
+{
+    if (is_relative() || demoplayback || netgame || player != &players[consoleplayer])
+        return 0;
+    double x = dgt_aim() * SCREENWIDTH / scaledviewwidth;       // 見えている幅の端が 45 度
+    return last_aim = (angle_t)(int)(-atan(x) / M_PI * 2147483648.0);
+}
+
 // ゲームの 1 コマごとに、0 を返すまで呼ばれる（i_input.c の I_GetEvent）。最後にマウスの動きも渡す
 int DG_GetKey(int *pressed, unsigned char *key)
 {
     if (dgt_key(pressed, key))
         return 1;
     event_t e = {.type = ev_mouse};
-    if (dgt_mouse(menuactive, &e.data1, &e.data2, &e.data3)) {
+    if (dgt_mouse(menuactive, is_relative(), mousebstrafe == 1, &e.data1, &e.data2, &e.data3)) {
         // 元の DOOM と同じ: 前後の動きで歩く、右を押している間は横歩き、右をすばやく 2 回で「使う」、中で前へ。
         // -modern なら、前後には歩かず、右で「使う」。ホイールは、どちらも武器（元にはない）。設定のファイルで
         // ほかのボタンに変えてあれば、そのまま
@@ -85,7 +104,7 @@ static void log_frame(void)
     for (int i = 0; i < SCREENWIDTH * (SCREENHEIGHT - 32); i++)
         h = (h ^ I_VideoBuffer[i]) * 16777619u;
     const player_t *p = &players[consoleplayer];
-    fprintf(out, "%d %d %x %x %x %x %d %08x\n", gametic, prndindex, p->mo->x, p->mo->y, p->mo->z, p->mo->angle, p->health, h);
+    fprintf(out, "%d %d %x %x %x %x %d %08x %x\n", gametic, prndindex, p->mo->x, p->mo->y, p->mo->z, p->mo->angle, p->health, h, last_aim);
     fflush(out);
 }
 
@@ -116,14 +135,13 @@ void DG_Restore(void)
         fprintf(stderr, "%d pictures sent\n", gt_shown);
 }
 
-// ---- 音: 効果音のうち、昔の PC の内蔵スピーカー用のもの（WAD の DP…。1/140 秒ごとの音の高さ）を、端末の鳴らす音
-// （DECPS。C5〜C7 の 1 音ずつ、1/32 秒の倍数）に直す。先に送りすぎると、次の効果音に替えられないので、少しずつ送る ----
+// ---- 音: 効果音のうち、昔の PC の内蔵スピーカー用のもの（WAD の DP…。1/140 秒ごとの音の高さ）を、端末の鳴らす音に直す ----
 
 int use_libsamplerate;
 float libsamplerate_scale;
 
-static struct { const byte *tone; int len, at, priority, volume, channel; } now_playing;
-static uint32_t sent_until;             // 送った音が鳴り終わる時刻
+static GtNote notes[256];
+static int playing_priority, playing_channel;
 
 static boolean snd_init(boolean prefix) { (void)prefix; return gt_tty() || isatty(1); }
 static void nothing(void) {}
@@ -143,49 +161,18 @@ static int snd_start(sfxinfo_t *s, int channel, int vol, int sep)
     int lump = snd_lump(s), len;
     if (lump < 0 || vol < 16 || W_LumpLength(lump) < 5)
         return -1;
-    if (now_playing.tone && s->priority > now_playing.priority)     // 数の小さいほうが大事
+    if (gt_playing() && s->priority > playing_priority)     // 数の小さいほうが大事
         return -1;
     const byte *p = W_CacheLumpNum(lump, PU_STATIC);
     len = p[2] | p[3] << 8;
     if (len > W_LumpLength(lump) - 4)
         len = W_LumpLength(lump) - 4;
-    now_playing.tone = p + 4;
-    now_playing.len = len;
-    now_playing.at = 0;
-    now_playing.priority = s->priority;
-    now_playing.volume = 1 + vol * 6 / 127;
-    now_playing.channel = channel;
-    return channel;
-}
-
-static void snd_stop(int channel)
-{
-    if (now_playing.channel == channel)
-        now_playing.tone = NULL;
-}
-
-static boolean snd_playing(int channel)
-{
-    return now_playing.tone && now_playing.channel == channel;
-}
-
-static void snd_update(void)
-{
-    uint32_t t = DG_GetTicksMs();
-    if (!gt_tty())
-        return;
-    if (sent_until < t)
-        sent_until = t;
-    while (now_playing.tone && sent_until < t + 40) {
-        int from = now_playing.at * 140 / 32, to = (now_playing.at + 1) * 140 / 32, tone = 0;
-        if (from >= now_playing.len) {
-            now_playing.tone = NULL;
-            break;
-        }
-        for (int i = from; i < to && i < now_playing.len; i++)      // この間の、いちばん高い音
-            if (now_playing.tone[i] > tone)
-                tone = now_playing.tone[i];
-        int note = 0;
+    int n = 0;
+    for (; n < 256 && n * 140 / 32 < len; n++) {
+        int from = n * 140 / 32, to = (n + 1) * 140 / 32, tone = 0, note = 0;
+        for (int i = from; i < to && i < len; i++)                  // この間の、いちばん高い音
+            if (p[4 + i] > tone)
+                tone = p[4 + i];
         if (tone) {
             note = 53 + (tone - 1) / 2 - 71;        // 1 が F3（175Hz）で、2 つで半音。C5 = 1
             while (note < 1)
@@ -193,10 +180,23 @@ static void snd_update(void)
             while (note > 25)
                 note -= 12;
         }
-        gt_note(now_playing.volume, note);
-        now_playing.at++;
-        sent_until += 31;
+        notes[n] = (GtNote){note, 1 + vol * 6 / 127};
     }
+    gt_play(notes, n, 1 / 32.0);
+    playing_priority = s->priority;
+    playing_channel = channel;
+    return channel;
+}
+
+static void snd_stop(int channel)
+{
+    if (playing_channel == channel)
+        gt_quiet();
+}
+
+static boolean snd_playing(int channel)
+{
+    return gt_playing() && playing_channel == channel;
 }
 
 static void snd_params(int channel, int vol, int sep) { (void)channel, (void)vol, (void)sep; }
@@ -204,7 +204,7 @@ static void snd_cache(sfxinfo_t *s, int n) { (void)s, (void)n; }
 
 static snddevice_t devices[] = {SNDDEVICE_SB, SNDDEVICE_PAS, SNDDEVICE_GUS, SNDDEVICE_PCSPEAKER};
 sound_module_t DG_sound_module = {
-    devices, 4, snd_init, nothing, snd_lump, snd_update, snd_params, snd_start, snd_stop, snd_playing, snd_cache};
+    devices, 4, snd_init, nothing, snd_lump, gt_sound, snd_params, snd_start, snd_stop, snd_playing, snd_cache};
 
 static boolean mus_init(void) { return true; }          // 曲はない（一度に 1 音なので、効果音に使う）
 static void mus_volume(int v) { (void)v; }

@@ -92,12 +92,41 @@ void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const ch
 
 // ---- 音 ----
 
-void gt_note(int volume, int note)
+static struct { const GtNote *notes; int n, sent; double step, start; } playing;
+static double now_s(void);
+
+void gt_play(const GtNote *notes, int n, double step)
 {
-    char s[32];
-    snprintf(s, sizeof s, "\033[%d;1;%d,~", note ? volume : 0, note);
-    term_put(s);
-    term_send();
+    playing.notes = notes, playing.n = n, playing.step = step;
+    playing.sent = 0;
+    playing.start = now_s();
+}
+
+bool gt_playing(void) { return playing.notes; }
+void gt_quiet(void) { playing.notes = NULL; }
+
+// Windows Terminal は、鳴り終わるまで次の表示をしない（休みの間も）。休みは送らず、こちらで間をあける。端末の答えが遅れていれば、
+// その音は鳴らさない（絵が遅れていくので）
+void gt_sound(void)
+{
+    if (!gt_tty())
+        return;
+    double now = now_s();
+    if (playing.notes) {
+        int at = (now - playing.start + (playing.step < 0.04 ? 0.03 : 0)) / playing.step;       // 続けて鳴らすなら、少し先まで
+        for (int i = playing.sent; i <= at && i < playing.n; i++) {
+            const GtNote *t = &playing.notes[i];
+            playing.sent = i + 1;
+            if (!t->note || !t->volume || i < at - 1 || (term.waiting && term_now_ms() - term.sent[0] > 120))
+                continue;
+            char s[32];
+            snprintf(s, sizeof s, "\033[%d;1;%d,~", t->volume, t->note);
+            term_put_soon(s);
+        }
+        if (playing.sent >= playing.n && at >= playing.n)
+            playing.notes = NULL;
+    }
+    term_put_soon(NULL);
 }
 
 // ---- キー ----
@@ -156,7 +185,7 @@ static void press_all(int term_key, bool exact, double now)
 // ---- マウス: 端末は、窓の中の位置だけを知らせる ----
 
 static struct {
-    bool seen;
+    bool seen, aim;
     double x, y, at;                    // 最後の位置（絵の点で）と時刻
     double at_x, at_y;                  // 最後に横・縦に動いた時刻
     double dx, dy;                      // まだ渡していない動き
@@ -185,6 +214,7 @@ static void mouse_event(const TermEvent *e, double now)
         if (dy)
             mouse.at_y = now;
         mouse.at = now;
+        mouse.aim = true;
         mouse.seen = true, mouse.x = e->x, mouse.y = e->y;
     } else if (e->type == TERM_WHEEL) {
         mouse.pulse |= e->y > 0 ? 8 : e->y < 0 ? 16 : 0;
@@ -209,9 +239,19 @@ bool gt_mouse(GtMouse *m)
         m->edge_y = at_edge(mouse.y, term.src_h, term.tile_h, term.pic_h, term.pic_y, term.rows);
     m->held = mouse.held;
     m->pulse = mouse.pulse;
+    m->aim = mouse.aim;
+    m->x = fmax(0, fmin(1, mouse.x / term.src_w));
+    m->y = fmax(0, fmin(1, mouse.y / term.src_h));
+    m->still = now - mouse.at;
     mouse.dx = mouse.dy = 0;
     mouse.pulse = 0;
     return true;
+}
+
+double gt_turn(const GtMouse *m, double u)
+{
+    double v = fmax(0, fmin(1, fabs(u)) - 0.5) * 2;
+    return m->aim && m->still < 2 ? copysign(v * v, u) : 0;
 }
 
 bool gt_key(int *down, int *key)
@@ -223,6 +263,8 @@ bool gt_key(int *down, int *key)
     while (term_event(&e)) {
         switch (e.type) {
         case TERM_KEY:
+            if (e.key == 262 || e.key == 263)       // 左右の矢印キー
+                mouse.aim = false;
             if (e.shift)
                 press_all(340, false, now);
             if (e.ctrl)

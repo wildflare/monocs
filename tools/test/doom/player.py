@@ -18,9 +18,9 @@ def size(r):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, cols, 0, 0))
 size(rows)
 stamps = []                     # 絵の届いた時刻
-data = bytearray(); answers = []; seen = 0; alive = True
+data = bytearray(); answers = []; seen = 0; alive = True; note_end = notes = 0
 def pump(seconds, stop=None):
-    global seen, alive
+    global seen, alive, note_end, notes
     end = time.time() + seconds
     while alive and time.time() < end and not (stop and stop in data):
         while answers and answers[0][0] <= time.time():
@@ -35,15 +35,18 @@ def pump(seconds, stop=None):
             alive = False
             break
         data.extend(d)
-        for m in re.finditer(rb"\x1b\[(5n|6n|c|16t|\?1016\$p|\?9001\$p)", data[max(0, seen - 8):]):
+        for m in re.finditer(rb"\x1b\[(5n|6n|[0-7];\d+;\d+,~|c|16t|\?1016\$p|\?9001\$p)", data[max(0, seen - 8):]):
             at = max(0, seen - 8) + m.end()
             if at <= seen:
+                continue
+            if m[1].endswith(b",~"):                # Windows Terminal は、鳴り終わるまで次の表示をしない
+                note_end = max(note_end, time.time()) + int(m[1].split(b";")[1]) / 32; notes += 1
                 continue
             a = {b"5n": b"\x1b[0n", b"6n": b"\x1b[%d;1R" % (1 + (240 if tall else 60) // CH), b"c": b"\x1b[?61;4;6;22c", b"16t": b"\x1b[6;%d;%dt" % (CH, CW), b"?1016$p": b"\x1b[?1016;0$y",
                  b"?9001$p": b"\x1b[?9001;%d$y" % (2 if keyup else 0)}[m[1]]
             if m[1] == b"5n":
                 stamps.append(time.time())
-            answers.append((time.time() + (lag if m[1] == b"5n" else 0), a))
+            answers.append((max(note_end, time.time()) + (lag if m[1] == b"5n" else 0), a))
         seen = len(data)
 
 VK = {"enter": (13, 13), "esc": (27, 27), "ctrl": (17, 0), "space": (32, 32), "up": (38, 0), "down": (40, 0), "left": (37, 0), "right": (39, 0)}

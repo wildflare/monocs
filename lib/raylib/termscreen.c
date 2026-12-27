@@ -39,6 +39,39 @@ int64_t term_now_ms(void)
 
 static Text out;
 
+#define SLOTS 1024
+
+typedef struct {
+    uint32_t color[256];                    // 0xBBGGRR
+    int n;
+    uint32_t key[SLOTS];                    // 色 + 1（0 は空き）
+    uint8_t index[SLOTS];
+} Palette;
+
+// 絵を Sixel に直して送る仕事は、2 つのスレッドに任せて先に戻り、呼んだ側（ゲームの次のコマの計算）と並べて進める。
+// 次の絵を出すときにまだ終わっていなければ、呼んだ側も手伝ってから待つ。仕事の間、絵は写し（ix.old）から読む
+typedef struct {
+    int x0, y0, w, h;               // 出す点の範囲
+    int tall;                       // 縦の引き伸ばしを端末に任せる倍率（1 なら任せない）。帯は、もとの絵の 6 行になる
+    int nb, first;                  // 帯の数と、通しの番号の始まり
+    int c0, c1, *pos;               // もとの列の範囲と、その出す位置
+} Rect;
+
+enum { RECTS = 25, WORKERS = 2 };
+static struct {
+    Rect rect[RECTS];
+    int n, bands;                   // 四角と帯の数
+    Text *band;
+    int band_cap;
+    int *pos;
+    uint8_t map[256];
+    Palette pal;
+    atomic_int next, left;          // 次に取る帯、まだ終わっていない帯の数
+    bool busy;                      // 任せた仕事を、まだ確かめていない（呼ぶ側だけが使う）
+    int workers;                    // 動いているスレッドの数（始めていなければ 0、作れなければ -1）
+    sem_t work, finished;
+} job;
+
 char *room(Text *t, int n)
 {
     if (t->len + n > t->cap) {
@@ -82,6 +115,24 @@ void term_put(const char *s)        // ほかから送るものは、任せた�
 void term_send(void)
 {
     term_flush();
+    send_out();
+}
+
+void term_put_soon(const char *s)
+{
+    static Text later;
+    if (s) {
+        int n = strlen(s);
+        memcpy(room(&later, n), s, n);
+        later.len += n;
+    }
+    if (job.busy && sem_trywait(&job.finished) == 0)
+        job.busy = false;
+    if (job.busy || !later.len)
+        return;
+    memcpy(room(&out, later.len), later.p, later.len);
+    out.len += later.len;
+    later.len = 0;
     send_out();
 }
 
@@ -189,14 +240,7 @@ static void update(const uint32_t *p, const uint64_t *rows, int shift, int tw, i
 
 // ---- 色を 256 色までに ----
 
-#define SLOTS 1024
 
-typedef struct {
-    uint32_t color[256];                    // 0xBBGGRR
-    int n;
-    uint32_t key[SLOTS];                    // 色 + 1（0 は空き）
-    uint8_t index[SLOTS];
-} Palette;
 
 static int find_color(Palette *p, uint32_t c)       // なければ足す。いっぱいなら -1
 {
@@ -331,30 +375,6 @@ static int cut_at(const int *cut, int n, int at)       // cut[i] <= at < cut[i +
     }
     return lo;
 }
-
-// 絵を Sixel に直して送る仕事は、2 つのスレッドに任せて先に戻り、呼んだ側（ゲームの次のコマの計算）と並べて進める。
-// 次の絵を出すときにまだ終わっていなければ、呼んだ側も手伝ってから待つ。仕事の間、絵は写し（ix.old）から読む
-typedef struct {
-    int x0, y0, w, h;               // 出す点の範囲
-    int tall;                       // 縦の引き伸ばしを端末に任せる倍率（1 なら任せない）。帯は、もとの絵の 6 行になる
-    int nb, first;                  // 帯の数と、通しの番号の始まり
-    int c0, c1, *pos;               // もとの列の範囲と、その出す位置
-} Rect;
-
-enum { RECTS = 25, WORKERS = 2 };
-static struct {
-    Rect rect[RECTS];
-    int n, bands;                   // 四角と帯の数
-    Text *band;
-    int band_cap;
-    int *pos;
-    uint8_t map[256];
-    Palette pal;
-    atomic_int next, left;          // 次に取る帯、まだ終わっていない帯の数
-    bool busy;                      // 任せた仕事を、まだ確かめていない（呼ぶ側だけが使う）
-    int workers;                    // 動いているスレッドの数（始めていなければ 0、作れなければ -1）
-    sem_t work, finished;
-} job;
 
 static void encode_one(int at, Dot *e)
 {

@@ -38,6 +38,16 @@ def sub(a, b):
 sub("    // Message first.\n", "    extern void DG_Restore(void);\n    DG_Restore();\n    // Message first.\n")
 open(p, "w", encoding="utf-8", errors="surrogateescape").write(s)
 P
+# 撃つ向きは、マウスの矢印の場所（dg_doom.c の dgd_aim）
+python3 - "$OUT/p_user.c" <<'P'
+import sys
+p = sys.argv[1]; s = open(p, encoding="latin-1", newline="").read()
+a = "    // cycle psprites\n    P_MovePsprites (player);"
+a = a if a in s else a.replace("\n", "\r\n")
+assert s.count(a) == 1
+s = s.replace(a, "    { extern angle_t dgd_aim (player_t *); angle_t aim = dgd_aim (player);\n    player->mo->angle += aim;\n    P_MovePsprites (player);\n    player->mo->angle -= aim; }")
+open(p, "w", encoding="latin-1", newline="").write(s)
+P
 printf '%s\n' -std=gnu11 -O2 -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE -DFEATURE_SOUND -DCMAP256 -DDOOMGENERIC_RESX=320 \
     -DDOOMGENERIC_RESY=200 -fopenmp -I. > "$OUT/compile_flags.txt"
 unzip -p "$F" freedoom-0.13.0/freedoom1.wad > "$OUT/freedoom1.wad"

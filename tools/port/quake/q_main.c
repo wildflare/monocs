@@ -145,6 +145,7 @@ static void set_palette(unsigned char *p)
 void VID_SetPalette(unsigned char *p) { set_palette(p); }
 void VID_ShiftPalette(unsigned char *p) { set_palette(p); }
 
+static qboolean relative;               // -relative: 動かした分だけ向きを変え、真ん中を狙う（ふつうのゲームと同じ形）
 static int fixed_width;                 // -width で決めた横の点の数（0 なら窓に合わせる）
 
 static void want_size(int *w, int *h)
@@ -178,6 +179,7 @@ static void set_size(int w, int h)
 void VID_Init(unsigned char *p)
 {
     int i = COM_CheckParm("-width"), w, h;
+    relative = COM_CheckParm("-relative") != 0;
     if (i && i < com_argc - 1) {        // 4:3 のまま、細かくできる
         w = atoi(com_argv[i + 1]) / 8 * 8;
         fixed_width = w < 320 ? 320 : w > 1280 ? 1280 : w;
@@ -194,15 +196,16 @@ void VID_Init(unsigned char *p)
 
 void VID_Shutdown(void) {}
 
-// 試験用（QUAKE_FRAMES=ファイル）: 1 コマごとに、面の名前と、自分の位置・向き・体力・弾を書く
+// 試験用（QUAKE_FRAMES=ファイル）: 1 コマごとに、面の名前と、自分の位置・向き・体力・弾と、撃つ向きを書く
 static void log_frame(const char *to)
 {
     static FILE *out;
     if (cls.state != ca_connected || cls.signon != SIGNONS || (!out && !(out = fopen(to, "w"))))
         return;
     const float *p = cl_entities[cl.viewentity].origin;
-    fprintf(out, "%s %d %.2f %.2f %.2f %.2f %.2f %d %d\n", cl.worldmodel ? cl.worldmodel->name : "-", cls.demoplayback, p[0], p[1],
-            p[2], cl.viewangles[YAW], cl.viewangles[PITCH], cl.stats[STAT_HEALTH], cl.stats[STAT_AMMO]);
+    fprintf(out, "%s %d %.2f %.2f %.2f %.2f %.2f %d %d %.2f %.2f\n", cl.worldmodel ? cl.worldmodel->name : "-", cls.demoplayback, p[0], p[1],
+            p[2], cl.viewangles[YAW], cl.viewangles[PITCH], cl.stats[STAT_HEALTH], cl.stats[STAT_AMMO],
+            sv.active ? svs.clients->edict->v.v_angle[YAW] : 0, sv.active ? svs.clients->edict->v.v_angle[PITCH] : 0);
     fflush(out);
 }
 
@@ -273,18 +276,73 @@ int QG_GetKey(int *down, int *key)
     return 0;
 }
 
+extern cvar_t cl_crossx, cl_crossy;
+extern vrect_t scr_vrect;
+
+// 矢印の場所の、見えている所の真ん中からのずれ（点）
+static qboolean aim_at(double *x, double *y)
+{
+    if (relative || !mouse.aim || cls.demoplayback || cl.intermission || cl.stats[STAT_HEALTH] <= 0)
+        return false;
+    *x = mouse.x * vid.width - (scr_vrect.x + scr_vrect.width / 2.0);
+    *y = mouse.y * vid.height - (scr_vrect.y + scr_vrect.height / 2.0);
+    return true;
+}
+
 void QG_GetMouseMove(int *x, int *y)
 {
-    // Quake は 1 につき 0.022 × sensitivity（3）度回す。絵の幅で半回転（DOOM と同じ）になる数にし、端では 1 秒に 140 度
-    double unit = 180 / 0.022 / 3, edge = 140 / 0.022 / 3 * host_frametime;
+    // Quake は 1 につき 0.022 × sensitivity（3）度回す
+    const double degree = 1 / 0.022 / 3;
     static double left_x, left_y;
-    left_x += mouse_x * unit + mouse.edge_x * edge;
-    left_y += mouse_y * unit + mouse.edge_y * edge / 2;
+    double dx, dy, soft = 1;
+    if (aim_at(&dx, &dy)) {             // 矢印の場所を狙い、端のほうにあれば、そちらへ向きを変える
+        left_x += gt_turn(&mouse, dx * 2 / scr_vrect.width) * 200 * host_frametime * degree;
+        left_y += gt_turn(&mouse, dy * 2 / scr_vrect.height) * 90 * host_frametime * degree;
+    } else {
+        dx = dy = 0;
+        if (relative) {                 // 絵の幅で半回転（DOOM と同じ）、端では 1 秒に 140 度
+            left_x += (mouse_x * 180 + mouse.edge_x * 140 * host_frametime) * degree;
+            left_y += (mouse_y * 180 + mouse.edge_y * 70 * host_frametime) * degree;
+            soft = 0.5;                 // 半分ずつ（ます単位で届く端末でも、なめらかに）
+        }
+    }
+    cl_crossx.value = dx - 4, cl_crossy.value = dy - 4;     // 照準の「+」（8 × 8 点）の真ん中を、狙う所に
     mouse_x = mouse_y = 0;
-    *x = (int)lround(left_x / 2);       // 半分ずつ（ます単位で届く端末でも、なめらかに）
-    *y = (int)lround(left_y / 2);
+    *x = (int)lround(left_x * soft);
+    *y = (int)lround(left_y * soft);
     left_x -= *x;
     left_y -= *y;
+}
+
+// サーバーに送る向き（cl_input.c の CL_SendMove から）: 矢印の場所を狙う向きにする。歩く向きは、見ている向きのまま
+void q_aim(float *angles, usercmd_t *cmd)
+{
+    double x, y;
+    vec3_t f, r, u, v;
+    VectorCopy(cl.viewangles, angles);
+    if (!aim_at(&x, &y))
+        return;
+    x *= tan(r_refdef.fov_x * M_PI / 360) * 2 / scr_vrect.width;
+    y *= tan(r_refdef.fov_y * M_PI / 360) * 2 / scr_vrect.height;
+    AngleVectors(cl.viewangles, f, r, u);
+    for (int i = 0; i < 3; i++)
+        v[i] = f[i] + r[i] * x - u[i] * y;
+    // 弾は目より低い所から出るので、目から見た先の壁の 1 点へ向ける（向きだけ合わせると、下にずれる）
+    vec3_t far, gun;
+    trace_t hit = {.fraction = 1};
+    VectorMA(r_refdef.vieworg, 4096, v, far);
+    VectorCopy(far, hit.endpos);
+    SV_RecursiveHullCheck(cl.worldmodel->hulls, 0, 0, 1, r_refdef.vieworg, far, &hit);
+    VectorCopy(cl_entities[cl.viewentity].origin, gun);
+    gun[2] += 15;
+    VectorSubtract(hit.endpos, r_refdef.vieworg, far);
+    if (Length(far) > 40)                   // 目の前の壁では、大きく向きが変わってしまう
+        VectorSubtract(hit.endpos, gun, v);
+    angles[YAW] = atan2(v[1], v[0]) * 180 / M_PI;
+    angles[PITCH] = -atan2(v[2], hypot(v[0], v[1])) * 180 / M_PI;
+    double d = (angles[YAW] - cl.viewangles[YAW]) * M_PI / 180, forward = cmd->forwardmove, side = cmd->sidemove;
+    cmd->forwardmove = forward * cos(d) - side * sin(d);
+    cmd->sidemove = forward * sin(d) + side * cos(d);
 }
 
 void QG_GetJoyAxes(float *axes) { memset(axes, 0, sizeof(float) * QUAKEGENERIC_JOY_MAX_AXES); }
@@ -342,8 +400,15 @@ static void first_config(void)
 static void *low_memory(size_t size)
 {
 #ifdef __linux__
-    void *p = mmap((void *)0x20000000, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? NULL : p;
+    // 空いている低い番地を探す（ヒープの始まりが毎回変わるので、1 か所に決めるとぶつかることがある）
+    for (uintptr_t at = 0x10000000; at < 0x70000000; at += size) {
+        void *p = mmap((void *)at, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == (void *)at)
+            return p;
+        if (p != MAP_FAILED)
+            munmap(p, size);
+    }
+    return NULL;
 #else
     return malloc(size);
 #endif

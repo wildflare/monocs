@@ -4,7 +4,7 @@
 # 新しいゲームを始め、歩き、撃ち、扉の前で「使う」を押し、終わる。その間の絵を OUTDIR/*.png に。1 秒ごとの絵の数・送る量・
 # 音の数を出す。環境変数: KEYUP=0 なら離したことの届かない端末、LAG=ミリ秒 なら絵の答えを遅らせる
 # MOUSE=ファイル（DOOM_FRAMES と同じもの）なら、メニューから先をマウスでして、向きが正しく変わるかも調べる
-import os, sys, time
+import math, os, sys, time
 import player
 from player import *
 
@@ -39,6 +39,15 @@ if os.environ.get("MOUSE"):         # マウスだけの試験: 環境変数 MOU
         print("%s %s: %.0f" % ("ok:" if lo <= v <= hi else "NG:", name, v)); ok += lo <= v <= hi
     mouse(35, 60, 20); a = angle()
     for x in range(60, 77): mouse(35, x, 20)
+    if "-relative" not in cmd:          # 矢印の場所を撃つ（向きは変わらない）。最後の欄が、撃つ向きのずれ
+        def aim(): pump(0.3); v = int(open(os.environ["MOUSE"]).read().split("\n")[-2].split()[8], 16); return (v - (v >> 31 << 32)) * 360 / 2**32
+        w = min(cols * CW, (rows * CH - 6) * 4 / 3)
+        check("矢印の場所を撃つ（度。右が負）", aim(), -math.degrees(math.atan((76 - 0.5 - cols / 2) * CW / (w / 2))) - 1.5, -math.degrees(math.atan((76 - 0.5 - cols / 2) * CW / (w / 2))) + 1.5)
+        check("向きは変わらない", turned(a, angle()), -1, 1)
+        mouse(35, 60, 20)
+        for x in range(60, 60 + int(w / CW / 2 * 0.95)): mouse(35, x, 20)
+        b = angle(); check("端では、そちらへ回る", turned(a, b) % 360, 30, 300); mouse(35, cols // 2, 20); a = angle(); check("真ん中で止まる", turned(a, angle()), -1, 1)
+        shot("mouse1"); mouse(0, 60, 20); pump(0.2); mouse(0, 60, 20, True); pump(0.15); shot("mouse2"); finish(); sys.exit()
     b = angle(); check("右へ 16 ます（絵の幅の 1/4）", turned(a, b), 35, 55)
     for x in range(76, 59, -1): mouse(35, x, 20)
     a = angle(); check("戻すと戻る", turned(b, a), -55, -35)

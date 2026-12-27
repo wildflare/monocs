@@ -22,7 +22,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 git -C "$S" archive $COMMIT LICENSE README.md source | tar x -C "$T"
 cp "$T/LICENSE" "$OUT/"; cp "$T"/source/*.h "$OUT/"
 for f in "$T"/source/*.c; do            # ほかの機械につなぐ部分は使わない（代わりは q_main.c）
-    case ${f##*/} in quakegeneric*|sys_null.c|vid_null.c) ;; *) cp "$f" "$OUT/";; esac
+    case ${f##*/} in quakegeneric*|sys_null.c|vid_null.c|snd_null.c) ;; *) cp "$f" "$OUT/";; esac
 done
 cp tools/port/quake/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termsixel.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
 # 設定・セーブは、ゲームのデータと別のフォルダに
@@ -46,6 +46,10 @@ open(p, "w", encoding="latin-1", newline="").write(s.replace("step = (r_lightptr
 p = sys.argv[1] + "/pr_edict.c"; s = open(p, encoding="latin-1", newline="").read()    # セーブのとき、LibreQuake の長い文があふれる
 assert s.count("char\tline[256]") == 2
 open(p, "w", encoding="latin-1", newline="").write(s.replace("char\tline[256]", "char\tline[4096]"))
+# 撃つ向きは、マウスの矢印の場所（q_main.c の q_aim）。向きを送るのは、1.4 度刻みでなく 16 ビットで
+sub("cl_input.c", "MSG_WriteAngle (&buf, cl.viewangles[i]);", "MSG_WriteShort (&buf, (int)(aim[i] * 65536 / 360) & 65535);")
+sub("cl_input.c", "\tcl.cmd = *cmd;", "\textern void q_aim (float *angles, usercmd_t *cmd);\n\tvec3_t aim;\n\tq_aim (aim, cmd);\n\tcl.cmd = *cmd;")
+sub("sv_user.c", "angle[i] = MSG_ReadAngle ();", "angle[i] = MSG_ReadShort () * (360.0 / 65536);")
 sub("r_edge.c", "2000 << 24", "(int)(2000u << 24)")
 P
 unzip -qjo "$F" 'lite/id1/pak0.pak' 'lite/id1/pak1.pak' -d "$OUT/id1"
