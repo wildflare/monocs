@@ -1,6 +1,6 @@
 // Quake の音: 効果音（WAV）の高さと強さを読み取り、端末の簡単な音（gameterm の gt_play）に直して鳴らす。snd_null.c の代わり。
-// 一度に 1 つなので、大きく聞こえるものを選ぶ。Windows Terminal は鳴っている間は絵を出さないので、1 つの効果音は、1/16 秒ごとに
-// 1/32 秒の音を 8 個まで。ずっと鳴り続ける音（水・風など）は鳴らさない
+// Windows Terminal は鳴っている間は絵を出さないので、最小限に: 1 つの効果音は 1/32 秒の音を 1 つか 2 つ（始めと終わりの高さ）、
+// 鳴らすのは自分の出した音と、近くの大きな音だけ。ずっと鳴り続ける音（水・風など）は鳴らさない
 #include <math.h>
 #include "quakedef.h"
 #include "gameterm.h"
@@ -14,7 +14,7 @@ enum { SOUNDS = 512, NOTES = 8 };
 typedef struct {
     sfx_t sfx;                      // 名前（ほかの所が持つのは、ここへのポインタ）
     int n;
-    GtNote note[NOTES];             // volume は、いちばん大きい所を 255 とした強さ
+    GtNote note[NOTES];             // 残すのは 2 つまで。volume は、いちばん大きい所を 255 とした強さ
 } Sound;
 
 static Sound sounds[SOUNDS];
@@ -75,8 +75,16 @@ static void convert(Sound *s, const byte *p, int size)
     }
     for (int i = 0; i < s->n; i++)
         s->note[i].volume = most > 0 ? 255 * level[i] / most : 0;
-    while (s->n && s->note[s->n - 1].volume < 25)       // 消えかけた終わり
-        s->n--;
+    int first = 0, last = s->n - 1;
+    while (first < last && s->note[first].volume < 150)
+        first++;
+    while (last > first && s->note[last].volume < 90)   // 消えかけた終わり
+        last--;
+    if (s->n) {
+        s->note[0] = s->note[first];
+        s->note[1] = s->note[last];
+        s->n = abs(s->note[0].note - s->note[1].note) >= 2 ? 2 : 1;    // 高さが変わらないなら 1 つ
+    }
 }
 
 sfx_t *S_PrecacheSound(char *name)
@@ -108,7 +116,7 @@ static void start(sfx_t *sfx, float loud, int entity, int channel)
 {
     const Sound *s = (const Sound *)sfx;
     loud *= volume.value;
-    if (!s || !s->n || loud < 0.05 || (gt_playing() && loud < now.loud * 0.7))
+    if (!s || !s->n || loud < 0.05 || (entity != cl.viewentity && loud < 0.25) || (gt_playing() && loud < now.loud * 0.7))
         return;
     for (int i = 0; i < s->n; i++) {
         now.note[i].note = s->note[i].note;

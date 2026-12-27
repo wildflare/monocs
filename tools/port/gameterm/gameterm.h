@@ -15,7 +15,8 @@ void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const ch
 void gt_best(int min_w, int *w, int *h, const char *scale_env);
 extern int gt_shown;                    // 出した絵の数
 
-// 音: 端末の簡単な音（DECPS。一度に 1 音、1/32 秒ずつ）を並べて鳴らす。前の音は止める
+// 音: 端末の簡単な音（DECPS。一度に 1 音、1/32 秒ずつ）を並べて鳴らす。前の音は止める。鳴っている間は絵が出ない端末が
+// あるので、最小限に（1 秒に 5 つまで。続けては 3 つまで）
 typedef struct { uint8_t note, volume; } GtNote;            // 1〜25 が C5〜C7（0 は休み）、1〜7
 void gt_play(const GtNote *notes, int n, double step);      // step 秒ごとに 1 つ（1/32 なら続けて鳴る）。notes は写さない
 bool gt_playing(void);

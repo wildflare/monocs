@@ -93,6 +93,7 @@ void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const ch
 // ---- 音 ----
 
 static struct { const GtNote *notes; int n, sent; double step, start; } playing;
+static double note_room = 3, room_at;  // 今鳴らしてよい音の数（1 秒に 5 つずつ戻り、3 つまで）
 static double now_s(void);
 
 void gt_play(const GtNote *notes, int n, double step)
@@ -112,16 +113,19 @@ void gt_sound(void)
     if (!gt_tty())
         return;
     double now = now_s();
+    note_room = fmin(3, note_room + (now - room_at) * 5);
+    room_at = now;
     if (playing.notes) {
         int at = (now - playing.start + (playing.step < 0.04 ? 0.03 : 0)) / playing.step;       // 続けて鳴らすなら、少し先まで
         for (int i = playing.sent; i <= at && i < playing.n; i++) {
             const GtNote *t = &playing.notes[i];
             playing.sent = i + 1;
-            if (!t->note || !t->volume || i < at - 1 || (term.waiting && term_now_ms() - term.sent[0] > 120))
+            if (!t->note || !t->volume || i < at - 1 || note_room < 1 || (term.waiting && term_now_ms() - term.sent[0] > 120))
                 continue;
             char s[32];
             snprintf(s, sizeof s, "\033[%d;1;%d,~", t->volume, t->note);
             term_put_soon(s);
+            note_room--;
         }
         if (playing.sent >= playing.n && at >= playing.n)
             playing.notes = NULL;

@@ -140,7 +140,7 @@ void DG_Restore(void)
 int use_libsamplerate;
 float libsamplerate_scale;
 
-static GtNote notes[256];
+static GtNote notes[3];
 static int playing_priority, playing_channel;
 
 static boolean snd_init(boolean prefix) { (void)prefix; return gt_tty() || isatty(1); }
@@ -159,7 +159,7 @@ static int snd_start(sfxinfo_t *s, int channel, int vol, int sep)
 {
     (void)sep;
     int lump = snd_lump(s), len;
-    if (lump < 0 || vol < 16 || W_LumpLength(lump) < 5)
+    if (lump < 0 || vol < 40 || W_LumpLength(lump) < 5)
         return -1;
     if (gt_playing() && s->priority > playing_priority)     // 数の小さいほうが大事
         return -1;
@@ -167,22 +167,24 @@ static int snd_start(sfxinfo_t *s, int channel, int vol, int sep)
     len = p[2] | p[3] << 8;
     if (len > W_LumpLength(lump) - 4)
         len = W_LumpLength(lump) - 4;
-    int n = 0;
-    for (; n < 256 && n * 140 / 32 < len; n++) {
-        int from = n * 140 / 32, to = (n + 1) * 140 / 32, tone = 0, note = 0;
-        for (int i = from; i < to && i < len; i++)                  // この間の、いちばん高い音
+    // Windows Terminal は鳴っている間は絵を出さないので、始め・中ほど・終わりの高さの 3 つまで（高さが変わらない所は省く）
+    int n = 0, used = len < 70 ? len : 70;                          // 始めの半秒から
+    for (int k = 0; k < 3; k++) {
+        int from = used * k / 3, to = used * (k + 1) / 3, tone = 0, note = 0;
+        for (int i = from; i < to; i++)                             // この間の、いちばん高い音
             if (p[4 + i] > tone)
                 tone = p[4 + i];
-        if (tone) {
-            note = 53 + (tone - 1) / 2 - 71;        // 1 が F3（175Hz）で、2 つで半音。C5 = 1
-            while (note < 1)
-                note += 12;
-            while (note > 25)
-                note -= 12;
-        }
-        notes[n] = (GtNote){note, 1 + vol * 6 / 127};
+        if (!tone)
+            continue;
+        note = 53 + (tone - 1) / 2 - 71;            // 1 が F3（175Hz）で、2 つで半音。C5 = 1
+        while (note < 1)
+            note += 12;
+        while (note > 25)
+            note -= 12;
+        if (!n || abs(note - notes[n - 1].note) >= 2)
+            notes[n++] = (GtNote){note, 1 + vol * 6 / 127};
     }
-    gt_play(notes, n, 1 / 32.0);
+    gt_play(notes, n, 1 / 16.0);
     playing_priority = s->priority;
     playing_channel = channel;
     return channel;
