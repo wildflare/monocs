@@ -52,6 +52,9 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/runn/run.sh` | `run -n`（コンパイルだけ）: 動かないこと、オプション、終了の値、結果が `run` と同じキャッシュに残ること | QEMU（先に `make sdimage`） |
 | `sh tools/test/cstd/run.sh` | C の規格・POSIX の関数の抜けを埋めたもの（`<math.h>` の残り、`<fenv.h>`、`pthread_cleanup_push`、`pathconf`、ワイド文字の printf など）が Linux と同じか。丸めの向きと pthread のキーが次のアプリに残らないか | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/test/jq/run.sh` | jq: 公式の試験 879 個と、コマンドとしての使い方が Linux の jq と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
+| `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
+| `sh tools/test/negcache/run.sh` | VFS の「ないとわかっているパス」の覚え。作る・消す・名前を変えるを乱数で | QEMU（先に `make sdimage`） |
 | `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/date/run.sh` | `date +書式` が GNU の date と同じか（`os/kernel/kcmd_date.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/leak/run.sh` | カーネル用のヒープが、同じ操作（コマンド・`make`・例外・`timeout`・入れ子・サービスの開始と停止など 23 項目）の繰り返しで増え続けないか。約 2 分 | QEMU（先に `make sdimage`） |

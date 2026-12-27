@@ -18,9 +18,9 @@ done
 wait
 if [ "$K" = hw ]; then
     N="python3 $R/tools/uart/nos.py"
-    $N pushdir "$T/t" /tmp/mpt > /dev/null
-    $N --timeout 900 cmd 'cd /tmp/mpt; sh part.sh /tmp/mpt micropython ./list.0 > o.txt 2>&1; echo end' > /dev/null
-    $N cmd 'cat /tmp/mpt/o.txt' | tr -d '\r' > "$T/monocs.0"
+    $N pushdir "$T/t" /tmp/mpt/t > /dev/null
+    $N --timeout 900 cmd 'cd /tmp/mpt/t; sh part.sh /tmp/mpt/t micropython ./list.0 > o.txt 2>&1; echo end' > /dev/null
+    $N cmd 'cat /tmp/mpt/t/o.txt' > "$T/monocs.0"
 else
     # 64MB のイメージでは、コンパイルの結果（約 10MB）を保存する空きが足りないので、128MB に写す
     mkdir "$T/files"; mcopy -s -i "$R/build/sdcard.img@@1048576" '::/*' "$T/files/"

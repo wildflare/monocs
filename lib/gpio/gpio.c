@@ -167,6 +167,31 @@ int gpio_wait_edge(int pin, int edge, int timeout_ms)
     return got;
 }
 
+int gpio_watch_edge(int pin, int edge)
+{
+    if (check_pin(pin) < 0)
+        return -1;
+    if (edge < 0 || edge > GPIO_EDGE_BOTH) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint32_t bit = 1U << pin;
+    *reg(GPREN0) = (*reg(GPREN0) & ~bit) | (edge & GPIO_EDGE_RISING ? bit : 0);
+    *reg(GPFEN0) = (*reg(GPFEN0) & ~bit) | (edge & GPIO_EDGE_FALLING ? bit : 0);
+    *reg(GPEDS0) = bit;     // 前に立っていた印を消す
+    return 0;
+}
+
+uint32_t gpio_watch_pending(void)
+{
+    return *reg(GPEDS0);
+}
+
+void gpio_watch_clear(uint32_t pins)
+{
+    *reg(GPEDS0) = pins;
+}
+
 int gpio_header_pin(int p)
 {
     static const signed char bcm[41] = {
@@ -233,10 +258,24 @@ int gpio_set(gpio_line *l, int value) { return gpio_write(LINE_PIN(l), value); }
 int gpio_get(gpio_line *l) { return gpio_read(LINE_PIN(l)); }
 int gpio_wait(gpio_line *l, int edge, int timeout_ms) { return gpio_wait_edge(LINE_PIN(l), edge, timeout_ms); }
 
+int gpio_watch(gpio_line *l, int edge) { return gpio_watch_edge(LINE_PIN(l), edge); }
+
+int gpio_watched(gpio_line *l)
+{
+    if (check_pin(LINE_PIN(l)) < 0)
+        return -1;
+    uint32_t bit = 1U << l->pin;
+    if (!(gpio_watch_pending() & bit))
+        return 0;
+    gpio_watch_clear(bit);
+    return 1;
+}
+
 void gpio_close(gpio_line *l)
 {
     if (!l)
         return;
+    gpio_watch_edge(l->pin, 0);
     gpio_mode(l->pin, GPIO_IN);
     free(l);
 }

@@ -1,3 +1,9 @@
 extmod/uctypes_array_load_store.py
 extmod/vfs_posix_enoent.py
 micropython/meminfo.py
+# Monocs にだけ machine の部品があるので、Linux 版と比べられないもの（help はモジュールの一覧、machine_pulse は Python で
+# 書いたピン、ほかは配線の設定 target_wiring が要る）。machine は machine.sh で試す
+basics/builtin_help.py
+extmod/machine_pulse.py
+extmod/machine_spi_rate.py
+extmod/machine_uart_tx.py

@@ -71,7 +71,12 @@ int gpio_set(gpio_line *l, int value);
 int gpio_get(gpio_line *l);
 // エッジを待つ（gpio_wait_edge と同じ。GPIO_EDGE_RISING・FALLING・BOTH）。起きた向き、0 = 時間切れ、-1 = 失敗
 int gpio_wait(gpio_line *l, int edge, int timeout_ms);
-// 閉じる（ピンを入力に戻す）
+// エッジを待たずに見張る（edge は gpio_wait と同じ。0 でやめる）。起きたエッジは、次に gpio_watched で聞くまで
+// ハードウェアが覚えている。0 = 成功。同じピンの gpio_wait とは一緒に使えない（見張りが止まる）
+int gpio_watch(gpio_line *l, int edge);
+// 前に聞いてからエッジが起きたか（1・0。聞くと消える）。-1 = 失敗
+int gpio_watched(gpio_line *l);
+// 閉じる（ピンを入力に戻し、見張りもやめる）
 void gpio_close(gpio_line *l);
 // 使えるピンの名前の i 番目（0 から。終わりは NULL）
 const char *gpio_line_name(int i);
@@ -110,3 +115,10 @@ int gpio_write_mask(uint32_t mask, uint32_t value);
 // ピンの読み取り（GPEDS）で拾うので、待つ間の短いパルスも落とさない。待つ前に起きていたエッジは数えない。
 // 待つ間は CPU を使い続ける（Ctrl-C で止められる）
 int gpio_wait_edge(int pin, int edge, int timeout_ms);
+
+// エッジを待たずに見張る（edge が 0 ならやめる）。0 = 成功
+int gpio_watch_edge(int pin, int edge);
+// 見張っているピンのうち、エッジが起きたもの（ビット n が GPIOn）。聞いただけでは消えない
+uint32_t gpio_watch_pending(void);
+// pins のビットのピンの印を消す
+void gpio_watch_clear(uint32_t pins);

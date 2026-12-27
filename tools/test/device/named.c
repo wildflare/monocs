@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
+#include <unistd.h>
 #include <monocs_gpio.h>
 #include <monocs_i2c.h>
 #include <monocs_pwm.h>
@@ -30,6 +31,12 @@ int main(void)
     u = gpio_open("GPIO6", GPIO_INPUT | GPIO_PULL_DOWN);
     CHECK(u && gpio_get(u) == 0, "pull down reads 0");
     CHECK(gpio_wait(u, GPIO_EDGE_RISING, 50) == 0, "wait times out");
+    CHECK(gpio_watch(u, GPIO_EDGE_RISING) == 0 && gpio_watched(u) == 0, "watch: nothing yet");
+    gpio_pull(6, GPIO_PULL_UP);
+    usleep(100);
+    int first = gpio_watched(u), again = gpio_watched(u);
+    CHECK(first == 1 && again == 0, "watch: rising once (%d %d)", first, again);
+    CHECK(gpio_watch(u, 0) == 0, "watch off");
     gpio_close(u);
     errno = 0;
     CHECK(!gpio_open("GPIO14", GPIO_OUTPUT) && errno == EBUSY, "GPIO14 busy");

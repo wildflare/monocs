@@ -1414,4 +1414,10 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **スレッドは GIL**: 元の版は、ゴミ集めのとき、ほかのスレッドにシグナルを送って自分のスタックを調べさせるが、Monocs のシグナルは main にしか届かない。GIL を放すときにレジスタとスタックの位置を控える形にした（呼んだ側のレジスタが、放す関数のフレームに退避されて戻ると消えるので、フレームの写しも）。待っているスレッドへ順に渡すので、放してすぐ取り直すループでもほかが動く。計算し続けるときの Ctrl-C も、ここで受け取る。
   - OS に足したもの: `<semaphore.h>`（os/libc/semaphore.c）、`/dev/urandom`・`/dev/random`・`/dev/zero`、`PTHREAD_STACK_MIN`・`IP_DROP_MEMBERSHIP`、`__P`・`__BEGIN_DECLS`（glibc ではどのヘッダーでも見える）。
   - 試験 `sh tools/test/micropython/run.sh [KERNEL|hw]`（公式の 1,111 個を Linux 版と比べる。QEMU で約 5 分）、`repl.py`（実機。REPL の公式の試験）。試験の道具の教訓: 64MB のイメージはコンパイルの結果を保存する空きがなく、毎回コンパイルし直す。qterm.py の until は正規表現でなく文字どおりの一致。Monocs のシェルに `read` はない。
+  - machine モジュール（同じ日。ユーザーの依頼。使い方は docs/micropython.md）: variant/ の machine_pin.c・machine_bus.c・machine_pwm.inc・machine_uart.inc・monocs_events.c が、lib/ の gpio・i2c・spi・pwm・softuart を呼ぶ（`MICROPY_MONOCS_HW`。比べる用の Linux 版には入らない）。
+    - `Pin.irq` と `Timer` は割り込みではない: ピンのエッジはハードウェアの印（lib/gpio に足した `gpio_watch`・`gpio_watched`）に残し、GIL を取り直すとき（分岐 256 回ごと）と、待つ関数の中（0.5ms ごと）で調べる。待つ関数は、mphalport_monocs.h が `poll`・`select` と `MP_HAL_RETRY_SYSCALL`（read・recv・accept）を差し替える。
+    - **待つ関数を EINTR で起こすだけの形（SIGALRM）は使わない**: ソケットの時間切れが、起こすたびに初めから数え直しになる。操作ごとに締め切りを持つ（monocs_wait_in）。
+    - 試験 tools/test/micropython/machine.sh [KERNEL|hw]。実機は何もつながず、ピンの中のプルで irq、同じピンを読んで PWM の波、1 本のピンで UART の折り返しを確かめる。実際の部品（NeoPixel・DHT・I2C のセンサー）では確かめていない。
+  - 実機: 公式の試験 1,107 個と REPL の 13 個が Linux 版と同じ。速さは Pi 5 の gcc 版の約 1/8（fib(24) 147ms、100 万回のループ 491ms）。
+- 新しいプログラムの初めのコンパイルが遅かった（2026-12-27。MicroPython の初めの 1 回が 49 秒かかったことから。前からの不具合）: VFS の「ないとわかっているパス」（os/fs/fcache.c）を、覚えているパスにファイルができるたびに全部忘れていた。コンパイルの結果を 1 つ保存するたびにこれが起き、ないヘッダーを SD カードのフォルダで探し直していた（読み出し 235MB。ほかのコアは VFS のロック待ち）。そのパスだけを忘れる（neg_forget。中身のあるフォルダの名前を変えたときだけ全部）。あわせて、コンパイラの「なかったパス」の一覧（cc/libslimcc.c の absent_add）を表で引く。試験 tools/test/negcache/run.sh。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

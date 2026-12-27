@@ -694,7 +694,7 @@ void service_stop(void)                    // 止めるとき（なくてもよ�
 - OS が使っているもの（UART、USB、SD、タイマー、割り込み、メールボックス、LED）は触らないこと。壊れたら `reboot`（効かなければ電源を入れ直す）。
 - LED は `led_set(on)` を使う（アプリが終わると OS の点滅に戻る）。
 - **ピン・バスは名前で選ぶ**（2026-12-04。ふつうの書き方）: GPIO・I2C・PWM は、ピンやバスを名前（`"GPIO17"`、`"i2c-1"`）で開いて、返る手（`gpio_line *` など。`FILE *` と同じ使い方）で読み書きする。ほかのハードウェアの Monocs に移っても、名前を変えるだけで同じに動く（名前はプログラムの頭に `#define` で置くか、引数で受けるとよい）。下の番号で指定する関数は「Zero 2 W のための書き方」で、いつか外す。
-  - GPIO: `gpio_line *l = gpio_open("GPIO17", GPIO_OUTPUT)`（出力は Low で始まる）、`gpio_open("GPIO27", GPIO_INPUT | GPIO_PULL_UP)`、`gpio_set(l, 0/1)`、`gpio_get(l)`、`gpio_wait(l, GPIO_EDGE_FALLING, timeout_ms)`、`gpio_close(l)`（入力に戻す）、`gpio_line_name(i)`（使える名前の一覧。終わりは NULL）。失敗は NULL で、errno は ENOENT（ない名前）・EBUSY（OS が使っている）・EINVAL。
+  - GPIO: `gpio_line *l = gpio_open("GPIO17", GPIO_OUTPUT)`（出力は Low で始まる）、`gpio_open("GPIO27", GPIO_INPUT | GPIO_PULL_UP)`、`gpio_set(l, 0/1)`、`gpio_get(l)`、`gpio_wait(l, GPIO_EDGE_FALLING, timeout_ms)`、`gpio_watch(l, edge)` と `gpio_watched(l)`（待たずに見張る: 前に聞いてからエッジが起きたか）、`gpio_close(l)`（入力に戻す）、`gpio_line_name(i)`（使える名前の一覧。終わりは NULL）。失敗は NULL で、errno は ENOENT（ない名前）・EBUSY（OS が使っている）・EINVAL。
   - I2C: `i2c_device *d = i2c_device_open(NULL, 0x76, 400000)`（NULL はその基板のふつうのバス。Zero 2 W では "i2c-1"）、`i2c_device_read_reg(d, reg)`・`i2c_device_read_regs(d, reg, buf, len)`・`i2c_device_write_reg`・`i2c_device_write_regs`・`i2c_device_write`・`i2c_device_read`、`i2c_device_close`、`i2c_bus_probe(bus, addr)`、`i2c_bus_name(i)`。
   - PWM: `pwm_channel *c = pwm_open("GPIO18")`、`pwm_set_period(c, period_ns, duty_ns)`、`pwm_servo_us(c, us)`、`pwm_close(c)`（止める）。
   - 確かめる: `tools/test/device/named.c`（何もつながない実機。compat_dev.sh の 8）。

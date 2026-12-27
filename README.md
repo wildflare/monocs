@@ -311,6 +311,7 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/manual/](docs/manual/README.md) | The reference manual (Japanese original) |
 | [docs/en/tutorial/](docs/en/tutorial/README.md) | A hands-on tutorial in English, from your first C program to LEDs, sensors, cores, the GPU and a device that starts at power-on |
 | [docs/en/programming-guide.md](docs/en/programming-guide.md) | A guide to writing programs: available functions, quirks and pitfalls |
+| [docs/en/micropython.md](docs/en/micropython.md) | Running MicroPython |
 | [docs/en/qpu.md](docs/en/qpu.md) | The GPU guide |
 | [docs/en/timing.md](docs/en/timing.md) | Wake-up timing compared with Linux |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |

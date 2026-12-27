@@ -308,6 +308,7 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/manual/](docs/manual/README.md) | リファレンスマニュアル。まずここから（英語版は [docs/en/manual](docs/en/manual/README.md)） |
 | [docs/tutorial/](docs/tutorial/README.md) | 入門（はじめての C から LED・センサー・コア・GPU まで。英語版は [docs/en/tutorial](docs/en/tutorial/README.md)） |
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き（英語版は [docs/en/programming-guide.md](docs/en/programming-guide.md)） |
+| [docs/micropython.md](docs/micropython.md) | MicroPython で動かす（英語版は [docs/en/micropython.md](docs/en/micropython.md)） |
 | [docs/qpu.md](docs/qpu.md) | GPU の手引き（英語版は [docs/en/qpu.md](docs/en/qpu.md)） |
 | [docs/timing.md](docs/timing.md) | 起きる時刻の精度を Linux と比べた結果（英語版は [docs/en/timing.md](docs/en/timing.md)） |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |

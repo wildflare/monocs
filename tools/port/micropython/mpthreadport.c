@@ -17,7 +17,11 @@
 #include "py/runtime.h"
 #include "py/mpthread.h"
 #include "py/gc.h"
+#include "py/mphal.h"
 #include "stack_size.h"
+#if MICROPY_MONOCS_HW
+#include "shared/runtime/softtimer.h"
+#endif
 
 #if MICROPY_PY_THREAD
 
@@ -54,12 +58,7 @@ static waiter_t *gil_first, *gil_last;
 static int gil_held;
 static int stopping;            // main が終わるところ: GIL を放さない
 
-static void gil_take(void) {
-    if (self && self->id == main_id) {
-        sigset_t none;                          // 届いているシグナルの関数を呼ぶ（何も変えない）
-        sigemptyset(&none);
-        sigprocmask(SIG_BLOCK, &none, NULL);
-    }
+static void gil_wait(void) {
     pthread_mutex_lock(&gil_lock);
     if (!gil_held) {
         gil_held = 1;
@@ -77,6 +76,22 @@ static void gil_take(void) {
     gil_last = &w;
     pthread_mutex_unlock(&gil_lock);
     while (sem_wait(&w.sem) != 0) {
+    }
+}
+
+bool monocs_is_main_thread(void) {
+    return self && self->id == main_id;
+}
+
+static void gil_take(void) {
+    gil_wait();
+    if (monocs_is_main_thread()) {
+        sigset_t none;                          // 届いているシグナルの関数を呼ぶ（何も変えない）
+        sigemptyset(&none);
+        sigprocmask(SIG_BLOCK, &none, NULL);
+        #if MICROPY_MONOCS_HW
+        monocs_events_poll();                   // Pin.irq・Timer
+        #endif
     }
 }
 
@@ -136,6 +151,9 @@ void mp_thread_deinit(void) {
 }
 
 void mp_thread_gc_others(void) {
+    #if MICROPY_MONOCS_HW
+    soft_timer_gc_mark_all();       // 動いている machine.Timer
+    #endif
     mp_thread_unix_begin_atomic_section();
     for (mp_thread_t *th = thread; th != NULL; th = th->next) {
         gc_collect_root(&th->arg, 1);

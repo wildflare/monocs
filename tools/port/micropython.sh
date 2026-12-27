@@ -31,8 +31,9 @@ sed -n '/MBEDTLS_DIR)\/library/,/)$/p' "$G/extmod/extmod.mk" | sed -n 's/^\t\([a
 make -C "$G/mpy-cross" -j4 > "$G/mpy-cross.log" 2>&1 || { tail "$G/mpy-cross.log" >&2; exit 1; }
 # 版と日付は、写しには .git がないので渡す
 VER="MICROPY_GIT_TAG=$V MICROPY_GIT_HASH=$(echo $COMMIT | cut -c1-9)"
-MK="VARIANT=monocs MBEDTLS_CONFIG_FILE=\\\"variants/monocs/mbedtls_config_mp.h\\\" LDFLAGS_EXTRA=-lmbedtls CFLAGS_EXTRA=-Dmbedtls_strerror=mp_mbedtls_strerror"
-env $VER make -C "$U" -j4 $MK BUILD=build CC="$R/tools/port/monocs-cc" CXX=false STRIP=true SIZE=true V=1 > "$G/make.log" 2>&1 ||
+MK="VARIANT=monocs MBEDTLS_CONFIG_FILE=\\\"variants/monocs/mbedtls_config_mp.h\\\" CFLAGS_EXTRA=-Dmbedtls_strerror=mp_mbedtls_strerror"
+HW="-lgpio -li2c -lspi -lpwm -lsoftuart"
+env $VER make -C "$U" -j4 $MK MONOCS_HW=1 "LDFLAGS_EXTRA=-lmbedtls $HW" BUILD=build CC="$R/tools/port/monocs-cc $HW" CXX=false STRIP=true SIZE=true V=1 > "$G/make.log" 2>&1 ||
     { echo "$0: make failed ($G/make.log)" >&2; grep -aE "error:|undefined ref" "$G/make.log" | sort -u | head -40 >&2; exit 1; }
 if [ -n "$LINUX" ]; then      # 比べる用の Linux 版: mbedTLS も同じソース・同じ設定で
     L=$G/mbedtls-linux; mkdir -p "$L"
@@ -64,7 +65,7 @@ cp "$G/LICENSE" "$OUT/"
     grep -a -- '-c -MD -MF build/main\.d' "$G/make.log" | head -1 | tr ' ' '\n' | sed 's/\\"/"/g' | grep -E '^-(std=|D|I)' |
         grep -v 'lib/mbedtls/include' |
         sed 's/^-I\.\.\/\.\.\/\(.*\)/-I\1/; t; s/^-I\.\.\/\.\.$/-I./; t; s/^-I\.$/-Iports\/unix/; t; s/^-I/-Iports\/unix\//'
-    echo '-lmbedtls'
+    printf '%s\n' -lmbedtls $HW
 } > "$OUT/compile_flags.txt"
 if grep -rq "$R" "$OUT"; then echo "$0: $OUT に、ここのパスが残っている" >&2; exit 1; fi
 echo "$OUT: $(find "$OUT" -name '*.c' | wc -l) .c files"

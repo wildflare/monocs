@@ -13,6 +13,7 @@ def load(prefix):
                 line = re.sub(r"(?<=[ @])(0x)?[0-9a-f]{8,12}(?=[ ,>])", "ADDR", line)
                 if name.startswith("cmdline/"):     # バイトコードの一覧に出る番地と、使ったスタックの量
                     line = re.sub(r"(?<=[ @])[0-9a-f]{7,12}\b", "ADDR", line)
+                    line = re.sub(r"(?<=_OBJ )[0-9a-f]+(?==)", "ADDR", line)    # 名前の番号（モジュールの数で変わる）
                     if re.match(r"(mem|stack|GC): | No. of ", line):
                         continue
                 if name == "extmod/tls_threads.py" and re.match(r"(test_|start|done| ?ok|[0-9 ]*$)", line):
@@ -21,6 +22,9 @@ def load(prefix):
     return r
 
 a, b = load("linux"), load("monocs")
+for n in ["extmod/machine_timer.py"]:       # Linux 版の machine にはない。自分で確かめる試験なので、結果の OK を見る
+    if n in b and any(re.match(r"OK( |$)", l) for l in b[n]):
+        b[n] = a.get(n)
 same = [n for n in a if a[n] == b.get(n)]
 ran = [n for n in a if a[n][:1] != ["SKIP"]]
 print("ok: %d 個のうち %d 個が Linux と同じ（SKIP でないもの %d 個）" % (len(a), len(same), len(ran)))
