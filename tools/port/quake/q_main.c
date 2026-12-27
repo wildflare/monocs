@@ -78,7 +78,6 @@ double Sys_FloatTime(void)
 }
 
 void Sys_Sleep(void) {}
-void Sys_SendKeyEvents(void) {}
 void Sys_HighFPPrecision(void) {}
 void Sys_LowFPPrecision(void) {}
 void Sys_MakeCodeWriteable(unsigned long start, unsigned long length) { (void)start, (void)length; }
@@ -276,6 +275,23 @@ int QG_GetKey(int *down, int *key)
     return 0;
 }
 
+// Quake はコマの始めに 1 度呼ぶ。「本当に新しいゲームを？」（SCR_ModalMessage）などでは、y か n が来るまでこれだけを呼び続けるので、
+// キーはここでも渡す。続けて渡すと 2 つ目からメニューに行ってしまうので、1 度に 1 つ。質問の絵も、送れるようになってから出す
+static int frames;
+
+void Sys_SendKeyEvents(void)
+{
+    static int seen = -1;
+    int down, key;
+    if (seen == frames) {               // 同じコマで 2 度目: 待っている
+        gt_show(vid.buffer, width, height, palette, "QUAKE_SCALE");
+        nanosleep(&(struct timespec){0, 10000000}, NULL);
+    }
+    seen = frames;
+    if (QG_GetKey(&down, &key))
+        Key_Event(key, down);
+}
+
 extern cvar_t cl_crossx, cl_crossy;
 extern vrect_t scr_vrect;
 
@@ -437,6 +453,7 @@ int main(int argc, char **argv)
             nanosleep(&(struct timespec){0, (long)(wait * 1e9)}, NULL);
             continue;
         }
+        frames++;
         Host_Frame(now - last);
         last = now;
         if (result[0]) {                            // quake +timedemo demo1: 速さを出して終わる

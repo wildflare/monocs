@@ -1461,6 +1461,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 照準と音（同じ日。ユーザーの「マウスと照準がずれる」「音も」から。照準は DOOM も）: 端末は矢印を隠せず戻せないので、**弾は矢印の場所へ飛ぶ**形を標準に（`-relative` で、動かした分だけ回る前の形）。向きは、矢印が真ん中から半分より外にある間だけ変える（gt_turn）。Quake はサーバーに送る向き（q_main.c の q_aim）、DOOM は撃つ間だけの向き（dgd_aim）で。
     - 音は、WAV の高さと強さを DECPS に直す（tools/port/quake/q_sound.c）。**Windows Terminal は音の間（休みも）、次の表示を処理しない**（ソースで確かめた）ので、音は最小限に（ユーザーの希望）: 1 つの効果音は 1/32 秒の音を 1〜2 個（DOOM は 3 個まで）、1 秒に 5 個まで、休みは送らず、端末の答えが遅れていれば鳴らさない（gameterm の gt_sound）。端末のまね（player.py）も同じ動きをする。
   - セーブで落ちうる Quake の古い不具合（256 文字を超える文）も、quake.sh で直している。
+  - ゲーム中に New Game を選ぶと止まった（2026-12-28。ユーザーが見つけた）: y か n を待つ SCR_ModalMessage は Sys_SendKeyEvents だけを呼び続けるのに、q_main.c で空だった。止まったアプリの場所は、USB シリアルを読みながら `ssh -o SetEnv=MONOCS_STOP_APP=1 … true` で止めると、関数名と行で出る。
 - Quake を物差しに、コンパイラを速くした（2026-12-28。ユーザーの提案。docs/slimcc-codegen.md の 51）: `GAME=quake sh tools/slimcc/gamebench.sh gcc new=cc/slimcc-monocs`（DOOM の doombench.sh から改名）。demo2 の計算が毎秒 170.8 → 195.7 コマ（GCC -O2 は 197.1）。浮動小数点の計算・v0〜v7・fcsel・型とメンバーによる重なりの判定・ポインタの差・int の添字。
   - **前からの誤ったコードを 2 つ直した（公開中の 0.1.12 にもある）**: `s->next->arr[1]` の形と、共用体を別の型のメンバーで書いた後に、古い値を使うことがあった（gccmatch/alias_struct.c）。書き込みを前へ動かす段では、型だけで「重ならない」と決めない（ir_may_clobber）。
   - 遊んでいる間の待ち（perf wait、160×50 の窓、USB の ssh）: 毎秒 72 コマで、待ちのほとんどは ssh の送信と次のコマ待ち。カーネルの引っかかりは、始まりの SD カードの最大 18ms だけ。

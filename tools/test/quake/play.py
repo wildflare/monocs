@@ -56,4 +56,7 @@ k = player.notes; mouse(0, cols // 2, rows // 2 - 3); pump(0.6); shot("fire"); m
 def f(n): os.write(fd, b"\x1b[%d;0;0;%d;0;1_" % (111 + n, 1)); pump(0.1); os.write(fd, b"\x1b[%d;0;0;%d;0;1_" % (111 + n, 0)); pump(1)
 f(6); a = get(); hold(["s"], 0.5); k = player.notes; n, t = len(data), time.time(); hold(["f"], 2.0); rate("fire", n, t); print("音の数:", player.notes - k); b = get(); check("s で下がる", moved(a, b), 30, 400); check("f で撃つ（弾）", a[8] - b[8], 2, 8)
 f(9); pump(1); b = get(); check("F9 で、F6 で残した所に戻る", moved(a, b), 0, 2); check("弾も戻る", a[8] - b[8], 0, 0); shot("loaded")
+# ゲーム中に新しいゲームを選ぶと、y か n を聞かれる（2026-12-28 まで、キーが届かず止まっていた）
+a = get(); tap("esc"); tap("enter"); tap("enter"); pump(1); shot("ask"); tap("n", 1); tap("esc"); tap("esc"); hold(["w"], 0.6); b = get(); check("新しいゲームの確認に n で、続きを遊べる", moved(a, b), 30, 500)
+tap("esc"); tap("enter"); tap("enter"); pump(1); tap("y", 3); b = get(); check("y で、新しいゲームが始まる（弾が始めの 25）", b[8], 25, 25)
 finish()
