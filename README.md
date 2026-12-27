@@ -57,7 +57,9 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 | Linux, tuned (real-time priority, isolated cores) | 78 µs |
 | Linux, as installed | 5,234 µs |
 
-The core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
+Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
+
+The core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late.
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell.
 
@@ -128,8 +130,6 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | **Graphics** — `run -fopenmp /usr/share/samples/mandel.c`. Computed on the GPU, 0.04 s for this screen. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. `mdv` also runs on Linux and Windows |
 
 Graphics (pictures, charts, game screens and so on) appear as they are in a terminal that supports Sixel, such as Windows Terminal 1.22 or later. In other terminals they are drawn with characters.
-
-The commands are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
 
 ### Games too
 
