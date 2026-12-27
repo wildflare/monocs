@@ -41,5 +41,6 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | Wi-Fi のファームウェア（CYW43436s） | `third_party/firmware` | Synaptics・Cypress のバイナリの再配布の許諾（変更・逆アセンブルは禁止） | `third_party/firmware/brcm/LICENCE.cypress`・`LICENCE.synaptics`、`third_party/firmware/README.md` |
 | Raspberry Pi のファームウェア・デバイスツリー | SD カードのルートと `/boot`（イメージを作る Pi 5 の `/boot/firmware` から写す。リポジトリには入れない） | Broadcom の再配布の許諾 | `/boot/LICENCE.broadcom` |
 | GNU nano（エディタ。9.3。Release のイメージだけ） | SD カードの `/root/apps/nano`（ソースのまま。`tools/port/nano.sh`。リポジトリには入れない） | GPLv3 | `/root/apps/nano/COPYING` |
+| Freedoom（ゲームデータ。0.13.0。画面の画像だけ） | `docs/images/doom.png`（データはリポジトリにもイメージにも入れない。`tools/port/doom.sh` が取ってくる） | BSD 3 条項 | https://github.com/freedoom/freedoom の `COPYING.adoc` |
 | MicroPython（1.29.0。Release のイメージだけ） | SD カードの `/root/apps/micropython`（ソースのまま。設定・スレッド・machine の部分は `tools/port/micropython/` のもの。`tools/port/micropython.sh`。リポジトリには入れない） | MIT。中の littlefs・re1.5 は BSD 3 条項、FatFs は BSD 1 条項相当、uzlib は zlib、Berkeley DB 1.xx は BSD | `/root/apps/micropython/LICENSE`・`LICENSE.micropython-lib`・`lib/berkeley-db-1.xx/README.Impt.License.Change`、各ソースの頭 |
 | 認証局の証明書 | SD カードの `/etc/ssl/certs/ca-certificates.crt`（イメージを作る機械のものを写す。リポジトリには入れない） | Mozilla の一覧（MPL 2.0） | Debian の ca-certificates |

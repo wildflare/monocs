@@ -156,6 +156,12 @@ PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）で�
 
 上は `run -lraylib raylib/cube.c` です。GPU を使わず、3 つのコアで描いています。
 
+**DOOM も動きます。** Zero 2 W が 1 秒に約 34 コマで描き、ssh でつないだターミナルに送ってくる画面です。マウスとキーで遊べ、対応するターミナルなら音も鳴ります。
+
+![DOOM（Freedoom）](docs/images/doom.png)
+
+コンパイルも Monocs の上でします。遊んでいるのは、自由に配れるゲームデータの [Freedoom](https://freedoom.github.io/) です。イメージには入っていないので、[1 つのコマンドで集めて入れます](docs/doom.md)。
+
 BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い方](docs/manual/basic.md)）、同じブロック崩しの BASIC 版が `basic basic/block.bas` で動きます。
 
 見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。

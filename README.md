@@ -158,6 +158,12 @@ Your terminal is a game console as well. This is the picture that Breakout, runn
 
 This is `run -lraylib raylib/cube.c`, drawn by three CPU cores without the GPU.
 
+**It runs DOOM.** A Zero 2 W draws this at about 34 frames per second and sends it to a terminal over ssh. Play with the mouse and keys, and with sound in terminals that support it.
+
+![DOOM (Freedoom)](docs/images/doom.png)
+
+It is compiled on Monocs itself. The game shown is [Freedoom](https://freedoom.github.io/), freely distributable game data. It is not in the published image; [one command collects it for you to install](docs/en/doom.md).
+
 You can write games in BASIC too. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)), and `basic basic/block.bas` is the same Breakout written in BASIC.
 
 The samples ship as source. Change one, `run` it again, and it changes.
