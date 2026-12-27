@@ -45,7 +45,7 @@ void sysstat_get(MonocsSysStat *st)
     st->app_in_use = au;
     struct vfs_cache_info ci;
     vfs_cache_info(&ci);
-    st->file_cache = ci.bytes;
+    st->file_cache = ci.bytes + ci.blocks;
     // サービス
     for (int i = 0; i < SVC_MAX && st->nservices < MONOCS_STAT_SERVICES; i++) {
         uint64_t busy;

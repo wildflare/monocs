@@ -89,6 +89,8 @@ struct vfs_cache_info {
     uint64_t misses;    // SD カードから読んだ回数
     unsigned missing;   // ないとわかっているパスの数（負のキャッシュ）
     uint64_t missing_hits; // 負のキャッシュで答えた回数
+    size_t blocks;      // 大きなファイルの、読んだ所のキャッシュの量（blockcache.c）
+    uint64_t block_hits; // そこから返したセクタの数
 };
 void vfs_cache_info(struct vfs_cache_info *info);
 void vfs_cache_drop(void);      // 開いていないファイルのキャッシュを全部捨てる（メモリが足りないとき。os/kernel/reclaim.c）

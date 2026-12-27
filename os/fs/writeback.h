@@ -1,6 +1,7 @@
 // SD カードへの書き込みを遅らせる（ライトバック。os/fs/writeback.c・diskio.c）
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include "ff.h"
 
@@ -9,6 +10,11 @@
 bool diskio_writeback(bool force);
 // まだ書いていないセクタと、読み出しのキャッシュを捨てる（SD カードを直接書き換えた後に。すぐ再起動すること）
 void diskio_discard(void);
+// on の間に読むものは、大きなファイルのキャッシュ（blockcache.c）に入れない（fcache.c が全体を覚えるとき）
+void diskio_no_cache(bool on);
+// 大きなファイルのキャッシュを捨てる・今の大きさ（バイト。hit_sectors は使えたセクタの数）
+void diskio_cache_drop(void);
+size_t diskio_cache_size(uint64_t *hit_sectors);
 // まだ書いていないセクタの数、書き出した回数、表の中で書き直した回数、消えたクラスタの分として捨てたセクタの数
 // （trimmed は nullptr でもよい）
 void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrites, uint64_t *trimmed);

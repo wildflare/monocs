@@ -47,6 +47,7 @@ bool sd_write(uint32_t sector, uint32_t count, const void *buf)
 }
 
 uint64_t timer_now_us(void) { return fake_us; }
+void *vfs_block_alloc(size_t size) { return malloc(size); }
 
 DWORD get_fattime(void) { return ((DWORD)(2026 - 1980) << 25) | (12 << 21) | (4 << 16); }
 

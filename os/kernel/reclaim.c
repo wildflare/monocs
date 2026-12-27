@@ -22,7 +22,7 @@ bool malloc_reclaim(size_t need)
         return false;       // OS のロックを持っている（捨てるのに要るロックと、順番が逆になりうる）
     struct vfs_cache_info ci;
     vfs_cache_info(&ci);
-    size_t caches = ci.bytes + image_cache_size();
+    size_t caches = ci.bytes + ci.blocks + image_cache_size();
     if (!caches || need > malloc_room() + caches)
         return false;       // 捨てても足りない（とても大きな確保を試しただけなら、キャッシュを残す）
     abort_defer_begin();    // 途中で止められたり、同じコアのほかのスレッドに替わったりしないように

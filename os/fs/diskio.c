@@ -15,7 +15,8 @@
 //            まだ書いていないセクタは捨てる（2026-12-03。Linux も消したファイルの汚れたページは書かない。
 //            mi の回復用のファイル・保存の一時ファイルなど）
 //   読み出し: 順に読むときの先読みと、飛び飛びの 1 セクタ（FAT・ディレクトリ）のキャッシュ。
-//            まだ書いていないセクタは、表の中身を返す（読んだものの上に重ねる）
+//            まだ書いていないセクタは、表の中身を返す（読んだものの上に重ねる）。
+//            ファイルの中身は、読んだ所を 32MB まで覚える（blockcache.c。2026-12-27）
 // FatFs を呼ぶのは VFS だけで、VFS のロックの中なので、ここはロックを取らない
 
 #include "writeback.h"
@@ -84,8 +85,27 @@ static void ra_invalidate(LBA_t sector, UINT count)
         ra_count = 0;
 }
 
+static bool no_cache;
+static bool from_card;          // read_media が、頼まれた所をそのまま SD カードから読んだ
+
+void diskio_no_cache(bool on)
+{
+    no_cache = on;
+}
+
+void diskio_cache_drop(void)
+{
+    bc_drop_all();
+}
+
+size_t diskio_cache_size(uint64_t *hit_sectors)
+{
+    return bc_size(hit_sectors);
+}
+
 void diskio_discard(void)
 {
+    bc_drop_all();
     wb_reset();
     ra_count = 0;
     memset(sc_tag, 0, sizeof(sc_tag));
@@ -134,13 +154,17 @@ static DRESULT read_media2(BYTE *buff, LBA_t sector, UINT count, bool sequential
         memcpy(buff, ra_buf + (sector - ra_start) * SD_SECTOR_SIZE, count * SD_SECTOR_SIZE);
         return RES_OK;
     }
+    if (bc_read(buff, sector, count))
+        return RES_OK;
     if (!sequential || count >= RA_MAX) {
+        from_card = true;
         return sd_read(sector, count, buff) ? RES_OK : RES_ERROR;
     }
     UINT n = ra_window < count ? count : ra_window;
     ra_window = ra_window * 2 > RA_MAX ? RA_MAX : ra_window * 2;
     if (!sd_read(sector, n, ra_buf)) {
         ra_count = 0;
+        from_card = true;
         return sd_read(sector, count, buff) ? RES_OK : RES_ERROR;  // 末尾を越えたときなど
     }
     // 先読みした中に、まだ書いていないセクタがあれば、その中身にしておく。読むたびに重ねるだけでは足りない:
@@ -153,6 +177,8 @@ static DRESULT read_media2(BYTE *buff, LBA_t sector, UINT count, bool sequential
     }
     ra_start = sector;
     ra_count = n;
+    if (!no_cache)
+        bc_put(sector, n, ra_buf, count > 1 || !diskio_vol || buff != diskio_vol->win);
     memcpy(buff, ra_buf, count * SD_SECTOR_SIZE);
     return RES_OK;
 }
@@ -174,15 +200,20 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
         memcpy(buff, w, SD_SECTOR_SIZE);
         return RES_OK;
     }
+    from_card = false;
     DRESULT r = read_media(buff, sector, count, sequential);
-    if (r != RES_OK || !wb_count)
+    if (r != RES_OK)
         return r;
     // まだ書いていないセクタを、読んだものの上に重ねる（先読み・キャッシュの中身は古いことがある）
-    for (UINT k = 0; k < count; k++) {
+    for (UINT k = 0; k < count && wb_count; k++) {
         w = wb_lookup(sector + k);
         if (w)
             memcpy(buff + k * SD_SECTOR_SIZE, w, SD_SECTOR_SIZE);
     }
+    // 覚えるのは、重ねた後の中身（書き出した後は重ねる印が消えるので、読んだままの中身を覚えると古くなる）。
+    // FatFs の窓（FAT・フォルダの 1 セクタ）は上のセクタのキャッシュに任せる
+    if (from_card && !no_cache)
+        bc_put(sector, count, buff, count > 1 || !diskio_vol || buff != diskio_vol->win);
     return RES_OK;
 }
 
@@ -207,6 +238,7 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
         uint8_t *c = sc_lookup(s);
         if (c)
             memcpy(c, buff + k * SD_SECTOR_SIZE, SD_SECTOR_SIZE);
+        bc_put(s, 1, buff + k * SD_SECTOR_SIZE, false);
     }
     return RES_OK;
 }
@@ -237,6 +269,7 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
         if (wb_count)
             wb_drop_range(first, last);
         freed_add(first, last);
+        bc_drop(first, last);
         if (ra_count && first < ra_start + ra_count && ra_start <= last)
             ra_count = 0;
         if (last - first + 1 < SC_ENTRIES) {

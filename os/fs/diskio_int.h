@@ -2,11 +2,20 @@
 
 #pragma once
 
+#include <stddef.h>
 #include "ff.h"
 
 // ---- diskio.c ----
 uint8_t *sc_lookup(LBA_t sector);
 extern FATFS *diskio_vol;
+
+// ---- blockcache.c ----
+bool bc_read(BYTE *buff, LBA_t sector, UINT count);
+void bc_put(LBA_t sector, UINT count, const BYTE *data, bool create);
+void bc_drop(LBA_t first, LBA_t last);
+void bc_drop_all(void);
+size_t bc_size(uint64_t *hit_sectors);
+void *vfs_block_alloc(size_t size);     // fcache.c
 
 // ---- writeback.c ----
 extern UINT wb_count;

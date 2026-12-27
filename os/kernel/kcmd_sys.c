@@ -48,6 +48,7 @@ int cmd_mem(int argc, char **argv)
     printf("  file cache %zu KB (%u files), hits %llu, misses %llu; missing paths %u (hits %llu)\n",
            ci.bytes / 1024, ci.files, (unsigned long long)ci.hits, (unsigned long long)ci.misses,
            ci.missing, (unsigned long long)ci.missing_hits);
+    printf("  big files: %zu KB kept, %llu KB read from there\n", ci.blocks / 1024, (unsigned long long)ci.block_hits / 2);
     struct sd_stats st;
     sd_get_stats(&st);
     char sdname[32];

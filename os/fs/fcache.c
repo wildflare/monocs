@@ -5,6 +5,7 @@
 #include "../libc/heap.h"
 #include "../kernel/lock.h"
 #include "vfs_int.h"
+#include "writeback.h"
 
 // コンパイルのキャッシュが覚えたハッシュを忘れさせる（os/slimcc/cache.c。cache.h はコンパイラのヘッダーを読むので宣言だけ）
 void cache_file_changed(const char *key);
@@ -25,6 +26,7 @@ struct klock vfs_fc_lock = KLOCK_INIT;
 // 古いものから捨てる。SD カードをほかの機械で書き換えたときのことは考えない（差し替えたら再起動する）
 #define FCACHE_MAX_FILE     (4u << 20)
 #define FCACHE_BUDGET       (64u << 20)
+#define BLOCKS_LEAVE        (64u << 20)     // 空きがこれより少なければ、塊のキャッシュは増やさない
 static struct fcache *fc_head, *fc_tail;
 
 // 鍵 → キャッシュ（ハッシュ表）。リストを先頭から比べていたときは、キャッシュに入っているファイルが
@@ -158,7 +160,10 @@ struct fcache *fc_load(const char *key, FIL *fil)
         return nullptr;
     }
     UINT n;
-    if (f_read(fil, data, size, &n) != FR_OK || n != size) {
+    diskio_no_cache(true);  // 全体をここで覚えるので、塊のキャッシュ（blockcache.c）には入れない
+    FRESULT r = f_read(fil, data, size, &n);
+    diskio_no_cache(false);
+    if (r != FR_OK || n != size) {
         free(c);
         free(data);
         f_lseek(fil, 0);
@@ -276,8 +281,24 @@ void neg_forget(const char *path, bool tree)
     FC_UNLOCK();
 }
 
+// 塊のキャッシュ（blockcache.c）の 1 つ。空きの少ないときは増やさない。ずっと残るので、低い番地から
+void *vfs_block_alloc(size_t size)
+{
+    if (malloc_room() < BLOCKS_LEAVE)
+        return nullptr;
+    malloc_kernel_begin();
+    malloc_low_begin();
+    void *p = malloc(size);
+    malloc_low_end();
+    malloc_kernel_end();
+    return p;
+}
+
 void vfs_cache_drop(void)
 {
+    klock_acquire(&vfs_lock);
+    diskio_cache_drop();
+    klock_release(&vfs_lock);
     FC_LOCK();
     for (struct fcache *c = fc_head, *next; c; c = next) {
         next = c->next;
@@ -294,5 +315,6 @@ void vfs_cache_info(struct vfs_cache_info *info)
                                     .missing = neg_count, .missing_hits = neg_hits};
     for (struct fcache *c = fc_head; c; c = c->next)
         info->files++;
+    info->blocks = diskio_cache_size(&info->block_hits);
     FC_UNLOCK();
 }
