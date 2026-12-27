@@ -156,11 +156,17 @@ PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）で�
 
 上は `run -lraylib raylib/cube.c` です。GPU を使わず、3 つのコアで描いています。
 
+**Quake が動きます。** コマンドを打つと、打っていたそのターミナルの中で 3D のゲームが始まります。Zero 2 W が GPU を使わずに 1 秒に約 70 コマで描き、ssh で送ってくる画面です（下の動画は 1 秒に 15 コマ）。
+
+![Quake（LibreQuake）。ssh のターミナルでコマンドから起動](docs/images/quake.webp)
+
+遊んでいるのは、自由に配れるゲームデータの [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) です（[入れ方と遊び方](docs/quake.md)）。
+
 **DOOM も動きます。** Zero 2 W が 1 秒に約 34 コマで描き、ssh でつないだターミナルに送ってくる画面です。マウスとキーで遊べ、対応するターミナルなら音も鳴ります。
 
 ![DOOM（Freedoom）](docs/images/doom.png)
 
-コンパイルも Monocs の上でします。遊んでいるのは、自由に配れるゲームデータの [Freedoom](https://freedoom.github.io/) です。イメージには入っていないので、[1 つのコマンドで集めて入れます](docs/doom.md)。
+どちらも、コンパイルは Monocs の上でします。遊んでいるのは、自由に配れるゲームデータの [Freedoom](https://freedoom.github.io/) です。どちらのゲームもイメージには入っていないので、[1 つのコマンドで集めて入れます](docs/doom.md)。
 
 BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い方](docs/manual/basic.md)）、同じブロック崩しの BASIC 版が `basic basic/block.bas` で動きます。
 

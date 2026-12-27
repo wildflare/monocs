@@ -158,11 +158,17 @@ Your terminal is a game console as well. This is the picture that Breakout, runn
 
 This is `run -lraylib raylib/cube.c`, drawn by three CPU cores without the GPU.
 
-**It runs DOOM.** A Zero 2 W draws this at about 34 frames per second and sends it to a terminal over ssh. Play with the mouse and keys, and with sound in terminals that support it.
+**It runs Quake.** Type the command, and a 3D game starts in the terminal you are typing in. A Zero 2 W computes this picture without the GPU, at about 70 frames per second, and sends it over ssh (the video below shows 15 of them).
+
+![Quake (LibreQuake), started from the shell in an ssh terminal](docs/images/quake.webp)
+
+The game shown is [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), freely distributable game data ([how to install and play it](docs/en/quake.md)).
+
+**It runs DOOM too.** A Zero 2 W draws this at about 34 frames per second and sends it to a terminal over ssh. Play with the mouse and keys, and with sound in terminals that support it.
 
 ![DOOM (Freedoom)](docs/images/doom.png)
 
-It is compiled on Monocs itself. The game shown is [Freedoom](https://freedoom.github.io/), freely distributable game data. It is not in the published image; [one command collects it for you to install](docs/en/doom.md).
+Both are compiled on Monocs itself. The game shown is [Freedoom](https://freedoom.github.io/), freely distributable game data. Neither game is in the published image; [one command collects it for you to install](docs/en/doom.md).
 
 You can write games in BASIC too. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)), and `basic basic/block.bas` is the same Breakout written in BASIC.
 
