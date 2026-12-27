@@ -57,22 +57,39 @@ static void exist_lock_give(void) {
 // キャッシュは、これらが今もないことも確かめる（前はなかった同じ名前のヘッダーが、先に探す場所に増えたとき）
 TLS static char **absent_paths;
 TLS static int nabsent, capabsent;
+// 同じパスを 2 回入れないための表（番号 + 1。0 は空き。大きさは capabsent の 2 倍 = 2 の累乗）
+TLS static int *absent_tab;
 
 static void absent_reset(void) {
   for (int i = 0; i < nabsent; i++)
     free(absent_paths[i]);
   nabsent = 0;
+  if (absent_tab)
+    memset(absent_tab, 0, sizeof(int) * capabsent * 2);
+}
+
+// path のある枠か、入れる空きの枠
+static int *absent_slot(const char *path) {
+  unsigned mask = capabsent * 2 - 1;
+  for (unsigned i = fnv32(path) & mask;; i = (i + 1) & mask)
+    if (!absent_tab[i] || !strcmp(absent_paths[absent_tab[i] - 1], path))
+      return &absent_tab[i];
 }
 
 static void absent_add(const char *path) {
-  for (int i = 0; i < nabsent; i++)
-    if (!strcmp(absent_paths[i], path))
-      return;
   if (nabsent == capabsent) {
     capabsent = capabsent ? capabsent * 2 : 64;
     absent_paths = realloc(absent_paths, sizeof(char *) * capabsent);
+    free(absent_tab);
+    absent_tab = calloc(capabsent * 2, sizeof(int));
+    for (int i = 0; i < nabsent; i++)
+      *absent_slot(absent_paths[i]) = i + 1;
   }
+  int *slot = absent_slot(path);
+  if (*slot)
+    return;
   absent_paths[nabsent++] = strdup(path);
+  *slot = nabsent;
 }
 
 static bool file_exists2(const char *path);
@@ -460,6 +477,8 @@ void slimcc_release(void) {
   absent_reset();
   free(absent_paths);
   absent_paths = NULL;
+  free(absent_tab);
+  absent_tab = NULL;
   capabsent = 0;
   StringArray *a[] = {&include_paths, &iquote_paths, &sysincl_paths};
   for (int i = 0; i < 3; i++) {

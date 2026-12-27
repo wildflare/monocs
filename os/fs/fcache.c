@@ -185,7 +185,7 @@ struct fcache *fc_load(const char *key, FIL *fil)
 // ないとわかっているパス（負のキャッシュ）。コンパイラはヘッダーを -I のディレクトリの順に探すので、
 // ないファイルを何度も開こうとする。FatFs はそのたびにディレクトリを端から読む（picolibc のビルドで
 // SD カードから 760MB 読んでいた）。開けなかった・stat できなかったパスを覚えておき、そのパスにファイルや
-// ディレクトリを作ったら（O_CREAT・mkdir・rename の行き先）忘れる。いっぱいになったら全部忘れる
+// ディレクトリを作ったら（O_CREAT・mkdir・rename の行き先）、そのパスを忘れる。いっぱいになったら全部忘れる
 #define NEG_SLOTS   8192                // 2 の累乗
 static struct {
     uint32_t hash;                      // 0 は空き
@@ -245,14 +245,33 @@ static void neg_add_locked(const char *key)
     neg_count++;
 }
 
-// path にファイルかディレクトリができる（覚えていたら、全部忘れる。まれなので簡単にする）
-void neg_forget(const char *path)
+// path にファイルか空のフォルダができる: そのパスだけを忘れる（そのフォルダの下のパスは、まだない）。前は全部忘れていて、
+// コンパイルの結果を 1 つ保存するたびに、ないヘッダーを SD カードのフォルダで探し直していた（2026-12-27）。
+// tree なら、中身のあるフォルダが来る（名前を変えた）: 下のパスもあることになるので、全部忘れる
+void neg_forget(const char *path, bool tree)
 {
     char key[FCACHE_PATH];
     FC_LOCK();
-    if (neg_count && (!vfs_make_key(path, key) || neg_find(key, neg_hash(key)) >= 0)) {
+    if (!neg_count) {
+        // 何も覚えていない
+    } else if (tree || !vfs_make_key(path, key)) {
         memset(neg, 0, sizeof(neg));
         neg_count = 0;
+    } else {
+        int at = neg_find(key, neg_hash(key));
+        if (at >= 0) {
+            // 抜いた枠の後ろに続くもののうち、その枠を通って探すものを詰める（探すのは空きの枠まで）
+            uint32_t hole = (uint32_t)at;
+            for (uint32_t i = (hole + 1) & (NEG_SLOTS - 1); neg[i].hash; i = (i + 1) & (NEG_SLOTS - 1)) {
+                uint32_t home = neg[i].hash & (NEG_SLOTS - 1);
+                if (((i - home) & (NEG_SLOTS - 1)) >= ((i - hole) & (NEG_SLOTS - 1))) {
+                    neg[hole] = neg[i];
+                    hole = i;
+                }
+            }
+            neg[hole].hash = 0;
+            neg_count--;
+        }
     }
     FC_UNLOCK();
 }

@@ -251,10 +251,12 @@ int rename(const char *from, const char *to)
     klock_acquire(&vfs_lock);
     fc_invalidate(from);
     fc_invalidate(to);
-    neg_forget(to);
+    neg_forget(to, false);
+    FILINFO fi;
     FRESULT r = f_rename(from, to);
+    if (r == FR_OK && f_stat(to, &fi) == FR_OK && (fi.fattrib & AM_DIR))
+        neg_forget(to, true);
     if (r == FR_EXIST) {
-        FILINFO fi;
         if (f_stat(to, &fi) == FR_OK && !(fi.fattrib & AM_DIR) && f_stat(from, &fi) == FR_OK &&
             !(fi.fattrib & AM_DIR) && f_unlink(to) == FR_OK)
             r = f_rename(from, to);
@@ -267,7 +269,7 @@ int mkdir(const char *path, mode_t mode)
 {
     (void)mode;
     klock_acquire(&vfs_lock);
-    neg_forget(path);
+    neg_forget(path, false);
     FRESULT r = f_mkdir(path);
     int ret = r == FR_OK ? 0 : vfs_set_errno_create(r);
     vfs_unlock();

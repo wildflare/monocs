@@ -101,7 +101,7 @@ static int open_file_unlocked(const char *path, int flags)
     if (!cacheable && (flags & O_ACCMODE) != O_RDONLY)
         fc_invalidate(path);
     if (flags & O_CREAT)
-        neg_forget(path);
+        neg_forget(path, false);
     bool writing = cacheable && vfs_sync_writers(key);
     FC_LOCK();
     // vfs_lock を待つ間に、ほかのコアがキャッシュに入れたかもしれない（同じものを 2 つ入れないように）

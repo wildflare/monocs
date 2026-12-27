@@ -130,4 +130,4 @@ void fc_invalidate(const char *path);
 struct fcache *fc_load(const char *key, FIL *fil);
 bool neg_has(const char *key);
 void neg_add(const char *key);
-void neg_forget(const char *path);
+void neg_forget(const char *path, bool tree);
