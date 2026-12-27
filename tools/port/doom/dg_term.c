@@ -183,19 +183,28 @@ static void doom_keys(int key, int out[2])
 static struct {
     bool seen;
     double x, y, at;                    // 最後の位置（絵の点）と時刻
-    double turn, up;                    // まだ渡していない動き
+    double at_x, at_y;                  // 最後に横・縦に動いた時刻
+    double turn, walk, up;              // まだ渡していない動き（up はメニュー用）
     int held, pulse;                    // 押しているボタンと、前に渡してから押したもの
     int sent;                           // 最後に渡したボタン
 } mouse;
 
 #define HALF_TURN   4096                // DOOM のマウスの値で 180 度
 
-// 窓の左右の端まで動かしたら -1・1（その先へは動かせないので、少しの間、同じ向きに回り続ける）
-static int at_edge(void)
+// 窓の端まで動かしたら -1（左・上）・1（右・下）。その先へは動かせないので、少しの間、同じ向きに動き続ける
+static int at_edge(double pos, int src, int tile, int pic, int first, int count)
 {
-    double cell = (double)term.src_w * term.tile_w / term.pic_w;    // 1 ますの幅（絵の点で）
-    double col = term.pic_x + mouse.x / cell;
-    return col < 1.5 ? -1 : col > term.cols - 1.5 ? 1 : 0;
+    double cell = (double)src * tile / pic, n = first + pos / cell;     // cell は 1 ますの大きさ（絵の点で）
+    return n < 1.5 ? -1 : n > count - 1.5 ? 1 : 0;
+}
+
+// ためた動きから 1 コマ分を取る。半分ずつ（ます単位で届く端末でも、なめらかに）、limit まで
+static double take(double *left, double limit)
+{
+    double out = fabs(*left) < 48 ? *left : *left / 2;
+    out = fmax(-limit, fmin(limit, out));
+    *left -= out;
+    return out;
 }
 
 static void mouse_event(const TermEvent *e, double now)
@@ -205,10 +214,14 @@ static void mouse_event(const TermEvent *e, double now)
         // 初めてと、窓の外を回って別の所から入ったとき（間があいて飛んだ）は、動きに数えない
         if (mouse.seen && !(gap > 0.3 && fabs(dx) > bw * 0.15)) {
             mouse.turn += dx * HALF_TURN / bw;      // 絵の幅で半回転
+            mouse.walk = fmax(-200, fmin(200, mouse.walk - dy * HALF_TURN / bw));   // 止めたら、すぐ止まるように
             mouse.up -= dy * 240 / bh;
         }
-        if (!mouse.seen || dx || dy)
-            mouse.at = now;
+        if (dx)
+            mouse.at_x = now;
+        if (dy)
+            mouse.at_y = now;
+        mouse.at = now;
         mouse.seen = true, mouse.x = e->x, mouse.y = e->y;
     } else if (e->type == TERM_WHEEL) {
         mouse.pulse |= e->y > 0 ? 8 : e->y < 0 ? 16 : 0;
@@ -220,17 +233,18 @@ static void mouse_event(const TermEvent *e, double now)
     }
 }
 
-int dgt_mouse(int *buttons, int *dx, int *dy)
+int dgt_mouse(int menu, int *buttons, int *dx, int *dy)
 {
     if (!term.is_open || !term.src_w || !term.pic_w || !bw)
         return 0;
-    double out = fabs(mouse.turn) < 48 ? mouse.turn : mouse.turn / 2;       // ます単位で届く端末でも、なめらかに
-    mouse.turn -= out;
-    if (mouse.seen && now_s() - mouse.at < 2)
-        out += at_edge() * 90;          // 1 秒に約 140 度
-    *dx = (int)lround(out);
-    *dy = (int)mouse.up;
-    mouse.up -= *dy;
+    double now = now_s(), turn = take(&mouse.turn, 1e9), walk = take(&mouse.walk, 50);     // 50 は走る速さ
+    if (mouse.seen && now - mouse.at_x < 2)
+        turn += at_edge(mouse.x, term.src_w, term.tile_w, term.pic_w, term.pic_x, term.cols) * 90;     // 1 秒に約 140 度
+    if (mouse.seen && now - mouse.at_y < 2)
+        walk -= at_edge(mouse.y, term.src_h, term.tile_h, term.pic_h, term.pic_y, term.rows) * 25;     // 歩く速さ
+    *dx = (int)lround(turn);
+    *dy = (int)lround(menu ? mouse.up : walk);
+    mouse.up = 0;
     *buttons = mouse.held | mouse.pulse;
     mouse.pulse = 0;
     bool change = *dx || *dy || *buttons != mouse.sent;

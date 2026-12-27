@@ -28,19 +28,33 @@ The first run takes longer because it compiles the program. Use a window larger 
 | Key | What it does |
 |---|---|
 | ↑ ↓ / W S | Forward, back |
-| ← → / move the mouse sideways | Turn |
+| ← → | Turn |
 | A D / `,` `.` | Step sideways |
-| Ctrl / F / J / left click | Fire |
-| Space / E / right click | Open doors, press switches |
+| Ctrl / F / J | Fire |
+| Space / E | Open doors, press switches |
 | Shift | Run |
-| 1–7 / wheel | Choose a weapon |
-| Esc / Enter | Menu, select (with the mouse: move up and down to choose, left click to select, right click to go back) |
+| 1–7 | Choose a weapon |
+| Esc / Enter | Menu, select |
 | Ctrl-C | Quit at once |
+
+The mouse works as in the original DOOM.
+
+| Mouse | What it does |
+|---|---|
+| Move sideways | Turn |
+| Move forward or back | Walk forward or back |
+| Left button | Fire |
+| Right button | While held, sideways movement steps sideways. Press twice quickly to open doors and press switches |
+| Middle button | Move forward |
+| Wheel | Change weapons (not in the original) |
+| In the menu | Move up and down to choose, left to select, right to go back |
+
+`doom -modern` gives controls closer to today's shooters: moving the mouse forward does not walk, and the right button opens doors.
 
 Saved games and settings are kept in `~/.local/share/doom`.
 
 - On terminals that report key releases (such as Windows Terminal), you move only while a key is down and can hold several keys. On others, a key counts as released after 0.15 seconds without input.
-- A terminal only reports the mouse inside its window. To turn further, move to the edge of the window: you keep turning there for up to 2 seconds. To bring the pointer back without turning, go around outside the window and enter from the other side. The speed is under Options → Mouse sensitivity in the menu.
+- A terminal only reports the mouse inside its window. At the edge of the window you keep moving the same way for up to 2 seconds (turning at the sides, walking at the top and bottom). To bring the pointer back without turning, leave the window, wait a moment and enter somewhere else. The speed is under Options → Mouse sensitivity in the menu.
 - The picture is 1 or 2 times 320×240, depending on the window. `DOOM_SCALE=1 doom` makes it small, for slow connections.
 - The sounds are the ones made for the old PC speaker. Windows Terminal plays them. There is no music.
 - To use a WAD file you own: `doom -iwad FILE.wad`.

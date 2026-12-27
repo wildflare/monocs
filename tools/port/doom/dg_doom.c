@@ -13,6 +13,7 @@
 #include "i_sound.h"
 #include "i_system.h"
 #include "i_video.h"
+#include "m_argv.h"
 #include "m_controls.h"
 #include "m_misc.h"
 #include "w_wad.h"
@@ -45,16 +46,23 @@ int DG_GetKey(int *pressed, unsigned char *key)
     if (dgt_key(pressed, key))
         return 1;
     event_t e = {.type = ev_mouse};
-    if (dgt_mouse(&e.data1, &e.data2, &e.data3)) {
-        // 右は「使う」に（元は、押している間は横歩き）、ホイールは武器。設定のファイルで変えてあれば、そのまま
-        if (mousebstrafe == 1 && mousebuse == -1)
+    if (dgt_mouse(menuactive, &e.data1, &e.data2, &e.data3)) {
+        // 元の DOOM と同じ: 前後の動きで歩く、右を押している間は横歩き、右をすばやく 2 回で「使う」、中で前へ。
+        // -modern なら、前後には歩かず、右で「使う」。ホイールは、どちらも武器（元にはない）。設定のファイルで
+        // ほかのボタンに変えてあれば、そのまま
+        static int modern = -1;
+        if (modern < 0)
+            modern = M_CheckParm("-modern") > 0;
+        if (modern && mousebstrafe == 1 && mousebuse == -1)
             mousebstrafe = -1, mousebuse = 1;
+        else if (!modern && mousebstrafe == -1 && mousebuse == 1)
+            mousebstrafe = 1, mousebuse = -1;
         if (mousebprevweapon == -1 && mousebnextweapon == -1)
             mousebprevweapon = 3, mousebnextweapon = 4;
         if (menuactive)
             e.data2 = 0;                // 上下で選ぶ。左右は、つまみが動いてしまう
-        else
-            e.data3 = 0;                // 前後には歩かない
+        else if (modern)
+            e.data3 = 0;
         D_PostEvent(&e);
     }
     return 0;

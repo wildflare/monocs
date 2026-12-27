@@ -116,6 +116,17 @@ if os.environ.get("MOUSE"):         # マウスだけの試験: 環境変数 MOU
     a = angle(); check("戻すと戻る", turned(b, a), -55, -35)
     for y in range(20, 30): mouse(35, 60, y)
     b = angle(); check("上下では回らない", turned(a, b), -1, 1)
+    def place(): return [int(v, 16) - (int(v, 16) >> 31 << 32) for v in open(os.environ["MOUSE"]).read().split("\n")[-2].split()[2:4]]
+    def walked(p, q): return ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 / 65536
+    modern = "-modern" in cmd
+    p = place()
+    for y in range(29, 14, -1): mouse(35, 60, y)
+    b = angle(); q = place(); check("前へ動かすと歩く" if not modern else "前へ動かしても歩かない", walked(p, q), 0 if modern else 30, 1 if modern else 400)
+    mouse(2, 60, 15); a = angle(); p = place()
+    for x in range(60, 66): mouse(34, x, 15)
+    b = angle(); q = place(); mouse(2, 65, 15, True)
+    if not modern:
+        check("右を押している間は回らない", turned(a, b), -1, 1); check("右を押している間は横歩き", walked(p, q), 10, 400)
     pump(0.5); mouse(35, 100, 20); a = angle(); check("離れた所から入っても回らない", turned(b, a), -1, 1)
     for x in range(100, 121): mouse(35, x, 20)
     pump(2.5); b = angle(); pump(0.7); check("端では回り続けて、止まる", turned(b, angle()), -1, 1)
