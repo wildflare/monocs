@@ -35,24 +35,21 @@ int dgt_tty(void)
 
 // ---- 絵 ----
 
-// DOOM の点は縦長（320×200 を 4:3 の画面に出していた）なので、縦を 1.2 倍して 320k × 240k にする。k は端末に入る
-// いちばん大きなもの（MAX_K まで。DOOM_SCALE で決められる）
-#define MAX_K 2
-
-static int k, bw, bh;
+// DOOM の点は縦長（320×200 を 4:3 の画面に出していた）なので、縦を 1.2 倍して 4:3 にし、端末に入るいちばん大きな絵に
+// する（1 倍より小さくは term_show_indexed が縮める）。DOOM_SCALE=2 のように、320×240 の何倍までかを決められる
+static int bw, bh;
 
 static void choose_size(void)
 {
-    int w, h, n = 1;
+    int w, h;
     const char *e = getenv("DOOM_SCALE");
     term_size(&w, &h);
-    while (n < MAX_K && w >= SW * (n + 1) && h >= 240 * (n + 1))
-        n++;
-    if (e && atoi(e) >= 1 && atoi(e) <= 4)
-        n = atoi(e);                    // 入らなければ termscreen.c が縮める
-    if (n == k)
-        return;
-    k = n, bw = SW * k, bh = 240 * k;
+    double s = fmin((double)w / SW, h / 240.0), most = e ? atof(e) : 0;
+    if (most >= 1 && s > most)
+        s = most;
+    s = fmax(1, fmin(12, s));
+    bw = SW * s;
+    bh = 240 * s;
 }
 
 void dgt_show(const uint8_t *screen, const uint32_t palette[256])
@@ -60,7 +57,7 @@ void dgt_show(const uint8_t *screen, const uint32_t palette[256])
     open_term();
     if (!term.is_open)
         return;
-    if (!k)
+    if (!bw)
         choose_size();
     if (!term_ready())
         return;
@@ -175,8 +172,9 @@ static void mouse_event(const TermEvent *e, double now)
         double dx = e->x - mouse.x, dy = e->y - mouse.y, gap = now - mouse.at;
         // 初めてと、窓の外を回って別の所から入ったとき（間があいて飛んだ）は、動きに数えない
         if (mouse.seen && !(gap > 0.3 && fabs(dx) > bw * 0.15)) {
-            mouse.turn += dx * HALF_TURN / bw;      // 絵の幅で半回転
-            mouse.walk = fmax(-200, fmin(200, mouse.walk - dy * HALF_TURN / bw));   // 止めたら、すぐ止まるように
+            double turn_w = fmin(bw, SW * 2);       // この幅で半回転（絵が大きくても、手ごたえは同じに）
+            mouse.turn += dx * HALF_TURN / turn_w;
+            mouse.walk = fmax(-200, fmin(200, mouse.walk - dy * HALF_TURN / turn_w));   // 止めたら、すぐ止まるように
             mouse.up -= dy * 240 / bh;
         }
         if (dx)

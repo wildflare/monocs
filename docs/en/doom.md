@@ -55,6 +55,6 @@ Saved games and settings are kept in `~/.local/share/doom`.
 
 - On terminals that report key releases (such as Windows Terminal), you move only while a key is down and can hold several keys. On others, a key counts as released after 0.15 seconds without input.
 - A terminal only reports the mouse inside its window. At the edge of the window you keep moving the same way for up to 2 seconds (turning at the sides, walking at the top and bottom). To bring the pointer back without turning, leave the window, wait a moment and enter somewhere else. The speed is under Options → Mouse sensitivity in the menu.
-- The picture is 1 or 2 times 320×240, depending on the window. `DOOM_SCALE=1 doom` makes it small, for slow connections.
+- The picture (4:3) is as large as the window allows, and follows the window when you resize it while playing. `DOOM_SCALE=2 doom` limits it to that many times 320×240 (1.5 also works), for slow connections and slow terminals.
 - The sounds are the ones made for the old PC speaker. Windows Terminal plays them. There is no music.
 - To use a WAD file you own: `doom -iwad FILE.wad`.
