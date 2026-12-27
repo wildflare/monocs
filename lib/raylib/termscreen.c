@@ -64,8 +64,7 @@ static struct {
     Text *band;
     int band_cap;
     int *pos;
-    uint8_t map[256];
-    Palette pal;
+    atomic_uint_fast64_t used[4];   // 帯で使った色（1 色 1 ビット）
     atomic_int next, left;          // 次に取る帯、まだ終わっていない帯の数
     bool busy;                      // 任せた仕事を、まだ確かめていない（呼ぶ側だけが使う）
     int workers;                    // 動いているスレッドの数（始めていなければ 0、作れなければ -1）
@@ -376,26 +375,31 @@ static int cut_at(const int *cut, int n, int at)       // cut[i] <= at < cut[i +
     return lo;
 }
 
-static void encode_one(int at, Dot *e)
+static void encode_one(int at, uint8_t *plane)
 {
     const Rect *r = job.rect;
     while (at >= r->first + r->nb)
         r++;
     int b = at - r->first, line = cut_at(ix.row, ix.h, r->y0 + b * 6 * r->tall);
+    uint64_t used[4] = {0};
     Band band = {.rows = 0};
     for (int y = b * 6; y * r->tall < r->h && y < b * 6 + 6; y++) {
         while (ix.row[line + 1] <= r->y0 + y * r->tall)
             line++;
         band_add(&band, ix.old + line * ix.w + r->c0, r->c1 - r->c0, y - b * 6);
     }
-    encode_band(&job.band[at], &band, r->c1 - r->c0, job.map, e, r->pos);
+    encode_band(&job.band[at], &band, r->c1 - r->c0, NULL, plane, r->pos, used);
+    for (int i = 0; i < 4; i++)
+        atomic_fetch_or(&job.used[i], used[i]);
 }
 
-static void put_rect(int x0, int y0, int w, int h, int tall, const Palette *pal, const Text *bands, int nb)
+static void put_rect(int x0, int y0, int w, int h, int tall, const uint32_t *color, int n, const uint64_t *used, const Text *bands, int nb)
 {
     putf("\033[%d;%dH\033P0;1q\"%d;1;%d;%d", term.pic_y + y0 / term.tile_h + 1, term.pic_x + x0 / term.tile_w + 1, tall, w, h);
-    for (int i = 0; i < pal->n; i++) {
-        uint32_t c = pal->color[i];
+    for (int i = 0; i < n; i++) {
+        if (used && !(used[i / 64] >> i % 64 & 1))
+            continue;
+        uint32_t c = color[i];
         putf("#%d;2;%d;%d;%d", i, ((c & 255) * 100 + 127) / 255, ((c >> 8 & 255) * 100 + 127) / 255, ((c >> 16 & 255) * 100 + 127) / 255);
     }
     for (int b = 0; b < nb; b++) {
@@ -415,30 +419,36 @@ static void end_picture(void)
     send_out();
 }
 
-static void work(void)              // 残っている帯を片付ける。最後の帯を終えたものが、まとめて送る
+typedef struct { uint8_t *plane; size_t size; } Bench;          // スレッドごとの作業場所（使い回す）
+
+static void work(Bench *own)        // 残っている帯を片付ける。最後の帯を終えたものが、まとめて送る
 {
-    Dot *e = NULL;
     for (int at; (at = atomic_fetch_add(&job.next, 1)) < job.bands;) {
-        if (!e)
-            e = malloc(ix.w * 6 * sizeof(*e));
-        encode_one(at, e);
+        if (own->size < PLANES(ix.w)) {
+            free(own->plane);
+            own->plane = calloc(own->size = PLANES(ix.w), 1);
+        }
+        encode_one(at, own->plane);
         if (atomic_fetch_sub(&job.left, 1) == 1) {
+            uint64_t used[4];
+            for (int i = 0; i < 4; i++)
+                used[i] = atomic_load(&job.used[i]);
             for (int i = 0; i < job.n; i++) {
                 const Rect *r = &job.rect[i];
-                put_rect(r->x0, r->y0, r->w, r->h, r->tall, &job.pal, job.band + r->first, r->nb);
+                put_rect(r->x0, r->y0, r->w, r->h, r->tall, ix.old_pal, 256, used, job.band + r->first, r->nb);
             }
             end_picture();
             sem_post(&job.finished);
         }
     }
-    free(e);
 }
 
 static void *worker(void *arg)
 {
+    Bench own = {0};
     for (;;)
         if (sem_wait(&job.work) == 0)
-            work();
+            work(&own);
     return arg;
 }
 
@@ -446,7 +456,8 @@ void term_flush(void)
 {
     if (!job.busy)
         return;
-    work();
+    static Bench own;
+    work(&own);
     while (sem_wait(&job.finished) != 0) {}         // シグナルで戻ることがある
     job.busy = false;
 }
@@ -493,15 +504,8 @@ static void start_job(void)         // job.rect の n 個の四角を出す
         memset(job.band + job.band_cap, 0, (bands - job.band_cap) * sizeof(*job.band));
         job.band_cap = bands;
     }
-    uint8_t used[256] = {0};                        // 使う色だけに番号を付ける
-    for (int i = 0; i < ix.w * ix.h; i++)
-        used[ix.old[i]] = 1;
-    job.pal.n = 0;
-    for (int i = 0; i < 256; i++)
-        if (used[i]) {
-            job.pal.color[job.pal.n] = ix.old_pal[i] & 0xFFFFFF;
-            job.map[i] = job.pal.n++;
-        }
+    for (int i = 0; i < 4; i++)
+        atomic_store(&job.used[i], 0);
     job.bands = bands;
     job.busy = true;
     atomic_store(&job.left, bands);
@@ -559,17 +563,17 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
     bool parts = pick_colors(&pal, idx, x0, y0, w, h, part * 6);
 #pragma omp parallel if (w * h > 40000)
     {
-        Dot *e = malloc(w * 6 * sizeof(*e));
+        uint8_t *plane = calloc(PLANES(w), 1);
 #pragma omp for schedule(dynamic, 2)
         for (int b = 0; b < nb; b++) {
             Band band = {.rows = 0};
             for (int y = b * 6; y < h && y < b * 6 + 6; y++)
                 band_add(&band, idx + (size_t)y * w, w, y - b * 6);
-            encode_band(&bands[b], &band, w, parts ? part_map[b / part] : NULL, e, NULL);
+            encode_band(&bands[b], &band, w, parts ? part_map[b / part] : NULL, plane, NULL, (uint64_t[4]){0});
         }
-        free(e);
+        free(plane);
     }
-    put_rect(x0, y0, w, h, 1, &pal, bands, nb);
+    put_rect(x0, y0, w, h, 1, pal.color, pal.n, NULL, bands, nb);
 }
 
 // 変わったますを四角にまとめて送る（横に続くもの、上の行と同じ幅のもの）。多すぎれば全部を囲む 1 つに
