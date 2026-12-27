@@ -25,7 +25,7 @@ cp "$T/LICENSE" "$OUT/"; cp "$T"/doomgeneric/*.h "$OUT/"
 for f in "$T"/doomgeneric/*.c; do       # ほかの機械につなぐ部分・SDL の音は使わない
     case ${f##*/} in doomgeneric_*|i_sdl*|i_allegro*|mus2mid.c) ;; *) cp "$f" "$OUT/";; esac
 done
-cp tools/port/doom/*.[ch] lib/raylib/termscreen.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
+cp tools/port/doom/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
 : > "$OUT/SDL_mixer.h"                  # i_sound.c が、音を使うときに読む
 # 誤りの文は、端末を元に戻してから出す
 python3 - "$OUT/i_system.c" <<'P'

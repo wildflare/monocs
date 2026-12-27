@@ -18,6 +18,7 @@
 #include "m_misc.h"
 #include "w_wad.h"
 #include "z_zone.h"
+#include "gameterm.h"
 #include "dg.h"
 
 void DG_Init(void) {}
@@ -110,9 +111,9 @@ void dgd_quit(void)
 // 文を出す前に端末を戻す（i_system.c の I_Error から。tools/port/doom.sh が足す）
 void DG_Restore(void)
 {
-    dgt_close();
+    gt_close();
     if (getenv("DOOM_STAT"))
-        fprintf(stderr, "%d pictures sent\n", dgt_shown);
+        fprintf(stderr, "%d pictures sent\n", gt_shown);
 }
 
 // ---- 音: 効果音のうち、昔の PC の内蔵スピーカー用のもの（WAD の DP…。1/140 秒ごとの音の高さ）を、端末の鳴らす音
@@ -124,7 +125,7 @@ float libsamplerate_scale;
 static struct { const byte *tone; int len, at, priority, volume, channel; } now_playing;
 static uint32_t sent_until;             // 送った音が鳴り終わる時刻
 
-static boolean snd_init(boolean prefix) { (void)prefix; return dgt_tty() || isatty(1); }
+static boolean snd_init(boolean prefix) { (void)prefix; return gt_tty() || isatty(1); }
 static void nothing(void) {}
 
 static int snd_lump(sfxinfo_t *s)
@@ -171,7 +172,7 @@ static boolean snd_playing(int channel)
 static void snd_update(void)
 {
     uint32_t t = DG_GetTicksMs();
-    if (!dgt_tty())
+    if (!gt_tty())
         return;
     if (sent_until < t)
         sent_until = t;
@@ -192,7 +193,7 @@ static void snd_update(void)
             while (note > 25)
                 note -= 12;
         }
-        dgt_note(now_playing.volume, note);
+        gt_note(now_playing.volume, note);
         now_playing.at++;
         sent_until += 31;
     }

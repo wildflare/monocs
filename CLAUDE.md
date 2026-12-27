@@ -1451,4 +1451,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 教訓: 端末に届く絵の間隔だけで「引っかかり」を数えると、立ち止まっていて絵が変わらない間（送らない）も数えてしまう。プログラムの中のコマの時刻と突き合わせる。
 - 起動の順番（2026-12-28）: /etc/services.txt は sntp → wifid の順に。サービスの開始はコア 3 の手が空くのを待つ（svc.c の post）ので、wifid のチップの準備（約 0.38 秒。コア 3）の間は、次のサービスが始まらない。wifid の次に、読み込みに時間のかかるもの（postty）が来ると重なる。起動からシェルまで 1.88 → 1.60 秒。
   - 教訓: 初めの見立て（キャッシュのファイルが増えてフォルダを探すのが遅い）は誤り。`perf record sh -c …` は中が入れ子になり、直接動かすときと違う道（つなぎ直し）を通る。原因は、キャッシュを捨てて速くなるかを見て確かめた。
+- Quake（2026-12-28。ユーザーの希望。使い方は docs/quake.md）: `sh tools/port/quake.sh` が quakegeneric（WinQuake から。GPLv2）と LibreQuake の軽い版（BSD。QuakeC の progs.dat は GPLv2）を取ってきて /root/apps/quake に置くフォルダを作る（リポジトリには入れない）。つなぐ部分は tools/port/quake/q_main.c。端末の絵・キー・マウスは tools/port/gameterm（DOOM の dg_term.c から分けて、両方で使う）。音はない。
+  - Quake は文字列を「ある番地からの差（32 ビット）」で持つので、Linux で試すときは -no-pie とし、メモリを低い番地に取る（Monocs は番地がどこも近いので、そのままでよい）。
+  - 試験 tools/test/quake/play.py（11 項目。遊ぶまねの共通の部分は tools/test/doom/player.py）。実機: 遊んでいて 44〜50 枚/秒、`+timedemo demo1` は 140 枚/秒で、重いのは面に模様を貼る D_DrawSpans8（3 割）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

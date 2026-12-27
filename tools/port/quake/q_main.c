@@ -1,0 +1,358 @@
+// Quake（quakegeneric）を端末につなぐ: 始め、時計、ファイル、画面、キー、マウス。Monocs でも Linux でも同じソースで動く。
+// quakegeneric の sys_null.c・vid_null.c・quakegeneric.c の代わり
+#include <errno.h>
+#include <limits.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "quakedef.h"
+#include "d_local.h"
+#include "quakegeneric.h"
+#include "gameterm.h"
+
+qboolean isDedicated;
+static char data_dir[PATH_MAX], home_dir[PATH_MAX];     // ゲームのデータと、設定・セーブを置く所
+static FILE *log_to;                                    // Quake の文（QUAKE_LOG=ファイル。なければ捨てる）
+
+// ---- 文と終わり ----
+
+static char result[128];
+
+void Sys_Error(char *error, ...)
+{
+    va_list ap;
+    gt_close();
+    fprintf(stderr, "quake: ");
+    va_start(ap, error);
+    vfprintf(stderr, error, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    exit(1);
+}
+
+void Sys_Printf(char *fmt, ...)
+{
+    char line[4096];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (strstr(line, " frames ") && strstr(line, " fps\n"))     // +timedemo の結果: 終わるときに出す
+        snprintf(result, sizeof result, "%s", line);
+    if (!log_to)
+        return;
+    fputs(line, log_to);
+    fflush(log_to);
+}
+
+void Sys_Quit(void)
+{
+    gt_close();
+    exit(0);
+}
+
+static void quit(void)              // Ctrl-C: 設定を保存して終わる
+{
+    Host_Shutdown();
+    Sys_Quit();
+}
+
+// ---- 時計 ----
+
+double Sys_FloatTime(void)
+{
+    static time_t start;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!start)
+        start = t.tv_sec;
+    return t.tv_sec - start + t.tv_nsec / 1e9;
+}
+
+void Sys_Sleep(void) {}
+void Sys_SendKeyEvents(void) {}
+void Sys_HighFPPrecision(void) {}
+void Sys_LowFPPrecision(void) {}
+void Sys_MakeCodeWriteable(unsigned long start, unsigned long length) { (void)start, (void)length; }
+char *Sys_ConsoleInput(void) { return NULL; }
+
+// ---- ファイル ----
+
+static FILE *files[32];
+
+static int new_handle(FILE *f)
+{
+    for (int i = 1; i < 32; i++)
+        if (!files[i]) {
+            files[i] = f;
+            return i;
+        }
+    Sys_Error("too many open files");
+    return -1;
+}
+
+int Sys_FileOpenRead(char *path, int *handle)
+{
+    struct stat st;
+    FILE *f = fopen(path, "rb");
+    *handle = -1;
+    if (!f || fstat(fileno(f), &st) != 0)
+        return -1;
+    *handle = new_handle(f);
+    return st.st_size;
+}
+
+int Sys_FileOpenWrite(char *path)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        Sys_Error("%s: %s", path, strerror(errno));
+    return new_handle(f);
+}
+
+void Sys_FileClose(int h)
+{
+    fclose(files[h]);
+    files[h] = NULL;
+}
+
+void Sys_FileSeek(int h, int position) { fseek(files[h], position, SEEK_SET); }
+int Sys_FileRead(int h, void *to, int count) { return fread(to, 1, count, files[h]); }
+int Sys_FileWrite(int h, void *from, int count) { return fwrite(from, 1, count, files[h]); }
+int Sys_FileTime(char *path) { return access(path, F_OK) == 0 ? 1 : -1; }
+void Sys_mkdir(char *path) { mkdir(path, 0755); }
+
+// ---- 画面 ----
+
+viddef_t vid;
+static uint32_t palette[256];
+static int width = 320, height = 240;
+
+static void set_palette(unsigned char *p)
+{
+    for (int i = 0; i < 256; i++)
+        palette[i] = p[i * 3] | p[i * 3 + 1] << 8 | p[i * 3 + 2] << 16;
+}
+
+void VID_SetPalette(unsigned char *p) { set_palette(p); }
+void VID_ShiftPalette(unsigned char *p) { set_palette(p); }
+
+void VID_Init(unsigned char *p)
+{
+    int i = COM_CheckParm("-width");
+    if (i && i < com_argc - 1) {        // 4:3 のまま、細かくできる
+        width = atoi(com_argv[i + 1]) / 8 * 8;
+        width = width < 320 ? 320 : width > 1280 ? 1280 : width;
+        height = width * 3 / 4;
+    }
+    vid.width = vid.conwidth = vid.rowbytes = vid.conrowbytes = width;
+    vid.height = vid.conheight = height;
+    vid.maxwarpwidth = WARP_WIDTH;
+    vid.maxwarpheight = WARP_HEIGHT;
+    vid.aspect = 1.0;
+    vid.numpages = 1;
+    vid.colormap = host_colormap;
+    vid.fullbright = 256 - LittleLong(*((int *)vid.colormap + 2048));
+    vid.buffer = vid.conbuffer = calloc(width, height);
+    d_pzbuffer = calloc(width * sizeof(short), height);
+    int size = D_SurfaceCacheForRes(width, height);
+    void *cache = malloc(size);
+    if (!vid.buffer || !d_pzbuffer || !cache)
+        Sys_Error("out of memory");
+    D_InitCaches(cache, size);
+    set_palette(p);
+}
+
+void VID_Shutdown(void) {}
+
+// 試験用（QUAKE_FRAMES=ファイル）: 1 コマごとに、面の名前と、自分の位置・向き・体力・弾を書く
+static void log_frame(const char *to)
+{
+    static FILE *out;
+    if (cls.state != ca_connected || cls.signon != SIGNONS || (!out && !(out = fopen(to, "w"))))
+        return;
+    const float *p = cl_entities[cl.viewentity].origin;
+    fprintf(out, "%s %d %.2f %.2f %.2f %.2f %.2f %d %d\n", cl.worldmodel ? cl.worldmodel->name : "-", cls.demoplayback, p[0], p[1],
+            p[2], cl.viewangles[YAW], cl.viewangles[PITCH], cl.stats[STAT_HEALTH], cl.stats[STAT_AMMO]);
+    fflush(out);
+}
+
+void VID_Update(vrect_t *rects)
+{
+    static const char *log = "";
+    (void)rects;
+    if (log && !*log)
+        log = getenv("QUAKE_FRAMES");
+    if (log)
+        log_frame(log);
+    if (!cls.timedemo || gt_tty())
+        gt_show(vid.buffer, width, height, palette, "QUAKE_SCALE");
+}
+
+void D_BeginDirectRect(int x, int y, byte *p, int w, int h) { (void)x, (void)y, (void)p, (void)w, (void)h; }
+void D_EndDirectRect(int x, int y, int w, int h) { (void)x, (void)y, (void)w, (void)h; }
+
+// ---- キー・マウス ----
+
+static void quake_keys(int key, int out[2])
+{
+    static const struct { short from; unsigned char to; } map[] = {
+        {256, K_ESCAPE}, {257, K_ENTER}, {258, K_TAB}, {259, K_BACKSPACE}, {260, K_INS}, {261, K_DEL}, {262, K_RIGHTARROW},
+        {263, K_LEFTARROW}, {264, K_DOWNARROW}, {265, K_UPARROW}, {266, K_PGUP}, {267, K_PGDN}, {268, K_HOME}, {269, K_END},
+        {340, K_SHIFT}, {344, K_SHIFT}, {341, K_CTRL}, {345, K_CTRL}, {342, K_ALT}, {346, K_ALT}};
+    if (key >= 290 && key < 302)
+        out[0] = K_F1 + key - 290;
+    else if (key >= ' ' && key < 127)
+        out[0] = key >= 'A' && key <= 'Z' ? key + 32 : key;
+    for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
+        if (map[i].from == key)
+            out[0] = map[i].to;
+}
+
+static GtMouse mouse;
+static double mouse_x, mouse_y;
+
+int QG_GetKey(int *down, int *key)
+{
+    static int held, pulse;             // 知らせたボタンと、まだ知らせていないもの
+    static const struct { unsigned char bit, key; } button[] = {
+        {1, K_MOUSE1}, {2, K_MOUSE2}, {4, K_MOUSE3}, {8, K_MWHEELUP}, {16, K_MWHEELDOWN}};
+    if (gt_key(down, key))
+        return 1;
+    GtMouse m;
+    if (gt_mouse(&m)) {
+        mouse_x += m.dx, mouse_y += m.dy;
+        pulse |= m.pulse;
+        mouse = m;
+    }
+    int want = mouse.held | pulse;      // すばやく押して放したものも、1 度は押したことに
+    for (int i = 0; i < 5; i++) {
+        int bit = button[i].bit;
+        if ((held & bit) != (want & bit)) {
+            held ^= bit;
+            *down = (held & bit) != 0;
+            *key = button[i].key;
+            if (*down)
+                pulse &= ~bit;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void QG_GetMouseMove(int *x, int *y)
+{
+    // Quake は 1 につき 0.022 × sensitivity（3）度回す。絵の幅で半回転（DOOM と同じ）になる数にし、端では 1 秒に 140 度
+    double unit = 180 / 0.022 / 3, edge = 140 / 0.022 / 3 * host_frametime;
+    static double left_x, left_y;
+    left_x += mouse_x * unit + mouse.edge_x * edge;
+    left_y += mouse_y * unit + mouse.edge_y * edge / 2;
+    mouse_x = mouse_y = 0;
+    *x = (int)lround(left_x / 2);       // 半分ずつ（ます単位で届く端末でも、なめらかに）
+    *y = (int)lround(left_y / 2);
+    left_x -= *x;
+    left_y -= *y;
+}
+
+void QG_GetJoyAxes(float *axes) { memset(axes, 0, sizeof(float) * QUAKEGENERIC_JOY_MAX_AXES); }
+
+// ---- 始め ----
+
+static bool has_data(const char *dir)
+{
+    char p[PATH_MAX];
+    snprintf(p, sizeof p, "%s/id1/pak0.pak", dir);
+    return access(p, R_OK) == 0;
+}
+
+static void find_dirs(void)
+{
+    const char *home = getenv("HOME"), *e = getenv("QUAKEDIR");
+    char apps[PATH_MAX];
+    home = home ? home : "/root";
+    snprintf(apps, sizeof apps, "%s/apps/quake", home);
+    const char *dirs[] = {e, ".", apps, "/usr/share/games/quake"};
+    for (int i = 0; i < 4 && !data_dir[0]; i++)
+        if (dirs[i] && has_data(dirs[i]) && !realpath(dirs[i], data_dir))
+            data_dir[0] = '\0';
+    if (!data_dir[0]) {
+        fprintf(stderr, "quake: no game data (put id1/pak0.pak in ~/apps/quake, or set QUAKEDIR)\n");
+        exit(1);
+    }
+    snprintf(home_dir, sizeof home_dir, "%s/.local/share/quake", home);
+    for (char *p = home_dir + 1; (p = strchr(p, '/')); p++) {
+        *p = '\0';
+        mkdir(home_dir, 0755);
+        *p = '/';
+    }
+    mkdir(home_dir, 0755);
+}
+
+// 設定・セーブを読み書きするフォルダ（COM_InitFilesystem から。tools/port/quake.sh が足す）
+char *q_home(void) { return home_dir; }
+
+// 初めての設定: 矢印キーでも動けるように（LibreQuake の始めの設定では、矢印はゲームパッド用）、F と Ctrl で撃つ
+static void first_config(void)
+{
+    char p[PATH_MAX + 16];
+    snprintf(p, sizeof p, "%s/config.cfg", home_dir);
+    FILE *f = access(p, F_OK) == 0 ? NULL : fopen(p, "w");
+    if (!f)
+        return;
+    fputs("bind UPARROW +forward\nbind DOWNARROW +back\nbind LEFTARROW +left\nbind RIGHTARROW +right\n"
+          "bind f +attack\nbind CTRL +attack\nbind ENTER +jump\nsensitivity 3\n", f);
+    fclose(f);
+}
+
+// ゲームのメモリ。Quake は文字列を、この中のある番地からの差（32 ビット）で持つので、プログラムの変数と 2GB より離れない所に置く
+// （Monocs のメモリはどこも近い。Linux は、位置の決まった実行ファイル（-no-pie）にして、低い番地に）
+static void *low_memory(size_t size)
+{
+#ifdef __linux__
+    void *p = mmap((void *)0x20000000, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+#else
+    return malloc(size);
+#endif
+}
+
+int main(int argc, char **argv)
+{
+    static quakeparms_t parms;
+    const char *e = getenv("QUAKE_LOG");
+    log_to = e ? fopen(e, "w") : NULL;
+    find_dirs();
+    first_config();
+    gt_keys(quake_keys, quit);
+    COM_InitArgv(argc, argv);
+    parms.basedir = data_dir;
+    parms.argc = com_argc;
+    parms.argv = com_argv;
+    parms.memsize = 64 << 20;
+    parms.membase = low_memory(parms.memsize);
+    if (!parms.membase)
+        Sys_Error("out of memory");
+    Host_Init(&parms);
+    for (double last = Sys_FloatTime() - 0.1;;) {
+        double now = Sys_FloatTime(), wait = 1.0 / 72 - (now - last);
+        if (!cls.timedemo && wait > 0.0002) {       // Quake は 1/72 秒より細かくは動かない。その間は休む
+            nanosleep(&(struct timespec){0, (long)(wait * 1e9)}, NULL);
+            continue;
+        }
+        Host_Frame(now - last);
+        last = now;
+        if (result[0]) {                            // quake +timedemo demo1: 速さを出して終わる
+            gt_close();
+            printf("%s", result);
+            Sys_Quit();
+        }
+    }
+}

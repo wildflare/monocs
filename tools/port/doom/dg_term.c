@@ -1,120 +1,9 @@
-// DOOM の画面とキーを端末につなぐ（raylib のために作った termscreen.c・termkeys.c の上）
-#define _GNU_SOURCE
+// DOOM の画面・キー・マウスを、端末の部品（tools/port/gameterm）につなぐ
 #include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "termscreen_int.h"
+#include <stdbool.h>
+#include "gameterm.h"
 #include "doomkeys.h"
 #include "dg.h"
-
-#define SW 320
-#define SH 200
-
-int dgt_shown;
-static bool opened;
-
-static void open_term(void)
-{
-    if (opened)
-        return;
-    opened = true;
-    fflush(stdout);
-    term_open();
-}
-
-void dgt_close(void)
-{
-    term_close();
-}
-
-int dgt_tty(void)
-{
-    return term.is_open && term.tty;
-}
-
-// ---- 絵 ----
-
-// DOOM の点は縦長（320×200 を 4:3 の画面に出していた）なので、縦を 1.2 倍して 4:3 にし、端末に入るいちばん大きな絵に
-// する（1 倍より小さくは term_show_indexed が縮める）。DOOM_SCALE=2 のように、320×240 の何倍までかを決められる
-static int bw, bh;
-
-static void choose_size(void)
-{
-    int w, h;
-    const char *e = getenv("DOOM_SCALE");
-    term_size(&w, &h);
-    double s = fmin((double)w / SW, h / 240.0), most = e ? atof(e) : 0;
-    if (most >= 1 && s > most)
-        s = most;
-    s = fmax(1, fmin(12, s));
-    bw = SW * s;
-    bh = 240 * s;
-}
-
-void dgt_show(const uint8_t *screen, const uint32_t palette[256])
-{
-    open_term();
-    if (!term.is_open)
-        return;
-    if (!bw)
-        choose_size();
-    if (!term_ready())
-        term_wait(0);                   // 絵の答えを読む。面の変わり目の溶ける絵の間、DOOM はキーを読みに来ない
-    if (!term_ready())
-        return;
-    term_show_indexed(screen, SW, SH, palette, bw, bh);
-    dgt_shown++;
-}
-
-// ---- 音 ----
-
-void dgt_note(int volume, int note)
-{
-    char s[32];
-    snprintf(s, sizeof s, "\033[%d;1;%d,~", note ? volume : 0, note);
-    term_put(s);
-    term_send();
-}
-
-// ---- キー ----
-
-static double now_s(void)
-{
-    return term_now_ms() / 1000.0;
-}
-
-// DOOM のキーごとの、押しているかと、放す時刻。放したことが届かない端末では、少しの間だけ押したことにする
-// （押し続けると同じキーが続けて届くので、つながる）。届く端末でも、1 コマ（1/35 秒）の間は押したままにする
-static struct { bool down; double at, until; } keys[256];
-static struct { unsigned char key; bool down; } queue[64];
-static unsigned q_head, q_tail;
-
-static void put(int key, bool down)
-{
-    if (q_tail - q_head < 64) {
-        queue[q_tail % 64].key = key;
-        queue[q_tail++ % 64].down = down;
-    }
-}
-
-static void press(int key, bool exact, double now)
-{
-    if (!key)
-        return;
-    if (!keys[key].down) {
-        put(key, true);
-        keys[key].down = true;
-        keys[key].at = now;
-    }
-    keys[key].until = exact ? HUGE_VAL : now + 0.15;
-}
-
-static void release(int key, double now)
-{
-    if (key && keys[key].down)
-        keys[key].until = fmax(now, keys[key].at + 0.06);
-}
 
 // 端末のキーを、DOOM のキー 2 つまでに（文字のキーはそのまま送り、WASD などは動きのキーにもする）
 static void doom_keys(int key, int out[2])
@@ -139,24 +28,19 @@ static void doom_keys(int key, int out[2])
     }
 }
 
-// ---- マウス: 端末は、窓の中の位置だけを知らせる ----
-
-static struct {
-    bool seen;
-    double x, y, at;                    // 最後の位置（絵の点）と時刻
-    double at_x, at_y;                  // 最後に横・縦に動いた時刻
-    double turn, walk, up;              // まだ渡していない動き（up はメニュー用）
-    int held, pulse;                    // 押しているボタンと、前に渡してから押したもの
-    int sent;                           // 最後に渡したボタン
-} mouse;
-
-#define HALF_TURN   4096                // DOOM のマウスの値で 180 度
-
-// 窓の端まで動かしたら -1（左・上）・1（右・下）。その先へは動かせないので、少しの間、同じ向きに動き続ける
-static int at_edge(double pos, int src, int tile, int pic, int first, int count)
+void dgt_show(const uint8_t *screen, const uint32_t palette[256])
 {
-    double cell = (double)src * tile / pic, n = first + pos / cell;     // cell は 1 ますの大きさ（絵の点で）
-    return n < 1.5 ? -1 : n > count - 1.5 ? 1 : 0;
+    gt_show(screen, 320, 200, palette, "DOOM_SCALE");       // DOOM の点は縦長（320×200 を 4:3 の画面に出していた）
+}
+
+int dgt_key(int *pressed, unsigned char *key)
+{
+    int k;
+    gt_keys(doom_keys, dgd_quit);
+    if (!gt_key(pressed, &k))
+        return 0;
+    *key = k;
+    return 1;
 }
 
 // ためた動きから 1 コマ分を取る。半分ずつ（ます単位で届く端末でも、なめらかに）、limit まで
@@ -168,98 +52,26 @@ static double take(double *left, double limit)
     return out;
 }
 
-static void mouse_event(const TermEvent *e, double now)
-{
-    if (e->type == TERM_MOVE) {
-        double dx = e->x - mouse.x, dy = e->y - mouse.y, gap = now - mouse.at;
-        // 初めてと、窓の外を回って別の所から入ったとき（間があいて飛んだ）は、動きに数えない
-        if (mouse.seen && !(gap > 0.3 && fabs(dx) > bw * 0.15)) {
-            double turn_w = fmin(bw, SW * 2);       // この幅で半回転（絵が大きくても、手ごたえは同じに）
-            mouse.turn += dx * HALF_TURN / turn_w;
-            mouse.walk = fmax(-200, fmin(200, mouse.walk - dy * HALF_TURN / turn_w));   // 止めたら、すぐ止まるように
-            mouse.up -= dy * 240 / bh;
-        }
-        if (dx)
-            mouse.at_x = now;
-        if (dy)
-            mouse.at_y = now;
-        mouse.at = now;
-        mouse.seen = true, mouse.x = e->x, mouse.y = e->y;
-    } else if (e->type == TERM_WHEEL) {
-        mouse.pulse |= e->y > 0 ? 8 : e->y < 0 ? 16 : 0;
-    } else {
-        int bit = 1 << e->key;
-        mouse.held = e->type == TERM_DOWN ? mouse.held | bit : mouse.held & ~bit;
-        if (e->type == TERM_DOWN)
-            mouse.pulse |= bit;
-    }
-}
+#define HALF_TURN   4096                // DOOM のマウスの値で 180 度
 
 int dgt_mouse(int menu, int *buttons, int *dx, int *dy)
 {
-    if (!term.is_open || !term.src_w || !term.pic_w || !bw)
+    static double turn_left, walk_left, up_left;    // まだ渡していない動き（up はメニュー用）
+    static int sent;                                // 最後に渡したボタン
+    GtMouse m;
+    if (!gt_mouse(&m))
         return 0;
-    double now = now_s(), turn = take(&mouse.turn, 1e9), walk = take(&mouse.walk, 50);     // 50 は走る速さ
-    if (mouse.seen && now - mouse.at_x < 2)
-        turn += at_edge(mouse.x, term.src_w, term.tile_w, term.pic_w, term.pic_x, term.cols) * 90;     // 1 秒に約 140 度
-    if (mouse.seen && now - mouse.at_y < 2)
-        walk -= at_edge(mouse.y, term.src_h, term.tile_h, term.pic_h, term.pic_y, term.rows) * 25;     // 歩く速さ
+    turn_left += m.dx * HALF_TURN;                  // 絵の幅で半回転
+    walk_left = fmax(-200, fmin(200, walk_left - m.dy * HALF_TURN));    // 止めたら、すぐ止まるように
+    up_left -= m.dy * 320;
+    double turn = take(&turn_left, 1e9), walk = take(&walk_left, 50);   // 50 は走る速さ
+    turn += m.edge_x * 90;                          // 1 秒に約 140 度
+    walk -= m.edge_y * 25;                          // 歩く速さ
     *dx = (int)lround(turn);
-    *dy = (int)lround(menu ? mouse.up : walk);
-    mouse.up = 0;
-    *buttons = mouse.held | mouse.pulse;
-    mouse.pulse = 0;
-    bool change = *dx || *dy || *buttons != mouse.sent;
-    mouse.sent = *buttons;
+    *dy = (int)lround(menu ? up_left : walk);
+    up_left = 0;
+    *buttons = m.held | m.pulse;
+    int change = *dx || *dy || *buttons != sent;
+    sent = *buttons;
     return change;
-}
-
-int dgt_key(int *pressed, unsigned char *key)
-{
-    double now = now_s();
-    TermEvent e;
-    int to[2];
-    open_term();
-    while (term_event(&e)) {
-        switch (e.type) {
-        case TERM_KEY:
-            if (e.shift)
-                press(KEY_RSHIFT, false, now);
-            if (e.ctrl)
-                press(KEY_FIRE, false, now);
-            doom_keys(e.key, to);
-            press(to[0], e.exact, now);
-            press(to[1], e.exact, now);
-            break;
-        case TERM_KEY_UP:
-            doom_keys(e.key, to);
-            release(to[0], now);
-            release(to[1], now);
-            break;
-        case TERM_MOVE:
-        case TERM_DOWN:
-        case TERM_UP:
-        case TERM_WHEEL:
-            mouse_event(&e, now);
-            break;
-        case TERM_RESIZE:
-            choose_size();
-            break;
-        case TERM_QUIT:
-            dgd_quit();
-            break;
-        default:
-            break;
-        }
-    }
-    for (int i = 0; i < 256; i++)
-        if (keys[i].down && keys[i].until < now) {
-            keys[i].down = false;
-            put(i, false);
-        }
-    if (q_head == q_tail)
-        return 0;
-    *key = queue[q_head % 64].key;
-    *pressed = queue[q_head++ % 64].down;
-    return 1;
 }

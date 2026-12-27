@@ -1,0 +1,238 @@
+// ゲームの画面・キー・マウスを端末につなぐ（gameterm.h）
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "termscreen_int.h"
+#include "gameterm.h"
+
+int gt_shown;
+static bool opened;
+static void (*map_key)(int key, int out[2]);
+static void (*on_quit)(void);
+
+void gt_open(void)
+{
+    if (opened)
+        return;
+    opened = true;
+    fflush(stdout);
+    term_open();
+}
+
+void gt_close(void)
+{
+    term_close();
+}
+
+bool gt_tty(void)
+{
+    return term.is_open && term.tty;
+}
+
+// ---- 絵 ----
+
+static int bw, bh;                      // 出す大きさ
+static const char *scale_name;
+
+static void choose_size(void)
+{
+    int w, h;
+    const char *e = scale_name ? getenv(scale_name) : NULL;
+    term_size(&w, &h);
+    double s = fmin(w / 320.0, h / 240.0), most = e ? atof(e) : 0;
+    if (most >= 1 && s > most)
+        s = most;
+    s = fmax(1, fmin(12, s));           // 1 倍より小さくは、term_show_indexed が縮める
+    bw = 320 * s;
+    bh = 240 * s;
+}
+
+void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const char *scale_env)
+{
+    scale_name = scale_env;
+    gt_open();
+    if (!term.is_open)
+        return;
+    if (!bw)
+        choose_size();
+    if (!term_ready())
+        term_wait(0);                   // 絵の答えを読む（ゲームがしばらくキーを読みに来ないとき）
+    if (!term_ready())
+        return;
+    term_show_indexed(pix, w, h, pal, bw > w ? bw : w, bh > h ? bh : h);
+    gt_shown++;
+}
+
+// ---- 音 ----
+
+void gt_note(int volume, int note)
+{
+    char s[32];
+    snprintf(s, sizeof s, "\033[%d;1;%d,~", note ? volume : 0, note);
+    term_put(s);
+    term_send();
+}
+
+// ---- キー ----
+
+void gt_keys(void (*map)(int key, int out[2]), void (*quit)(void))
+{
+    map_key = map;
+    on_quit = quit;
+}
+
+static double now_s(void)
+{
+    return term_now_ms() / 1000.0;
+}
+
+// ゲームのキーごとの、押しているかと、放す時刻。放したことが届かない端末では、少しの間だけ押したことにする
+// （押し続けると同じキーが続けて届くので、つながる）。届く端末でも、1 コマ（1/35 秒）の間は押したままにする
+static struct { bool down; double at, until; } keys[256];
+static struct { unsigned char key; bool down; } queue[64];
+static unsigned q_head, q_tail;
+
+static void put(int key, bool down)
+{
+    if (q_tail - q_head < 64) {
+        queue[q_tail % 64].key = key;
+        queue[q_tail++ % 64].down = down;
+    }
+}
+
+static void press(int key, bool exact, double now)
+{
+    if (!key)
+        return;
+    if (!keys[key].down) {
+        put(key, true);
+        keys[key].down = true;
+        keys[key].at = now;
+    }
+    keys[key].until = exact ? HUGE_VAL : now + 0.15;
+}
+
+static void release(int key, double now)
+{
+    if (key && keys[key].down)
+        keys[key].until = fmax(now, keys[key].at + 0.06);
+}
+
+static void press_all(int term_key, bool exact, double now)
+{
+    int to[2] = {0, 0};
+    map_key(term_key, to);
+    press(to[0], exact, now);
+    press(to[1], exact, now);
+}
+
+// ---- マウス: 端末は、窓の中の位置だけを知らせる ----
+
+static struct {
+    bool seen;
+    double x, y, at;                    // 最後の位置（絵の点で）と時刻
+    double at_x, at_y;                  // 最後に横・縦に動いた時刻
+    double dx, dy;                      // まだ渡していない動き
+    int held, pulse;
+} mouse;
+
+// 窓の端まで動かしたら -1（左・上）・1（右・下）。その先へは動かせないので、少しの間、同じ向きに動き続ける
+static int at_edge(double pos, int src, int tile, int pic, int first, int count)
+{
+    double cell = (double)src * tile / pic, n = first + pos / cell;     // cell は 1 ますの大きさ（絵の点で）
+    return n < 1.5 ? -1 : n > count - 1.5 ? 1 : 0;
+}
+
+static void mouse_event(const TermEvent *e, double now)
+{
+    if (e->type == TERM_MOVE) {
+        double dx = e->x - mouse.x, dy = e->y - mouse.y, gap = now - mouse.at;
+        // 初めてと、窓の外を回って別の所から入ったとき（間があいて飛んだ）は、動きに数えない
+        if (mouse.seen && !(gap > 0.3 && fabs(dx) > bw * 0.15)) {
+            double unit = fmin(bw, 640);        // 絵が大きくても、手ごたえは同じに
+            mouse.dx += dx / unit;
+            mouse.dy += dy / unit;
+        }
+        if (dx)
+            mouse.at_x = now;
+        if (dy)
+            mouse.at_y = now;
+        mouse.at = now;
+        mouse.seen = true, mouse.x = e->x, mouse.y = e->y;
+    } else if (e->type == TERM_WHEEL) {
+        mouse.pulse |= e->y > 0 ? 8 : e->y < 0 ? 16 : 0;
+    } else {
+        int bit = 1 << e->key;
+        mouse.held = e->type == TERM_DOWN ? mouse.held | bit : mouse.held & ~bit;
+        if (e->type == TERM_DOWN)
+            mouse.pulse |= bit;
+    }
+}
+
+bool gt_mouse(GtMouse *m)
+{
+    *m = (GtMouse){0};
+    if (!term.is_open || !term.src_w || !term.pic_w || !bw)
+        return false;
+    double now = now_s();
+    m->dx = mouse.dx, m->dy = mouse.dy;
+    if (mouse.seen && now - mouse.at_x < 2)
+        m->edge_x = at_edge(mouse.x, term.src_w, term.tile_w, term.pic_w, term.pic_x, term.cols);
+    if (mouse.seen && now - mouse.at_y < 2)
+        m->edge_y = at_edge(mouse.y, term.src_h, term.tile_h, term.pic_h, term.pic_y, term.rows);
+    m->held = mouse.held;
+    m->pulse = mouse.pulse;
+    mouse.dx = mouse.dy = 0;
+    mouse.pulse = 0;
+    return true;
+}
+
+bool gt_key(int *down, int *key)
+{
+    double now = now_s();
+    TermEvent e;
+    int to[2] = {0, 0};
+    gt_open();
+    while (term_event(&e)) {
+        switch (e.type) {
+        case TERM_KEY:
+            if (e.shift)
+                press_all(340, false, now);
+            if (e.ctrl)
+                press_all(341, false, now);
+            press_all(e.key, e.exact, now);
+            break;
+        case TERM_KEY_UP:
+            map_key(e.key, to);
+            release(to[0], now);
+            release(to[1], now);
+            break;
+        case TERM_MOVE:
+        case TERM_DOWN:
+        case TERM_UP:
+        case TERM_WHEEL:
+            mouse_event(&e, now);
+            break;
+        case TERM_RESIZE:
+            choose_size();
+            break;
+        case TERM_QUIT:
+            on_quit();
+            break;
+        default:
+            break;
+        }
+    }
+    for (int i = 0; i < 256; i++)
+        if (keys[i].down && keys[i].until < now) {
+            keys[i].down = false;
+            put(i, false);
+        }
+    if (q_head == q_tail)
+        return false;
+    *key = queue[q_head % 64].key;
+    *down = queue[q_head++ % 64].down;
+    return true;
+}

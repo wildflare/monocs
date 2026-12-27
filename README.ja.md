@@ -317,6 +317,7 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/programming-guide.md](docs/programming-guide.md) | プログラムを書くための手引き（英語版は [docs/en/programming-guide.md](docs/en/programming-guide.md)） |
 | [docs/micropython.md](docs/micropython.md) | MicroPython で動かす（英語版は [docs/en/micropython.md](docs/en/micropython.md)） |
 | [docs/doom.md](docs/doom.md) | ssh の端末で DOOM を遊ぶ（英語版は [docs/en/doom.md](docs/en/doom.md)） |
+| [docs/quake.md](docs/quake.md) | ssh の端末で Quake を遊ぶ（英語版は [docs/en/quake.md](docs/en/quake.md)） |
 | [docs/qpu.md](docs/qpu.md) | GPU の手引き（英語版は [docs/en/qpu.md](docs/en/qpu.md)） |
 | [docs/timing.md](docs/timing.md) | 起きる時刻の精度を Linux と比べた結果（英語版は [docs/en/timing.md](docs/en/timing.md)） |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |

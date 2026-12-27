@@ -320,6 +320,7 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/en/programming-guide.md](docs/en/programming-guide.md) | A guide to writing programs: available functions, quirks and pitfalls |
 | [docs/en/micropython.md](docs/en/micropython.md) | Running MicroPython |
 | [docs/en/doom.md](docs/en/doom.md) | Playing DOOM in an ssh terminal |
+| [docs/en/quake.md](docs/en/quake.md) | Playing Quake in an ssh terminal |
 | [docs/en/qpu.md](docs/en/qpu.md) | The GPU guide |
 | [docs/en/timing.md](docs/en/timing.md) | Wake-up timing compared with Linux |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |
