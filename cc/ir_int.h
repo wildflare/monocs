@@ -210,6 +210,9 @@ bool ir_is_binary(NodeKind k);
 IrInst *ir_update(NodeKind kind, Type *ty, Node *rhs, IrInst *cur);
 IrInst *ir_fp_contract(Node *node);
 uint64_t ir_fp_recip(uint64_t bits, int size);
+IrInst *ir_simplify_fp(IrInst *in);
+int ir_math_kind(Obj *fn);
+IrInst *ir_div_exact(IrInst *n, uint64_t c);
 void ir_fuse_fma(void);
 bool ir_fp_contract_match(Node *node, IrOp *op, Node *n[3]);
 
@@ -303,6 +306,7 @@ bool ir_fold_branches(void);
 // ir_loadelim.c
 bool ir_distinct_vars(IrInst *x, IrInst *y);
 bool ir_may_alias(IrInst *x, IrInst *y);
+bool ir_may_clobber(IrInst *x, IrInst *y);
 bool ir_nonneg(IrInst *v);
 void ir_load_elim(void);
 
@@ -355,6 +359,9 @@ void ir_linear_scan(void);
 // ir_fpfix.c
 void ir_keep_fp_args(void);
 bool *ir_hot_blocks(void);
+int *ir_loop_depths(void);
+void ir_index_sxtw(void);
+void ir_sink_steps(void);
 
 // ir_presched.c
 bool ps_fixed(IrInst *in);
@@ -376,6 +383,7 @@ bool ir_gen_fn(Obj *fn);
 extern TLS bool ir_reg_used[64];
 uint8_t *ir_fixed_hints(void);
 bool ir_low_ok(bool *no67);
+bool ir_low_fp_ok(void);
 int ir_mul_shape(int64_t c, int *k, int *m, bool *dummy);
 bool ir_imm_operand(IrInst *user, IrInst *v);
 int ir_select_cset(IrInst *in);
@@ -422,7 +430,7 @@ static inline bool ir_page_addr(IrInst *v) { return v->op == IR_GADDR && v->page
 void ir_call_sym(Obj *fn);
 AOp ir_srcA(IrInst *v, AOp scratch);
 AOp ir_base_srcA(IrInst *v, AOp scratch);
-void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm);
+void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm, bool fp);
 AOp ir_fsrcA(IrInst *v, int scratch);
 void ir_emit_extA(AOp d, AOp s, int size, bool sign);
 int ir_label(char *buf, IrBlock *bb);

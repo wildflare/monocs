@@ -270,7 +270,7 @@ static IrInst *join_loads(IrInst *root, const IrByte *b, int n) {
       if (touches_memory(in) || (in->op == IR_LOAD && in->acq))
         return NULL;
       for (int k = 0; k < nld && in->op == IR_STORE; k++)
-        if (ir_may_alias(in, ld[k]))
+        if (ir_may_clobber(in, ld[k]))
           return NULL;
     }
     if (++steps > 400)
@@ -423,7 +423,8 @@ static bool run_clear_of(const IrRun *r, IrInst *in) {
   IrPlace p = place_of(in);
   bool same = !in->vol && place_same(&p, &r->place);
   for (int i = 0; i < r->n; i++)
-    if (same ? p.off < r->s[i].off + r->s[i].st->size && r->s[i].off < p.off + in->size : ir_may_alias(in, r->s[i].st))
+    if (same ? p.off < r->s[i].off + r->s[i].st->size && r->s[i].off < p.off + in->size
+             : in->op == IR_STORE ? ir_may_clobber(in, r->s[i].st) : ir_may_alias(in, r->s[i].st))
       return false;
   return true;
 }

@@ -341,7 +341,7 @@ int slimcc_snprintf(char *buf, size_t size, const char *fmt, ...);
 // 文字列を経ずに読む（機械語を直接作る形。2026-11-16）
 // 型付きの記録のオペランド（段階 1b）。ao_print が今までと同じ文字列にする
 enum { AO_REG, AO_IMM, AO_FZERO, AO_SHIFT, AO_COND, AO_TEXT, AO_SYM, AO_MEM };
-enum { AOM_OFF, AOM_IDX, AOM_IDXLSL, AOM_PRE, AOM_POST, AOM_GOTLO, AOM_OFF0, AOM_LO12 };   // AO_MEM の形（AOM_OFF0 は 0 でも #0 を書く。AOM_LO12 は :lo12:s + imm）
+enum { AOM_OFF, AOM_IDX, AOM_IDXLSL, AOM_PRE, AOM_POST, AOM_GOTLO, AOM_OFF0, AOM_LO12, AOM_IDXSX };   // AO_MEM の形（AOM_OFF0 は 0 でも #0 を書く。AOM_LO12 は :lo12:s + imm）
 enum { AS_PLAIN, AS_LO12, AS_GOT, AS_TPHI, AS_TPLO };            // AO_SYM の形（AS_TPHI・AS_TPLO は :tprel_hi12:・:tprel_lo12_nc:）
 typedef struct {
   uint8_t kind;

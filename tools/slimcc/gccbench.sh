@@ -23,7 +23,7 @@ for f in "$@"; do
     { echo '__asm__('; cat "$W/body"; echo ');'; } > "$W/${n}_g.c"
     rm "$W/body"
 done
-[ -z "${ASMSLIM:-}" ] || for n in $L; do cc/slimcc -w -std=gnu23 -S -o "$W/b" "$W/$n.c"; { echo "__asm__("; sed -E "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/^/\"/; s/\$/\\\\n\"/" "$W/b"; echo ");"; } > "$W/$n.c"; rm "$W/b"; done
+[ -z "${ASMSLIM:-}" ] || for n in $L; do ${SLIM:-cc/slimcc} -w -std=gnu23 -S -o "$W/b0" "$W/$n.c"; python3 tools/slimcc/neon_words.py < "$W/b0" > "$W/b"; { echo "__asm__("; sed -E "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/^/\"/; s/\$/\\\\n\"/" "$W/b"; echo ");"; } > "$W/$n.c"; rm "$W/b" "$W/b0"; done
 $N pushdir "$W" /tmp/gccbench > /dev/null
 $N cmd " cd /tmp/gccbench; for x in$L; do cc -o \$x.g \${x}_g.c; cc -o \$x.s0 \$x.c; echo \"== \$x\"; for i in 1 2; do perf -e cycles ./\$x.g 2>&1; done; echo =; for i in 1 2; do perf -e cycles ./\$x.s0 2>&1; done; done${KEEP:-; rm -r /tmp/gccbench}" |
 awk '/rror/ { print } /^== / { if (x) p(); x = $2; g = s = w = 0 } /^=$/ { w = 1 }

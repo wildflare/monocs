@@ -118,12 +118,45 @@ static Type *ir_canon_type(Type *ty) {
   return ty;
 }
 
-// 読み書き mem が、左辺値 lv（構造体のメンバー）に対するものなら、目印を付ける
+// 左辺値 lv を含む、いちばん外の構造体・共用体の型（p->a[i].x なら *p の型）。ポインタの値から始まる所で止まる。なければ NULL。
+// 途中に共用体があれば *un
+static Type *ir_outer_struct(Node *lv, bool *un) {
+  Type *outer = NULL;
+  for (;;) {
+    if (lv->kind == ND_MEMBER) {
+      lv = lv->m.lhs;
+      outer = ir_canon_type(lv->ty);
+      *un |= outer->kind == TY_UNION;
+    } else if (lv->kind == ND_DEREF) {
+      Node *p = lv->m.lhs;
+      while (p->kind == ND_ADD || p->kind == ND_SUB)      // a[i] は *((要素 *)a + i)
+        p = p->m.lhs;
+      if (p->kind != ND_CAST || p->m.lhs->ty->kind != TY_ARRAY || p->ty->kind != TY_PTR || !is_compatible(p->ty->base, p->m.lhs->ty->base))
+        return outer;
+      p = p->m.lhs;
+      if (p->kind != ND_MEMBER && p->kind != ND_DEREF)
+        return outer;
+      lv = p;
+    } else {
+      return outer;
+    }
+  }
+}
+
+// 読み書き mem に、左辺値 lv の構造体の目印を付ける（ir_may_alias が見る）
 IrInst *ir_tag_member(IrInst *mem, Node *lv) {
-  if (mem && (mem->op == IR_LOAD || mem->op == IR_STORE) && lv->kind == ND_MEMBER &&
-      !lv->m.member->is_bitfield && lv->m.lhs->ty->kind == TY_STRUCT) {
+  // 配列・構造体の「値」はアドレスなので、mem は番地を作る命令（ポインタの読み出しのこともある）
+  if (!mem || (mem->op != IR_LOAD && mem->op != IR_STORE) || ir_aggregate_ty(lv->ty))
+    return mem;
+  if (lv->kind == ND_MEMBER && !lv->m.member->is_bitfield && lv->m.lhs->ty->kind == TY_STRUCT) {
     mem->mem_struct = ir_canon_type(lv->m.lhs->ty);
     mem->mem_off = lv->m.member->offset;
+  }
+  if (opt_strict_aliasing) {
+    bool un = false;
+    mem->base_ty = ir_outer_struct(lv, &un);
+    if (un)
+      mem->tbaa = 0;    // 共用体のメンバーどうしは、型が違っても同じ場所（読み替え。2026-12-28）
   }
   return mem;
 }

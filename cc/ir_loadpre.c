@@ -157,6 +157,7 @@ static bool ir_load_pre1(IrInst *L, IrBlock *j) {
       v->fp = L->fp;
       v->fsz = L->fsz;
       v->tbaa = L->tbaa;
+      v->base_ty = L->base_ty;
       v->mem_struct = L->mem_struct;
       v->mem_off = L->mem_off;
       ir_insert_before(pos, v);

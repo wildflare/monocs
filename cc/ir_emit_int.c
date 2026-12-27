@@ -177,6 +177,12 @@ void ir_emit_select(IrInst *in) {
   } else {
     E2("cmp", ir_base_srcA(in->a, aX(16)), aI(0));
   }
+  if (in->fp) {       // 逃がした値を読んでも、フラグは変わらない
+    AOp t = ir_fsrcA(in->b, 30), f = ir_fsrcA(in->c, 31);
+    E4("fcsel", ir_fdstA(in), t, f, aCond(cond));
+    ir_finish_fdstA(in);
+    return;
+  }
   int k = ir_select_cset(in);
   if (k) {
     // 1・0（-1・0）を選ぶだけなら cset（csetm）。逆の並びは条件を逆に（2026-11-27）

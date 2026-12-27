@@ -92,7 +92,7 @@ bool ir_cse_candidate(IrInst *in) {
 static bool ir_fp_pure(IrInst *in) {
   switch (in->op) {
   case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV: case IR_FMADD: case IR_FMSUB: case IR_FNMSUB:
-  case IR_FNEG: case IR_FABS: case IR_I2F: case IR_F2F:
+  case IR_FNEG: case IR_FABS: case IR_FRND: case IR_I2F: case IR_F2F:
     return in->fsz != VEC_FSZ;
   case IR_FSQRT:
     return in->sqrt_nonneg;

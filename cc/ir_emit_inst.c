@@ -7,6 +7,8 @@ static AOp ir_mem_operand(IrInst *in) {
   if (in->page)
     return aMemLo12(ir_srcA(in->a, aX(16)), gen_symbol(in->a->sym), in->a->imm);
   AOp base = in->fp_base ? aX(29) : ir_base_srcA(in->a, aX(16));
+  if (in->c && in->w32)
+    return aMemIdxSx(base, ir_srcA(in->c, aX(8)), in->shift);
   if (in->c)
     return aMemIdx(base, ir_srcA(in->c, aX(8)), in->shift);
   if (in->fp_base)
@@ -82,6 +84,17 @@ static void ir_emit_param(IrInst *in) {
     E2("str", aX((int)in->imm), ir_fmem(in->spill, 8, aX(16)));
 }
 
+// fmov d, #imm に書ける数（±(16〜31) / 16 × 2^(-3〜4)）なら、その文字列を buf に
+static bool ir_fmov_imm(char *buf, uint64_t bits, int fsz) {
+  int m = fsz == 8 ? 52 : 23, bias = fsz == 8 ? 1023 : 127;
+  int e = (int)(bits >> m & (uint64_t)(2 * bias + 1)) - bias;
+  if (fsz == VEC_FSZ || (bits & ((1ULL << (m - 4)) - 1)) || e < -3 || e > 4)
+    return false;
+  int n = (16 + (int)(bits >> (m - 4) & 15)) << (e + 3);      // 128 倍した値
+  snprintf(buf, STRBUF_SZ, "#%s%d.%07d", bits >> (fsz * 8 - 1) & 1 ? "-" : "", n / 128, n % 128 * 78125);
+  return true;
+}
+
 // 定数
 static void ir_emit_const(IrInst *in) {
   if (!in->reg && !in->spill)
@@ -91,6 +104,13 @@ static void ir_emit_const(IrInst *in) {
     if (!bits) {
       E2("fmov", ir_fdstA(in), aR(in->fsz == 4 ? 'w' : 'x', 31));
     } else {
+      // 1.0・0.5・-2.0 など、命令の中に書ける数（8 ビットの即値）は fmov 1 つで（2026-12-28）
+      char imm[STRBUF_SZ];
+      if (ir_fmov_imm(imm, bits, in->fsz)) {
+        E2("fmov", ir_fdstA(in), aText(imm));
+        ir_finish_fdstA(in);
+        return;
+      }
       AOp t = aR(in->fsz == 4 ? 'w' : 'x', 16);
       ir_mov_imm(t, in->fsz == 4 ? (int64_t)(uint32_t)bits : (int64_t)bits);
       E2("fmov", ir_fdstA(in), t);
@@ -306,6 +326,14 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_finish_fdstA(in);
     return;
   }
+  case IR_FRND: {
+    static const char *const rnd[] = {[FR_TRUNC] = "frintz", [FR_CEIL] = "frintp", [FR_FLOOR] = "frintm", [FR_ROUND] = "frinta",
+                                      [FR_RINT] = "frintx", [FR_NEARBY] = "frinti", [FR_EVEN] = "frintn"};
+    AOp a = ir_fsrcA(in->a, 30);
+    E2(rnd[in->imm], ir_fdstA(in), a);
+    ir_finish_fdstA(in);
+    return;
+  }
   case IR_FSQRT:
     ir_emit_fsqrt(in);
     return;
@@ -324,7 +352,10 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     return;
   case IR_I2F: {
     AOp d = ir_fdstA(in);
-    E2(in->sign ? "scvtf" : "ucvtf", d, ir_srcA(in->a, aX(16)));
+    if (in->imm)
+      E3(in->sign ? "scvtf" : "ucvtf", d, ir_srcA(in->a, aX(16)), aI(in->imm));
+    else
+      E2(in->sign ? "scvtf" : "ucvtf", d, ir_srcA(in->a, aX(16)));
     ir_finish_fdstA(in);
     return;
   }
@@ -342,7 +373,13 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
   }
   case IR_F2I: {
     AOp d = ir_dstA(in);
-    E2(in->sign ? "fcvtzs" : "fcvtzu", d, ir_fsrcA(in->a, 30));
+    AOp r = in->size == 4 ? aWof(d) : d;      // w なら、上位は 0（使う側は下位 32 ビットだけか、広げてから使う）
+    static const char *const to_int[][2] = {[FR_TRUNC] = {"fcvtzu", "fcvtzs"}, [FR_CEIL] = {"fcvtpu", "fcvtps"},
+                                            [FR_FLOOR] = {"fcvtmu", "fcvtms"}, [FR_ROUND] = {"fcvtau", "fcvtas"}};
+    if (in->imm)
+      E3(to_int[in->cond][in->sign], r, ir_fsrcA(in->a, 30), aI(in->imm));
+    else
+      E2(to_int[in->cond][in->sign], r, ir_fsrcA(in->a, 30));
     ir_finish_dstA(in);
     return;
   }

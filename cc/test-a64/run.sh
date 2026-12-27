@@ -481,6 +481,14 @@ n=$($CC -std=gnu17 -S -o - test-a64/bytes_merge.c | awk '/^"/ { f = $1 } /^\t[a-
     END { for (i = 1; i <= 8; i++) printf "%d ", a["\"f" i "\":"] }')
 if [ "$n" = "2 3 2 1 2 1 2 2 " ]; then ok "まとまる（命令の数 $n）"; else ng "まとまらない: $n"; fi
 
+echo "8D. int の添字・上位を捨てる計算・*p++ の並べ方（test-a64/index_gen.py）: GCC と同じ結果"
+for s in 1 2 3 4 5 6 7 8; do
+    mixgen index_gen $s "-fwrapv -ffp-contract=off" &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+n=$(ls "$TMP"/index_gen*/ok 2>/dev/null | wc -l)
+if [ "$n" = 8 ]; then ok "index_gen: 8 種"; else ng "index_gen: $n / 8 種"; fi
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

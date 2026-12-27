@@ -10,30 +10,27 @@
 TLS bool ir_reg_used[64];
 
 // 決まったレジスタで受け渡す値（2026-11-27）: 呼び出しの引数に使って終わる値はその引数のレジスタ、
-// 呼び出しの戻り値と return する値は x0。値の番号 → 値のレジスタの番号（0 はなし）
+// 呼び出しの戻り値と return する値は x0（浮動小数点は v0〜v7。2026-12-28）。値の番号 → 値のレジスタの番号（0 はなし）
+static void ir_fix_hint(uint8_t *preg, IrInst *v, IrInst *user, int r) {
+  if (r >= 0 && r <= 7 && v->id <= ir_nvals && v->end == user->pos && !preg[v->id])
+    preg[v->id] = v->fp ? 32 + r : ir_low_reg(r);
+}
+
 uint8_t *ir_fixed_hints(void) {
   uint8_t *preg = ir_alloc(ir_nvals + 1);
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {
       if (in->op == IR_CALL) {
-        if (in->size && !in->fp && !in->ty && in->id <= ir_nvals)
-          preg[in->id] = IR_X0;
-        for (int k = 0; k < in->nargs; k++) {
-          IrInst *a = in->args[k];
-          int r = in->argregs[k];
-          if (r < 0 || r > 7 || a->fp || (in->argtys && in->argtys[k]) || a->id > ir_nvals)
-            continue;
-          if (a->end == in->pos && !preg[a->id])
-            preg[a->id] = ir_low_reg(r);
-        }
+        if (in->size && !in->ty && in->id <= ir_nvals)
+          preg[in->id] = in->fp ? 32 : IR_X0;
+        for (int k = 0; k < in->nargs; k++)
+          if (!(in->argtys && in->argtys[k]))
+            ir_fix_hint(preg, in->args[k], in, in->argregs[k]);
       } else if (in->op == IR_RET) {
-        for (int k = 0; k < in->nargs && k < 8; k++)
-          if (!in->args[k]->fp && in->args[k]->id <= ir_nvals && in->args[k]->end == in->pos &&
-              !preg[in->args[k]->id])
-            preg[in->args[k]->id] = ir_low_reg(k);
-        if (!in->nargs && in->a && !in->ty && !in->a->fp && in->a->id <= ir_nvals && in->a->end == in->pos &&
-            !preg[in->a->id])
-          preg[in->a->id] = IR_X0;
+        for (int k = 0; k < in->nargs; k++)
+          ir_fix_hint(preg, in->args[k], in, k);
+        if (!in->nargs && in->a && !in->ty)
+          ir_fix_hint(preg, in->a, in, 0);
       }
     }
   return preg;
@@ -59,6 +56,29 @@ bool ir_low_ok(bool *no67) {
         if (in->fp)
           break;
         return false;
+      case IR_CALL:
+        for (int k = 0; in->argtys && k < in->nargs; k++)
+          if (in->argtys[k])
+            return false;
+        break;
+      default:
+        break;
+      }
+  return true;
+}
+
+// v0〜v7 を値に割り当ててよいか（2026-12-28。前は、小さなループでも退避の要る v8〜v15 を使い、入口と出口で保存・復元していた）:
+// 呼び出しの引数（並列に写す）・結果と、return する値・受け取る引数のほかに、v0〜v7 を使う命令がない
+bool ir_low_fp_ok(void) {
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      switch (in->op) {
+      case IR_ASM: case IR_ASMOUT: case IR_PARAM_STRUCT:
+        return false;
+      case IR_X1:
+        if (in->fp)
+          return false;
+        break;
       case IR_CALL:
         for (int k = 0; in->argtys && k < in->nargs; k++)
           if (in->argtys[k])

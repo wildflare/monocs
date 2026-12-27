@@ -62,7 +62,7 @@ static int ir_full_call_size(Node *n) {
   Obj *fn = f && f->kind == ND_VAR ? f->m.var : NULL;
   if (!fn || !fn->name)
     return 30;
-  if (!strcmp(fn->name, "sqrtf") || !strcmp(fn->name, "sqrt") || !strcmp(fn->name, "fabsf") || !strcmp(fn->name, "fabs"))
+  if (ir_math_kind(fn) >= 0)
     return 2;
   if (!fn->is_static || !fn->ir_leaf || fn->ir_size <= 0)
     return 30;

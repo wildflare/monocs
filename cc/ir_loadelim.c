@@ -31,21 +31,70 @@ bool ir_distinct_vars(IrInst *x, IrInst *y) {
          a->name && b->name && strcmp(a->name, b->name);
 }
 
-// 読み書き x と y が重なりうるか（LOAD・STORE）。わからなければ true
-bool ir_may_alias(IrInst *x, IrInst *y) {
+// 型 t の中に、構造体 s が入っているか（t そのものも）
+static bool ir_type_holds(Type *t, Type *s, int depth) {
+  while (t->kind == TY_ARRAY)
+    t = t->base;
+  if (t->origin)
+    t = t->origin;
+  if (t->kind != TY_STRUCT && t->kind != TY_UNION)
+    return false;
+  if (t == s || depth > 8 || is_compatible(t, s))
+    return true;
+  if (t->size < s->size)
+    return false;
+  for (Member *m = t->members; m; m = m->next)
+    if (ir_type_holds(m->ty, s, depth + 1))
+      return true;
+  return false;
+}
+
+// 構造体 x->base_ty の中を読み書きする x が、構造体 y->base_ty の中にあるか、y の読み書きと重なりうるか（片側だけ）
+static bool ir_base_inside(IrInst *x, IrInst *y) {
+  if (!y->tbaa && x->base_ty->size <= y->base_ty->size)
+    return true;      // 文字の配列のメンバーの中に、別の構造体を作っているかもしれない
+  return ir_type_holds(y->base_ty, x->base_ty, 0);
+}
+
+// 別々の構造体の中の読み書きか（2026-12-28。GCC の -O2 と同じ、C の型の規則）: どちらの構造体も、もう一方の中に入っていなければ、
+// 同じ場所のはずがない（p->n と q->v[i] など。Quake の頂点の計算で、書くたびに読むほうを全部読み直していた）。
+// 構造体より小さい変数も、その構造体の中の読み書きとは重ならない
+static bool ir_distinct_structs(IrInst *x, IrInst *y) {
+  if (x->base_ty && y->base_ty)
+    return x->base_ty != y->base_ty && !ir_base_inside(x, y) && !ir_base_inside(y, x);
+  IrInst *s = x->base_ty ? x : y, *v = x->base_ty ? y : x;
+  if (!s->base_ty || v->fp_base)
+    return false;
+  IrInst *r = ir_addr_root(v->a, 0);
+  return r && r->op == IR_GADDR && r->sym->ty->size > 0 && r->sym->ty->size < s->base_ty->size;
+}
+
+// 読み書き x と y が重なりうるか（LOAD・STORE）。わからなければ true。types が偽なら、読み書きの型は見ない: 読んだ後（書いた後）の
+// 場所に、別の型の値を書いて使い回すのは正しい（自分でメモリを配るプログラム）ので、書き込みを前へ動かすときは型で決められない
+static bool ir_overlap(IrInst *x, IrInst *y, bool types) {
   if (x->vol || y->vol)
     return true;
   // 同じ土台・同じ添字なら、ずれの範囲で決まる
-  if (x->fp_base == y->fp_base && x->a == y->a && x->c == y->c && x->shift == y->shift)
+  if (x->fp_base == y->fp_base && x->a == y->a && x->c == y->c && x->shift == y->shift && x->w32 == y->w32)
     return x->imm < y->imm + y->size && y->imm < x->imm + x->size;
   // 同じ構造体の、重ならない別のメンバー
   if (x->mem_struct && x->mem_struct == y->mem_struct)
     return x->mem_off < y->mem_off + y->size && y->mem_off < x->mem_off + x->size;
-  // 型の組の違う読み書き（土台が同じものは上で決めるので、共用体の型の読み替えはここに来ない）
-  if (x->tbaa && y->tbaa && x->tbaa != y->tbaa)
-    return false;
+  if (types) {
+    // 型の組の違う読み書き（土台が同じものは上で決めるので、共用体の型の読み替えはここに来ない）
+    if (x->tbaa && y->tbaa && x->tbaa != y->tbaa)
+      return false;
+    if ((x->base_ty || y->base_ty) && ir_distinct_structs(x, y))
+      return false;
+  }
   return !ir_distinct_vars(x, y);
 }
+
+// 書き込みが、その後の読み出しの値を変えうるか（読み出しを前へ動かす・前に読んだ値を使うとき）
+bool ir_may_alias(IrInst *x, IrInst *y) { return ir_overlap(x, y, true); }
+
+// 順を入れ替えると答えが変わりうるか（書き込みを、前の読み書きより前へ動かすとき）
+bool ir_may_clobber(IrInst *x, IrInst *y) { return ir_overlap(x, y, false); }
 
 // x と y が同じ場所の同じ大きさの読み書きか
 static bool ir_same_location(IrInst *x, IrInst *y) {

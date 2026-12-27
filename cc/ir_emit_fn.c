@@ -163,6 +163,18 @@ static void ir_emit_label(IrBlock *bb) {
     Printfsn(".L.jmp.%" PRIi64 ":", bb->jmp_id);   // &&label の番地（goto *p の飛び先）
 }
 
+// 並びの i 番目が、小さなループの頭か（そこへ戻る分岐が IR_ALIGN_LOOP ブロックの内にある）。8 バイトの境目に置く（2026-12-28）:
+// A53 は命令を 8 バイトずつ読むので、頭が境目からずれていると、同じ命令でも遅い（実機で strops 9%・sha 3%・divmod 2%。
+// 前に出す命令の数が変わるたびに、関係のないループの速さが揺れていた）。16 バイトにしても変わらない
+#define IR_ALIGN_LOOP 6
+static bool ir_loop_head(int i) {
+  for (int j = i; j < ir_norder && j < i + IR_ALIGN_LOOP; j++)
+    for (int k = 0; k < ir_order[j]->nsucc; k++)
+      if (ir_thread(ir_order[j]->succ[k]) == ir_order[i])
+        return true;
+  return false;
+}
+
 static void ir_emit_blocks(void) {
   bool *hot = opt_sched ? ir_hot_blocks() : NULL;
   bool *ref = ir_branch_targets();
@@ -175,6 +187,8 @@ static void ir_emit_blocks(void) {
     ir_mark_hot((hot && hot[i]) || (opt_sched && ir_fp_block(bb)));
     if (ir_sched_on && !ref[bb->id])
       Printstn(SCH_FREE_LABEL);
+    if (opt_sched && i > 0 && ref[bb->id] && ir_loop_head(i))
+      Printstn(".p2align 3");
     ir_emit_label(bb);
     IrBlock *next_bb = ir_fallthrough(i);
     for (IrInst *in = bb->first; in; in = in->next)

@@ -23,6 +23,15 @@ static void emit_fpint(Reg *gp, Reg *fp, uint32_t type, uint32_t rmode, uint32_t
 }
 
 void enc_fcvt_int(uint32_t rmode, uint32_t opcode, bool to_int, char **ops, int n) {
+  if (n == 3 && (to_int ? rmode == 3 : true)) {   // 固定小数点（C7.2 FCVTZS・SCVTF (scalar, fixed-point)）: scale = 64 - fbits
+    Reg gp = need_gpr(ops[to_int ? 0 : 1]), fp = need_fpr(ops[to_int ? 1 : 0]);
+    int64_t fbits = parse_imm(ops[2]);
+    if (fbits < 1 || fbits > (sf_bit(&gp) ? 64 : 32))
+      asm_error("fraction bits out of range: '%s'", ops[2]);
+    emit32(sf_bit(&gp) | 0x1E000000 | (fp_type(&fp) << 22) | (rmode << 19) | (opcode << 16) | ((uint32_t)(64 - fbits) << 10) |
+           ((to_int ? fp.num : gp.num) << 5) | (to_int ? gp.num : fp.num));
+    return;
+  }
   if (n != 2)
     asm_error("needs 2 operands");
   if (to_int) {

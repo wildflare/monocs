@@ -15,11 +15,13 @@
 //
 #define IR_IFCVT_OPS 2
 #define IR_IFCVT_PHIS 2
+// 浮動小数点（fcsel。2026-12-28。if (x < lo) x = lo; など）は 1 つまで: fcmp と fcsel で 3 サイクルの待ちになる
+#define IR_IFCVT_FPHIS 1
 
 // 先に計算してよい（止まらない・副作用がない・安い整数の計算）
 static bool ir_ifcvt_ok(IrInst *in) {
   if (in->fp)
-    return false;
+    return in->op == IR_FCONST;
   switch (in->op) {
   case IR_CONST: case IR_ADD: case IR_SUB: case IR_AND: case IR_OR: case IR_XOR:
   case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL:
@@ -119,11 +121,11 @@ static bool ir_if_shape(IrBlock *b, IfShape *s) {
     bi2 = fi;
   if (bi2 < 0)
     return false;
-  int nphi = 0;
+  int nphi = 0, nfp = 0;
   bool ok = true;
   for (IrInst *in = j->first; in && ok; in = in->next)
     if (in->op == IR_PHI && !in->repl && ir_resolve(in->args[ti]) != ir_resolve(in->args[fi]))
-      ok = !in->fp && ++nphi <= IR_IFCVT_PHIS;
+      ok = ++nphi <= IR_IFCVT_PHIS && (!in->fp || (in->fsz != VEC_FSZ && ++nfp <= IR_IFCVT_FPHIS));
   if (!ok)
     return false;
   *s = (IfShape){j, ta, fa, ti, fi, bi2};
@@ -136,7 +138,7 @@ static void ir_if_apply(IrBlock *b, const IfShape *s) {
   int ti = s->ti, fi = s->fi, bi2 = s->edge;
   // 変える: 腕の計算を B の分岐の前へ（分岐のすぐ前の比較があればその前へ。比較と csel をまとめるため）、
   // phi を IR_SELECT へ、B を J へまっすぐ
-  IrInst *pos = br->prev && br->prev == br->a && br->a->op == IR_CMP ? br->a : br;
+  IrInst *pos = br->prev && br->prev == br->a && (br->a->op == IR_CMP || br->a->op == IR_FCMP) ? br->a : br;
   while (pos->op == IR_CMP && pos->c && pos->c == pos->prev)
     pos = pos->c;     // ccmp の続き（ir_ccmp_chain）の頭の前へ（間にフラグを変える命令を入れない）
   if (ta)
@@ -157,6 +159,8 @@ static void ir_if_apply(IrBlock *b, const IfShape *s) {
     sel->c = vf;
     sel->size = in->size;
     sel->sign = in->sign;
+    sel->fp = in->fp;
+    sel->fsz = in->fsz;
     ir_insert_before(br, sel);
     in->args[bi2] = sel;
   }

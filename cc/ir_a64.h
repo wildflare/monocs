@@ -112,6 +112,11 @@ static inline AOp aMemIdx(AOp base, AOp idx, int sh) {
   return (AOp){.kind = AO_MEM, .mode = sh ? AOM_IDXLSL : AOM_IDX, .r = base.r, .idx = idx.r, .sh = (uint8_t)sh};
 }
 
+// [base, w添字, sxtw #sh]
+static inline AOp aMemIdxSx(AOp base, AOp idx, int sh) {
+  return (AOp){.kind = AO_MEM, .mode = AOM_IDXSX, .r = base.r, .idx = idx.r, .sh = (uint8_t)sh};
+}
+
 static inline AOp aMemPre(AOp base, int64_t off) { return (AOp){.kind = AO_MEM, .mode = AOM_PRE, .r = base.r, .imm = off}; }
 
 static inline AOp aMemPost(AOp base, int64_t off) { return (AOp){.kind = AO_MEM, .mode = AOM_POST, .r = base.r, .imm = off}; }

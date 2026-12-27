@@ -35,4 +35,4 @@ python3 tools/bench/run.py --history doom               # 1 つの項目を、�
 ほかは Monocs のもの（`dev/files.c`、`tools/timing/latency.c`、`cc/test-a64/bench/nbody.c`、`samples/primes_mc.c`、DOOM）です。
 DOOM は、実機に入っているときだけ測ります（`docs/doom.md`）。
 
-重い所を探すときは、これで当たりを付けてから、実機の `perf record` や `tools/slimcc/doombench.sh` で関数ごとに見ます。
+重い所を探すときは、これで当たりを付けてから、実機の `perf record` や `tools/slimcc/gamebench.sh` で関数ごとに見ます。

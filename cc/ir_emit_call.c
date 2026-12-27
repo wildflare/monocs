@@ -59,10 +59,10 @@ void ir_emit_call(IrInst *in) {
     E2("mov", aX(17), aX(ir_phys(in->a->reg)));
     fn_x17 = true;
   }
-  int pdst[16];
-  IrInst *psrc[16];
-  bool pimm[16];
-  int np = 0;
+  int pdst[16], fdst[16];
+  IrInst *psrc[16], *fsrc[16];
+  bool pimm[16], fimm[16] = {0};
+  int np = 0, nf = 0;
   for (int i = 0; i < in->nargs; i++) {
     IrInst *a = in->args[i];
     Type *aty = in->argtys ? in->argtys[i] : NULL;
@@ -90,11 +90,11 @@ void ir_emit_call(IrInst *in) {
       }
       continue;
     }
-    AOp v = ir_fsrcA(a, 30);
-    if (!ao_same(v, aF(in->argregs[i], a->fsz)))
-      E2("fmov", aF(in->argregs[i], a->fsz), v);
+    fdst[nf] = in->argregs[i];      // 浮動小数点も同じ（v0〜v7）
+    fsrc[nf++] = a;
   }
-  ir_par_move(np, pdst, psrc, pimm);
+  ir_par_move(np, pdst, psrc, pimm, false);
+  ir_par_move(nf, fdst, fsrc, fimm, true);
   if (in->ty && is_mem_rtn(in->ty))
     ir_add_imm(aX(8), aX(29), ir_fofs(in->rtn_slot)); // 大きな構造体の戻り値の領域
   if (in->sym) {
@@ -301,17 +301,12 @@ void ir_emit_param_struct(IrInst *in) {
 // 戻り値を x0・v0 などに置いて、出口へ飛ぶ
 void ir_emit_ret(IrInst *in) {
   if (in->nargs) {
-    // 部品に分けた構造体（x0・x1。値が x0〜x7 にもあるので、並列に写す。HFA は v0〜v3。値は v0〜v7 にはない）
-    if (in->args[0]->fp) {
-      for (int k = 0; k < in->nargs; k++)
-        E2("fmov", aF(k, in->args[k]->fsz), ir_fsrcA(in->args[k], 30));
-      goto done;
-    }
+    // 部品に分けた構造体（x0・x1、HFA は v0〜v3。値が x0〜x7・v0〜v7 にもあるので、並列に写す）
     int pdst[8];
     bool pimm[8] = {0};
     for (int k = 0; k < in->nargs; k++)
       pdst[k] = k;
-    ir_par_move(in->nargs, pdst, in->args, pimm);
+    ir_par_move(in->nargs, pdst, in->args, pimm, in->args[0]->fp);
   } else if (in->a && in->ty) {
     // 構造体: アドレスから x0・x1（HFA なら v0〜v3）に読み込む（x16・x17 だけを使う）
     ArgInfo ai = gen_classify(in->ty);
@@ -334,7 +329,7 @@ void ir_emit_ret(IrInst *in) {
     if (!ao_same(v, aX(0)))
       E2("mov", aX(0), v);
   }
-done: {
+  {
     char lb[STRBUF_SZ];
     snprintf(lb, STRBUF_SZ, ".L.ir.%" PRIi64 ".rtn", ir_label_base);
     E1("b", aText(lb));

@@ -97,31 +97,12 @@ static IrInst *ir_simplify_i2f(IrInst *in) {
   return NULL;
 }
 
-// 1.0 を掛ける計算と、float の定数どうしの積で、正確に表せるもの（2026-12-23。展開した関数に渡した定数など）。丸めがないので、
-// 丸めモードにも例外の印にもよらない
+// 1.0 を掛ける計算（2026-12-23。展開した関数に渡した定数など）。丸めがないので、丸めモードにも例外の印にもよらない
 static IrInst *ir_simplify_fmul(IrInst *in) {
   IrInst *a = in->a, *b = in->b;
   if (in->fsz != 4 && in->fsz != 8)
     return NULL;
   int64_t one = in->fsz == 8 ? 0x3ff0000000000000 : 0x3f800000;
-  if (a->op == IR_FCONST && b->op == IR_FCONST && in->fsz == 4) {
-    float x, y;
-    uint32_t u = (uint32_t)a->imm, v = (uint32_t)b->imm;
-    memcpy(&x, &u, 4);
-    memcpy(&y, &v, 4);
-    double p = (double)x * (double)y;     // 24 ビットどうしの積は double で正確
-    double m = p < 0 ? -p : p;
-    if (m >= 0x1p-100 && m <= 0x1p100 && (double)(float)p == p) {
-      float f = (float)p;
-      memcpy(&u, &f, 4);
-      IrInst *k = ir_new(IR_FCONST);
-      k->fp = true;
-      k->fsz = 4;
-      k->imm = u;
-      ir_insert_before(in, k);
-      return k;
-    }
-  }
   // 相手が積なら、ほかの式の積と積和にまとめる形になりうるので、そのまま
   if (b->op == IR_FCONST && b->imm == one && a->op != IR_FMUL)
     return a;
@@ -288,6 +269,19 @@ static IrInst *ir_simplify_cbr(IrInst *in) {
   return NULL;
 }
 
+// 下位 32 ビットしか使わない積で、定数が 32 ビットに入らないなら、w レジスタの掛け算に（ポインタの差を int で使うときの
+// 逆数など。定数を作る命令が 4 → 2。2026-12-28）
+static IrInst *ir_narrow_mul(IrInst *in, IrInst *m) {
+  if (m->op != IR_MUL || m->fp || m->wform || m->nsw || m->b->op != IR_CONST || m->b->imm == (int32_t)m->b->imm)
+    return NULL;
+  IrInst *w = ir_new(IR_MUL);
+  w->a = m->a;
+  w->b = ir_const_before(in, (int64_t)(uint32_t)m->b->imm);
+  w->wform = true;
+  ir_insert_before(in, w);
+  return w;
+}
+
 // 1 つの命令を簡単にする。同じ値になる命令（置き換え先）を返すか、命令を書き換えて NULL を返す
 static IrInst *ir_simplify(IrInst *in) {
   IrInst *a = in->a, *b = in->b;
@@ -298,6 +292,11 @@ static IrInst *ir_simplify(IrInst *in) {
     while (b && !b->fp && in->size < 8 && b->op == IR_EXT && b->size >= in->size && !b->a->fp) {
       in->b = b = b->a;
     }
+    if (b && !b->fp && in->size <= 4) {
+      IrInst *w = ir_narrow_mul(in, b);
+      if (w)
+        in->b = w;
+    }
     return NULL;
   case IR_EXT:
     if (a->op == IR_CONST)
@@ -307,6 +306,11 @@ static IrInst *ir_simplify(IrInst *in) {
     if (a->op == IR_EXT && a->size >= in->size) {
       in->a = a->a; // 外側の方が狭い: 内側の拡張は要らない
       return NULL;
+    }
+    if (in->size <= 4) {
+      IrInst *w = ir_narrow_mul(in, a);
+      if (w)
+        in->a = w;
     }
     return NULL;
   case IR_I2F:
@@ -346,8 +350,12 @@ static IrInst *ir_simplify(IrInst *in) {
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:
   case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR: case IR_CMP:
     return ir_simplify_bin(in);
-  case IR_FMUL:
-    return ir_simplify_fmul(in);
+  case IR_FMUL: {
+    IrInst *r = ir_simplify_fp(in);
+    return r ? r : ir_simplify_fmul(in);
+  }
+  case IR_FADD: case IR_FSUB: case IR_FDIV: case IR_F2F: case IR_FCMP: case IR_F2I: case IR_FRND:
+    return ir_simplify_fp(in);
   case IR_PHI:
     return ir_simplify_phi(in);
   case IR_CBR:

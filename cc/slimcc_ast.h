@@ -233,7 +233,8 @@ typedef union {
 struct Node {
   Node *next;
   NodeKind kind;
-  NodeKind arith_kind : 30; // Arithmetic Assignment
+  NodeKind arith_kind : 29; // Arithmetic Assignment
+  bool is_exact : 1;        // ND_DIV: 割り切れる（ポインタの差 ÷ 要素の大きさ）
   bool no_label : 1;
   bool is_nonlval : 1;
   Type *ty;

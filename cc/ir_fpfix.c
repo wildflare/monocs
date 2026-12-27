@@ -3,7 +3,7 @@
 #include "ir_int.h"
 
 //
-// v0〜v7 は割り当てに使わない（ir_falloc_order）ので、呼び出しの結果は fmov d16, d0 で写し、return する値・最初の引数は
+// v0〜v7 を割り当てに使わない関数（ir_low_fp_ok。インラインアセンブリ・構造体の引数のあるもの）では、呼び出しの結果は fmov d16, d0 で写し、return する値・最初の引数は
 // fmov d0, d16 で戻していた。A53 では fmov も待ちになり、呼び出しの結果を次の計算に使う形（数式の読み取りなど）では
 // それがつながって積もる。割り当ての後で、値が生きている間に v0 を壊すものが間になければ、v0 に置き直す。
 // 引数は、v0〜v7 を壊すものが関数の中に 1 つもないときだけ、入ってきたレジスタのまま使う。
@@ -58,6 +58,8 @@ static bool ir_v0_fits(IrInst *def) {
 }
 
 void ir_keep_fp_args(void) {
+  if (ir_low_fp_ok())
+    return;     // 割り当ての中で、もう考えてある（ir_fixed_hints）
   bool any = false, fpval = false;
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {

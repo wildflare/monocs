@@ -8,7 +8,7 @@ import tempfile
 
 lines = sys.stdin.read().split("\n")
 at = [i for i, l in enumerate(lines)
-      if re.match(r"\t[a-z]", l) and re.search(r"[\t {,]v\d+(\.|\b)|\t(movi|mvni|ushr|sshr|shl|addp|fmaxnmp|faddp)\t", l) and ":" not in l]
+      if re.match(r"\t[a-z]", l) and re.search(r"[\t {,]v\d+(\.|\b)|\t(movi|mvni|ushr|sshr|shl|addp|fmaxnmp|faddp|fccmpe?|fmaxnm|fminnm|fmax|fmin|frint[a-z]|fcvt[anmp][su]|fcvtzs|fcvtzu|scvtf|ucvtf|extr|bfi|bfxil|bfc|ubfiz|sbfiz|sbfx|rev|clz|cls|rbit|smull|umull|smaddl|umaddl|smsubl|umsubl|smnegl|umnegl|mneg|fnmul|fabd|csetm)[\t ]", l) and ":" not in l]
 if at:
     with tempfile.TemporaryDirectory() as d:
         subprocess.run(["as", "-march=armv8-a+crc", "-o", f"{d}/o", "-"], input="\n".join(lines[i] for i in at) + "\n", text=True, check=True)

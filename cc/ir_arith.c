@@ -27,6 +27,7 @@ IrInst *ir_cast(IrInst *v, Type *from, Type *to) {
       return ir_fcmp(v, ir_fzero(from->size), CC_NE);
     IrInst *in = ir_un(IR_F2I, v);
     in->sign = ir_is_signed(to);
+    in->size = to->size == 8 ? 8 : 4;     // int までは w レジスタに（範囲を越えたとき、GCC と同じく端の値になる。2026-12-28）
     return ir_normalize(in, to);
   }
   return ir_normalize(v, to);

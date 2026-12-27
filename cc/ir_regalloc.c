@@ -22,11 +22,18 @@ static const int ir_falloc_order[] = {48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58
 
 #define IR_NFREGS 21
 
+// v0〜v7 も使うとき（ir_low_fp_ok。2026-12-28）
+static const int ir_falloc_order_low[] = {48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 39, 38, 37, 36, 35, 34, 33, 32,
+                                          40, 41, 42, 43, 44, 45, 46, 47};
+
+#define IR_NFREGS_LOW 29
+
 // 割り当てるレジスタの組（1: 整数 ir_alloc_order、2: 浮動小数点 ir_falloc_order）
 static const uint8_t ir_order_tab[64] = {
   [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [6] = 1, [7] = 1,
   [9] = 1, [10] = 1, [11] = 1, [12] = 1, [13] = 1, [14] = 1, [15] = 1,
   [19] = 1, [20] = 1, [21] = 1, [22] = 1, [23] = 1, [24] = 1, [25] = 1, [26] = 1, [27] = 1, [28] = 1,
+  [32] = 2, [33] = 2, [34] = 2, [35] = 2, [36] = 2, [37] = 2, [38] = 2, [39] = 2,
   [40] = 2, [41] = 2, [42] = 2, [43] = 2, [44] = 2, [45] = 2, [46] = 2, [47] = 2,
   [48] = 2, [49] = 2, [50] = 2, [51] = 2, [52] = 2, [53] = 2, [54] = 2, [55] = 2, [56] = 2, [57] = 2,
   [58] = 2, [59] = 2, [60] = 2, [IR_X0] = 1,
@@ -55,13 +62,13 @@ typedef struct {
   IrInst **inactive;  // 今は穴の区間
   int nactive, ninactive;
   int last_end[64];   // レジスタごとの、最後に割り当てた値の終わり
-  bool has_loop;
+  bool *hot;          // ブロックの番号 → ループの中か（命令の並べ替えをしないか、ループがなければ NULL）
   int64_t *wt;        // 逃がす値を選ぶ重み
   // x1〜x7 を使うとき（low）: 引数（PARAM）は自分の入ってくるレジスタにだけ置ける。ほかの値は、引数を全部
   // 取り出した後（param_end）に始まるものだけ（まだ読んでいない引数のレジスタを壊さない）
-  bool low, no67;
+  bool low, no67, lowf;
   uint8_t *preg;      // 呼び出しの引数などで決まるレジスタ（ir_fixed_hints）
-  int param_end;
+  int param_end, fparam_end;
   bool *hinted;       // ほかの値のヒント（コピーで同じレジスタにまとめたい相手）になっている
 } IrScan;
 
@@ -72,14 +79,14 @@ typedef struct {
   int free_until[64];  // 読むのは order のレジスタだけなので、その分だけ決める
 } IrRegs;
 
-// 逃がす値を選ぶ重み（2026-11-21）: 定義と使う所の数（ループの中は 8 倍）。重みが生きる長さのわりに小さい値
+// 逃がす値を選ぶ重み（2026-11-21）: 定義と使う所の数（ループ 1 つごとに 8 倍）。重みが生きる長さのわりに小さい値
 // から逃がす（前は「いちばん遠くまで生きる値」で、QuickJS の JS_CallInternal では関数全体で使う pc などの、
 // いちばんよく使う値が先に逃がされていた）
 static int64_t *ir_spill_weights(void) {
   int64_t *wt = ir_alloc(sizeof(int64_t) * (ir_nvals + 1));
-  bool *hotb = ir_hot_blocks();
+  int *depth = ir_loop_depths();
   for (int i = 0; i < ir_norder; i++) {
-    int64_t f = hotb && hotb[i] ? 8 : 1;
+    int64_t f = depth ? 1LL << 3 * MIN(depth[i], 4) : 1;
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {
       IrInst *ops[3] = {in->a, in->b, in->c};
       if (in->id <= ir_nvals)
@@ -128,15 +135,23 @@ static void ir_scan_init(IrScan *s) {
   s->nactive = s->ninactive = 0;
   for (int r = 0; r < 64; r++)
     s->last_end[r] = -1;
-  s->has_loop = opt_sched && ir_hot_blocks();
+  s->hot = NULL;
+  bool *hotb = opt_sched ? ir_hot_blocks() : NULL;
+  if (hotb) {
+    s->hot = ir_alloc(ir_nblocks);
+    for (int i = 0; i < ir_norder; i++)
+      s->hot[ir_order[i]->id] = hotb[i];
+  }
   s->wt = ir_spill_weights();
   s->low = ir_low_ok(&s->no67);
-  s->preg = s->low ? ir_fixed_hints() : NULL;
-  s->param_end = -1;
-  if (s->low)
-    for (int i = 0; i < s->n; i++)
-      if (s->list[i]->op == IR_PARAM && s->list[i]->start > s->param_end)
-        s->param_end = s->list[i]->start;
+  s->lowf = ir_low_fp_ok();
+  s->preg = s->low || s->lowf ? ir_fixed_hints() : NULL;
+  s->param_end = s->fparam_end = -1;
+  for (int i = 0; i < s->n; i++)
+    if (s->list[i]->op == IR_PARAM) {
+      int *e = s->list[i]->fp ? &s->fparam_end : &s->param_end;
+      *e = MAX(*e, s->list[i]->start);
+    }
   ir_scan_hints(s);
 }
 
@@ -168,9 +183,9 @@ static void ir_scan_advance(IrScan *s, int p) {
 
 // cur が使えるレジスタと、それぞれがいつまで空いているか
 static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
-  bool low = s->low && !cur->fp;
-  g->order = cur->fp ? ir_falloc_order : low ? ir_alloc_order_low : ir_alloc_order;
-  g->norder = cur->fp ? IR_NFREGS : low ? IR_NREGS_LOW : IR_NREGS;
+  bool low = s->low && !cur->fp, lowf = s->lowf && cur->fp;
+  g->order = lowf ? ir_falloc_order_low : cur->fp ? ir_falloc_order : low ? ir_alloc_order_low : ir_alloc_order;
+  g->norder = lowf ? IR_NFREGS_LOW : cur->fp ? IR_NFREGS : low ? IR_NREGS_LOW : IR_NREGS;
   int *free_until = g->free_until;
   for (int k = 0; k < g->norder; k++) {
     int r = g->order[k];
@@ -182,6 +197,10 @@ static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
     for (int k = 0; k <= 7; k++)
       if (cur->op != IR_PARAM || k != cur->imm)
         free_until[ir_low_reg(k)] = 0;
+  if (lowf && (cur->op == IR_PARAM || cur->start <= s->fparam_end))
+    for (int k = 0; k <= 7; k++)
+      if (cur->op != IR_PARAM || k != cur->imm)
+        free_until[32 + k] = 0;
   if (ir_has_alloca && !cur->fp)
     free_until[28] = 0;   // フレームの土台（ir_fmem。alloca で sp が動くので）
   if (ir_has_ld4 && cur->fp)
@@ -197,17 +216,17 @@ static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
 
 // 同じレジスタなら mov が要らなくなるもの。なければ 0
 static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
-  if (s->low && !cur->fp) {
+  if (cur->fp ? s->lowf : s->low) {
     // 引数は、空いていれば入ってくるレジスタのまま使う
-    if (cur->op == IR_PARAM && cur->imm >= 0 && cur->imm <= 7 &&
-        g->free_until[ir_low_reg((int)cur->imm)] >= cur->end)
-      return ir_low_reg((int)cur->imm);
+    int own = cur->op == IR_PARAM && cur->imm >= 0 && cur->imm <= 7 ? (cur->fp ? 32 + (int)cur->imm : ir_low_reg((int)cur->imm)) : 0;
+    if (own && g->free_until[own] >= cur->end)
+      return own;
     // 呼び出しの引数・戻り値・return する値は、そのレジスタ（ir_fixed_hints。2026-11-27）
     // 合流の値（phi）は、まとめたい相手と同じレジスタにできるなら、そちらが先（ループの後の呼び出しの引数に合わせて、
     // 1 周ごとの mov を残していた。2026-12-23）
     int r = s->preg[cur->id];
     IrInst *h = cur->op == IR_PHI ? ir_resolve(cur->hint) : NULL;
-    if (h && h->reg && ir_order_tab[h->reg] == 1 && g->free_until[h->reg] >= cur->end)
+    if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) && g->free_until[h->reg] >= cur->end)
       return h->reg;
     if (r && g->free_until[r] >= cur->end)
       return r;
@@ -217,7 +236,8 @@ static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
   IrInst *h = ir_resolve(cur->hint);
   if (cur->fp && h && !h->reg && !h->spill && h->hint)
     h = ir_resolve(h->hint);
-  if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) && (!ir_is_low_reg(h->reg) || s->low) &&
+  if (h && h->reg && ir_order_tab[h->reg] == (cur->fp ? 2 : 1) &&
+      (h->reg >= 32 && h->reg < 40 ? s->lowf : !ir_is_low_reg(h->reg) || s->low) &&
       g->free_until[h->reg] >= cur->end)
     return h->reg;
   return 0;
@@ -225,10 +245,11 @@ static int ir_pick_wanted(IrScan *s, IrInst *cur, const IrRegs *g) {
 
 // 空いているもののうち、最後に使い終わったのがいちばん前のもの（空いたばかりのレジスタをすぐ使うと、
 // 関係のない命令どうしが同じレジスタの書き換えの順で縛られ、命令の並べ替え（sched_ops.c）が効かない）。
-// 退避が要るレジスタ（x19〜x28・d8〜d15）をまだ使っていなければ、ループのある関数で、ほかに空いたばかり
-// のものしかないときだけ新しく使う（入口と出口の退避が 1 組増える）
+// 退避が要るレジスタ（x19〜x28・d8〜d15）をまだ使っていなければ、ループの中の値で、ほかに空いたばかり
+// のものしかないときだけ新しく使う（入口と出口の退避が 1 組増える。2026-12-28 からループの外の値では使わない）
 static int ir_pick_oldest(IrScan *s, IrInst *cur, const IrRegs *g) {
   int best = 0, fresh = 0;
+  bool hot = s->hot && cur->bb && s->hot[cur->bb->id];
   for (int k = 0; k < g->norder; k++) {
     int r = g->order[k];
     if (g->free_until[r] < cur->end)
@@ -241,9 +262,9 @@ static int ir_pick_oldest(IrScan *s, IrInst *cur, const IrRegs *g) {
     if (!best || s->last_end[r] < s->last_end[best])
       best = r;
   }
-  if (best && (s->last_end[best] < 0 || cur->start - s->last_end[best] >= IR_REUSE_GAP || !fresh || !s->has_loop))
+  if (best && (s->last_end[best] < 0 || cur->start - s->last_end[best] >= IR_REUSE_GAP || !fresh || !hot))
     return best;
-  return fresh && s->has_loop ? fresh : 0;
+  return fresh && hot ? fresh : 0;
 }
 
 // 空いているレジスタを選ぶ。なければ 0
@@ -328,7 +349,8 @@ void ir_linear_scan(void) {
 // 1 回しか通らないところは並べ替えても速くならず、コンパイルの時間だけかかる（全部にかけると、
 // 実機でコンパイルが 1 割遅くなった）。ループは並び（逆後順）で前に戻る辺で見分ける（目安なので、
 // 既約でない形を見誤っても、並べ替えるかどうかが変わるだけ）
-bool *ir_hot_blocks(void) {
+// 並びの i 番目のブロックが、いくつのループの中にあるか（ループがなければ NULL）
+int *ir_loop_depths(void) {
   int *pos = ir_alloc(sizeof(int) * ir_nblocks);
   for (int i = 0; i < ir_norder; i++)
     pos[ir_order[i]->id] = i + 1;
@@ -350,11 +372,15 @@ bool *ir_hot_blocks(void) {
   }
   if (!any)
     return NULL;
-  bool *hot = ir_alloc(ir_norder);
-  int run = 0;
-  for (int i = 0; i < ir_norder; i++) {
-    run += diff[i];
-    hot[i] = run > 0;
-  }
+  for (int i = 1; i < ir_norder; i++)
+    diff[i] += diff[i - 1];
+  return diff;
+}
+
+bool *ir_hot_blocks(void) {
+  int *depth = ir_loop_depths();
+  bool *hot = depth ? ir_alloc(ir_norder) : NULL;
+  for (int i = 0; hot && i < ir_norder; i++)
+    hot[i] = depth[i] > 0;
   return hot;
 }

@@ -36,6 +36,21 @@ static IrInst *ir_dmulh(IrInst *a, uint64_t m, bool sign) {
   return in;
 }
 
+// 割り切れるとわかっている割り算 n / c（ポインタの差。2026-12-28。GCC と同じ）: 2 のべき乗の分は算術シフト、残りの奇数は、
+// 2^64 を法とする逆数の掛け算（商と余りの補正が要らない）
+IrInst *ir_div_exact(IrInst *n, uint64_t c) {
+  int k = ir_ctz(c);
+  if (k)
+    n = ir_bin(IR_SAR, n, ir_const(k));
+  c >>= k;
+  if (c == 1)
+    return n;
+  uint64_t inv = c;             // 下の 3 ビットは正しい。1 回ごとに正しいビットが倍になる（Newton 法）
+  for (int i = 0; i < 5; i++)
+    inv *= 2 - c * inv;
+  return ir_bin(IR_MUL, n, ir_const((int64_t)inv));
+}
+
 static int ir_ceil_log2(uint64_t c) {
   int l = 0;
   while (l < 64 && (1ULL << l) < c)

@@ -386,7 +386,9 @@ static Node *new_sub(Node *lhs, Node *rhs, Token *tok) {
     Node *sz = new_cast(ptr_base_size(lhs->ty, tok), ty_ptrdiff_t);
     lhs = new_cast(lhs, ty_ptrdiff_t);
     rhs = new_cast(rhs, ty_ptrdiff_t);
-    return new_binary(ND_DIV, new_binary(ND_SUB, lhs, rhs, tok), sz, tok);
+    Node *n = new_binary(ND_DIV, new_binary(ND_SUB, lhs, rhs, tok), sz, tok);
+    n->is_exact = true;
+    return n;
   }
 
   error_tok(tok, "invalid operands");

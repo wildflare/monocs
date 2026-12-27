@@ -15,7 +15,7 @@ static bool ir_sar_w_ok(IrInst *in) {
     return false;
   IrInst *a = in->a;
   return ir_is_nsw32(a) || (a->op == IR_LOAD && a->size == 4 && a->sign && !a->fp) ||
-         (a->op == IR_EXT && a->size == 4 && a->sign);
+         (a->op == IR_EXT && a->size == 4 && a->sign) || (a->op == IR_PHI && ir_fits(a, 32, true));
 }
 
 static bool ir_use_low32(IrInst *in, IrInst *v) {
@@ -39,9 +39,11 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
     return in->wform;
   case IR_NEG: case IR_NOT:
     return in->wform;
+  case IR_OR: case IR_XOR:      // 結果の下位 32 ビットは、入力の下位 32 ビットだけで決まる（2026-12-28）
+    return in->low32;
   case IR_AND: {      // 相手の上位 32 ビットが 0 なら、この値の上位は結果に出ない（2026-12-22。i & (n - 1) など）
     IrInst *o = v == in->a ? in->b : in->a;
-    return o != v && !o->low32 && ir_fits(o, 32, false);
+    return in->low32 || (o != v && !o->low32 && ir_fits(o, 32, false));
   }
   case IR_CMP:
   case IR_BOOL:
@@ -95,7 +97,7 @@ void ir_mark_low32(void) {
       for (IrInst *in = bb->first; in; in = in->next) {
         in->w32 = ir_reads_w(in);
         in->low32 = ir_is_nsw32(in) || ((in->op == IR_PHI || in->op == IR_SELECT) && !in->fp) || (in->op == IR_SAR && in->w32) ||
-                    (in->op == IR_EXT && in->size == 4) ||
+                    (in->op == IR_EXT && in->size == 4) || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR ||
                     // 4 バイトの読み出し・戻り値（下位 32 ビットだけを使うなら符号拡張しない。2026-11-27）
                     (in->op == IR_LOAD && in->size == 4 && !in->fp) ||
                     (in->op == IR_CALL && in->size == 4 && !in->fp && !in->ty);
@@ -141,6 +143,43 @@ void ir_mark_low32(void) {
       }
     }
   }
+}
+
+// 添字にするためだけに sxtw で広げる int の計算（a[(x + d) >> 16] など）は、広げずに ldr x, [a, w, sxtw #3] で読む（2026-12-28）。
+// A53 では、sxtw の入力は 1 サイクル早く要るので、命令が 1 つ減るだけでなく 2 サイクル速い（実機で測った）
+static bool ir_index_use(IrInst *in, IrInst *v) {
+  return (in->op == IR_LOAD || in->op == IR_STORE) && in->c == v && in->a != v && in->b != v && !in->acq;
+}
+
+void ir_index_sxtw(void) {
+  // 印: 1 は添字に使う、2 は広げた値が要る
+  uint8_t *m = ir_alloc(ir_nvals + 1);
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next) {
+      IrInst *ops[3] = {in->a, in->b, in->c};
+      for (int j = 0; j < 3 + in->nargs; j++) {
+        IrInst *v = j < 3 ? ops[j] : in->args[j - 3];
+        if (!v || v->low32 || v->id > ir_nvals)
+          continue;
+        if (ir_index_use(in, v))
+          m[v->id] |= 1;
+        else if (!ir_use_low32(in, v) || (ir_is_nsw32(in) && !in->low32))
+          m[v->id] |= 2;
+      }
+    }
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next) {
+      IrInst *v = in->c;
+      if (!v || !ir_index_use(in, v) || m[v->id] != 1 || v->fp)
+        continue;
+      // sxtw を出すもの: 4 バイトへの符号つきの拡張と、w レジスタで計算して広げる int の計算
+      if ((v->op == IR_EXT && v->size == 4 && v->sign) || (ir_is_nsw32(v) && ir_nsw_w(v)))
+        m[v->id] = 4, v->low32 = true;
+    }
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next)
+      if (in->c && ir_index_use(in, in->c) && m[in->c->id] == 4)
+        in->w32 = true;
 }
 
 // 広げなくてよくなった 4 バイトへの拡張（ir_mark_low32）は、ただの写し。元の値をそのまま使う（2026-12-27）。ただし、元の値に

@@ -205,7 +205,7 @@ IrInst *ir_expr(Node *node) {
       return ir_bitfield_load(node, ir_bitfield_unit_addr(node));
     return ir_tag_member(ir_load(ir_addr(node), node->ty), node);
   case ND_DEREF:
-    return ir_load(ir_addr(node), node->ty);
+    return ir_tag_member(ir_load(ir_addr(node), node->ty), node);
   case ND_ADDR:
     return ir_addr(node->m.lhs);
   case ND_ASSIGN:
@@ -286,6 +286,8 @@ IrInst *ir_expr(Node *node) {
         return fused;
       IrInst *l = ir_expr(node->m.lhs);
       IrInst *r = ir_expr(node->m.rhs);
+      if (node->is_exact && r->op == IR_CONST && r->imm > 0)
+        return ir_div_exact(l, (uint64_t)r->imm);
       return ir_binary(node->kind, l, r, opty, node->ty);
     }
     ir_unsupported();

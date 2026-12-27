@@ -173,14 +173,14 @@ AOp ir_base_srcA(IrInst *v, AOp scratch) {
   return r;
 }
 
-// 並列の写し（2026-11-27）: 本当の番号 dst[i]（x0〜x7）へ値 src[i] を（imm[i] なら定数 src[i]->imm を作る）。
-// 値が x0〜x7 にもあるので、写す先がまだ読んでいない元なら後回しにし、輪は x16 で切る
-void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm) {
+// 並列の写し（2026-11-27）: 本当の番号 dst[i]（x0〜x7。fp なら v0〜v7）へ値 src[i] を（imm[i] なら定数 src[i]->imm を作る）。
+// 値が x0〜x7・v0〜v7 にもあるので、写す先がまだ読んでいない元なら後回しにし、輪は x16・v30 で切る
+void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm, bool fp) {
   int sreg[16];
   bool done[16];
   int left = 0;
   for (int i = 0; i < n; i++) {
-    sreg[i] = !imm[i] && src[i]->reg ? ir_phys(src[i]->reg) : -1;
+    sreg[i] = !imm[i] && src[i]->reg ? (fp ? src[i]->reg - 32 : ir_phys(src[i]->reg)) : -1;
     done[i] = sreg[i] == dst[i];
     left += !done[i];
   }
@@ -194,13 +194,13 @@ void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm) {
         blocked = j != i && !done[j] && sreg[j] == dst[i];
       if (blocked)
         continue;
-      AOp d = aX(dst[i]);
+      AOp d = fp ? aF(dst[i], src[i]->fsz) : aX(dst[i]);
       if (sreg[i] >= 0) {
-        E2("mov", d, aX(sreg[i]));
+        E2(fp ? "fmov" : "mov", d, fp ? aF(sreg[i], src[i]->fsz) : aX(sreg[i]));
       } else if (imm[i]) {
         ir_mov_imm(d, src[i]->imm);
       } else {
-        AOp v = ir_srcA(src[i], d);
+        AOp v = fp ? ir_fsrcA(src[i], dst[i]) : ir_srcA(src[i], d);
         if (!ao_same(v, d))
           E2("mov", d, v);
       }
@@ -210,7 +210,8 @@ void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm) {
     }
     if (progress)
       continue;
-    // 輪: 写す先になっている元を 1 つ x16 に逃がす
+    // 輪: 写す先になっている元を 1 つ x16（v30）に逃がす
+    int tmp = fp ? 30 : 16;
     for (int i = 0; i < n; i++) {
       if (done[i] || sreg[i] < 0)
         continue;
@@ -220,10 +221,10 @@ void ir_par_move(int n, const int *dst, IrInst *const *src, const bool *imm) {
       if (!is_dst)
         continue;
       int r = sreg[i];
-      E2("mov", aX(16), aX(r));
+      E2(fp ? "fmov" : "mov", fp ? aF(tmp, 8) : aX(tmp), fp ? aF(r, 8) : aX(r));
       for (int j = 0; j < n; j++)
         if (!done[j] && sreg[j] == r)
-          sreg[j] = 16;
+          sreg[j] = tmp;
       break;
     }
   }

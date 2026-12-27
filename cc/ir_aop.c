@@ -99,6 +99,16 @@ int ao_print(char *b, const AOp *o) {
       }
       b[n++] = ']';
       return n;
+    case AOM_IDXSX:
+      n += ao_puts(b + n, ", ");
+      n += ao_puts(b + n, ao_name(aWof(aX(o->idx))));
+      n += ao_puts(b + n, ", sxtw");
+      if (o->sh) {
+        n += ao_puts(b + n, " #");
+        n += ao_putd(b + n, o->sh);
+      }
+      b[n++] = ']';
+      return n;
     case AOM_PRE:
       n += ao_puts(b + n, ", #");
       n += ao_putd(b + n, o->imm);

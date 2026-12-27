@@ -7,27 +7,46 @@
 
 #define IR_INLINE_SIZE_ONCE 80    // ループの中から呼ぶ、呼び出しを持たない static の関数の、最初の 1 か所だけ（ループを持っていてもよい）
 
-// sqrt・sqrtf・fabs・fabsf（この翻訳単位で定義していないもの）は命令にする
+// 命令にする数学の関数（2026-12-28 に ceil・floor などを足した）: MK_SQRT・MK_FABS・MK_RND + FR_*。ほかは -1
+enum { MK_SQRT, MK_FABS, MK_RND };
+
+int ir_math_kind(Obj *fn) {
+  static const char *const tab[] = {[MK_SQRT] = "sqrt", [MK_FABS] = "fabs", [MK_RND + FR_TRUNC] = "trunc", [MK_RND + FR_CEIL] = "ceil",
+                                    [MK_RND + FR_FLOOR] = "floor", [MK_RND + FR_ROUND] = "round", [MK_RND + FR_RINT] = "rint",
+                                    [MK_RND + FR_NEARBY] = "nearbyint", [MK_RND + FR_EVEN] = "roundeven"};
+  if (fn->is_definition || !fn->name || !fn->ty->return_ty)
+    return -1;
+  int size = fn->ty->return_ty->size;
+  if (!ir_fp_ty(fn->ty->return_ty))
+    return -1;
+  for (int i = 0; i < (int)(sizeof(tab) / sizeof(*tab)); i++) {
+    size_t n = strlen(tab[i]);
+    if (!strncmp(fn->name, tab[i], n) && !strcmp(fn->name + n, size == 8 ? "" : "f"))
+      return i;
+  }
+  return -1;
+}
+
 static IrInst *ir_math_builtin(Node *node) {
   Node *fexpr = node->call.expr;
   if (!is_direct_fncall(fexpr))
     return NULL;
   Obj *fn = fexpr->m.var;
   Obj *arg = node->call.args;
-  if (fn->is_definition || !fn->name || !arg || arg->param_next || !ir_fp_ty(arg->ty) ||
-      !ir_fp_ty(node->ty) || arg->ty->size != node->ty->size)
+  if (!arg || arg->param_next || !ir_fp_ty(arg->ty) || !ir_fp_ty(node->ty) || arg->ty->size != node->ty->size)
     return NULL;
-  int fsz = node->ty->size;
-  bool is_sqrt = !strcmp(fn->name, fsz == 8 ? "sqrt" : "sqrtf");
-  bool is_fabs = !strcmp(fn->name, fsz == 8 ? "fabs" : "fabsf");
-  if (!is_sqrt && !is_fabs)
+  int kind = ir_math_kind(fn);
+  if (kind < 0)
     return NULL;
   IrInst *v = ir_cast(ir_expr(arg->arg_expr), arg->arg_expr->ty, arg->ty);
-  IrInst *in = ir_un(is_sqrt ? IR_FSQRT : IR_FABS, v);
-  ir_has_fsqrt |= is_sqrt;
+  IrInst *in = ir_un(kind == MK_SQRT ? IR_FSQRT : kind == MK_FABS ? IR_FABS : IR_FRND, v);
+  ir_has_fsqrt |= kind == MK_SQRT;
   in->fp = true;
-  in->fsz = fsz;
-  in->sym = fn;
+  in->fsz = node->ty->size;
+  if (kind >= MK_RND)
+    in->imm = kind - MK_RND;
+  else
+    in->sym = fn;
   return in;
 }
 

@@ -37,10 +37,12 @@ typedef enum {
   IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV,
   IR_FMADD, IR_FMSUB, IR_FNMSUB, // 積和演算: c + a*b、c - a*b、a*b - c（丸めは 1 回。-ffp-contract）
   IR_FNEG, IR_FABS,
+  IR_FRND,              // 整数の値に丸める（imm は FR_*。ceil・floor など。2026-12-28）
   IR_FSQRT,             // sym の sqrt・sqrtf の代わり。結果が NaN なら sym を呼ぶ（errno のため）ので、呼び出しと同じに扱う
   IR_FCMP,              // cond（CC_EQ、CC_NE、CC_FLT〜CC_FGE）で比べた 0/1（整数）
-  IR_I2F,               // 整数 a を浮動小数点に（sign なら符号つき）
-  IR_F2I,               // 浮動小数点 a を 64 ビットの整数に（sign なら符号つき。0 の方へ切り捨て）
+  IR_I2F,               // 整数 a を浮動小数点に（sign なら符号つき）。imm が n なら、2^n で割って（scvtf d, x, #n）
+  IR_F2I,               // 浮動小数点 a を 64 ビットの整数に（sign なら符号つき）。丸めの向きは cond（FR_TRUNC〜FR_ROUND）、
+                        // imm が n なら、2^n を掛けてから 0 の方へ切り捨て（fcvtzs x, d, #n）
   IR_F2B,               // 浮動小数点 a のビットの並びを整数に（size は 4・8。4 ならゼロ拡張）
   IR_B2F,               // 整数 a のビットの並びを浮動小数点に
   IR_F2F,               // 浮動小数点の幅を変える
@@ -71,6 +73,9 @@ typedef enum {
   IR_VST,               // args の nargs 個のベクトルを、要素ごとに並べて [a] に書く（st2〜st4）
   IR_VEC,               // ベクトルの計算（imm は IrVecOp、size は要素の大きさ。fp で fsz 16 の値。ir_vec.c。2026-12-23）
 } IrOp;
+
+// IR_FRND の丸め方。FR_ROUND までは IR_F2I の cond にも使う
+enum { FR_TRUNC, FR_CEIL, FR_FLOOR, FR_ROUND, FR_RINT, FR_NEARBY, FR_EVEN };
 
 // IR_VEC の計算。size がレーンの幅（バイト）
 typedef enum {
@@ -145,6 +150,7 @@ struct IrInst {
   // nsw なら符号つきのあふれがない（C では未定義動作）ので、結果は符号拡張した 32 ビットの値のまま
   bool wform;
   bool nsw;
+  // LOAD・STORE では、添字 c は下位 32 ビットだけが決まっていて、sxtw で広げながら読む（ir_index_sxtw）。
   // 入力を w レジスタで読んでよい（CMP・BOOL・CBR・SELECT の条件・SAR）。ir_mark_low32 が決める。後の段（積和・ずらした
   // 入力をまとめる ir_fold_shifted）は入力を付け替えるので、出すときに ir_fits で判定し直してはいけない（2026-12-23）
   bool w32;
@@ -200,7 +206,10 @@ struct IrInst {
   int *argregs;     // CALL の引数を置くレジスタの番号（x か v）。負ならスタック: -1 - そのオフセット（sp から）
   Type **argtys;    // CALL の引数の型（構造体はアドレスを値にして、レジスタに読み込んで渡す）
   Type *ty;         // 構造体の戻り値（CALL・RET）、構造体の引数（PARAM_STRUCT）
-  Node *asm_node;   // IR_ASM の ND_ASM
+  union {
+    Node *asm_node; // IR_ASM の ND_ASM
+    Type *base_ty;  // LOAD・STORE の左辺値の、いちばん外の構造体（p->a[i].x なら *p の型。ir_tag_member。2026-12-28）
+  };
 };
 
 typedef struct {

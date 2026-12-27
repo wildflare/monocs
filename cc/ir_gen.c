@@ -381,9 +381,11 @@ static bool ir_gen_fn_body(Obj *fn) {
   if (opt_sched)
     ir_hoist_joins();
   ir_mark_low32();
+  ir_index_sxtw();
   ir_drop_ext32();
   ir_fold_shifted();
   ir_drop_frame();
+  ir_sink_steps();
   ir_out_of_ssa();
   ir_count_uses();
   ir_make_order();

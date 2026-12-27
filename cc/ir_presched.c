@@ -41,7 +41,7 @@ bool ps_fixed(IrInst *in) {
   case IR_ADD: case IR_SUB: case IR_MUL: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR:
   case IR_NEG: case IR_NOT: case IR_MULH: case IR_ROR: case IR_MADD: case IR_MSUB: case IR_BSWAP: case IR_EXT:
   case IR_CONST: case IR_FCONST: case IR_LADDR: case IR_GADDR: case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
-  case IR_FMADD: case IR_FMSUB: case IR_FNMSUB: case IR_FNEG: case IR_FABS: case IR_I2F: case IR_F2I: case IR_F2F:
+  case IR_FMADD: case IR_FMSUB: case IR_FNMSUB: case IR_FNEG: case IR_FABS: case IR_FRND: case IR_I2F: case IR_F2I: case IR_F2F:
   case IR_F2B: case IR_B2F:
     return in->fp && in->fsz == VEC_FSZ;
   case IR_LOAD: case IR_STORE:
@@ -78,7 +78,7 @@ static void ps_model(PsNode *n) {
   case IR_MUL: case IR_MULH: case IR_MADD: case IR_MSUB:
     n->lat = 3;
     break;
-  case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FNEG: case IR_FABS: case IR_I2F: case IR_F2I: case IR_F2F:
+  case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FNEG: case IR_FABS: case IR_FRND: case IR_I2F: case IR_F2I: case IR_F2F:
     n->lat = 4;
     n->pipe = PP_FP;
     break;
@@ -335,7 +335,7 @@ static void ps_region(PreSched *P, IrBlock *bb, IrInst *first, IrInst *next, boo
     if (in->op == IR_LOAD || in->op == IR_STORE)
       for (int i = 0; i < j; i++) {
         IrInst *m = P->n[i].in;
-        if ((m->op == IR_STORE || (m->op == IR_LOAD && in->op == IR_STORE)) && ir_may_alias(m, in))
+        if (in->op == IR_STORE ? ir_may_clobber(m, in) : m->op == IR_STORE && ir_may_alias(m, in))
           ps_edge(P, i, j, m->op == IR_STORE && in->op == IR_LOAD ? 1 : 0);
       }
   }

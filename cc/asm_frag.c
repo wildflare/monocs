@@ -38,6 +38,11 @@ static bool ao_mem(const AOp *o, Mem *m) {
     if (o->mode == AOM_IDXLSL)
       m->shift = (Shift){.kind = SH_LSL, .amount = o->sh, .has_amount = true};
     return true;
+  case AOM_IDXSX:
+    m->mode = AM_REG;
+    m->index = (Reg){.kind = RK_W, .num = o->idx};
+    m->shift = (Shift){.kind = EX_SXTW, .amount = o->sh, .has_amount = o->sh != 0};
+    return true;
   case AOM_LO12:
     m->mode = AM_RELOC;
     strcpy(m->rel.mod, "lo12");
