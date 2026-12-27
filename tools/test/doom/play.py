@@ -20,6 +20,7 @@ if pid == 0:
 def size(r):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, cols, 0, 0))
 size(rows)
+stamps = []                     # 絵の届いた時刻
 data = bytearray(); answers = []; seen = 0; alive = True
 def pump(seconds, stop=None):
     global seen, alive
@@ -43,6 +44,8 @@ def pump(seconds, stop=None):
                 continue
             a = {b"5n": b"\x1b[0n", b"c": b"\x1b[?61;4;6;22c", b"16t": b"\x1b[6;%d;%dt" % (CH, CW), b"?1016$p": b"\x1b[?1016;0$y",
                  b"?9001$p": b"\x1b[?9001;%d$y" % (2 if keyup else 0)}[m[1]]
+            if m[1] == b"5n":
+                stamps.append(time.time())
             answers.append((time.time() + (lag if m[1] == b"5n" else 0), a))
         seen = len(data)
 
@@ -99,7 +102,12 @@ if os.environ.get("MOUSE"):         # メニューもマウスで: 開く、2 �
 else:
     tap("esc"); shot("menu")
     for _ in range(3): tap("enter")     # New game → Episode → Skill
-pump(2); shot("start")
+pump(2)
+if not os.environ.get("MOUSE"):         # 面の始まりの溶ける絵（約 1 秒）の間も、絵が届き続けるか（届いてからの返事を読まないと止まる）
+    late = [x for x in stamps if x > time.time() - 2.6]
+    gap = max((b - a for a, b in zip(late, late[1:])), default=9)
+    print("%s 面の始まりの絵の、いちばん長い間 %.2f 秒" % ("ok:" if gap < 0.5 else "NG:", gap))
+shot("start")
 if os.environ.get("MOUSE"):         # マウスだけの試験: 環境変数 MOUSE は、DOOM_FRAMES に書くファイル（同じ機械で動かすとき）
     def angle():
         pump(0.6)

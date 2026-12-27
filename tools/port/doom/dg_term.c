@@ -60,6 +60,8 @@ void dgt_show(const uint8_t *screen, const uint32_t palette[256])
     if (!bw)
         choose_size();
     if (!term_ready())
+        term_wait(0);                   // 絵の答えを読む。面の変わり目の溶ける絵の間、DOOM はキーを読みに来ない
+    if (!term_ready())
         return;
     term_show_indexed(screen, SW, SH, palette, bw, bh);
     dgt_shown++;
