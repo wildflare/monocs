@@ -1409,4 +1409,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 足したもの: `<fenv.h>` のすべて、`<math.h>` の抜け（C17 の double・float・long double は、これですべて。カーネルが約 100KB 大きくなった）、`pathconf`（picolibc のものはファイル名の上限を 14 と答え、それでバッファを取るとあふれる）、`pthread_cleanup_push`・`pop`、ワイド文字の printf など。まだないものは docs/todo.md の「言語・コンパイラ」。試験 tools/test/cstd/run.sh。
   - 直した不具合（前からのもの）: (1) シェルを普通のプログラムにした 12-17 から、`pthread_key_create` のキーがプログラムの終わりに返されず、使うものを合わせて 64 回動かすと、その後は再起動まですべて失敗した（pthread_app_end が `level <= 1` のときだけ消していた。**アプリの入れ子の深さは、今はシェルが 1、ふつうのアプリが 2**）。(2) picolibc の `feholdexcept` が例外の印を消さず、`fegetenv`・`fesetenv` が丸めの向きを入れていない（os/arch/aarch64/app_fenv.c に書いた）。(3) `fwide` の後のワイド文字が 4 バイトのまま出た。
   - 丸めの向きと例外の印（cpu_fp_state）は、アプリの始めに 0、終わりに戻す。スレッドは作ったスレッドのものを受け継ぐ。
+  - 実機（0.1.12+5。/root/apps/jq に置いた）: jq/run.sh hw・cstd/run.sh hw・compat_dev.sh すべて ok、primes 44ms・primes_mc 484ms（同じ）。1 万件（380KB）の JSON の集計は約 0.6 秒で、Pi 5 の約 14 倍。命令の数が約 2 倍、1 サイクルの命令が 0.81（Pi 5 は 2.2）、クロックが 1/2.4 で、目立って遅い関数はない。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
