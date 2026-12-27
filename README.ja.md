@@ -6,53 +6,20 @@
 
 Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル OS です。電源を入れて約 4.3 秒でシェルが出て、その場で C を書き、コンパイルして動かせます。
 
-**ユーザーが作ったプログラムは、ほぼベアメタルで動きます。** CPU が機械語を直接実行し、OS と同じ特権で、ハードウェアにも直接触れます。それでいて、`printf` もファイルもネットワークも使えます（[くわしく](#ほぼベアメタル)）。
-
 ```
 /root> nano hello.c        # 書く
 /root> run hello.c         # その場でコンパイルして動かす（2 回目からキャッシュ）
 Hello, Monocs!
 ```
 
-**ゲームも、グラフィックスも、音も、ターミナルの中で。** 画面のケーブルも、専用のアプリも要りません。下は、Zero 2 W で動いているブロック崩しが、ssh でつないだターミナルに送ってくる画面です。
+1. **[作ったアプリは、ほぼベアメタル](#作ったアプリはほぼベアメタル)**: CPU もハードウェアも、プログラムがそのまま使えます。
+2. **[GPIO もセンサーもサーボも](#gpio-もセンサーもサーボも)**: 部品をつないで、数行の C で動かせます。
+3. **[ターミナルでいろいろできる](#ターミナルでいろいろできる)**: 書く、直す、読む、絵を出す。画面のケーブルは要りません。
+4. **[最後は、ゲームも](#最後はゲームも)**: 同じターミナルで、音の出るゲームまで動きます。
 
-![ブロック崩し（C と raylib）](docs/images/block.gif)
+## 作ったアプリは、ほぼベアメタル
 
-## 遊ぶ: ターミナルがゲーム機になる
-
-ふつうは文字しか出ないターミナルに、Monocs は絵を描き、音を鳴らし、マウスを受け取ります。
-
-- **なめらかに動く**: ブロック崩しは 1 秒に 60 コマ。変わった所だけを送るので、Wi-Fi の ssh 越しでも遊べます。
-- **3D も描ける**: C のグラフィックスのライブラリ [raylib](https://www.raylib.com/) がそのまま使えます（音の関数とシェーダーは除く）。
-- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます。
-- **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応する端末で）。
-
-見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
-
-```
-/root> cd /usr/share/samples
-/usr/share/samples> run -lraylib raylib/block.c     # 上のブロック崩し。マウスか矢印キー、M で音楽
-/usr/share/samples> run -fopenmp mandel.c           # マンデルブロ集合の中を見て回る
-```
-
-| | |
-|---|---|
-| ![回る立方体](docs/images/cube.gif) | ![BASIC のブロック崩し](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。同じゲームの BASIC 版 |
-| ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **GPU** — `run -fopenmp mandel.c`。この絵の計算は 0.04 秒。矢印と + - で見て回る | **読む** — `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す |
-
-**追加で入れるものはありません。** 上のものはどれも最初から SD カードに入っていて、いつもの端末から ssh や telnet でつなぐだけで動きます。
-
-- 絵は、Sixel の出る端末（Windows Terminal 1.22 以降など）でそのまま出ます。出ない端末では、文字で代わりに描きます。
-- 音は、Windows Terminal など、音を鳴らす命令（DECPS）のわかる端末で鳴ります。
-- 端末のソフトがなくても、ブラウザで使えます。ブラウザの端末 [postty](https://github.com/wildflare/postty) も入っていて、絵も音も出ます（[始め方](#ブラウザからつなぐ)）。
-
-[raylib の使い方](docs/programming-guide.md#85-絵と-3draylib)
-
-## ほぼベアメタル
-
-必要なときは OS があり、要らないときは邪魔をしません。C のプログラムは、ほとんどベアメタルと同じように動きます。CPU が機械語を直接実行し、特権は OS と同じ、番地は物理番地のままです。それでいて、`printf` もファイルもネットワークも使えます。
+必要なときは OS があり、要らないときは邪魔をしません。CPU が機械語を直接実行し、特権は OS と同じ、番地は物理番地のままです。それでいて、`printf` もファイルもネットワークも使えます。
 
 ```c
 #include <stdio.h>
@@ -93,6 +60,98 @@ printf took 11 us
 
 本当のベアメタルと違い、まちがえてもリセットになることはあまりありません。プログラムが落ちたら、ソースの行を表示して、たいていはシェルに戻ります。その代わり、プログラムと OS を隔てるものはないので、信頼できるプログラムだけを動かしてください（[守りとセキュリティ](#守りとセキュリティ)）。
 
+## GPIO もセンサーもサーボも
+
+40 ピンのヘッダーに部品をつないで、C から動かします。GPIO17 の LED を点滅させるなら、これで全部です。
+
+```c
+#include <monocs_gpio.h>
+#include <unistd.h>
+
+int main(void)
+{
+    gpio_line *led = gpio_open("GPIO17", GPIO_OUTPUT);
+    for (int i = 0; i < 10; i++) {
+        gpio_set(led, i % 2 == 0);     // つける、消す、…
+        usleep(500000);
+    }
+    gpio_close(led);
+}
+```
+
+```
+/root> run -lgpio led.c
+```
+
+| つなぐもの | ライブラリ | シェルのコマンド |
+|---|---|---|
+| LED・ボタンなど（GPIO） | `-lgpio` | `gpio`、`pinctrl` |
+| センサーなど（I2C） | `-li2c` | `i2cdetect`、`i2cget`、`i2cset` |
+| ディスプレイ・メモリなど（SPI） | `-lspi` | `spi` |
+| サーボ・明るさの調節（PWM） | `-lpwm` | `pwm` |
+| シリアルの機器（ソフトウェアの UART） | `-lsoftuart` | `softuart` |
+
+- **まずコマンドで試せる**: `gpio readall` は 40 ピンの今の様子を表にし、`pwm 18 servo 1500` はサーボを真ん中に向けます。
+- **決まった時刻に動く**: 通信しながらでも、起きる時刻の遅れは 1 µs 未満です（[さきほどの測定](#作ったアプリはほぼベアメタル)）。
+- **置いたままで働く**: サービスにすれば、電源を入れるだけで動き始め、値をブラウザで見せる装置にもなります。
+
+配線から順に進める [入門](docs/tutorial/README.md) があります（LED、ボタン、サーボ、温度のセンサー）。信号は 3.3V です。ピンの並びと書き方は [マニュアルの第 9 章](docs/manual/09-hardware.md) にあります。
+
+## ターミナルでいろいろできる
+
+PC から USB か Wi-Fi で、いつもの端末（ssh・telnet）でつなぐだけです。ふつうは文字しか出ないターミナルに、Monocs は絵も描きます。下のものは、どれも最初から入っています。
+
+| したいこと | 使うもの |
+|---|---|
+| **書く** | エディタ `mi FILE.c`（[miniedit](https://github.com/wildflare/miniedit)。マウス・メニュー・タブが使え、キーは VS Code に近い。終了 Ctrl-Q）と `nano FILE.c`（終了 Ctrl-X） |
+| **書きながら動かす** | `run -w FILE.c`。保存するたびに、コンパイルして動かし直す |
+| **まちがいを探す** | 落ちたら、その行を表示する。`run -g` は変数の値も、`run -d` はデバッガー |
+| **ファイルを見て回る** | `fd`（[filedeck](https://github.com/wildflare/filedeck)）。右に中身が出る。`e` で mi を開く（終了 q） |
+| **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
+| **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`tar`・`tcpdump` など |
+| **ブラウザで** | 端末のソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
+
+まちがえても、どの行かがすぐわかります。
+
+```
+/usr/share/samples/tutorial> run crash.c
+total = 550
+
+*** program stopped by exception
+  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
+```
+
+| | |
+|---|---|
+| ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
+| **絵を描く** — `run -fopenmp /usr/share/samples/mandel.c`。GPU で計算し、この絵は 0.04 秒。矢印と + - で見て回る | **読む** — `mdv FILE.md`。`mdv` は Linux と Windows でも動く |
+
+絵は、Sixel の出る端末（Windows Terminal 1.22 以降など）でそのまま出ます。出ない端末では、文字で代わりに描きます。どのコマンドもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
+
+## 最後は、ゲームも
+
+ここまでのものを全部合わせると、ターミナルがゲーム機になります。Zero 2 W で動いているブロック崩しが、ssh でつないだターミナルに送ってくる画面です。
+
+![ブロック崩し（C と raylib）](docs/images/block.gif)
+
+```
+/root> cd /usr/share/samples
+/usr/share/samples> run -lraylib raylib/block.c     # マウスか矢印キー、M で音楽
+```
+
+- **なめらかに動く**: 1 秒に 60 コマ。変わった所だけを送るので、Wi-Fi の ssh 越しでも遊べます。
+- **3D も描ける**: C のグラフィックスのライブラリ [raylib](https://www.raylib.com/) がそのまま使えます（音の関数とシェーダーは除く。[使い方](docs/programming-guide.md#85-絵と-3draylib)）。
+- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます（Windows Terminal など、音を鳴らす命令 DECPS のわかる端末と postty で）。
+- **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応する端末で）。
+
+| | |
+|---|---|
+| ![回る立方体](docs/images/cube.gif) | ![BASIC のブロック崩し](docs/images/basic-block.gif) |
+| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。同じゲームの BASIC 版。N88-BASIC 風の `basic` も入っている（[使い方](docs/manual/basic.md)） |
+
+見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
+
 ## 特徴
 
 | 特徴 | 中身 |
@@ -103,10 +162,7 @@ printf took 11 us
 | **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
 | **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
 | **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、ブラウザ（[postty](#ブラウザからつなぐ)）、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
-| **文書を読む** | `mdv` は、マークダウンを画像・表・グラフ（Mermaid の円グラフ・棒グラフ・折れ線）と一緒に端末に出す。この説明書も SD カードに入っている（`mdv /usr/share/doc/monocs/manual/README.md`）。`mdv` は Linux と Windows でも動く |
-| **電子工作** | GPIO・I2C・SPI・PWM・ソフトウェアの UART |
 | **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
-| **BASIC** | N88-BASIC 風の `basic` も入っている（[使い方](docs/manual/basic.md)） |
 
 ## 動かす
 
@@ -125,19 +181,7 @@ printf took 11 us
 
 Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
 
-### 入っている道具
-
-エディタとファイルマネージャーも、最初から入っています。
-
-| コマンド | 中身 |
-|---|---|
-| `mi FILE.c` | エディタ [miniedit](https://github.com/wildflare/miniedit)。マウス・メニュー・タブが使え、キーは VS Code に近い（保存 Ctrl-S、終了 Ctrl-Q） |
-| `nano FILE.c` | エディタ GNU nano（保存 Ctrl-O、終了 Ctrl-X） |
-| `fd` | ファイルマネージャー [filedeck](https://github.com/wildflare/filedeck)。右に中身が出る。`e` で mi を開く（終了 q） |
-
-どれもソースのまま入っているので、初回だけ自分自身のコンパイルに時間がかかります（nano で約 20 秒）。
-サンプルは `/usr/share/samples` にあります。
-詳しくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
+サンプルは `/usr/share/samples` にあります。くわしくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
 
 ### ブラウザからつなぐ
 

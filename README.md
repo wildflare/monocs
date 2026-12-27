@@ -6,55 +6,22 @@ English | [日本語](README.ja.md)
 
 Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. About 4.3 seconds after power-on, you get a shell where you can write C, compile it on the device and run it right away.
 
-**The programs you write run almost on bare metal.** The CPU executes their machine code directly, with the same privilege as the OS, and they can touch the hardware themselves. You still get `printf`, files and the network ([more](#close-to-the-metal)).
-
 ```
 /root> nano hello.c        # write it
 /root> run hello.c         # compile and run it on the spot (cached from the second run)
 Hello, Monocs!
 ```
 
+1. **[Your programs run almost on bare metal](#your-programs-run-almost-on-bare-metal)**: the CPU and the hardware are theirs to use directly.
+2. **[GPIO, sensors and servos](#gpio-sensors-and-servos)**: connect parts and drive them with a few lines of C.
+3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read and draw, with no display cable.
+4. **[And, finally, games](#and-finally-games)**: the same terminal runs games, with sound.
+
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
-**Games, graphics and sound, all inside your terminal.** No display cable and no special app. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
+## Your programs run almost on bare metal
 
-![Breakout, written in C with raylib](docs/images/block.gif)
-
-## Play: your terminal is the game console
-
-A terminal normally shows only text. Monocs draws pictures in it, plays sound through it and reads the mouse from it.
-
-- **Smooth**: Breakout runs at 60 frames per second. Only the parts that changed are sent, so it is playable over ssh on Wi-Fi.
-- **3D as well**: [raylib](https://www.raylib.com/), the C graphics library, works as it is (except its sound functions and shaders).
-- **Sound**: simple, one note at a time, but enough for effects and background music.
-- **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
-
-The samples ship as source. Change one, `run` it again, and it changes.
-
-```
-/root> cd /usr/share/samples
-/usr/share/samples> run -lraylib raylib/block.c     # the game above: mouse or arrow keys, M for music
-/usr/share/samples> run -fopenmp mandel.c           # explore the Mandelbrot set
-```
-
-| | |
-|---|---|
-| ![A turning cube](docs/images/cube.gif) | ![Breakout in BASIC](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. The same game, written in BASIC |
-| ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **GPU** — `run -fopenmp mandel.c`. This picture took 0.04 s to compute. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. Markdown with tables, pictures and charts |
-
-**There is nothing extra to install.** Everything above is already on the SD card; just connect from your usual terminal with ssh or telnet.
-
-- Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters.
-- Sound plays in terminals that know the command for it (DECPS), such as Windows Terminal.
-- No terminal program? A web browser will do. The web terminal [postty](https://github.com/wildflare/postty) is included, with both pictures and sound ([how to start it](#from-a-web-browser)).
-
-[Using raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib)
-
-## Close to the metal
-
-An OS is there when you need it, and out of the way when you don't. Your C program runs almost as it would on bare metal: machine code on the CPU, with the same privilege as the OS, and with addresses that are the physical ones. You still get `printf`, files and the network.
+An OS is there when you need it, and out of the way when you don't. The CPU executes your program's machine code directly, with the same privilege as the OS, and addresses are the physical ones. You still get `printf`, files and the network.
 
 ```c
 #include <stdio.h>
@@ -95,6 +62,98 @@ And the core rests while it waits: Monocs lets it sleep about 98% of the time an
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
 
+## GPIO, sensors and servos
+
+Connect parts to the 40-pin header and drive them from C. This is all it takes to blink an LED on GPIO17:
+
+```c
+#include <monocs_gpio.h>
+#include <unistd.h>
+
+int main(void)
+{
+    gpio_line *led = gpio_open("GPIO17", GPIO_OUTPUT);
+    for (int i = 0; i < 10; i++) {
+        gpio_set(led, i % 2 == 0);     // on, off, ...
+        usleep(500000);
+    }
+    gpio_close(led);
+}
+```
+
+```
+/root> run -lgpio led.c
+```
+
+| What you connect | Library | Shell commands |
+|---|---|---|
+| LEDs, buttons and so on (GPIO) | `-lgpio` | `gpio`, `pinctrl` |
+| Sensors and so on (I2C) | `-li2c` | `i2cdetect`, `i2cget`, `i2cset` |
+| Displays, memory chips and so on (SPI) | `-lspi` | `spi` |
+| Servos, dimming (PWM) | `-lpwm` | `pwm` |
+| Serial devices (a software UART) | `-lsoftuart` | `softuart` |
+
+- **Try it from the shell first**: `gpio readall` shows the state of all 40 pins as a table, and `pwm 18 servo 1500` turns a servo to its center.
+- **On time**: a program wakes up less than 1 µs late, even while the network is busy ([measured above](#your-programs-run-almost-on-bare-metal)).
+- **Leave it running**: turn a program into a service and it starts at power-on, for example as a device that shows its readings in a web browser.
+
+The [tutorial](docs/en/tutorial/README.md) takes you through it step by step, starting with the wiring (an LED, a button, a servo and a temperature sensor). Signals are 3.3 V. The pinout and the functions are in [chapter 9](docs/en/manual/09-hardware.md) of the manual.
+
+## Plenty to do in the terminal
+
+Just connect from your PC, over USB or Wi-Fi, with the terminal you already use (ssh or telnet). A terminal normally shows only text; Monocs draws pictures in it too. Everything below is already on the SD card.
+
+| To | Use |
+|---|---|
+| **Write** | The editors `mi FILE.c` ([miniedit](https://github.com/wildflare/miniedit): mouse, menus and tabs, with keys close to those of VS Code; quit with Ctrl-Q; its messages are in Japanese) and `nano FILE.c` (quit with Ctrl-X) |
+| **Run as you write** | `run -w FILE.c` compiles and runs it again every time you save |
+| **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
+| **Look through files** | `fd` ([filedeck](https://github.com/wildflare/filedeck)), with a preview. `e` opens the file in mi, `q` quits |
+| **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
+| **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `tar`, `tcpdump` and more |
+| **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |
+
+When something goes wrong, you see which line it was:
+
+```
+/usr/share/samples/tutorial> run crash.c
+total = 550
+
+*** program stopped by exception
+  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+     27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
+```
+
+| | |
+|---|---|
+| ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
+| **Draw** — `run -fopenmp /usr/share/samples/mandel.c`. Computed on the GPU, 0.04 s for this picture. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. `mdv` also runs on Linux and Windows |
+
+Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters. The commands are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
+
+## And, finally, games
+
+Put all of this together and your terminal becomes a game console. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
+
+![Breakout, written in C with raylib](docs/images/block.gif)
+
+```
+/root> cd /usr/share/samples
+/usr/share/samples> run -lraylib raylib/block.c     # mouse or arrow keys, M for music
+```
+
+- **Smooth**: 60 frames per second. Only the parts that changed are sent, so it is playable over ssh on Wi-Fi.
+- **3D as well**: [raylib](https://www.raylib.com/), the C graphics library, works as it is (except its sound functions and shaders; [how to use it](docs/en/programming-guide.md#85-graphics-and-3d-raylib)).
+- **Sound**: simple, one note at a time, but enough for effects and background music (in postty and in terminals that know the command for it, DECPS, such as Windows Terminal).
+- **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
+
+| | |
+|---|---|
+| ![A turning cube](docs/images/cube.gif) | ![Breakout in BASIC](docs/images/basic-block.gif) |
+| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. The same game in BASIC. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)) |
+
+The samples ship as source. Change one, `run` it again, and it changes.
+
 ## Features
 
 | Feature | What it means |
@@ -105,10 +164,7 @@ Unlike real bare metal, a mistake rarely means a reset: when a program crashes, 
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, a web browser (with [postty](#from-a-web-browser)), HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
-| **Reading documents** | `mdv` shows Markdown in the terminal with pictures, tables and charts (Mermaid pie, bar and line charts). This documentation is on the SD card too (`mdv /usr/share/doc/monocs/en/manual/README.md`). `mdv` also runs on Linux and Windows |
-| **Electronics** | GPIO, I2C, SPI, PWM and a software UART |
 | **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |
-| **BASIC** | `basic`, in the style of N88-BASIC, is included too ([how to use](docs/en/manual/basic.md)) |
 
 ## Getting started
 
@@ -127,19 +183,7 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 
 Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
 
-### Included tools
-
-Two editors and a file manager are included.
-
-| Command | What it is |
-|---|---|
-| `mi FILE.c` | The editor [miniedit](https://github.com/wildflare/miniedit): mouse, menus and tabs, with keys close to those of VS Code (save with Ctrl-S, quit with Ctrl-Q). Its messages are in Japanese |
-| `nano FILE.c` | The editor GNU nano (save with Ctrl-O, quit with Ctrl-X) |
-| `fd` | The file manager [filedeck](https://github.com/wildflare/filedeck), with a preview. `e` opens the file in mi, `q` quits |
-
-They are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
-Sample programs are in `/usr/share/samples`.
-For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
+Sample programs are in `/usr/share/samples`. For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
 
 ### From a web browser
 
