@@ -1,12 +1,14 @@
 #!/bin/sh
-# jq が Linux と同じに動くか: 公式の試験（jq の配布物の tests/*.test。jq --run-tests）と、コマンドとしての使い方（script.sh）
-#   sh tools/test/jq/run.sh [KERNEL|hw]    （先に make sdimage と sh tools/port/jq.sh。Linux の jq もここで作る。
-#                                         hw は NOS_HOST の実機。jq が PATH にあること）
+# jq が Linux と同じに動くか: 公式の試験（third_party/jq/tests/*.test。jq --run-tests）と、コマンドとしての使い方（script.sh）
+#   sh tools/test/jq/run.sh [KERNEL|hw]    （既定は標準の slimcc 版を QEMU で。先に make sdimage。
+#                                         Linux の jq もここで作る。hw は NOS_HOST の実機）
 set -e
-R=$(cd "$(dirname "$0")/../../.." && pwd); K=${1:-$R/build/kslim/kernel8.img}; W=$R/build/port
-S=$(ls -d "$W"/src/jq-dl/jq-*); L=$W/jq-linux
-[ -x "$L/jq" ] || { mkdir -p "$L"; (cd "$L" && "$S/configure" --with-oniguruma=builtin --disable-docs --disable-shared \
-    --disable-maintainer-mode && make -j4) > "$W/jq-linux.log" 2>&1; }
+R=$(cd "$(dirname "$0")/../../.." && pwd); K=${1:-$R/build/kslim/kernel8.img}; S=$R/third_party/jq; L=$R/build/jq-linux
+[ -x "$L/jq" ] || {     # mkjq.sh の写し（autoreconf まで済んだもの）から
+    rm -rf "$L"; cp -r "$R/build/jq-gen" "$L"
+    (cd "$L" && make distclean; ./configure --with-oniguruma=builtin --disable-docs --disable-shared \
+        --disable-maintainer-mode && make -j4) > "$L.log" 2>&1 || { echo "Linux の jq を作れない（$L.log）"; exit 1; }
+}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/in" "$T/lx"
 cp -r "$S"/tests/modules "$S"/tests/*.test "$R/tools/test/jq/script.sh" "$T/in/"
@@ -25,7 +27,6 @@ if [ "$K" = hw ]; then
 else
     cp "$R/build/sdcard.img" "$T/sd.img"; P="$T/sd.img@@1048576"
     mmd -i "$P" ::/root/test 2>/dev/null || true
-    mcopy -s -i "$P" "$W/jq-monocs" ::/root/apps/jq
     mcopy -s -i "$P" "$T"/in/* ::/root/test/
     python3 "$R/tools/test/qterm.py" "$K" "$T/sd.img" 40 160 'until:/> :120' \
         'keys:cd /root/test; sh all.sh; echo jqt""-ok\r' 'until:jqt-ok:400' > "$T/log" 2>&1 || true

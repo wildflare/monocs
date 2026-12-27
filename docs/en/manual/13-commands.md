@@ -50,6 +50,7 @@ Commands that share a name with a Linux command work almost the same way. `help 
 | `wifi [status\|scan\|connect\|disconnect\|pm]` | Wi-Fi |
 | `ip` `ss` `usb` | Addresses, connections, USB |
 | `ping` `host` `curl` `nc` `tcpdump` | Communication |
+| `jq` | Pick values out of JSON, reshape it |
 | `passwd [-d]` | Password |
 
 ## Hardware

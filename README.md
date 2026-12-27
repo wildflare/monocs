@@ -125,7 +125,7 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | **Run as you write** | `run -w FILE.c` compiles and runs it again every time you save |
 | **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
 | **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
-| **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `tar`, `tcpdump` and more |
+| **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `jq`, `tar`, `tcpdump` and more |
 | **Run C written for Linux** | C23 with POSIX, sockets, epoll, pthreads, OpenMP and ncurses. Lua, SQLite, vim and QuickJS have run from unmodified source too (these four are not included; add them yourself) |
 | **Compute on the GPU** | Mark a loop with `#pragma omp target`, and Monocs chooses whether to run it on the GPU or the CPU ([the GPU guide](docs/en/qpu.md)) |
 | **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |

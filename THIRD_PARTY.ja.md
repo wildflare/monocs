@@ -4,7 +4,7 @@
 
 Monocs 自身は MIT ライセンス（`LICENSE`、Copyright (c) 2026 asamizu）です。次のものは、それぞれのライセンスに従います。
 カーネル（`kernel8.img`）と SD カードのイメージには、このうち slimcc（`cc/`）・picolibc・FatFs・lwIP が入っています。
-BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、MD4C は `/usr/lib/md4c`、stb_image は `/usr/lib/stb_image`、raylib は `/usr/lib/raylib`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
+BearSSL は SD カードの `/usr/lib/bearssl`、mbedTLS は `/usr/lib/mbedtls`、zlib は `/usr/lib/z`、nghttp2 は `/usr/lib/nghttp2`、MD4C は `/usr/lib/md4c`、stb_image は `/usr/lib/stb_image`、raylib は `/usr/lib/raylib`、libcurl は `/usr/lib/curl`、curl のコマンドは `/usr/bin/curl`、libpcap は `/usr/lib/pcap`、tcpdump は `/usr/bin/tcpdump`、jq は `/usr/bin/jq`、libevent は `/usr/lib/event`、ncurses は `/usr/lib/ncursesw`、XZ Utils は `/usr/lib/lzma`・`/usr/lib/xzcli`、Zstandard は `/usr/lib/zstd`・`/usr/lib/zstdcli`（どれもソースのまま）、awk は `/usr/bin/awk`（ソースのまま）、Wi-Fi のファームウェアは `/usr/lib/firmware/brcm` に入ります。
 SD カードのイメージには、それぞれのライセンスの文を `/usr/share/licenses/名前/` に入れています（`tools/mksd.sh`）。
 
 エディタ mi とファイルマネージャー fd は作者の別のプロジェクトで、Monocs と同じ MIT ライセンスです（Copyright (c) 2026 asamizu）。SD カードのイメージの `/usr/bin/mi` と `/root/apps/fd`（fd は Release のイメージだけ）に、ライセンスの文 `LICENSE` と一緒にソースのまま入ります。
@@ -30,6 +30,8 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | raylib（C の 2D・3D のグラフィックス。6.2。`-lraylib`） | `third_party/raylib`（元のまま。`tools/raylib/mkraylib.sh` が写すときに `third_party/patches/raylib/0001-monocs.patch` を当てる。端末に出す部分は自作の `lib/raylib/`） | zlib | `third_party/raylib/LICENSE`（raylib が読み込む `src/external/` の 1 ファイルのライブラリは、それぞれのファイルの中に。パブリックドメイン・MIT など） |
 | libpcap（パケットの写しを取る。1.11.1。`-lpcap`） | `third_party/libpcap`（元のまま。機種ごとの部分は自作の `lib/pcap/pcap-monocs.c`。autoconf・configure・bison・flex は `tools/tcpdump/mktcpdump.sh`） | BSD 3 条項・4 条項など（各ファイルの頭に。bison が作る grammar.c は、bison の例外付きの GPL） | `third_party/libpcap/LICENSE` |
 | tcpdump（4.99.7） | `third_party/tcpdump`（元のまま。libcrypto なしで作るので、ESP の復号はしない） | BSD 3 条項・4 条項など（各ファイルの頭に） | `third_party/tcpdump/LICENSE` |
+| jq（JSON を扱うコマンド。1.8.2） | `third_party/jq`（元のまま。autoconf・configure は `tools/jq/mkjq.sh`。10 進の計算の decNumber を含む） | MIT（decNumber は ICU のライセンス） | `third_party/jq/COPYING`、`third_party/jq/vendor/decNumber/ICU-license.html` |
+| Oniguruma（正規表現。jq が使う。jq 1.8.2 が指す版） | `third_party/oniguruma`（元のまま） | BSD 2 条項 | `third_party/oniguruma/COPYING` |
 | libevent（イベントのライブラリ。2.1.12） | `third_party/libevent`（元のまま） | BSD 3 条項 | `third_party/libevent/LICENSE` |
 | ncurses（端末の画面のライブラリ。6.6。作者の公式のリポジトリ ThomasDickey/ncurses-snapshots の v6_6。GNU の配布物と中身が同じことを確かめた） | `third_party/ncurses`（元のまま。configure と生成するソースは `tools/ncurses/mkncurses.sh`） | X11 型（MIT 相当） | `third_party/ncurses/COPYING` |
 | The One True Awk（awk。上流の bsd-features 版 20250804 を FreeBSD の contrib/one-true-awk（b45a181a）から写した。上流の github.com/onetrue-awk/awk は 2026-11-27 に取れなかった） | `third_party/awk`（元のまま） | Lucent Technologies の許諾（MIT 相当） | `third_party/awk/LICENSE` |

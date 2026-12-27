@@ -29,6 +29,7 @@ wifi status                    # 電波と DNS
 ```sh
 curl -LO https://example.com/file.tar.gz
 curl -sL URL | tar xz
+curl -s https://api.github.com/repos/jqlang/jq | jq .stargazers_count    # JSON から値を取り出す
 ```
 
 ## 時刻

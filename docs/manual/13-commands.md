@@ -50,6 +50,7 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 | `wifi [status\|scan\|connect\|disconnect\|pm]` | Wi-Fi |
 | `ip` `ss` `usb` | アドレス・接続・USB |
 | `ping` `host` `curl` `nc` `tcpdump` | 通信 |
+| `jq` | JSON から値を取り出す・形を変える |
 | `passwd [-d]` | パスワード |
 
 ## ハードウェア
