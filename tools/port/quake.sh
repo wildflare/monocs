@@ -54,6 +54,6 @@ sub("r_edge.c", "2000 << 24", "(int)(2000u << 24)")
 P
 unzip -qjo "$F" 'lite/id1/pak0.pak' 'lite/id1/pak1.pak' -d "$OUT/id1"
 unzip -qo "$F" 'lite/id1/docs/*' -x 'lite/id1/docs/branding/*' -d "$T"; mv "$T/lite/id1/docs" "$OUT/id1/docs"      # ライセンスと作者
-echo "-std=gnu99 -O2 -fopenmp" | tr ' ' '\n' > "$OUT/compile_flags.txt"
+echo "-std=gnu99 -fopenmp" | tr ' ' '\n' > "$OUT/compile_flags.txt"
 [ -z "$LINUX" ] || gcc -std=gnu99 -O2 -fcommon -fopenmp -w -no-pie -o "$W/quake-linux" "$OUT"/*.c -lm
 echo "$OUT: $(ls "$OUT"/*.c | wc -l) .c files, $(du -sh "$OUT" | cut -f1)"

@@ -48,9 +48,9 @@ assert s.count(a) == 1
 s = s.replace(a, "    { extern angle_t dgd_aim (player_t *); angle_t aim = dgd_aim (player);\n    player->mo->angle += aim;\n    P_MovePsprites (player);\n    player->mo->angle -= aim; }")
 open(p, "w", encoding="latin-1", newline="").write(s)
 P
-printf '%s\n' -std=gnu11 -O2 -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE -DFEATURE_SOUND -DCMAP256 -DDOOMGENERIC_RESX=320 \
+printf '%s\n' -std=gnu11 -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE -DFEATURE_SOUND -DCMAP256 -DDOOMGENERIC_RESX=320 \
     -DDOOMGENERIC_RESY=200 -fopenmp -I. > "$OUT/compile_flags.txt"
 unzip -p "$F" freedoom-0.13.0/freedoom1.wad > "$OUT/freedoom1.wad"
 unzip -p "$F" freedoom-0.13.0/COPYING.txt > "$OUT/COPYING.freedoom.txt"
-[ -z "$LINUX" ] || gcc -w $(tr '\n' ' ' < "$OUT/compile_flags.txt") -I"$OUT" -o build/port/doom-linux "$OUT"/*.c -lm
+[ -z "$LINUX" ] || gcc -w -O2 $(tr '\n' ' ' < "$OUT/compile_flags.txt") -I"$OUT" -o build/port/doom-linux "$OUT"/*.c -lm
 echo "$OUT: $(ls "$OUT"/*.c | wc -l) .c files, $(du -sh "$OUT" | cut -f1)"
