@@ -9,6 +9,7 @@
 // （4 バイトの読み書きは SBSDIO_SB_ACCESS_2_4B_FLAG を立てる）。
 
 #include <string.h>
+#include "board.h"
 #include "wifi.h"
 #include "sdio.h"
 #include "timer.h"
@@ -219,6 +220,6 @@ bool wifi_core_poll(void)
     wifi_bus_unlock();   // 届いていれば読み、コントローラに CARD の印を立てさせる（wifi_bus_release）
     bool got = wifi_chip_info.rx_frames != before;
     if (got)
-        irq_wake_core0();   // 届いたものを待っているアプリ（コア 0 は wfi で眠っている）を起こす
+        board_wake_core0();   // 届いたものを待っているアプリ（コア 0 は wfi で眠っている）を起こす
     return got || wifi_chip_info.tx_data != sent;
 }

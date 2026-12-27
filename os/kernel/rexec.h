@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // ---- サービスの側（OS API の monocs_rexec_*） ----
 // 動かす行を頼む。0 = 受け付けた、-1 = ほかの行を動かしている・長すぎる
@@ -28,7 +29,7 @@ void rexec_done(int status);
 bool rexec_running(void);
 // lock を持って 1 文字入れる（輪がいっぱいなら lock を外して待つ。os/libc/console.c の標準出力）
 struct klock;
-void rexec_putc_locked(char c, struct klock *lock);
+void rexec_write_locked(const char *s, size_t n, struct klock *lock);
 int rexec_getc(void);           // 行の標準入力（届くまで待つ。終わりは -1）
 bool rexec_input_ready(void);  // 行の標準入力が待たずに読めるか（届いている・終わり・取り消し。select・poll）
 int rexec_read_in(void *buf, int n);    // 行の標準入力のうち、届いている分（待たない）

@@ -58,39 +58,39 @@ void usb_start_tx(void)
     usb_tx_busy = true;
 }
 
-// コンソールの出力（uart_putc から）。端末が開かれていて、ホストが受け取っていれば true
+// コンソールの出力（uart_write から）。端末が開かれていて、ホストが受け取っていれば true
 // （受け取っていない（usb_tx_stalled）ときは false。UART の出力をいつもどおり待たせる）
-bool usb_putc(char c)
+bool usb_write(const char *s, size_t n)
 {
-    if (!usb_configured || !usb_dtr)
-        return false;
     uint64_t deadline = 0;
     for (;;) {
+        if (!usb_configured || !usb_dtr)
+            return false;
         uint64_t daif = spin_lock_irq(&usb_lock);
-        uint32_t next = (usb_tx_head + 1) % TX_BUF_SIZE;
-        if (next != usb_tx_tail || usb_tx_stalled) {
-            if (next != usb_tx_tail) {
-                tx_buf[usb_tx_head] = (uint8_t)c;
-                usb_tx_head = next;
-            } else {
-                usb_tx_dropped++;
-            }
-            usb_start_tx();
-            bool active = !usb_tx_stalled;
-            spin_unlock_irq(&usb_lock, daif);
-            return active;
+        size_t k = 0;
+        for (uint32_t next; k < n && (next = (usb_tx_head + 1) % TX_BUF_SIZE) != usb_tx_tail; k++) {
+            tx_buf[usb_tx_head] = (uint8_t)s[k];
+            usb_tx_head = next;
         }
+        s += k;
+        n -= k;
+        if (usb_tx_stalled) {
+            usb_tx_dropped += n;
+            n = 0;
+        }
+        usb_start_tx();
+        bool active = !usb_tx_stalled;
         spin_unlock_irq(&usb_lock, daif);
+        if (n == 0)
+            return active;
         // いっぱい: 送り終わるのを待つ。割り込みを止めた場所やほかのコアから呼ばれることもあるので、
         // 割り込みの処理を自分で呼ぶ
         uint64_t now = timer_now_us();
-        if (!deadline)
+        if (!deadline || k > 0)
             deadline = now + 500000;
         else if (now > deadline)
             usb_tx_stalled = true;
         usb_handle_irq();
-        if (!usb_configured || !usb_dtr)
-            return false;
     }
 }
 

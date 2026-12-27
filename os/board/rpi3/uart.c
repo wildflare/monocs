@@ -110,12 +110,12 @@ static void tx_drain(void)
 // （端末が開かれている）とき true を返す。どれかが使われていれば、UART の送信バッファがいっぱいのとき
 // UART に出す分を捨てる（UART の速さでほかの出力先の表示が遅くならないように）
 #define MAX_MIRRORS 4
-static bool (*tx_mirror[MAX_MIRRORS])(char c);
+static bool (*tx_mirror[MAX_MIRRORS])(const char *s, size_t n);
 static void (*tx_mirror_flush[MAX_MIRRORS])(void);
 static int n_mirrors;
 static uint64_t tx_dropped;
 
-void uart_add_tx_mirror(bool (*fn)(char c), void (*flush)(void))
+void uart_add_tx_mirror(bool (*fn)(const char *s, size_t n), void (*flush)(void))
 {
     if (n_mirrors == MAX_MIRRORS)
         return;
@@ -124,43 +124,59 @@ void uart_add_tx_mirror(bool (*fn)(char c), void (*flush)(void))
     n_mirrors++;
 }
 
-void uart_putc(char c)
+// コンソールに n 文字出す。1 文字ずつロックを取っていたときは、1 文字に数百サイクルかかり、画面いっぱいの絵
+// （約 150KB）を出すのに 45ms かかった（2026-12-27、DOOM で）
+void uart_write(const char *s, size_t n)
 {
     if (klog_capture_active())      // 起動中の表示と、例外などの表示を記録する（os/kernel/klog.c。dmesg）
-        klog_console_char(c, tx_buffered);
+        for (size_t i = 0; i < n; i++)
+            klog_console_char(s[i], tx_buffered);
     // 送信バッファを使う前（起動直後。コアは 1 つで、MMU を有効にする前のこともある）は、ロックを取らずに
     // 直接書く。キャッシュが無効なメモリでは排他アクセス（ldaxr・stxr）が成功しないことがあり、
     // 実機ではロックを取れずに止まった（QEMU では起きない）
     if (!tx_buffered) {
-        while (tx_fifo_full())
-            ;
-        mmio_write32(UART0_DR, (uint8_t)c);
+        for (size_t i = 0; i < n; i++) {
+            while (tx_fifo_full())
+                ;
+            mmio_write32(UART0_DR, (uint8_t)s[i]);
+        }
         return;
     }
     bool mirrored = false;
     for (int i = 0; i < n_mirrors; i++)
-        mirrored |= tx_mirror[i](c);
-    uint64_t daif = spin_lock_irq(&tx_lock);
-    contap_track(c);        // 端末のモードを覚える（写しを開く・引き継ぐときに新しい端末へ送り直す。os/kernel/contap.c）
-    uint32_t next = (tx_head + 1) % TX_BUF_SIZE;
-    if (next == tx_tail && mirrored) {
-        tx_dropped++;
+        mirrored |= tx_mirror[i](s, n);
+    while (n > 0) {
+        size_t k = n < 1024 ? n : 1024;     // 割り込みを止めておく長さの上限
+        uint64_t daif = spin_lock_irq(&tx_lock);
+        contap_track(s, k);     // 端末のモードを覚える（写しを開く・引き継ぐときに新しい端末へ送り直す。os/kernel/contap.c）
+        for (size_t i = 0; i < k; i++) {
+            uint32_t next = (tx_head + 1) % TX_BUF_SIZE;
+            if (next == tx_tail) {
+                if (mirrored) {
+                    tx_dropped += k - i;
+                    break;
+                }
+                // バッファがいっぱい: その場で FIFO に書いて空ける（割り込みを止めた場所から書いていることがある）
+                tx_drain();
+            }
+            tx_buf[tx_head] = s[i];
+            tx_head = next;
+        }
+        tx_fill_fifo();
+        if (tx_tail != tx_head && !tx_irq_on) {
+            // FIFO に入りきらなかった分は、送信割り込みで送る
+            tx_irq_on = true;
+            mmio_write32(UART0_IMSC, mmio_read32(UART0_IMSC) | INT_TX);
+        }
         spin_unlock_irq(&tx_lock, daif);
-        return;
+        s += k;
+        n -= k;
     }
-    if (next == tx_tail) {
-        // バッファがいっぱい: その場で FIFO に書いて空ける（割り込みを止めた場所から書いていることがある）
-        tx_drain();
-    }
-    tx_buf[tx_head] = c;
-    tx_head = next;
-    tx_fill_fifo();
-    if (tx_tail != tx_head && !tx_irq_on) {
-        // FIFO に入りきらなかった分は、送信割り込みで送る
-        tx_irq_on = true;
-        mmio_write32(UART0_IMSC, mmio_read32(UART0_IMSC) | INT_TX);
-    }
-    spin_unlock_irq(&tx_lock, daif);
+}
+
+void uart_putc(char c)
+{
+    uart_write(&c, 1);
 }
 
 // 送信割り込み（コア 0 の irq_dispatch から）

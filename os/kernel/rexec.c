@@ -11,6 +11,8 @@
 #include <stdint.h>
 #include <string.h>
 #include "rexec.h"
+#include "board.h"
+#include "cpu.h"
 #include "lock.h"
 #include "timer.h"
 #include "uart.h"
@@ -33,6 +35,7 @@ static atomic_uint in_flushed;          // 止めるキーで捨てた所（こ�
 static atomic_bool in_eof;
 static atomic_bool on_tty;              // 端末を付けて頼まれた（ssh -t）
 static atomic_int tty_rows, tty_cols;   // その大きさ（0 は知らない）
+static atomic_bool out_waiting;         // コア 0 が、輪が空くのを眠って待っている
 static _Atomic uint64_t last_read_us;   // サービスが最後に出力を読んだ時刻
 
 static int start(const char *cmd, bool tty, int rows, int cols)
@@ -97,11 +100,16 @@ int rexec_read(void *buf, int n)
     atomic_store(&last_read_us, timer_now_us());
     unsigned t = atomic_load_explicit(&out_tail, memory_order_relaxed);
     unsigned h = atomic_load_explicit(&out_head, memory_order_acquire);
-    int k = 0;
-    uint8_t *p = buf;
-    while (k < n && t != h)
-        p[k++] = out_ring[t++ % OUT_SIZE];
-    atomic_store_explicit(&out_tail, t, memory_order_release);
+    int k = (int)(h - t), first = OUT_SIZE - (int)(t % OUT_SIZE);
+    if (k > n)
+        k = n;
+    if (first > k)
+        first = k;
+    memcpy(buf, out_ring + t % OUT_SIZE, (size_t)first);
+    memcpy((uint8_t *)buf + first, out_ring, (size_t)(k - first));
+    atomic_store(&out_tail, t + (unsigned)k);
+    if (h - t - (unsigned)k <= OUT_SIZE / 2 && atomic_exchange(&out_waiting, false))
+        board_wake_core0();
     return k;
 }
 
@@ -196,27 +204,50 @@ bool rexec_running(void)
     return atomic_load(&state) == RUNNING;
 }
 
-// lock を持って 1 文字入れる。輪がいっぱいなら、lock を外して空くのを待つ（待つ間にアプリが Ctrl-C・timeout で
+// lock を持って輪に入れる。いっぱいなら、lock を外して空くのを待つ（待つ間にアプリが Ctrl-C・timeout で
 // 止められても、lock を持ったまま残らない。2026-11-19）。読まれないまま STALL_US たったら捨てる
-void rexec_putc_locked(char c, struct klock *lock)
+void rexec_write_locked(const char *s, size_t n, struct klock *lock)
 {
-    for (;;) {
+    while (n > 0) {
         klock_acquire(lock);
         if (atomic_load(&cancelled)) {
             klock_release(lock);
             return;
         }
         unsigned h = atomic_load_explicit(&out_head, memory_order_relaxed);
-        if (h - atomic_load_explicit(&out_tail, memory_order_acquire) < OUT_SIZE) {
-            out_ring[h % OUT_SIZE] = (uint8_t)c;
-            atomic_store_explicit(&out_head, h + 1, memory_order_release);
-            klock_release(lock);
-            return;
+        size_t k = OUT_SIZE - (h - atomic_load_explicit(&out_tail, memory_order_acquire)), first = OUT_SIZE - h % OUT_SIZE;
+        if (k > n)
+            k = n;
+        if (first > k)
+            first = k;
+        if (k == 1) {           // printf など（1 文字ずつ来る）の近道
+            out_ring[h % OUT_SIZE] = (uint8_t)*s;
+        } else {
+            memcpy(out_ring + h % OUT_SIZE, s, first);
+            memcpy(out_ring, s + first, k - first);
         }
+        atomic_store_explicit(&out_head, h + (unsigned)k, memory_order_release);
         klock_release(lock);
+        s += k;
+        n -= k;
+        if (n == 0)
+            return;
+        cpu_wake_others();      // サービスのコアを起こす
         if (timer_now_us() - atomic_load(&last_read_us) > STALL_US)
             return;             // 読まれない: 捨てる
-        cpu_idle();             // 次の割り込みまで（ネットワークの受信はこの間に進む）
+        if (cpu_id() != 0) {
+            cpu_wait();         // スレッドからの出力
+            continue;
+        }
+        // 半分空くまで眠る（rexec_read がコア 0 を起こす）。割り込みを止めて調べてから眠るので、間に来た合図も落とさない
+        uint64_t f = cpu_irq_save();
+        atomic_store(&out_waiting, true);
+        if (atomic_load(&out_head) - atomic_load(&out_tail) > OUT_SIZE / 2)
+            cpu_idle();
+        cpu_irq_restore(f);
+        atomic_store(&out_waiting, false);
+        if (!cpu_irqs_off())
+            signal_point();
     }
 }
 

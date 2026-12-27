@@ -51,7 +51,7 @@ static volatile bool interrupt_quit;     // 最後のキーが Ctrl-\（SIGQUIT 
 
 // Ctrl-S・Ctrl-Q（2026-11-19。Linux の端末の IXON と同じ）: 流れている出力を止める・再開する。キーはアプリに渡さない。
 // raw のとき（curses のアプリ。mi の Ctrl-S は保存）と、アプリが IXON を外したときは、ふつうのキー。
-// 止めるのは、アプリとシェルの画面への出力だけ（os/libc/console.c の screen_putc が待つ）。Ctrl-C などの中断のキーでも
+// 止めるのは、アプリとシェルの画面への出力だけ（os/libc/console.c の screen_write が待つ）。Ctrl-C などの中断のキーでも
 // 再開する（Linux と同じ）
 static volatile bool out_paused;
 

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include "../../kernel/spin.h"
 #include "mmio.h"
 
@@ -96,5 +97,5 @@ extern bool usb_tx_stalled;
 extern uint64_t usb_tx_dropped;
 void usb_abort_tx(void);
 void usb_start_tx(void);
-bool usb_putc(char c);
+bool usb_write(const char *s, size_t n);
 void usb_flush(void);

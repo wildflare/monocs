@@ -304,7 +304,7 @@ bool usb_init(void)
     mmio_write32(GAHBCFG, GAHBCFG_GLBL_INTR_EN);
     mmio_write32(IRQ_ENABLE_1, IRQ_USB);
     usb_ready = true;
-    uart_add_tx_mirror(usb_putc, usb_flush);
+    uart_add_tx_mirror(usb_write, usb_flush);
     timer_delay_us(3000);
     mmio_write32(DCTL, mmio_read32(DCTL) & ~DCTL_SFTDISCON);   // つなぐ（ホストが列挙を始める）
     return true;

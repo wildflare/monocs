@@ -48,10 +48,10 @@ char ttydev_getc(void)
     return (char)c;
 }
 
-void ttydev_putc(char c)
+void ttydev_write(const char *s, size_t n)
 {
     if (remote())
-        rexec_putc_locked(c, &out_lock);
+        rexec_write_locked(s, n, &out_lock);
     else
-        uart_putc(c);
+        uart_write(s, n);
 }

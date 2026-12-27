@@ -2,11 +2,12 @@
 # ttyprobe を端末につないで動かし、決まった順に打って、P: の行と終わりの値を出す
 #   python3 ttyrun.py local PROBE        Linux の pty で
 #   python3 ttyrun.py ssh HOST PROBE     実機に ssh -tt で（NOS_SSH_KEY）
-import fcntl, os, pty, re, select, struct, sys, termios, time
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
 
 def run(argv, size, script):
     pid, fd = pty.fork()
     if pid == 0:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)    # シェルの & で流すと、無視のまま受け継ぐ
         time.sleep(0.3)                 # 大きさが決まってから始める
         t = termios.tcgetattr(0)
         t[0] |= 0x4000                  # IUTF8（Backspace で 1 文字ずつ消す。ふつうの端末と同じ）

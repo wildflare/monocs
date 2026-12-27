@@ -1,5 +1,5 @@
 // コンソールの写し（タップ）: サービス（services/telnetd.c など）がコンソールにつながるための仕組み。
-// コンソールに出した文字（uart_putc。UART・USB と同じもの）を 64KB のバッファに写し、サービスが
+// コンソールに出した文字（uart_write。UART・USB と同じもの）を 64KB のバッファに写し、サービスが
 // service_poll の中で読み出す（contap_read）。サービスからの入力はシェルの受信バッファに入れる（uart_rx_push）。
 // カーネルからサービスの関数を呼ぶことはしない（出力はどのコア・割り込みを止めた場所からも来るため）。
 //
@@ -9,6 +9,7 @@
 // 端末のモードとマウスのボタンの覚えは termtrack.c
 
 #include <stdatomic.h>
+#include <string.h>
 #include "contap.h"
 #include "svc.h"
 #include "app.h"
@@ -37,37 +38,49 @@ static _Atomic uint64_t real_at_us;     // 本当の大きさに戻す時刻
 #define FAKE_SIZE_US 300000             // 1 行少なく見せる長さ
 #define HANGUP_INPUT_US 2000000         // exit の Enter は、この時間の内に写しから来ているはず
 
-static bool push(uint8_t c)
+// 入るだけ入れて、入れた数を返す
+static size_t push(const char *s, size_t n)
 {
     uint64_t daif = spin_lock_irq(&lock);
-    uint32_t next = (head + 1) % TAP_SIZE;
-    bool ok = next != tail;
-    if (ok) {
-        buf[head] = c;
-        head = next;
+    size_t room = (tail + TAP_SIZE - head - 1) % TAP_SIZE, first = TAP_SIZE - head;
+    if (n > room)
+        n = room;
+    if (n == 1) {               // printf など（1 文字ずつ来る）の近道
+        buf[head] = (uint8_t)*s;
+        head = first == 1 ? 0 : head + 1;
+        spin_unlock_irq(&lock, daif);
+        return 1;
     }
+    if (first > n)
+        first = n;
+    memcpy(buf + head, s, first);
+    memcpy(buf, s + first, n - first);
+    head = (head + (uint32_t)n) % TAP_SIZE;
     spin_unlock_irq(&lock, daif);
-    return ok;
+    return n;
 }
 
-// コンソールの出力（uart_putc から）。開いていて、読まれていれば true
-static bool tap_putc(char c)
+// コンソールの出力（uart_write から）。開いていて、読まれていれば true
+static bool tap_write(const char *s, size_t n)
 {
-    if (!atomic_load(&active))
-        return false;
     uint64_t deadline = 0;
-    while (!push((uint8_t)c)) {
-        if (stalled || cpu_id() == SVC_CORE || !atomic_load(&active))
+    while (atomic_load(&active)) {
+        size_t k = push(s, n);
+        s += k;
+        n -= k;
+        if (n == 0)
+            return !stalled;
+        if (stalled || cpu_id() == SVC_CORE)
             return false;
         cpu_wake_others();     // サービスのコアを起こす
         usb_handle_irq();
         uint64_t now = timer_now_us();
-        if (!deadline)
+        if (!deadline || k > 0)
             deadline = now + 500000;
         else if (now > deadline)
             stalled = true;
     }
-    return !stalled;
+    return false;
 }
 
 static void restore_size(void);
@@ -75,7 +88,7 @@ static void restore_size(void);
 static void open_tap(void)
 {
     if (!registered) {
-        uart_add_tx_mirror(tap_putc, nullptr);
+        uart_add_tx_mirror(tap_write, nullptr);
         registered = true;
     }
     uint64_t daif = spin_lock_irq(&lock);
@@ -88,8 +101,7 @@ static void open_tap(void)
     // 描き直させる）
     char modes[256];
     size_t n = term_modes_replay(modes, sizeof modes);
-    for (size_t i = 0; i < n; i++)
-        push((uint8_t)modes[i]);
+    push(modes, n);
     term_mouse_release();
     atomic_store(&fresh_open, true);
     atomic_store(&hangup, false);
@@ -154,11 +166,14 @@ int contap_read(void *out, int n)
     restore_size();
     uint8_t *p = out;
     uint64_t daif = spin_lock_irq(&lock);
-    int k = 0;
-    while (k < n && tail != head) {
-        p[k++] = buf[tail];
-        tail = (tail + 1) % TAP_SIZE;
-    }
+    int k = (int)((head + TAP_SIZE - tail) % TAP_SIZE), first = TAP_SIZE - (int)tail;
+    if (k > n)
+        k = n;
+    if (first > k)
+        first = k;
+    memcpy(p, buf + tail, (size_t)first);
+    memcpy(p + first, buf, (size_t)(k - first));
+    tail = (tail + (uint32_t)k) % TAP_SIZE;
     if (k)
         stalled = false;
     spin_unlock_irq(&lock, daif);

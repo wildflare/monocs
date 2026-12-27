@@ -7,6 +7,7 @@
 void uart_init(void);
 // 1 文字送る（送信バッファに入れてすぐ戻る。uart_enable_irq の前は送り終わるのを待つ）
 void uart_putc(char c);
+void uart_write(const char *s, size_t n);
 // 送信・受信の割り込みを使い始める（irq_init の後にコア 0 で呼ぶ）
 void uart_enable_irq(void);
 // 送受信の割り込み（irq_dispatch から）
@@ -51,10 +52,10 @@ uint32_t uart_rx_flushes(void);                     // 止めるキーで、読�
 // UART に出す文字を、ほかの出力先にも送る（送信バッファを使い始めた後の文字だけ）。
 // fn がその出力先が使われていると返したら、UART の送信バッファがいっぱいのとき UART の分は捨てる
 // flush は uart_flush から呼ぶ（止まる前に、その出力先にも送り切る）
-void uart_add_tx_mirror(bool (*fn)(char c), void (*flush)(void));
+void uart_add_tx_mirror(bool (*fn)(const char *s, size_t n), void (*flush)(void));
 void uart_puts(const char *s);
 void uart_puthex(uint64_t value);
 void uart_putdec(uint64_t value);
 
-// Ctrl-S で出力が止められているか（Ctrl-Q で再開。os/libc/console.c の screen_putc が待つ）
+// Ctrl-S で出力が止められているか（Ctrl-Q で再開。os/libc/console.c の screen_write が待つ）
 bool uart_output_paused(void);

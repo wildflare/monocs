@@ -2,6 +2,7 @@
 // ボタン（入力）。telnet・ssh のつなぎ直し・引き継ぎ（contap.c）と、アプリの終わり（os/slimcc/run.c）で使う
 
 #include <stdio.h>
+#include <string.h>
 #include "contap.h"
 #include "uart.h"
 
@@ -9,7 +10,7 @@
 // アプリが端末に送ったモード（代わりの画面、マウス、括弧付き貼り付け、キーパッド、modifyOtherKeys、カーソルの表示）を
 // コンソールの出力から読み取って覚え、写しを開く・引き継ぐときに新しい端末へ送り直す（tmux・screen と同じ考え）。
 // 送り直さないと、引き継いだ端末はマウス・貼り付け・Alt 付きのキーなどを送ってこない（mi が直接 printf するものも）。
-// uart_putc が送信のロックの中で 1 文字ずつ呼ぶ（contap_track）
+// uart_write が送信のロックの中で呼ぶ（contap_track）
 static const uint16_t track_modes[] = {1049, 1047, 47, 1, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004};
 #define NTRACK (sizeof track_modes / sizeof track_modes[0])
 static uint8_t mode_state[NTRACK];      // 0 知らない、1 h（入れた）、2 l（切った）
@@ -52,7 +53,7 @@ static void track_csi(char final)
     }
 }
 
-void contap_track(char c)
+static void track_char(char c)
 {
     switch (tr_state) {
     case 0:
@@ -84,6 +85,17 @@ void contap_track(char c)
             tr_state = 0;       // 長すぎる: 覚えているものとは関係ない
         }
         return;
+    }
+}
+
+void contap_track(const char *s, size_t n)
+{
+    for (const char *e = s + n; s < e; s++) {
+        if (tr_state == 0 && n == 1 && *s != 0x1b)
+            return;
+        if (tr_state == 0 && !(s = memchr(s, 0x1b, (size_t)(e - s))))
+            return;             // ふつうの文字だけ
+        track_char(*s);
     }
 }
 

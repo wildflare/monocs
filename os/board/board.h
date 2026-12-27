@@ -21,6 +21,7 @@ void board_core_irq_init(int core);
 // core に知らせ（ビットの組）を送る。受けた側は割り込みで board_ipi_take
 void board_ipi_send(int core, uint32_t bits);
 uint32_t board_ipi_take(int core);
+void board_wake_core0(void);    // cpu_idle で眠っているコア 0 を割り込みで起こす（ほかのコアから）
 // コア 0 に FIQ を送る（割り込みを止めていても届く。固まった所を調べる: os/kernel/watchdog.c）。taken は受けた側で
 void board_probe_core0(void);
 void board_probe_taken(void);

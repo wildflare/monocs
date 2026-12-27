@@ -3,6 +3,7 @@
 // 出典: BCM2836 ARM-local peripherals（QA7_rev3.4）4.6 節、4.10 節
 
 #include "irq.h"
+#include "board.h"
 #include "bcm2837.h"
 #include "cpu.h"
 #include "mmio.h"
@@ -47,7 +48,7 @@ void irq_init(void)
     mmio_write32(LOCAL_GPU_ROUTING, 0);     // リセットの前の値が残っているかもしれない
     // 非セキュア物理タイマーの割り込みをコア 0 の IRQ に配送する
     mmio_write32(CORE0_TIMER_IRQCNTL, IRQ_SOURCE_CNTPNS);
-    // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。irq_wake_core0）
+    // コア 0 のメールボックス 0 の割り込み（ほかのコアからの「起きて」。board_wake_core0）
     // メールボックス 1 は FIQ で（割り込みを止めたまま固まったときに調べる。board_probe_core0）
     mmio_write32(CORE0_MBOX_IRQCNTL, 1 | MBOX_IRQCNTL_FIQ1);
     mmio_write32(LOCAL_PM_ROUTING_SET, 0xF);    // 性能カウンタ（PMU）のあふれを、各コアの IRQ に
@@ -56,7 +57,7 @@ void irq_init(void)
 // ほかのコアから、コア 0 を起こす（2026-12-03）。コア 0 は待つ間 wfi で眠り、割り込みでしか起きない（sev では
 // 起きない）。Wi-Fi の受信をサービスのコアでするとき（os/board/rpi3/wifi.c）、アプリが待っているデータが届いたことを
 // 知らせる（知らせないと、次の 10ms のタイマーまで寝たままで、ping の往復が 1 → 10ms になった）
-void irq_wake_core0(void)
+void board_wake_core0(void)
 {
     mmio_write32(CORE0_MBOX0_SET, 1);
 }
@@ -89,7 +90,7 @@ void board_device_irq(void)
     cpu_wake_others();
     dsb_sy();
     if (cpu0_sleeping())
-        irq_wake_core0();
+        board_wake_core0();
 }
 
 // コア 0 のタイマーから: サービスのコアに任せたのに、USB・UART の割り込みが 3 回続けて（約 30ms）上がったまま

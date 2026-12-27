@@ -62,23 +62,29 @@ static bool out_flush_locked(void)
     return true;
 }
 
-// out_buf にまとめて fd へ書く（OUT_LOCK の中で）。書き出しに失敗したら false
-static bool out_buffer_locked(int fd, char c)
-{
-    bool ok = out_len == 0 || out_buf_fd == fd || out_flush_locked();
-    out_buf_fd = fd;
-    out_buf[out_len++] = c;
-    if (out_len == REDIR_BUF)
-        ok = out_flush_locked() && ok;
-    return ok;
-}
-
-static int out_buffer(int fd, char c)
+// out_buf にまとめて fd へ書く。書き出しに失敗したら false
+static bool out_buffer(int fd, const char *p, size_t n)
 {
     OUT_LOCK();
-    bool ok = out_buffer_locked(fd, c);
+    bool ok = out_len == 0 || out_buf_fd == fd || out_flush_locked();
+    out_buf_fd = fd;
+    if (n == 1 && out_len < REDIR_BUF - 1) {    // printf など（1 文字ずつ来る）の近道
+        out_buf[out_len++] = *p;
+        n = 0;
+    }
+    while (n > 0) {
+        size_t k = (size_t)(REDIR_BUF - out_len);
+        if (k > n)
+            k = n;
+        memcpy(out_buf + out_len, p, k);
+        out_len += (int)k;
+        p += k;
+        n -= k;
+        if (out_len == REDIR_BUF)
+            ok = out_flush_locked() && ok;
+    }
     OUT_UNLOCK();
-    return ok ? (unsigned char)c : _FDEV_ERR;
+    return ok;
 }
 
 // fflush(stdout): ファイルに向いていれば、まとめていた分を書き出す
@@ -144,7 +150,7 @@ static bool redirected_here(int fd)
     return fd >= 0 && svc_owner() <= 0;
 }
 
-static int screen_putc(char c)
+static void screen_write1(const char *p, size_t n)
 {
     // Ctrl-S で止められていれば、Ctrl-Q（か Ctrl-C）まで待つ（os/board/rpi3/uart.c）。割り込みを止めている所・
     // サービス（コア 3）では待たない（固まるため）。コア 0 は眠って待つので、Ctrl-C で止められる
@@ -152,83 +158,94 @@ static int screen_putc(char c)
         while (uart_output_paused())
             cpu_idle();
     }
-    if (c == '\n' && term_onlcr())    // termios の OPOST・ONLCR（既定はあり。os/libc/termios.c）
-        ttydev_putc('\r');
-    ttydev_putc(c);
-    return (unsigned char)c;
+    if ((n == 1 && *p != '\n') || !term_onlcr()) {      // 1 文字（printf）は近道
+        ttydev_write(p, n);
+        return;
+    }
+    while (n > 0) {                     // termios の OPOST・ONLCR（既定はあり。os/libc/termios.c）
+        const char *nl = memchr(p, '\n', n);
+        size_t k = nl ? (size_t)(nl - p) : n;
+        if (k > 0)
+            ttydev_write(p, k);
+        if (!nl)
+            return;
+        ttydev_write("\r\n", 2);
+        p += k + 1;
+        n -= k + 1;
+    }
+}
+
+static void screen_write(const char *p, size_t n)
+{
+    if (n == 1) {
+        screen_write1(p, 1);
+        return;
+    }
+    for (size_t k; n > 0; p += k, n -= k) {
+        k = n < 4096 ? n : 4096;        // Ctrl-S がすぐ効くように、少しずつ
+        screen_write1(p, k);
+    }
 }
 
 int tty_write(const void *buf, size_t count)
 {
     fflush(stdout);     // 画面へまとめていた分を先に（順が入れ替わらないように）
-    const char *p = buf;
-    for (size_t i = 0; i < count; i++)
-        screen_putc(p[i]);
+    screen_write(buf, count);
     return (int)count;
 }
 
-// stdout の既定の向け先（シェルのリダイレクト・ssh の exec・画面）
-static int out_default_putc(char c)
+// 画面か、ssh の exec の輪へ
+static void default_write(bool rexec, const char *p, size_t n)
 {
-    if (out_null && svc_owner() <= 0)
-        return (unsigned char)c;
-    if (!redirected_here(out_fd)) {
-        if (out_rexec && svc_owner() <= 0) {
-            rexec_putc_locked(c, &out_lock);
-            return (unsigned char)c;
-        }
-        return screen_putc(c);
-    }
-    return out_buffer(out_fd, c);
+    if (rexec && svc_owner() <= 0)
+        rexec_write_locked(p, n, &out_lock);
+    else
+        screen_write(p, n);
 }
 
-static int err_default_putc(char c);
+// stdout の既定の向け先（シェルのリダイレクト・ssh の exec・画面）。書けなければ false
+static bool out_default_write(const char *p, size_t n)
+{
+    if (out_null && svc_owner() <= 0)
+        return true;
+    if (redirected_here(out_fd))
+        return out_buffer(out_fd, p, n);
+    default_write(out_rexec, p, n);
+    return true;
+}
 
-// dup2 で 0〜2 を向けたとき（os/fs/vfs.c の vfs_fd_map）: 中身 t（0〜2 は既定の向け先、3〜 は枠）へ 1 文字。
+// dup2 で 0〜2 を向けたとき（os/fs/vfs.c の vfs_fd_map）: 中身 t（0〜2 は既定の向け先、3〜 は枠）へ。
 // buffered なら out_buf にまとめる（stdout）
-static int route_putc(int t, char c, bool buffered)
+static bool route_write(int t, const char *p, size_t n, bool buffered)
 {
     if (t == 1)
-        return out_default_putc(c);
-    if (t == 2)
-        return err_default_putc(c);
-    if (t == 0) {
+        return out_default_write(p, n);
+    if (t == 2) {
+        default_write(err_rexec, p, n);
+    } else if (t == 0) {
         if (!console_in_is_file())  // 端末の stdin は書ける（Linux の端末も O_RDWR）
-            return screen_putc(c);
-        return (unsigned char)c;
+            screen_write(p, n);
+    } else if (t > 0) {             // t < 0 は閉じた（Linux なら EBADF。捨てる）
+        if (buffered)
+            return out_buffer(t, p, n);
+        console_flush_for(t);
+        return write(t, p, n) == (ssize_t)n;
     }
-    if (t < 0)
-        return (unsigned char)c;    // 閉じた（Linux なら EBADF。捨てる）
-    if (buffered)
-        return out_buffer(t, c);
-    console_flush_for(t);
-    return write(t, &c, 1) == 1 ? (unsigned char)c : _FDEV_ERR;
+    return true;
 }
 
 static int stdout_putc(char c, FILE *file)
 {
     (void)file;
-    if (vfs_fd_map[1] && svc_owner() <= 0)
-        return route_putc(vfs_fd_slot(1), c, true);
-    return out_default_putc(c);
+    bool ok = !vfs_fd_map[1] || svc_owner() > 0 ? out_default_write(&c, 1) : route_write(vfs_fd_slot(1), &c, 1, true);
+    return ok ? (unsigned char)c : _FDEV_ERR;
 }
 
 static int stderr_putc(char c, FILE *file)
 {
     (void)file;
-    if (vfs_fd_map[2] && svc_owner() <= 0)
-        return route_putc(vfs_fd_slot(2), c, false);
-    return err_default_putc(c);
-}
-
-// stderr の既定の向け先
-static int err_default_putc(char c)
-{
-    if (svc_owner() <= 0 && err_rexec) {
-        rexec_putc_locked(c, &out_lock);
-        return (unsigned char)c;
-    }
-    return screen_putc(c);
+    int t = vfs_fd_map[2] && svc_owner() <= 0 ? vfs_fd_slot(2) : 2;
+    return route_write(t, &c, 1, false) ? (unsigned char)c : _FDEV_ERR;
 }
 
 // in_buf を fd から満たして 1 文字。
@@ -298,11 +315,7 @@ static int in_default_getc(void)
 // fd は 0〜2 の既定の向け先（os/fs/vfs.c が dup2 の向け先を引いた後。dup2 で向けた枠には来ない）
 int console_write(int fd, const void *buf, size_t count)
 {
-    const char *p = buf;
-    for (size_t i = 0; i < count; i++)
-        if (route_putc(fd, p[i], true) < 0)
-            return -1;
-    return (int)count;
+    return route_write(fd, buf, count, true) ? (int)count : -1;
 }
 
 int console_read(int fd, void *buf, size_t count)

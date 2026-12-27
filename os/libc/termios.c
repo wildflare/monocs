@@ -8,7 +8,7 @@
 //     Linux と同じに使える。
 //   - ICANON を外すと、キーを 1 つずつ渡す（VMIN・VTIME も Linux と同じ意味）。ECHO を外すと表示しない。
 //   - ISIG を外すと Ctrl-C をキーとして渡し、アプリを止めるのは Ctrl-\（curses の raw() と同じ。uart_set_raw）。
-//   - 出力の OPOST・ONLCR（'\n' を "\r\n" にする）も効く（console.c の screen_putc が term_onlcr を見る）。
+//   - 出力の OPOST・ONLCR（'\n' を "\r\n" にする）も効く（console.c の screen_write が term_onlcr を見る）。
 // 端末は 1 つだけ（fd 0・1・2 が端末のとき）。アプリが終わると既定に戻す（termios_reset。os/slimcc/run.c）。
 // 画面を使うアプリ（本物の ncurses など）は tcsetattr で切り替える。シェルは自分の行の編集（bin/sh/lineedit.c）で読む。
 
@@ -126,8 +126,8 @@ void termios_reset(void)
 static void echo_char(char c)
 {
     if (c == '\n' && (tio.c_oflag & (OPOST | ONLCR)) == (OPOST | ONLCR))
-        ttydev_putc('\r');
-    ttydev_putc(c);
+        ttydev_write("\r", 1);
+    ttydev_write(&c, 1);
 }
 
 static void echo_str(const char *s)
