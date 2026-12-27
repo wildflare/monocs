@@ -1,5 +1,5 @@
 #!/bin/sh
-# C の規格・POSIX の関数の抜けを埋めたもの（cstd.c: math.h・fenv.h・uchar.h・pthread_cleanup_push・pathconf など）が Linux と
+# C の規格・POSIX の関数の抜けを埋めたもの（cstd.c: math.h・fenv.h・uchar.h・pthread_cleanup_push・semaphore.h・pathconf など）が Linux と
 # 同じか。あわせて、アプリが変えた丸めの向きと pthread のキーが、次のアプリに残らないこと
 #   sh tools/test/cstd/run.sh [KERNEL|hw]   （既定は標準の slimcc 版を QEMU で。先に make sdimage。hw は NOS_HOST の実機）
 set -e

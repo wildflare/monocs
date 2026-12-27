@@ -47,7 +47,7 @@ int slot_alloc_locked(void)
             fd_cloexec[fd] = false;
             vfs_files[fd].owner = svc_owner();
             vfs_files[fd].fc = nullptr;
-            vfs_files[fd].null = false;
+            vfs_files[fd].null = 0;
             vfs_files[fd].tty = false;
             vfs_files[fd].dir = false;
             vfs_files[fd].pos = 0;

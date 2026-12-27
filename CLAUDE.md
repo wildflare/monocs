@@ -1410,4 +1410,8 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 直した不具合（前からのもの）: (1) シェルを普通のプログラムにした 12-17 から、`pthread_key_create` のキーがプログラムの終わりに返されず、使うものを合わせて 64 回動かすと、その後は再起動まですべて失敗した（pthread_app_end が `level <= 1` のときだけ消していた。**アプリの入れ子の深さは、今はシェルが 1、ふつうのアプリが 2**）。(2) picolibc の `feholdexcept` が例外の印を消さず、`fegetenv`・`fesetenv` が丸めの向きを入れていない（os/arch/aarch64/app_fenv.c に書いた）。(3) `fwide` の後のワイド文字が 4 バイトのまま出た。
   - 丸めの向きと例外の印（cpu_fp_state）は、アプリの始めに 0、終わりに戻す。スレッドは作ったスレッドのものを受け継ぐ。
   - 実機（0.1.12+5。まず /root/apps/jq に置いた）: jq/run.sh hw・cstd/run.sh hw・compat_dev.sh すべて ok、primes 44ms・primes_mc 484ms（同じ）。1 万件（380KB）の JSON の集計は約 0.6 秒で、Pi 5 の約 14 倍。命令の数が約 2 倍、1 サイクルの命令が 0.81（Pi 5 は 2.2）、クロックが 1/2.4 で、目立って遅い関数はない。
+- MicroPython（2026-12-27。ユーザーの依頼）: `tools/port/micropython.sh` が v1.29.0（MIT）の Unix 版から `/root/apps/micropython` に置くフォルダを作る（257 ファイル。元のソースは書き換えない。リポジトリには入れていない）。Monocs のものは tools/port/micropython/: スレッド（mpthreadport.c）と設定（variant/）。TLS は `-lmbedtls`。ffi はない。`LINUX=1` で、比べる用の Linux 版も作る。
+  - **スレッドは GIL**: 元の版は、ゴミ集めのとき、ほかのスレッドにシグナルを送って自分のスタックを調べさせるが、Monocs のシグナルは main にしか届かない。GIL を放すときにレジスタとスタックの位置を控える形にした（呼んだ側のレジスタが、放す関数のフレームに退避されて戻ると消えるので、フレームの写しも）。待っているスレッドへ順に渡すので、放してすぐ取り直すループでもほかが動く。計算し続けるときの Ctrl-C も、ここで受け取る。
+  - OS に足したもの: `<semaphore.h>`（os/libc/semaphore.c）、`/dev/urandom`・`/dev/random`・`/dev/zero`、`PTHREAD_STACK_MIN`・`IP_DROP_MEMBERSHIP`、`__P`・`__BEGIN_DECLS`（glibc ではどのヘッダーでも見える）。
+  - 試験 `sh tools/test/micropython/run.sh [KERNEL|hw]`（公式の 1,111 個を Linux 版と比べる。QEMU で約 5 分）、`repl.py`（実機。REPL の公式の試験）。試験の道具の教訓: 64MB のイメージはコンパイルの結果を保存する空きがなく、毎回コンパイルし直す。qterm.py の until は正規表現でなく文字どおりの一致。Monocs のシェルに `read` はない。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

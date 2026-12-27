@@ -8,4 +8,13 @@
 extern char **environ;
 #endif
 
+// glibc ではどのヘッダーを読んでも見える、古い書き方のマクロ（Berkeley DB など）
+#if defined(__MONOCS__) && !defined(__P)
+#define __P(args) args
+#endif
+#if defined(__MONOCS__) && !defined(__BEGIN_DECLS)
+#define __BEGIN_DECLS
+#define __END_DECLS
+#endif
+
 #endif

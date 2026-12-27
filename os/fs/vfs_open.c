@@ -162,7 +162,8 @@ bool close_cached_locked(int fd)
 {
     struct vfs_file *f = &vfs_files[fd];
     if (f->used && (f->null || f->tty || f->dir)) {   // /dev/null・/dev/tty・フォルダ: 枠を返すだけ
-        f->null = f->tty = f->dir = false;
+        f->null = 0;
+        f->tty = f->dir = false;
         f->used = false;
         slot_gone_locked(fd);
         return true;

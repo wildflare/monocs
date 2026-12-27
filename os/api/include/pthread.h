@@ -29,6 +29,7 @@ typedef struct {
 
 #define PTHREAD_CREATE_JOINABLE 0
 #define PTHREAD_CREATE_DETACHED 1
+#define PTHREAD_STACK_MIN 65536     // これより小さいものは、この大きさになる
 
 typedef struct {
     int type;

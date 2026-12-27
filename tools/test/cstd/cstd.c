@@ -6,9 +6,12 @@
 #include <inttypes.h>
 #include <math.h>
 #include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 #include <uchar.h>
 #include <unistd.h>
@@ -146,6 +149,75 @@ static void small(void)
     (void)ts;
 }
 
+// セマフォ: 受け渡し・時間切れ・シグナルの関数の中からの sem_post・EINTR
+static sem_t s_go, s_done;
+static int s_sum;
+
+static void *sem_worker(void *arg)
+{
+    for (int i = 0; i < 1000; i++) {
+        while (sem_wait(&s_go))
+            ;
+        s_sum += (int)(long)arg;
+        sem_post(&s_done);
+    }
+    return 0;
+}
+
+static void on_alarm(int sig)
+{
+    (void)sig;
+    sem_post(&s_go);
+}
+
+static void on_alarm2(int sig)
+{
+    (void)sig;
+}
+
+static void sems(void)
+{
+    int v = -1;
+    printf("sem_init %d", sem_init(&s_go, 0, 2));
+    sem_getvalue(&s_go, &v);
+    printf(" value %d try %d %d", v, sem_trywait(&s_go), sem_trywait(&s_go));
+    int r = sem_trywait(&s_go);
+    printf(" then %d %s\n", r, errno == EAGAIN ? "EAGAIN" : "?");
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    t.tv_nsec += 30000000;
+    if (t.tv_nsec >= 1000000000)
+        t.tv_sec++, t.tv_nsec -= 1000000000;
+    r = sem_timedwait(&s_go, &t);
+    printf("sem_timedwait %d %s\n", r, errno == ETIMEDOUT ? "ETIMEDOUT" : "?");
+    sem_init(&s_done, 0, 0);
+    pthread_t th[2];
+    pthread_create(&th[0], 0, sem_worker, (void *)1);
+    pthread_create(&th[1], 0, sem_worker, (void *)1);
+    for (int i = 0; i < 2000; i++) {
+        sem_post(&s_go);
+        sem_wait(&s_done);
+    }
+    pthread_join(th[0], 0);
+    pthread_join(th[1], 0);
+    printf("sem sum %d\n", s_sum);
+    struct sigaction sa = {0};
+    sa.sa_handler = on_alarm;
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGALRM, &sa, 0);
+    struct itimerval it = {{0, 0}, {0, 30000}};
+    setitimer(ITIMER_REAL, &it, 0);
+    printf("sem from a handler %d\n", sem_wait(&s_go));
+    sa.sa_handler = on_alarm2;
+    sa.sa_flags = 0;
+    sigaction(SIGALRM, &sa, 0);
+    setitimer(ITIMER_REAL, &it, 0);
+    r = sem_wait(&s_go);
+    printf("sem_wait %d %s\n", r, errno == EINTR ? "EINTR" : "?");
+    sem_destroy(&s_go);
+    sem_destroy(&s_done);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "env")) {  // 前のプログラムの丸めの向きが残っていない
@@ -171,6 +243,7 @@ int main(int argc, char **argv)
     printf("after system %d\n", fegetround() == FE_UPWARD);
     fesetround(FE_TONEAREST);
     small();
+    sems();
     fesetround(FE_UPWARD);
     return 0;
 }

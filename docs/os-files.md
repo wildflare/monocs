@@ -94,7 +94,7 @@
 | malloc.c・malloc_app.c・memstream.c・fclose.c | 確保と解放（TLSF）、アプリ用のヒープの始めと終わり・統計、open_memstream、書けなかったことを返す fclose |
 | posix.c・posix_file・proc・time.c・env.c・popen.c・applocale.c | POSIX の補い: アプリごとの状態と getopt、ファイル、プロセス、時刻、環境変数、popen、ロケール |
 | signal.c・termios.c・termcap.c | シグナル、端末の設定と行の入力、termcap |
-| pthread.c・pthread_wait・sync・rwlock・sched.c | スレッド |
+| pthread.c・pthread_wait・sync・rwlock・sched.c・semaphore.c | スレッド、セマフォ |
 | omp.c・omp_target.c | OpenMP、GPU に渡すループ |
 | socket.c・sockio・sockopt・sockpoll・sockaddr.c | ソケット: 作る・つなぐ、送る・受ける、オプション、select などへの答え、アドレス |
 | pipe.c・pipesock.c・unixsock.c | pipe、socketpair、名前を付けた AF_UNIX |

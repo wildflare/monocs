@@ -321,6 +321,20 @@ int main(int argc, char **argv)
         printf("pclose w %d\n", pclose(pp));
     }
 
+    // /dev の乱数と 0
+    {
+        unsigned char z[1000], q[1000];
+        memset(z, 1, sizeof z);
+        int f = open("/dev/zero", O_RDWR), u = open("/dev/urandom", O_RDONLY);
+        int n0 = (int)read(f, z, sizeof z), n1 = (int)read(u, q, sizeof q), nz = 0, bits = 0;
+        for (int i = 0; i < 1000; i++)
+            nz += z[i], bits += __builtin_popcount(q[i]);
+        printf("dev %d %d %d %d %d\n", n0, nz, n1, bits > 3600 && bits < 4400, (int)write(f, q, 10));
+        struct stat ds;
+        printf("dev chr %d\n", fstat(u, &ds) == 0 && S_ISCHR(ds.st_mode));
+        close(f), close(u);
+    }
+
     // ワイド文字の出力（1 つのストリームはバイト用とワイド用のどちらかなので、別のファイルに書いて読み直す）
     FILE *wf = fopen("linuxapi.tmp", "w");
     if (wf) {

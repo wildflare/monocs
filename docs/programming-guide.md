@@ -411,7 +411,7 @@ void *p = (void *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);   // 64 バイト境
 - 端末は USB シリアル（`/dev/ttyACM0`）・UART（3Mbps）・telnet のどれでもよく、同じ出力がすべてに出る。表示は xterm 互換のエスケープシーケンス（ANSI）で行う。
 - 速さの目安（実機）: USB で 200KB の表示が約 0.05 秒、UART で約 0.5 秒。大量に出すと、その分待つ。
 - シェルのリダイレクト（`>`、`>>`、`2>`、`2>&1`、`/dev/null`）とパイプは stdout をファイルに向ける。`stderr` はリダイレクトしなければいつも画面。`isatty(1)` で向け先がわかる（stderr は `isatty(2)`。2026-11-21 から、`2>`・`2>&1`・ssh のコマンドの間は 0。それまではいつも 1 だった）。
-- `/dev/null` はアプリからも開ける（`fopen`・`open`。書いたものは捨て、読むとすぐ終わり）。ほかの `/dev` はない。
+- `/dev/null`・`/dev/zero`・`/dev/urandom`（`/dev/random` も同じ。乱数の回路から。約 110KB/s）はアプリからも開ける（`fopen`・`open`。書いたものは捨てる）。ほかの `/dev` は `/dev/tty` だけ。
 - 複数のコアから同時に出力すると、文字の単位で混ざることがある。
 
 ### 8.2 入力（Linux の端末と同じ。termios）
@@ -567,7 +567,7 @@ Linux と同じ書き方で、空いたコアを使える。**空いたコアが
 - 足したスレッドは、ヒープにスタックを取る（`pthread_attr_setstacksize` の大きさ、既定は 8MB か空きの 1/16 の小さいほう。取れなければ半分ずつ小さくして 64KB まで）。コアを丸ごと持つスレッドは、今までどおりコアのスタック（8MB）。
 - 交代で動くスレッドは、ほかのスレッドが動く間（最大 10ms）止まる。周期の正確さ（tutorial の 5 章）が要るスレッドは、空いたコアの数までに。`sysconf(_SC_NPROCESSORS_ONLN)`・`get_nprocs()`（`<sys/sysinfo.h>`）はコア 0 を含むコアの数（3）なので、「コアの数 − 1 本のスレッド + main」で分けるとちょうど埋まる（例: `samples/primes_pthread.c`。実機で 3 スレッド 494ms、`primes_mc.c` と同じ）。
 - 回って待つ（アトミックな変数を読み続ける）スレッドは、待つ相手が同じコアにいると、タイマーで交代するまで（10ms）進まない。待つなら mutex・条件変数を使うか、ループの中で `sched_yield()` を呼ぶ。
-- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、`pthread_cleanup_push`・`pop`、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。
+- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、`pthread_cleanup_push`・`pop`、読み書きのロック、バリア、スピンロック、セマフォ（`<semaphore.h>` の `sem_init`・`sem_wait`・`sem_timedwait`・`sem_post` など。名前を付ける `sem_open` はない）、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。
 - 待つ関数（mutex・条件変数・join など）は、コアを wfe で眠らせて待つ。条件変数の signal は、待っているもの全部を起こす（POSIX が認める「余分に起きる」）。
 - スレッドの中の `exit()`・例外（NULL への書き込みなど）は、アプリ全体を終わらせる（Linux と同じ。例外なら `$?` は 139）。main から戻ると、動いているスレッドは止まる。シグナル（Ctrl-C など）は main のスレッドに届く。
 - スレッドの中では system()・popen・curses・`monocs_core_start` は使えない（コア 0 のもの）。サービスからはスレッドを作れない。

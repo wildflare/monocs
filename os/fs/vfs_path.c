@@ -215,7 +215,7 @@ void dirs_close_owner_unlocked(int owner)
 
 int stat(const char *restrict path, struct stat *restrict st)
 {
-    if (vfs_is_dev_null(path) || is_dev_tty(path)) {
+    if (vfs_dev_kind(path) || is_dev_tty(path)) {
         null_stat(st);
         return 0;
     }

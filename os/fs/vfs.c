@@ -11,6 +11,7 @@
 #include "../libc/termios_os.h"
 #include "../libc/socket_os.h"
 #include "../libc/pipe_os.h"
+#include "../api/include/sys/random.h"
 #include "../kernel/lock.h"
 #include "writeback.h"
 #include "../kernel/svc.h"
@@ -102,11 +103,36 @@ bool vfs_init(void)
     return r;
 }
 
-// ---- /dev/null（Linux と同じく、ファイルとして開ける: 書いたものを捨て、読むとすぐ終わり）。SD カードには
-// 何もなく、ファイルの表の枠だけを使う。シェルのリダイレクト（> /dev/null。os/libc/console.c）は別の仕組み ----
+// ---- /dev/null・/dev/zero・/dev/urandom（/dev/random も同じ。Linux と同じく、ファイルとして開ける: 書いたものは
+// 捨て、読むとすぐ終わり・0・乱数）。SD カードには何もなく、ファイルの表の枠だけを使う。シェルのリダイレクト
+// （> /dev/null。os/libc/console.c）は別の仕組み ----
 bool vfs_is_dev_null(const char *path)
 {
     return !strcmp(path, "/dev/null");
+}
+
+// 端末でない、ファイルのないデバイスの種類（vfs_files[].null の値）。ほかは 0
+unsigned char vfs_dev_kind(const char *path)
+{
+    static const struct { const char *path; unsigned char kind; } devs[] = {
+        {"/dev/null", DEV_NULL}, {"/dev/zero", DEV_ZERO}, {"/dev/urandom", DEV_RANDOM}, {"/dev/random", DEV_RANDOM},
+    };
+    if (!strncmp(path, "/dev/", 5))
+        for (size_t i = 0; i < sizeof devs / sizeof *devs; i++)
+            if (!strcmp(path, devs[i].path))
+                return devs[i].kind;
+    return 0;
+}
+
+static ssize_t dev_read(int fd, void *buf, size_t count)
+{
+    if (vfs_files[fd].null == DEV_NULL)
+        return 0;
+    if (vfs_files[fd].null == DEV_ZERO) {
+        memset(buf, 0, count);
+        return (ssize_t)count;
+    }
+    return getrandom(buf, count, 0);
 }
 
 bool null_fd(int fd)
@@ -150,11 +176,11 @@ void null_stat(struct stat *st)
 
 int open(const char *path, int flags, ...)
 {
-    if (vfs_is_dev_null(path) || is_dev_tty(path)) {
+    if (vfs_dev_kind(path) || is_dev_tty(path)) {
         FC_LOCK();
         int fd = slot_alloc_locked();
         if (fd >= 0) {
-            vfs_files[fd].null = vfs_is_dev_null(path);
+            vfs_files[fd].null = vfs_dev_kind(path);
             vfs_files[fd].tty = !vfs_files[fd].null;
         }
         FC_UNLOCK();
@@ -233,7 +259,7 @@ ssize_t read(int fd, void *buf, size_t count)
     if (epoll_is_fd(fd))
         return epoll_fd_read(fd, buf, count);   // timerfd は満了の数、epoll は EINVAL
     if (null_fd(fd))
-        return 0;
+        return dev_read(fd, buf, count);
     if (dir_fd(fd)) {
         errno = EISDIR;
         return -1;
@@ -322,7 +348,7 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
     if (check_at(fd, offset) != 0)
         return -1;
     if (null_fd(fd))
-        return 0;
+        return dev_read(fd, buf, count);
     if (dir_fd(fd)) {
         errno = EISDIR;
         return -1;

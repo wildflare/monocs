@@ -103,6 +103,7 @@ int wcwidth(wchar_t c);
 void sysstat_get(MonocsSysStat *st);
 #include "../kernel/klog.h"
 #include "include/pthread.h"
+#include "include/semaphore.h"
 #include "include/omp.h"
 #include "../libc/omp_os.h"
 #include "../net/tcp_api.h"

@@ -32,7 +32,7 @@ struct vfs_file {
     bool used;
     int owner;              // 開いたもの（0 = アプリ・カーネル、1〜 = サービス。os/kernel/svc.c）
     struct fcache *fc;      // キャッシュから読むとき（FIL は使わない）
-    bool null;              // /dev/null（書いたものを捨て、読むとすぐ終わり。FIL は使わない）
+    unsigned char null;     // /dev/null など（DEV_*。書いたものを捨てる。FIL は使わない）。0 はふつうのファイル
     bool tty;               // /dev/tty（端末。標準入力・出力のリダイレクトに関係なく。2026-12-15。FIL は使わない）
     // open で読み出し専用に開いたフォルダ（Linux と同じ。2026-12-18、xz が出力の後でフォルダを開いて fsync する）。
     // key にパス（vfs_make_key の形）。read は EISDIR、fstat は stat、fsync は書き出し、fchdir・*at の土台にもなる。FIL は使わない
@@ -68,6 +68,8 @@ extern FATFS vfs_fatfs;
 extern bool vfs_mounted;
 int vfs_set_errno(FRESULT r);
 int vfs_set_errno_create(FRESULT r);    // ファイル・フォルダを作るとき: FR_DENIED でカードがいっぱいなら ENOSPC
+enum { DEV_NULL = 1, DEV_ZERO, DEV_RANDOM };
+unsigned char vfs_dev_kind(const char *path);
 bool null_fd(int fd);
 bool is_dev_tty(const char *path);
 bool dir_fd(int fd);

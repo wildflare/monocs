@@ -90,6 +90,7 @@ struct ip_mreq {
 #define IP_RECVTTL          12      // recvmsg で受け取った TTL を知らせる（cmsg の IP_TTL。ping）
 #define IP_MULTICAST_TTL    33
 #define IP_ADD_MEMBERSHIP   35
+#define IP_DROP_MEMBERSHIP  36
 
 // IPV6_* のうち使えるのは V6ONLY・UNICAST_HOPS・RECVHOPLIMIT（TCLASS・RECVERR・MTU_DISCOVER は受け取るだけ）
 #define IPV6_UNICAST_HOPS   16
