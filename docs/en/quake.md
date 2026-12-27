@@ -44,7 +44,7 @@ The first run takes longer because it compiles the program. A demo plays first; 
 
 Doors open as you approach; press switches by walking into them or shooting them. Saved games and settings are kept in `~/.local/share/quake`.
 
-- The picture is computed at 320×240 and enlarged to the largest 4:3 size that fits the window. `quake -width 640` (320 to 1280) gives a finer but slower picture. `QUAKE_SCALE=2 quake` limits the enlargement to that many times 320×240.
-- On a Zero 2 W connected over USB, walking around runs at 44 to 50 frames per second (about 27 with `-width 640`). `quake +timedemo demo1` measures the speed without drawing to a terminal, when its output is not a terminal (about 140).
+- The picture is shown at the largest 4:3 size that fits the window. On terminals that can stretch Sixel vertically, such as Windows Terminal, the number of points computed follows the window (320×240 or slightly finer); on others it is 320×240. `quake -width 640` sets the width (320 to 1280). `QUAKE_SCALE=2 quake` limits the enlargement to that many times 320×240.
+- On a Zero 2 W connected over USB, a 50-line window gets about 70 frames per second (Quake itself stops at 72). Terminals that cannot stretch Sixel get about 40; a smaller window is faster. Over Wi-Fi the speed of the connection decides. `quake +timedemo demo1 | cat` measures the speed without drawing (about 140).
 - The mouse at the window edge and terminals that do not report key releases work as in [DOOM](doom.md).
 - To use Quake data you own, put `id1/pak0.pak` (and `pak1.pak`) in a folder and run `QUAKEDIR=FOLDER quake` (not tested with the commercial data).

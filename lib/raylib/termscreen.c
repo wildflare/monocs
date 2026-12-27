@@ -4,7 +4,7 @@
 //   Sixel の出る端末には本物の点で、なければ「▀」の文字の前と後ろの色で（1 文字で縦 2 点）。
 //   絵を 1 枚送るたびに ESC [ 5 n と聞き、答えの来ていない絵が 3 枚（WAITING_MAX）になったら、次を送らずに待つ
 //   （先に送り続けると、絵が端末の側にたまってキーに遅れて動く）。
-// 受けるほう（キー・マウス）は termkeys.c。
+//   絵を Sixel の文字の列に直すのは termsixel.c。受けるほう（キー・マウス）は termkeys.c。
 // 環境変数 RAYLIB_TERMINAL（sixel・blocks・none）で出し方を決められる（端末でない所へも出す。試験用）
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -12,7 +12,10 @@
 #include "termscreen_int.h"
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,10 +37,9 @@ int64_t term_now_ms(void)
 
 // ---- 送るもの ----
 
-typedef struct { char *p; int len, cap; } Text;
 static Text out;
 
-static char *room(Text *t, int n)
+char *room(Text *t, int n)
 {
     if (t->len + n > t->cap) {
         t->cap = (t->len + n) * 2;
@@ -48,7 +50,7 @@ static char *room(Text *t, int n)
     return t->p + t->len;
 }
 
-void term_put(const char *s)
+static void put_text(const char *s)
 {
     int n = strlen(s);
     memcpy(room(&out, n), s, n);
@@ -57,7 +59,7 @@ void term_put(const char *s)
 
 #define putf(...) (room(&out, 80), out.len += snprintf(out.p + out.len, 80, __VA_ARGS__))
 
-void term_send(void)
+static void send_out(void)
 {
     for (int at = 0; at < out.len;) {
         ssize_t n = write(1, out.p + at, out.len - at);
@@ -69,6 +71,18 @@ void term_send(void)
             poll(&(struct pollfd){.fd = 1, .events = POLLOUT}, 1, 100);
     }
     out.len = 0;
+}
+
+void term_put(const char *s)        // ほかから送るものは、任せた絵を送り終えてから
+{
+    term_flush();
+    put_text(s);
+}
+
+void term_send(void)
+{
+    term_flush();
+    send_out();
 }
 
 // ---- 絵の置き場所 ----
@@ -172,8 +186,6 @@ static void update(const uint32_t *p, const uint64_t *rows, int shift, int tw, i
     }
 }
 
-typedef struct __attribute__((packed, may_alias)) { uint64_t v; } Eight;
-#define load8(p) (((const Eight *)(p))->v)      // そろっていない番地から 8 バイト
 
 // ---- 色を 256 色までに ----
 
@@ -295,126 +307,6 @@ static bool pick_colors(Palette *p, uint8_t *idx, int x0, int y0, int w, int h, 
     return false;
 }
 
-// ---- Sixel ----
-//
-// 縦 6 点の帯ごとに、使う色の数だけ「どの点に打つか」の列を並べる。1 文字が縦 6 点（? に 6 ビットを足した文字）で、
-// !n は次の文字の n 回の繰り返し、$ は帯の頭へ戻る、- は次の帯へ
-
-static char *put_number(char *o, int n)     // sprintf は、色の数 × 帯の数だけ呼ぶと時間の 1 割になる
-{
-    char d[12];
-    int k = 0;
-    do
-        d[k++] = '0' + n % 10;
-    while (n /= 10);
-    while (k)
-        *o++ = d[--k];
-    return o;
-}
-
-static char *put_run(char *o, int bits, int n)
-{
-    if (n > 3) {
-        *o++ = '!';
-        o = put_number(o, n);
-        n = 1;
-    }
-    while (n-- > 0)
-        *o++ = '?' + bits;
-    return o;
-}
-
-typedef struct { int16_t x, bits, len; int next; } Dot;        // 色ごとに、x の順のつながり（len は同じ形が続く列の数）
-
-typedef struct {                                            // 帯の中の違う行だけと、その行の点（同じ行が続くのは 1 つに）
-    const uint8_t *row[6];
-    uint8_t dots[6];
-    int rows;
-} Band;
-
-static void band_add(Band *b, const uint8_t *q, int w, int y)
-{
-    if (b->rows && (q == b->row[b->rows - 1] || !memcmp(q, b->row[b->rows - 1], w))) {
-        b->dots[b->rows - 1] |= 1 << y;
-    } else {
-        b->row[b->rows] = q;
-        b->dots[b->rows++] = 1 << y;
-    }
-}
-
-// w 列の帯を Sixel に。map: 番号の読み替え（なければ NULL）、pos: 列 → 出す点の位置（横に広げるとき。なければ NULL）
-static void encode_band(Text *t, const Band *band, int w, const uint8_t *map, Dot *e, const int *pos)
-{
-    int head[256], tail[256], n = 0, rows = band->rows;
-    const uint8_t *const *row = band->row;
-    const uint8_t *dots = band->dots;
-    memset(head, -1, sizeof(head));
-    for (int x = 0, start = 0; x < w;) {
-        if (x > 0) {                                        // 左どなりと同じ列は、8 列ずつまとめて飛ばす
-            int same = 0;
-            for (; x + same + 8 <= w; same += 8) {
-                uint64_t diff = 0;
-                for (int k = 0; k < rows; k++)
-                    diff |= load8(row[k] + x + same) ^ load8(row[k] + x + same - 1);
-                if (diff) {
-                    for (; !(diff & 255); diff >>= 8)       // 下のバイトが左の点
-                        same++;
-                    break;
-                }
-            }
-            if (same) {
-                for (int i = start; i < n; i++)
-                    e[i].len += same;
-                x += same;
-                if (x == w)
-                    break;
-            }
-        }
-        start = n;
-        for (int k = 0; k < rows; k++) {
-            int c = row[k][x];
-            if (head[c] >= 0 && tail[c] >= start) {
-                e[tail[c]].bits |= dots[k];
-                continue;
-            }
-            e[n] = (Dot){.x = x, .bits = dots[k], .len = 1, .next = -1};
-            if (head[c] < 0)
-                head[c] = n;
-            else
-                e[tail[c]].next = n;
-            tail[c] = n++;
-        }
-        x++;
-    }
-    t->len = 0;
-    bool first = true;
-    for (int c = 0; c < 256; c++) {
-        if (head[c] < 0)
-            continue;
-        char *name = room(t, 16), *q = name;
-        if (!first)
-            *q++ = '$';
-        *q++ = '#';
-        t->len += put_number(q, map ? map[c] : c) - name;
-        first = false;
-        int at = 0;
-        for (int i = head[c]; i >= 0;) {
-            int j = e[i].next, len = e[i].len;
-            for (; j >= 0 && e[j].x == e[i].x + len && e[j].bits == e[i].bits; j = e[j].next)
-                len += e[j].len;
-            char *o = room(t, 16), *s = o;
-            int from = e[i].x, to = from + len;
-            if (pos)
-                from = pos[from], to = pos[to];
-            o = put_run(o, 0, from - at);
-            o = put_run(o, e[i].bits, to - from);
-            t->len += o - s;
-            at = to;
-            i = j;
-        }
-    }
-}
-
 // ---- 色の番号の絵（term_show_indexed）。広げず・色に直さず、小さい絵のまま比べて Sixel にする ----
 
 static struct {
@@ -423,23 +315,9 @@ static struct {
     int w, h;
     uint8_t *old;                   // 前に出した絵
     uint32_t old_pal[256];
+    int screen_h;                   // 置いたときの、画面の縦の点の数
     int *col, *row;                 // もとの列・行の始まる、出す点の位置（w + 1・h + 1 個）
 } ix;
-
-// 使う色だけに番号を付ける
-static void indexed_colors(Palette *p, uint8_t *map, int c0, int c1, int r0, int r1)
-{
-    uint8_t used[256] = {0};
-    p->n = 0;
-    for (int r = r0; r < r1; r++)
-        for (int c = c0; c < c1; c++)
-            used[ix.pix[r * ix.w + c]] = 1;
-    for (int i = 0; i < 256; i++)
-        if (used[i]) {
-            p->color[p->n] = ix.pal[i] & 0xFFFFFF;
-            map[i] = p->n++;
-        }
-}
 
 static int cut_at(const int *cut, int n, int at)       // cut[i] <= at < cut[i + 1] の i
 {
@@ -454,33 +332,162 @@ static int cut_at(const int *cut, int n, int at)       // cut[i] <= at < cut[i +
     return lo;
 }
 
-static void indexed_bands(Text *bands, Palette *pal, int nb, int x0, int y0, int w, int h)
-{
-    static int pos[4097];
+// 絵を Sixel に直して送る仕事は、2 つのスレッドに任せて先に戻り、呼んだ側（ゲームの次のコマの計算）と並べて進める。
+// 次の絵を出すときにまだ終わっていなければ、呼んだ側も手伝ってから待つ。仕事の間、絵は写し（ix.old）から読む
+typedef struct {
+    int x0, y0, w, h;               // 出す点の範囲
+    int tall;                       // 縦の引き伸ばしを端末に任せる倍率（1 なら任せない）。帯は、もとの絵の 6 行になる
+    int nb, first;                  // 帯の数と、通しの番号の始まり
+    int c0, c1, *pos;               // もとの列の範囲と、その出す位置
+} Rect;
+
+enum { RECTS = 25, WORKERS = 2 };
+static struct {
+    Rect rect[RECTS];
+    int n, bands;                   // 四角と帯の数
+    Text *band;
+    int band_cap;
+    int *pos;
     uint8_t map[256];
-    int c0 = cut_at(ix.col, ix.w, x0), c1 = cut_at(ix.col, ix.w, x0 + w - 1) + 1;
-    int r0 = cut_at(ix.row, ix.h, y0), r1 = cut_at(ix.row, ix.h, y0 + h - 1) + 1;
-    indexed_colors(pal, map, c0, c1, r0, r1);
-    for (int c = c0; c <= c1; c++) {
-        int x = ix.col[c] - x0;
-        pos[c - c0] = x < 0 ? 0 : x > w ? w : x;
+    Palette pal;
+    atomic_int next, left;          // 次に取る帯、まだ終わっていない帯の数
+    bool busy;                      // 任せた仕事を、まだ確かめていない（呼ぶ側だけが使う）
+    int workers;                    // 動いているスレッドの数（始めていなければ 0、作れなければ -1）
+    sem_t work, finished;
+} job;
+
+static void encode_one(int at, Dot *e)
+{
+    const Rect *r = job.rect;
+    while (at >= r->first + r->nb)
+        r++;
+    int b = at - r->first, line = cut_at(ix.row, ix.h, r->y0 + b * 6 * r->tall);
+    Band band = {.rows = 0};
+    for (int y = b * 6; y * r->tall < r->h && y < b * 6 + 6; y++) {
+        while (ix.row[line + 1] <= r->y0 + y * r->tall)
+            line++;
+        band_add(&band, ix.old + line * ix.w + r->c0, r->c1 - r->c0, y - b * 6);
     }
-#pragma omp parallel if (w * h > 40000)
-    {
-        Dot *e = malloc((c1 - c0) * 6 * sizeof(*e));
-#pragma omp for schedule(dynamic, 2)
-        for (int b = 0; b < nb; b++) {
-            Band band = {.rows = 0};
-            int r = cut_at(ix.row, ix.h, y0 + b * 6);
-            for (int y = b * 6; y < h && y < b * 6 + 6; y++) {
-                while (ix.row[r + 1] <= y0 + y)
-                    r++;
-                band_add(&band, ix.pix + r * ix.w + c0, c1 - c0, y - b * 6);
+    encode_band(&job.band[at], &band, r->c1 - r->c0, job.map, e, r->pos);
+}
+
+static void put_rect(int x0, int y0, int w, int h, int tall, const Palette *pal, const Text *bands, int nb)
+{
+    putf("\033[%d;%dH\033P0;1q\"%d;1;%d;%d", term.pic_y + y0 / term.tile_h + 1, term.pic_x + x0 / term.tile_w + 1, tall, w, h);
+    for (int i = 0; i < pal->n; i++) {
+        uint32_t c = pal->color[i];
+        putf("#%d;2;%d;%d;%d", i, ((c & 255) * 100 + 127) / 255, ((c >> 8 & 255) * 100 + 127) / 255, ((c >> 16 & 255) * 100 + 127) / 255);
+    }
+    for (int b = 0; b < nb; b++) {
+        memcpy(room(&out, bands[b].len + 1), bands[b].p, bands[b].len);
+        out.len += bands[b].len;
+        if (b + 1 < nb)
+            out.p[out.len++] = '-';
+    }
+    put_text("\033\\");
+}
+
+static void end_picture(void)
+{
+    put_text("\033[?2026l");
+    if (term.tty)
+        put_text("\033[5n");
+    send_out();
+}
+
+static void work(void)              // 残っている帯を片付ける。最後の帯を終えたものが、まとめて送る
+{
+    Dot *e = NULL;
+    for (int at; (at = atomic_fetch_add(&job.next, 1)) < job.bands;) {
+        if (!e)
+            e = malloc(ix.w * 6 * sizeof(*e));
+        encode_one(at, e);
+        if (atomic_fetch_sub(&job.left, 1) == 1) {
+            for (int i = 0; i < job.n; i++) {
+                const Rect *r = &job.rect[i];
+                put_rect(r->x0, r->y0, r->w, r->h, r->tall, &job.pal, job.band + r->first, r->nb);
             }
-            encode_band(&bands[b], &band, c1 - c0, map, e, pos);
+            end_picture();
+            sem_post(&job.finished);
         }
-        free(e);
     }
+    free(e);
+}
+
+static void *worker(void *arg)
+{
+    for (;;)
+        if (sem_wait(&job.work) == 0)
+            work();
+    return arg;
+}
+
+void term_flush(void)
+{
+    if (!job.busy)
+        return;
+    work();
+    while (sem_wait(&job.finished) != 0) {}         // シグナルで戻ることがある
+    job.busy = false;
+}
+
+static void start_job(void)         // job.rect の n 個の四角を出す
+{
+    int bands = 0;
+    if (!job.workers) {
+        sem_init(&job.work, 0, 0);
+        sem_init(&job.finished, 0, 0);
+        sigset_t all, old;          // シグナルは、呼んだ側のスレッドで受ける
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, &old);
+        for (pthread_t t; job.workers < WORKERS && pthread_create(&t, NULL, worker, NULL) == 0; job.workers++)
+            pthread_detach(t);
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+        job.workers = job.workers ? job.workers : -1;
+    }
+    job.pos = realloc(job.pos, RECTS * (ix.w + 1) * sizeof(int));
+    for (int i = 0; i < job.n; i++) {
+        Rect *r = &job.rect[i];
+        r->tall = term.tall && term.pic_h % ix.h == 0 ? term.pic_h / ix.h : 1;
+        if (r->tall > 1) {                          // 行の途中からは始められない。下の端の行は、最後まで
+            int tall = r->tall;
+            while (r->y0 % tall)
+                r->y0 -= term.tile_h, r->h += term.tile_h;
+            r->h = (r->h + tall - 1) / tall * tall;
+            int bottom = term.pic_y * term.tile_h + r->y0 + (r->h + 6 * tall - 1) / (6 * tall) * 6 * tall;
+            if (bottom > ix.screen_h)               // 終わりの帯が画面をはみ出すと、画面が送られる
+                r->tall = 1;
+        }
+        r->nb = (r->h + 6 * r->tall - 1) / (6 * r->tall);
+        r->first = bands;
+        bands += r->nb;
+        r->c0 = cut_at(ix.col, ix.w, r->x0), r->c1 = cut_at(ix.col, ix.w, r->x0 + r->w - 1) + 1;
+        r->pos = job.pos + i * (ix.w + 1);
+        for (int c = r->c0; c <= r->c1; c++) {
+            int x = ix.col[c] - r->x0;
+            r->pos[c - r->c0] = x < 0 ? 0 : x > r->w ? r->w : x;
+        }
+    }
+    if (bands > job.band_cap) {
+        job.band = realloc(job.band, bands * sizeof(*job.band));
+        memset(job.band + job.band_cap, 0, (bands - job.band_cap) * sizeof(*job.band));
+        job.band_cap = bands;
+    }
+    uint8_t used[256] = {0};                        // 使う色だけに番号を付ける
+    for (int i = 0; i < ix.w * ix.h; i++)
+        used[ix.old[i]] = 1;
+    job.pal.n = 0;
+    for (int i = 0; i < 256; i++)
+        if (used[i]) {
+            job.pal.color[job.pal.n] = ix.old_pal[i] & 0xFFFFFF;
+            job.map[i] = job.pal.n++;
+        }
+    job.bands = bands;
+    job.busy = true;
+    atomic_store(&job.left, bands);
+    atomic_store(&job.next, 0);
+    for (int i = 0; i < job.workers; i++)
+        sem_post(&job.work);
 }
 
 // 変わったますに印を付けて、絵を覚える
@@ -517,7 +524,7 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
     int w = (tx1 + 1) * term.tile_w, h = (ty1 + 1) * term.tile_h;
     w = (w < term.pic_w ? w : term.pic_w) - x0;
     h = (h < term.pic_h ? h : term.pic_h) - y0;
-    if (!ix.pix && idx_size < (size_t)w * h) {
+    if (idx_size < (size_t)w * h) {
         idx_size = (size_t)w * h;
         free(idx);
         idx = malloc(idx_size);
@@ -528,42 +535,27 @@ static void show_rect(int tx0, int ty0, int tx1, int ty1)      // ますの範�
         memset(bands + band_cap, 0, (nb - band_cap) * sizeof(*bands));
         band_cap = nb;
     }
-    if (ix.pix) {
-        indexed_bands(bands, &pal, nb, x0, y0, w, h);
-    } else {
-        int part = (nb + PARTS - 1) / PARTS;                // 帯の数
-        bool parts = pick_colors(&pal, idx, x0, y0, w, h, part * 6);
+    int part = (nb + PARTS - 1) / PARTS;                    // 帯の数
+    bool parts = pick_colors(&pal, idx, x0, y0, w, h, part * 6);
 #pragma omp parallel if (w * h > 40000)
-        {
-            Dot *e = malloc(w * 6 * sizeof(*e));
+    {
+        Dot *e = malloc(w * 6 * sizeof(*e));
 #pragma omp for schedule(dynamic, 2)
-            for (int b = 0; b < nb; b++) {
-                Band band = {.rows = 0};
-                for (int y = b * 6; y < h && y < b * 6 + 6; y++)
-                    band_add(&band, idx + (size_t)y * w, w, y - b * 6);
-                encode_band(&bands[b], &band, w, parts ? part_map[b / part] : NULL, e, NULL);
-            }
-            free(e);
+        for (int b = 0; b < nb; b++) {
+            Band band = {.rows = 0};
+            for (int y = b * 6; y < h && y < b * 6 + 6; y++)
+                band_add(&band, idx + (size_t)y * w, w, y - b * 6);
+            encode_band(&bands[b], &band, w, parts ? part_map[b / part] : NULL, e, NULL);
         }
+        free(e);
     }
-    putf("\033[%d;%dH\033P0;1q\"1;1;%d;%d", term.pic_y + ty0 + 1, term.pic_x + tx0 + 1, w, h);
-    for (int i = 0; i < pal.n; i++) {
-        uint32_t c = pal.color[i];
-        putf("#%d;2;%d;%d;%d", i, ((c & 255) * 100 + 127) / 255, ((c >> 8 & 255) * 100 + 127) / 255, ((c >> 16 & 255) * 100 + 127) / 255);
-    }
-    for (int b = 0; b < nb; b++) {
-        memcpy(room(&out, bands[b].len + 1), bands[b].p, bands[b].len);
-        out.len += bands[b].len;
-        if (b + 1 < nb)
-            out.p[out.len++] = '-';
-    }
-    term_put("\033\\");
+    put_rect(x0, y0, w, h, 1, &pal, bands, nb);
 }
 
 // 変わったますを四角にまとめて送る（横に続くもの、上の行と同じ幅のもの）。多すぎれば全部を囲む 1 つに
 static void show_sixel(int tw, int th)
 {
-    enum { MAX = 24 };
+    enum { MAX = RECTS - 1 };
     struct { int x0, y0, x1, y1; } r[MAX + 1], all = {tw, th, -1, -1};
     int n = 0;
     for (int y = 0; y < th; y++) {
@@ -589,9 +581,18 @@ static void show_sixel(int tw, int th)
             x = e;
         }
     }
-    if (n > MAX) {
-        show_rect(all.x0, all.y0, all.x1, all.y1);
-        return;
+    if (n > MAX)
+        r[0].x0 = all.x0, r[0].y0 = all.y0, r[0].x1 = all.x1, r[0].y1 = all.y1, n = 1;
+    if (ix.pix) {
+        for (int i = 0; i < n; i++) {
+            Rect *q = &job.rect[i];
+            int w = (r[i].x1 + 1) * term.tile_w, h = (r[i].y1 + 1) * term.tile_h;
+            q->x0 = r[i].x0 * term.tile_w, q->y0 = r[i].y0 * term.tile_h;
+            q->w = (w < term.pic_w ? w : term.pic_w) - q->x0;
+            q->h = (h < term.pic_h ? h : term.pic_h) - q->y0;
+        }
+        job.n = n;
+        return;                             // 続きは start_job
     }
     for (int i = 0; i < n; i++)
         show_rect(r[i].x0, r[i].y0, r[i].x1, r[i].y1);
@@ -612,12 +613,12 @@ static void show_blocks(int tw, int th)
                 putf("\033[38;2;%d;%d;%dm", a & 255, a >> 8 & 255, a >> 16 & 255);
             if (b != bg)
                 putf("\033[48;2;%d;%d;%dm", b & 255, b >> 8 & 255, b >> 16 & 255);
-            term_put("▀");
+            put_text("▀");
             fg = a, bg = b, at_x = x + 1, at_y = y;
         }
     }
     if (at_x >= 0)
-        term_put("\033[0m");
+        put_text("\033[0m");
 }
 
 bool term_ready(void)
@@ -631,35 +632,37 @@ bool term_ready(void)
 static void show(const uint32_t *rgba, const uint64_t *rows, int shift)      // rgba が NULL なら ix の絵
 {
     int tw = (term.pic_w + term.tile_w - 1) / term.tile_w, th = (term.pic_h + term.tile_h - 1) / term.tile_h;
-    term_put("\033[?2026h");                     // 終わるまで画面を変えない印（知らない端末は無視する）
+    put_text("\033[?2026h");                     // 終わるまで画面を変えない印（知らない端末は無視する）
     int start = out.len;
     if (all_dirty)
-        term_put("\033[2J");
+        put_text("\033[2J");
     if (rgba)
         update(rgba, rows, shift, tw, th);
     else
         indexed_update(tw, th);
+    job.n = 0;
     if (mode == SIXEL)
         show_sixel(tw, th);
     else
         show_blocks(tw, th);
     all_dirty = false;
-    if (out.len == start) {
+    if (out.len == start && !job.n) {
         out.len = 0;
         return;
     }
-    term_put("\033[?2026l");
-    if (term.tty) {
-        term_put("\033[5n");
+    if (term.tty)
         term.asked = term.sent[term.waiting++] = term_now_ms();
-    }
-    term_send();
+    if (job.n)
+        start_job();
+    else
+        end_picture();
 }
 
 void term_show(const uint32_t *rgba, int w, int h, const uint64_t *rows, int shift)
 {
     if (!term.is_open || mode == NONE)
         return;
+    term_flush();
     if (w != term.src_w || h != term.src_h || !shown)
         place(w, h);
     if (shown && dirty)
@@ -681,6 +684,7 @@ static void indexed_place(int w, int h)
         ix.col[i] = ((int64_t)i * term.pic_w + w - 1) / w;
     for (int i = 0; i <= h; i++)
         ix.row[i] = ((int64_t)i * term.pic_h + h - 1) / h;
+    ix.screen_h = term.rows * term.cell_h;
     all_dirty = true;
 }
 
@@ -688,6 +692,7 @@ void term_show_indexed(const uint8_t *pix, int w, int h, const uint32_t pal[256]
 {
     if (!term.is_open || mode == NONE || w < 1 || h < 1 || out_w < w || out_h < h)
         return;
+    term_flush();
     if (out_w != term.src_w || out_h != term.src_h || !shown) {
         place(out_w, out_h);
         ix.w = 0;
@@ -770,6 +775,16 @@ bool term_open(void)
         term_wait(end - t);
     if (!e && term.has_sixel)
         mode = SIXEL;
+    // Sixel の 1 点を縦に引き伸ばせるか（Windows Terminal はできる。無視する端末もある）: 4 倍で 10 帯送り、どこまで下がったかを聞く
+    if (mode == SIXEL && term.rows * term.cell_h > 300) {
+        term.row_is = -1;
+        term_put("\033[H\033P0;1q\"4;1;1;1----------\033\\\033[6n\033[2J");
+        term_send();
+        for (int64_t end = term_now_ms() + 500, t; term.row_is < 0 && (t = term_now_ms()) < end;)
+            term_wait(end - t);
+        term.row_is = term.row_is < 0 ? 0 : term.row_is;
+        term.tall = (term.row_is - 1) * term.cell_h > 150;      // 引き伸ばせば 240 点、無視すれば 60 点
+    }
     term_put("\033[?1003h\033[?1006h");
     if (term.pixel_mouse)
         term_put("\033[?1016h");
@@ -783,6 +798,7 @@ void term_close(void)
 {
     if (!term.is_open)
         return;
+    term_flush();
     term.is_open = false;
     if (!term.tty)
         return;

@@ -10,6 +10,9 @@ bool gt_tty(void);
 // 1 点 1 バイトの色の番号の絵を、4:3 で端末に入るいちばん大きな大きさに広げて出す（色は 0xBBGGRR）。端末が前の絵を
 // 描き終えていなければ、出さずに戻る。scale_env は、320×240 の何倍までかを決める環境変数の名前
 void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const char *scale_env);
+// 計算する絵の大きさを変えられるゲームのために: 横 min_w・縦 min_w * 3 / 4 以上で、窓にちょうど何倍かで収まり、縦の引き伸ばしを端末に
+// 任せられる（送る量が半分ほどになる）大きさ。端末ができなければ min_w のまま。窓の大きさが変わったら変わる
+void gt_best(int min_w, int *w, int *h, const char *scale_env);
 extern int gt_shown;                    // 出した絵の数
 void gt_note(int volume, int note);     // 端末の簡単な音（1/32 秒）
 

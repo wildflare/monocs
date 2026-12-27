@@ -1453,5 +1453,10 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 教訓: 初めの見立て（キャッシュのファイルが増えてフォルダを探すのが遅い）は誤り。`perf record sh -c …` は中が入れ子になり、直接動かすときと違う道（つなぎ直し）を通る。原因は、キャッシュを捨てて速くなるかを見て確かめた。
 - Quake（2026-12-28。ユーザーの希望。使い方は docs/quake.md）: `sh tools/port/quake.sh` が quakegeneric（WinQuake から。GPLv2）と LibreQuake の軽い版（BSD。QuakeC の progs.dat は GPLv2）を取ってきて /root/apps/quake に置くフォルダを作る（リポジトリには入れない）。つなぐ部分は tools/port/quake/q_main.c。端末の絵・キー・マウスは tools/port/gameterm（DOOM の dg_term.c から分けて、両方で使う）。音はない。
   - Quake は文字列を「ある番地からの差（32 ビット）」で持つので、Linux で試すときは -no-pie とし、メモリを低い番地に取る（Monocs は番地がどこも近いので、そのままでよい）。
-  - 試験 tools/test/quake/play.py（11 項目。遊ぶまねの共通の部分は tools/test/doom/player.py）。実機: 遊んでいて 44〜50 枚/秒、`+timedemo demo1` は 140 枚/秒で、重いのは面に模様を貼る D_DrawSpans8（3 割）。
+  - 試験 tools/test/quake/play.py（11 項目。遊ぶまねの共通の部分は tools/test/doom/player.py）。実機: `+timedemo demo1` は 140 枚/秒で、重いのは面に模様を貼る D_DrawSpans8（3 割）。
+  - 速くした（同じ日。ユーザーの依頼。実機、160×50 の窓、USB の ssh のデモで 29.6 → 71.4 枚/秒。上限は Quake 自身の 72）。決めていたのは計算でなく、ssh で送る量（毎秒約 15MB が上限）だった。lib/raylib の termscreen.c・termsixel.c なので、DOOM（送る量が 1/3）と raylib にも効く:
+    - 塗る順番（write_colors）: 広い色から塗り、後で別の色が塗る所は切らずに続ける。見た目は同じで 25% 減る。
+    - 縦の引き伸ばしを端末に任せる（Sixel の縦横比。Windows Terminal はできる）。できるかは、起動のときに見えない絵を送ってカーソルの位置を聞く（term.tall）。元の絵の、ちょうど何倍かのときだけ使えるので、Quake は計算する大きさを窓に合わせる（gt_best）。帯が画面の下にはみ出すと画面が送られるので、6 行の倍数に。
+    - 詰めて送る仕事を 2 つのスレッドに任せ、ゲームの次のコマと並べて進める（start_job・term_flush）。**term_show_indexed の後に端末へ何か送るコードは、term_put を通す**（送り終えるのを待つ）。
+  - セーブで落ちうる Quake の古い不具合（256 文字を超える文）も、quake.sh で直している。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

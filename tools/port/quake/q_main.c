@@ -145,29 +145,50 @@ static void set_palette(unsigned char *p)
 void VID_SetPalette(unsigned char *p) { set_palette(p); }
 void VID_ShiftPalette(unsigned char *p) { set_palette(p); }
 
-void VID_Init(unsigned char *p)
+static int fixed_width;                 // -width で決めた横の点の数（0 なら窓に合わせる）
+
+static void want_size(int *w, int *h)
 {
-    int i = COM_CheckParm("-width");
-    if (i && i < com_argc - 1) {        // 4:3 のまま、細かくできる
-        width = atoi(com_argv[i + 1]) / 8 * 8;
-        width = width < 320 ? 320 : width > 1280 ? 1280 : width;
-        height = width * 3 / 4;
-    }
+    *w = fixed_width ? fixed_width : 320, *h = *w * 3 / 4;
+    if (!fixed_width)
+        gt_best(320, w, h, "QUAKE_SCALE");
+    *h = *h > MAXHEIGHT ? MAXHEIGHT : *h;
+}
+
+static void set_size(int w, int h)
+{
+    static void *cache;
+    if (cache)
+        D_FlushCaches();
+    free(vid.buffer), free(d_pzbuffer), free(cache);
+    width = w, height = h;
     vid.width = vid.conwidth = vid.rowbytes = vid.conrowbytes = width;
     vid.height = vid.conheight = height;
-    vid.maxwarpwidth = WARP_WIDTH;
-    vid.maxwarpheight = WARP_HEIGHT;
-    vid.aspect = 1.0;
-    vid.numpages = 1;
-    vid.colormap = host_colormap;
-    vid.fullbright = 256 - LittleLong(*((int *)vid.colormap + 2048));
+    vid.aspect = (float)height / width * (320.0 / 240.0);
     vid.buffer = vid.conbuffer = calloc(width, height);
     d_pzbuffer = calloc(width * sizeof(short), height);
     int size = D_SurfaceCacheForRes(width, height);
-    void *cache = malloc(size);
+    cache = malloc(size);
     if (!vid.buffer || !d_pzbuffer || !cache)
         Sys_Error("out of memory");
     D_InitCaches(cache, size);
+    vid.recalc_refdef = 1;
+}
+
+void VID_Init(unsigned char *p)
+{
+    int i = COM_CheckParm("-width"), w, h;
+    if (i && i < com_argc - 1) {        // 4:3 のまま、細かくできる
+        w = atoi(com_argv[i + 1]) / 8 * 8;
+        fixed_width = w < 320 ? 320 : w > 1280 ? 1280 : w;
+    }
+    vid.maxwarpwidth = WARP_WIDTH;
+    vid.maxwarpheight = WARP_HEIGHT;
+    vid.numpages = 1;
+    vid.colormap = host_colormap;
+    vid.fullbright = 256 - LittleLong(*((int *)vid.colormap + 2048));
+    want_size(&w, &h);
+    set_size(w, h);
     set_palette(p);
 }
 
@@ -195,6 +216,10 @@ void VID_Update(vrect_t *rects)
         log_frame(log);
     if (!cls.timedemo || gt_tty())
         gt_show(vid.buffer, width, height, palette, "QUAKE_SCALE");
+    int w, h;                           // 窓の大きさが変わったら、計算する大きさも合わせる
+    want_size(&w, &h);
+    if (w != width || h != height)
+        set_size(w, h);
 }
 
 void D_BeginDirectRect(int x, int y, byte *p, int w, int h) { (void)x, (void)y, (void)p, (void)w, (void)h; }

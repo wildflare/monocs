@@ -24,7 +24,7 @@ cp "$T/LICENSE" "$OUT/"; cp "$T"/source/*.h "$OUT/"
 for f in "$T"/source/*.c; do            # ほかの機械につなぐ部分は使わない（代わりは q_main.c）
     case ${f##*/} in quakegeneric*|sys_null.c|vid_null.c) ;; *) cp "$f" "$OUT/";; esac
 done
-cp tools/port/quake/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
+cp tools/port/quake/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termsixel.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
 # 設定・セーブは、ゲームのデータと別のフォルダに
 sed -i 's|^\(\s*\)COM_AddGameDirectory (va("%s/"GAMENAME, basedir) );|&\n\1extern char *q_home (void);\n\1COM_AddGameDirectory (q_home ());|' "$OUT/common.c"
 grep -q 'q_home ()' "$OUT/common.c"
@@ -43,6 +43,9 @@ sub("d_surf.c", '#include "quakedef.h"', '#include <stddef.h>\n#include "quakede
 p = sys.argv[1] + "/r_surf.c"; s = open(p, encoding="latin-1", newline="").read()     # 明るさの差（負にもなる）を、符号なしで引いていた
 assert s.count("step = (r_lightptr[") == 8
 open(p, "w", encoding="latin-1", newline="").write(s.replace("step = (r_lightptr[", "step = ((int)r_lightptr["))
+p = sys.argv[1] + "/pr_edict.c"; s = open(p, encoding="latin-1", newline="").read()    # セーブのとき、LibreQuake の長い文があふれる
+assert s.count("char\tline[256]") == 2
+open(p, "w", encoding="latin-1", newline="").write(s.replace("char\tline[256]", "char\tline[4096]"))
 sub("r_edge.c", "2000 << 24", "(int)(2000u << 24)")
 P
 unzip -qjo "$F" 'lite/id1/pak0.pak' 'lite/id1/pak1.pak' -d "$OUT/id1"

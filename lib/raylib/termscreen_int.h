@@ -19,10 +19,32 @@ typedef struct {
     bool pixel_mouse;                   // マウスの位置が点で届く
     bool key_up;                        // キーを放したことも届く（win32-input-mode。termkeys.c）
     bool got_da, has_sixel;             // 端末の種類の答えが来た、Sixel を出せる
+    bool tall;                          // Sixel の 1 点を、縦に何倍かに引き伸ばせる
+    int row_is;                         // カーソルのある行の答え（1 から。答えを待つ間は負）
 } TermState;
 
 #define term raylib_term_state          // プログラムの term という名前とぶつからないように
 extern TermState term;
+
+typedef struct { char *p; int len, cap; } Text;
+typedef struct __attribute__((packed, may_alias)) { uint64_t v; } Eight;
+#define load8(p) (((const Eight *)(p))->v)      // そろっていない番地から 8 バイト
+
+typedef struct { int16_t x, bits, len; int next; } Dot;        // 色ごとに、x の順のつながり（len は同じ形が続く列の数）
+
+typedef struct {                                            // 帯の中の違う行だけと、その行の点（同じ行が続くのは 1 つに）
+    const uint8_t *row[6];
+    uint8_t dots[6];
+    int rows;
+} Band;
+
+#define room raylib_term_room
+#define band_add raylib_term_band_add
+#define encode_band raylib_term_encode_band
+char *room(Text *t, int n);             // 後ろに n バイトの余りを作って、その場所
+// termsixel.c
+void band_add(Band *b, const uint8_t *q, int w, int y);
+void encode_band(Text *t, const Band *band, int w, const uint8_t *map, Dot *e, const int *pos);
 
 int64_t term_now_ms(void);
 void term_put(const char *s);           // 送るものに足す

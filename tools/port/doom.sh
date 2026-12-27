@@ -3,7 +3,7 @@
 #   doomgeneric（id Software の DOOM のソースから。GPLv2。決めた版を取ってくる）
 #   Freedoom 0.13.0 のゲームデータ freedoom1.wad（BSD 3 条項。作者の CHECKSUM と同じハッシュ）
 # つなぐ部分は tools/port/doom/（dg_doom.c: 時計・音・WAD 探し、dg_term.c: 絵とキー）と、raylib の端末の部品
-# （lib/raylib/termscreen.c・termkeys.c）。Linux でも同じソースで動く。
+# （lib/raylib/termscreen.c・termsixel.c・termkeys.c と tools/port/gameterm）。Linux でも同じソースで動く。
 #   sh tools/port/doom.sh [OUT]   （既定 build/port/doom-monocs。実機へは nos.py pushdir OUT /root/apps/doom）
 #   LINUX=1 なら、比べる用の Linux 版 build/port/doom-linux も作る
 set -e
@@ -25,7 +25,7 @@ cp "$T/LICENSE" "$OUT/"; cp "$T"/doomgeneric/*.h "$OUT/"
 for f in "$T"/doomgeneric/*.c; do       # ほかの機械につなぐ部分・SDL の音は使わない
     case ${f##*/} in doomgeneric_*|i_sdl*|i_allegro*|mus2mid.c) ;; *) cp "$f" "$OUT/";; esac
 done
-cp tools/port/doom/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
+cp tools/port/doom/*.[ch] tools/port/gameterm/*.[ch] lib/raylib/termscreen.c lib/raylib/termsixel.c lib/raylib/termkeys.c lib/raylib/termscreen.h lib/raylib/termscreen_int.h "$OUT/"
 : > "$OUT/SDL_mixer.h"                  # i_sound.c が、音を使うときに読む
 # 誤りの文は、端末を元に戻してから出す
 python3 - "$OUT/i_system.c" <<'P'

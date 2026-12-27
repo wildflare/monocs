@@ -8,7 +8,7 @@
 # slimcc で作り、アセンブラが持たない形（section anchors・表引きの switch）も切ってある
 set -eu
 D=build/port/doom-monocs; N="python3 tools/uart/nos.py"
-NOGCC=" sha1 v_video dg_doom dg_term termscreen termkeys "
+NOGCC=" sha1 v_video dg_doom dg_term gameterm termscreen termsixel termkeys "
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 FL=$(grep -v '^-I\|^-O' $D/compile_flags.txt | tr '\n' ' ')
 mkdir "$W/lim"       # Monocs の limits.h は GCC では読めないので、数だけのもの

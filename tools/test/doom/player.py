@@ -1,5 +1,5 @@
 # ゲーム（DOOM・Quake）を遊ぶ試験の、共通の部分: Sixel を出せてキーを離したことも届く端末のまねの中で、COMMAND を動かす
-#   引数は OUTDIR [COLSxROWS] -- COMMAND...。環境変数: KEYUP=0 なら離したことの届かない端末、LAG=ミリ秒 なら絵の答えを遅らせる
+#   引数は OUTDIR [COLSxROWS] -- COMMAND...。環境変数: KEYUP=0 なら離したことの届かない端末、TALL=0 なら Sixel の縦の引き伸ばしを知らない端末、LAG=ミリ秒 なら絵の答えを遅らせる
 import fcntl, os, pty, re, select, struct, sys, termios, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../basic"))
 from sixterm import Term
@@ -8,6 +8,7 @@ out = sys.argv[1]; k = sys.argv.index("--"); cmd = sys.argv[k + 1:]
 cols, rows = map(int, sys.argv[2].split("x")) if k > 2 else (120, 40)
 CW, CH = 10, 20
 keyup, lag = os.environ.get("KEYUP", "1") == "1", float(os.environ.get("LAG", "0")) / 1000
+tall = os.environ.get("TALL", "1") == "1"
 os.makedirs(out, exist_ok=True)
 pid, fd = pty.fork()
 if pid == 0:
@@ -34,11 +35,11 @@ def pump(seconds, stop=None):
             alive = False
             break
         data.extend(d)
-        for m in re.finditer(rb"\x1b\[(5n|c|16t|\?1016\$p|\?9001\$p)", data[max(0, seen - 8):]):
+        for m in re.finditer(rb"\x1b\[(5n|6n|c|16t|\?1016\$p|\?9001\$p)", data[max(0, seen - 8):]):
             at = max(0, seen - 8) + m.end()
             if at <= seen:
                 continue
-            a = {b"5n": b"\x1b[0n", b"c": b"\x1b[?61;4;6;22c", b"16t": b"\x1b[6;%d;%dt" % (CH, CW), b"?1016$p": b"\x1b[?1016;0$y",
+            a = {b"5n": b"\x1b[0n", b"6n": b"\x1b[%d;1R" % (1 + (240 if tall else 60) // CH), b"c": b"\x1b[?61;4;6;22c", b"16t": b"\x1b[6;%d;%dt" % (CH, CW), b"?1016$p": b"\x1b[?1016;0$y",
                  b"?9001$p": b"\x1b[?9001;%d$y" % (2 if keyup else 0)}[m[1]]
             if m[1] == b"5n":
                 stamps.append(time.time())

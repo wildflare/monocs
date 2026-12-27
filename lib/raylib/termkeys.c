@@ -161,6 +161,8 @@ static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は�
         push_key((int[]){K_UP, K_DOWN, K_RIGHT, K_LEFT}[last - 'A'], 0, mods);
     } else if (last == 'H' || last == 'F') {
         push_key(last == 'H' ? K_HOME : K_END, 0, mods);
+    } else if (last == 'R' && term.row_is < 0) {        // カーソルの位置を聞いている間だけ（ほかでは F3）
+        term.row_is = a[0];
     } else if (last >= 'P' && last <= 'S') {
         push_key(K_F1 + last - 'P', 0, mods);
     } else if (last == 'Z') {

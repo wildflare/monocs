@@ -24,12 +24,12 @@ build() {       # build OUT.o オプション… FILE.c: 前処理の結果が�
     gcc -std=gnu11 "$@" -c -o "$o" && echo "$n" > "$o.sum"
 }
 for f in "$L"/src/*.c; do build "$D/mine/$(basename "$f" .c).o" -O2 -w -ffp-contract=off $FLAGS "$f" & done
-for f in termscreen termkeys; do build "$D/$f.san.o" $SAN -Wall -Wextra $FLAGS "$L/src/$f.c" & done
+for f in termscreen termsixel termkeys; do build "$D/$f.san.o" $SAN -Wall -Wextra $FLAGS "$L/src/$f.c" & done
 build "$D/rcore.san.o" $SAN -w $FLAGS "$L/src/rcore.c" &
 wait
 gcc -std=gnu2x -w -DUPSIDE_DOWN -I"$R" "$T/same.c" "$D"/real/*.o -lm -o "$D/same.real" || exit 1
 gcc -std=gnu2x -w -I"$L" "$T/same.c" "$D"/mine/*.o -lm -fopenmp -o "$D/same" || exit 1
-REST=$(ls "$D"/mine/*.o | grep -v -e rcore -e termscreen -e termkeys)
+REST=$(ls "$D"/mine/*.o | grep -v -e rcore -e termscreen -e termsixel -e termkeys)
 gcc -std=gnu2x -Wall $SAN -I"$L" "$T/input.c" "$D"/*.san.o $REST -lm -fopenmp -o "$D/input" || exit 1
 gcc -std=gnu2x -Wall $SAN -I"$L" "$T/random.c" "$D"/term*.san.o "$D"/mine/rcore.o $REST -lm -fopenmp -o "$D/random" || exit 1
 bad=0

@@ -33,10 +33,11 @@ bool gt_tty(void)
 
 // ---- 絵 ----
 
-static int bw, bh;                      // 出す大きさ
+static int bw = 320, bh = 240;          // 出す大きさ
+static bool sized;                      // 今の窓に合わせてある
 static const char *scale_name;
 
-static void choose_size(void)
+static void choose_size(int rows)          // rows: ゲームの絵の縦の点の数
 {
     int w, h;
     const char *e = scale_name ? getenv(scale_name) : NULL;
@@ -47,16 +48,40 @@ static void choose_size(void)
     s = fmax(1, fmin(12, s));           // 1 倍より小さくは、term_show_indexed が縮める
     bw = 320 * s;
     bh = 240 * s;
+    int k = rows ? bh / rows : 0;       // ちょうど何倍かなら、縦の引き伸ばしを端末に任せられる。1 割ほどまでなら小さくしても
+    if (term.tall && k > 1 && k * rows > bh * 0.88) {
+        bh = k * rows;
+        bw = bh * 4 / 3;
+    }
+}
+
+void gt_best(int min_w, int *w, int *h, const char *scale_env)
+{
+    *w = min_w, *h = min_w * 3 / 4;
+    gt_open();
+    if (!term.is_open || !term.tall)
+        return;
+    scale_name = scale_env;
+    choose_size(0);
+    int k = bh / *h;
+    if (k > 1) {
+        *h = bh / k / 6 * 6;            // 6 行の帯が余らないように
+        *w = *h * 4 / 3 / 8 * 8;
+        *w = *w < min_w ? min_w : *w;
+    }
+    sized = false;
 }
 
 void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const char *scale_env)
 {
+    static int rows;
     scale_name = scale_env;
     gt_open();
     if (!term.is_open)
         return;
-    if (!bw)
-        choose_size();
+    if (!sized || rows != h)
+        choose_size(rows = h);
+    sized = true;
     if (!term_ready())
         term_wait(0);                   // 絵の答えを読む（ゲームがしばらくキーを読みに来ないとき）
     if (!term_ready())
@@ -174,7 +199,7 @@ static void mouse_event(const TermEvent *e, double now)
 bool gt_mouse(GtMouse *m)
 {
     *m = (GtMouse){0};
-    if (!term.is_open || !term.src_w || !term.pic_w || !bw)
+    if (!term.is_open || !term.src_w || !term.pic_w)
         return false;
     double now = now_s();
     m->dx = mouse.dx, m->dy = mouse.dy;
@@ -216,7 +241,7 @@ bool gt_key(int *down, int *key)
             mouse_event(&e, now);
             break;
         case TERM_RESIZE:
-            choose_size();
+            sized = false;              // 次に出すときに決め直す
             break;
         case TERM_QUIT:
             on_quit();
