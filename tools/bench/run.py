@@ -93,7 +93,13 @@ def tools():
     n = 40
     loop = "for i in " + " ".join(map(str, range(n))) + "; do basename x > /dev/null; done"
     put("launch", 1000 / n * min(real(sh("time " + loop), "launch") for _ in range(3)))
-    put("boot", find(r"\[\s*([\d.]+)\] Monocs \S+ shell", sh("cat /var/log/dmesg"), "boot"))
+    log = sh("cat /var/log/dmesg")
+    began = {m[2]: float(m[1]) for m in re.finditer(r"\[\s*([\d.]+)\] svc: starting (\S+)", log)}
+    built = [m[2] for m in re.finditer(r"\[\s*([\d.]+)\] svc: started (\S+)", log) if float(m[1]) - began.get(m[2], 1e9) > 1]
+    if built:   # コンパイラの変わったカーネルに入れ替えた直後の 1 回だけ。ふだんの起動とは比べられない
+        print(f"（起動の時間は飛ばす: 起動の間にコンパイルした {' '.join(built)}。もう一度起動すれば測れる）", end="")
+    else:
+        put("boot", find(r"\[\s*([\d.]+)\] Monocs \S+ shell", log, "boot"))
 
 def files():
     out = "".join(sh(f"cd {B}; run files.c {B}") for _ in range(2))
@@ -219,7 +225,7 @@ def push():
         subprocess.run(nos + ["push", f, B + "/" + os.path.basename(f)], check=True, stdout=subprocess.DEVNULL, env=env)
 
 def main():
-    ap = argparse.ArgumentParser(usage=__doc__)
+    ap = argparse.ArgumentParser(usage=__doc__.replace("%", "%%"))
     ap.add_argument("--push", action="store_true"); ap.add_argument("--only"); ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--force", action="store_true"); ap.add_argument("--history", nargs="?", const="")
     a = ap.parse_args()
