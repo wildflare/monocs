@@ -13,9 +13,8 @@ Hello, Monocs!
 ```
 
 1. **[Your programs run almost on bare metal](#your-programs-run-almost-on-bare-metal)**: the CPU and the hardware are theirs to use directly.
-2. **[GPIO, sensors and servos](#gpio-sensors-and-servos)**: connect parts and drive them with a few lines of C.
-3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read and draw, with no display cable.
-4. **[And, finally, games](#and-finally-games)**: the same terminal runs games, with sound.
+2. **[Sensors and servos over GPIO](#sensors-and-servos-over-gpio)**: connect parts and drive them with a few lines of C.
+3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read, draw and play games, with no display cable.
 
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
@@ -62,7 +61,7 @@ And the core rests while it waits: Monocs lets it sleep about 98% of the time an
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell. The price is that nothing isolates a program from the OS, so run only programs you trust ([safety and security](#safety-and-security)).
 
-## GPIO, sensors and servos
+## Sensors and servos over GPIO
 
 Connect parts to the 40-pin header and drive them from C. This is all it takes to blink an LED on GPIO17:
 
@@ -131,9 +130,9 @@ total = 550
 
 Pictures appear as they are in a terminal that shows Sixel (such as Windows Terminal 1.22 or later). In other terminals they are drawn with characters. The commands are installed as source, so the first run of each takes a while to compile it (about 20 seconds for nano).
 
-## And, finally, games
+### Games too
 
-Put all of this together and your terminal becomes a game console. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
+Your terminal is a game console as well. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
 
 ![Breakout, written in C with raylib](docs/images/block.gif)
 
@@ -160,7 +159,7 @@ The samples ship as source. Change one, `run` it again, and it changes.
 |---|---|
 | **Runs from source** | A C compiler (slimcc-a64) and linker live inside the OS; programs are compiled in memory and run |
 | **Self-hosting** | Rebuilds its own kernel and C library |
-| **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s. In our benchmarks the generated code runs at about the speed of GCC -O2 without vectorization, and loops are vectorized with NEON ([measurements, in Japanese](docs/slimcc-codegen.md)) |
+| **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s |
 | **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
 | **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
 | **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, a web browser (with [postty](#from-a-web-browser)), HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
