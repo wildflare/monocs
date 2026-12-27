@@ -133,8 +133,12 @@ size_t malloc_app_discard(void)
 {
     malloc_lock();
     // カーネル用のヒープに取ったアプリのもの（F_APP）で、まだ解放されていないもの
+    // 貸していなければ（ふだん）探さない: 塊は数千〜数万あり、コマンド 1 つの起動の半分以上がここだった（2026-12-28）
     size_t in_kernel = 0;
-    for (block_t *b = malloc_nest == malloc_user_nest ? malloc_kheap.first : nullptr; b && bsize(b); ) {
+    bool look = malloc_lent && malloc_nest == malloc_user_nest;
+    if (look)
+        malloc_lent = false;
+    for (block_t *b = look ? malloc_kheap.first : nullptr; b && bsize(b); ) {
         block_t *next = next_phys(b);
         if ((b->size & (F_APP | F_FREE)) == F_APP) {
             // 解放すると前後の空きとつながる。次に調べるのは、つながったブロックのすぐ後

@@ -63,6 +63,7 @@ typedef struct {
 
 // ---- malloc.c ----
 extern heap_t malloc_kheap, malloc_aheap;   // カーネル用・アプリ用
+extern bool malloc_lent;                    // 今のアプリに、カーネル用の空きを貸した（F_APP のものがありうる）
 extern size_t malloc_peak_total;            // カーネル用とアプリ用の使用中の合計の、いちばん多かったとき
 void malloc_remove_free(heap_t *h, block_t *b);     // 空きのブロックをリストから外す
 void malloc_free_locked(heap_t *h, void *p);

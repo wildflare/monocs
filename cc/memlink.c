@@ -194,9 +194,10 @@ void link_free_image_memory(SlimccImage *img) {
 // 数えた大きさのメモリを取り、0 にする。取れなければ NULL
 static SlimccImage *alloc_image(MemLink *l, SlimccAlloc *alloc, SlimccFree *free_mem, SlimccAreaAlloc *area_alloc,
                                 SlimccAreaFree *free_area) {
-  SlimccImage *img = calloc(1, sizeof(SlimccImage));
+  SlimccImage *img = link_keep_alloc(sizeof(SlimccImage));
   if (!img)
     return NULL;
+  *img = (SlimccImage){0};
   img->free_mem = free_mem;
   img->free_area = area_alloc ? free_area : NULL;
   img->whole_size = l->size + 1;
@@ -278,6 +279,27 @@ static void define_symbols(MemLink *l) {
     }
 }
 
+void *link_keep_alloc(size_t size) {
+  return slimcc_keep_alloc ? slimcc_keep_alloc(size) : malloc(size);
+}
+
+// 作っている間に伸ばした表を、残す場所に移す（取れなければ、そのまま）
+static void *keep(void *p, size_t size) {
+  void *q = p ? link_keep_alloc(size) : NULL;
+  if (!q)
+    return p;
+  memcpy(q, p, size);
+  free(p);
+  return q;
+}
+
+static void keep_tables(SlimccImage *img) {
+  img->syms.buckets = keep(img->syms.buckets, img->syms.capacity * sizeof(HashEntry));
+  img->lfiles = keep(img->lfiles, img->nlfiles * sizeof(*img->lfiles));
+  img->dv_start = keep(img->dv_start, img->ndv * sizeof(*img->dv_start));
+  img->dv_size = keep(img->dv_size, img->ndv * sizeof(*img->dv_size));
+}
+
 // 名前を 1 つの塊にまとめる（プログラムが動いている間ずっと持つので、小さなものを散らばらせない。2026-12-27）
 static void pool_names(SlimccImage *img) {
   size_t total = 0;
@@ -286,7 +308,7 @@ static void pool_names(SlimccImage *img) {
     if (e->key && e->key != TOMBSTONE)
       total += e->keylen + 1;
   }
-  char *p = img->names = malloc(total + 1);
+  char *p = img->names = link_keep_alloc(total + 1);
   if (!p)
     return;
   for (int i = 0; i < img->syms.capacity; i++) {
@@ -384,6 +406,7 @@ SlimccImage *slimcc_link_many(SlimccObj *const *sobjs, int nobj, SlimccResolver 
   link_debug_vars(&l);
   free_state(&l);
   pool_names(l.img);
+  keep_tables(l.img);
 
   if (l.failed) {
     slimcc_free_image(l.img);

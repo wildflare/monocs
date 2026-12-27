@@ -122,5 +122,6 @@ void link_free_image_memory(SlimccImage *img);
 void link_relocs(MemLink *l);
 
 // memlink_image.c
+void *link_keep_alloc(size_t size);       // slimcc_free_image まで残るもの（slimcc_keep_alloc か malloc）
 void link_lines(MemLink *l);
 void link_debug_vars(MemLink *l);

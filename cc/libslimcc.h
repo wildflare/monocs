@@ -43,6 +43,9 @@ __attribute__((weak)) void slimcc_mem_report(const char *path, size_t zone_bytes
 // カーネルが、時間のかかるコンパイルの進み具合を画面に出す: os/slimcc/run.c）。どのコアからも呼ばれる
 __attribute__((weak)) void slimcc_progress(void);
 
+// つないだ結果のうち、slimcc_free_image まで残るものの確保（free で返せるもの）。なければ malloc
+__attribute__((weak)) void *slimcc_keep_alloc(size_t size);
+
 // #include のファイルが見つからなかったときに呼ぶ関数（弱いシンボル。2026-11-21）。使う側（Monocs のカーネル。
 // os/slimcc/run.c）が、直し方の案内（「note: … add -lpwm」など。改行なしの 1 行）を返せば、エラーの文に添える。
 // 案内がなければ NULL。どのコアからも呼ばれる（返す文字列は、そのコアが次に呼ぶまで使える）

@@ -334,6 +334,16 @@ static int64_t tls_base_for(bool service)
     return service ? svc_tls_base() : apptls_next_base();
 }
 
+// つないだ結果のうち、プログラムが動いている間ずっと残るもの（cc/memlink.c が呼ぶ）は、低い番地に置く。つなぐ間だけの表
+// まで低い番地を探していて、大きなプログラム（curl）では空きを延べ 3,000 万個たどっていた（2026-12-28）
+void *slimcc_keep_alloc(size_t size)
+{
+    malloc_low_begin();
+    void *p = malloc(size);
+    malloc_low_end();
+    return p;
+}
+
 SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
 {
     code_owner = owner;
@@ -341,9 +351,7 @@ SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
     slimcc_link_areas(alloc_area, free_area);
     slimcc_link_tls_base(tls_base_for(service));
     exec_write_begin();
-    malloc_low_begin();
     SlimccImage *img = slimcc_link_many(objs, n, resolve, nullptr, nullptr, nullptr);
-    malloc_low_end();
     exec_write_end();
     return img;
 }

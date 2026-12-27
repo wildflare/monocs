@@ -21,7 +21,7 @@ void link_lines(MemLink *l) {
         n += objs[k]->sects[i]->nline + 1;
   if (!n)
     return;
-  img->lines = malloc(sizeof(ImgLine) * n);
+  img->lines = link_keep_alloc(sizeof(ImgLine) * n);
   if (!img->lines)
     return;
   HashMap names = {0};
@@ -39,9 +39,10 @@ void link_lines(MemLink *l) {
         if (name && ln->line) {
           char *kept = hashmap_get(&names, name);
           if (!kept) {
-            kept = strdup(name);
+            kept = link_keep_alloc(strlen(name) + 1);
             if (!kept)
               continue;
+            strcpy(kept, name);
             hashmap_put(&names, kept, kept);
             img->lfiles = realloc(img->lfiles, sizeof(char *) * (img->nlfiles + 1));
             img->lfiles[img->nlfiles++] = kept;

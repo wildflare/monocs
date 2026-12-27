@@ -34,6 +34,7 @@
 
 heap_t malloc_kheap, malloc_aheap = {.app = true};
 size_t malloc_peak_total;
+bool malloc_lent;
 
 static inline void note_use(heap_t *h)
 {
@@ -414,7 +415,7 @@ static void *alloc_any(heap_t *h, size_t n)
     if (!p && h == &malloc_aheap && malloc_nest == malloc_user_nest) {   // 入れ子の子は取らない（F_APP は外側のアプリの終わりにまとめて解放する）
         p = alloc_locked(&malloc_kheap, n);
         if (p)
-            from_payload(p)->size |= F_APP;
+            from_payload(p)->size |= F_APP, malloc_lent = true;
     }
     return p;
 }
