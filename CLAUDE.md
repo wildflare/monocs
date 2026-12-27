@@ -1466,4 +1466,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 遊んでいる間の待ち（perf wait、160×50 の窓、USB の ssh）: 毎秒 72 コマで、待ちのほとんどは ssh の送信と次のコマ待ち。カーネルの引っかかりは、始まりの SD カードの最大 18ms だけ。
 - サービスのコアも `perf` で測る（2026-12-28。ユーザーの希望）: `perf -s CMD`・`perf record -s -e cycles CMD`。サービスは数え始める前から動いているので、コア 0 がメールボックス 0 のビット 16（PMU_MBOX_BIT）で頼み、コア 3 が割り込みの中で始める・止める（os/arch/aarch64/pmu.c の pmu_service_sync。始める・アプリを始める・終わるときに、済むまで待つ）。名前は測り終えてから付ける（svc_name_samples）。-s なしの道は前と同じ。QEMU は PMU の割り込みを真似ないので、`perf record` は実機だけ。試験 tools/test/perfsvc/run.sh [KERNEL|hw]。
   - **実機で run.py を流している間は、Pi 5 でビルドをしない**（ssh の 3 項目が 2〜10 割遅く出て、遅くなったと見誤りかけた）。
+- ssh の ChaCha20 を NEON で（2026-12-28。ユーザーの希望）: `perf record -s` で、Quake の間、サービスのコアの仕事の約 53% が暗号とわかったことから。services/sshd/chacha4_neon.h が 4 ブロック（256 バイト）を同時に計算する（AArch64 だけ。ほかは C の版）。slimcc のアセンブラにない sri・rev32・tbl・zip は `.inst` で書いたので、カーネルは入れ替えなくてよい。実機: ChaCha20 1 バイト 13.1 → 5.6 サイクル、タグまで 16.4 → 8.9。試験 tools/ssh/chachapoly_test.py・tools/ssh/test.sh。sshd を入れ替えるときは、別のポートで試してから、USB の telnet で `svc stop sshd; svc start /usr/sbin/sshd`。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
