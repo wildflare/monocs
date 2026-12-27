@@ -4,6 +4,7 @@
 //   ↑ ↓、Ctrl-P・Ctrl-N: 履歴（/root/.shell_history に残す。電源を切っても残る）
 //   Backspace、Delete、Ctrl-D（行が空なら終わり）: 1 文字消す。Ctrl-W・Alt-Backspace: 前の単語、Alt-D: 次の単語
 //   Ctrl-U: カーソルより前を消す、Ctrl-K: カーソルより後を消す、Ctrl-L: 画面を消して描き直す
+//   Ctrl-^（0x1E）: 次の行に出し直す（telnet・ssh がつながったときにサービスが送る。monocs.h の MONOCS_CONSOLE_REDRAW）
 //   Tab: コマンド名（行の最初の語）・ファイル名を補う。候補がいくつもあれば、共通の部分まで補い、なければ一覧を出す
 //   Ctrl-C: 行を捨てる
 //
@@ -747,6 +748,11 @@ static int line_edit_raw(const char *prompt, char *buf, int size, const LineComp
             break;
         case 0x0C:  // Ctrl-L
             out("\x1b[H\x1b[2J");
+            redraw_fresh(&e);
+            break;
+        case 0x1E:  // MONOCS_CONSOLE_REDRAW: telnet・ssh がつながった。行は動かさず、次の行に出し直す
+            // （新しい端末は前の行を映していないので、書き直し（refresh）で上の行を消さない）
+            out("\n");
             redraw_fresh(&e);
             break;
         case '\t':

@@ -153,6 +153,8 @@ sh "$R/tools/test/complex/run.sh" hw || fail=1
 sh "$R/tools/test/curl/run.sh" hw || fail=1
 # 16. ssh の exec の標準入力の poll・select（NOS_HOST のときだけ）
 if [ -n "$NOS_HOST" ]; then sh "$R/tools/test/sshexec/run.sh" || fail=1; fi
+# 16b. つなぎ直したとき、打ちかけの行が動かない（2026-12-27）
+if [ -n "$NOS_HOST" ]; then python3 "$R/tools/test/reconnect/run.py" || fail=1; fi
 # 17. iconv
 gcc -O1 -o "$T/ictest" "$R/tools/test/iconv/ictest.c"
 "$T/ictest" > "$T/ic_linux.txt"

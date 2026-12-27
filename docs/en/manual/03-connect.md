@@ -66,6 +66,7 @@ sshfs monocs.local:/ ~/monocs       # open it like a folder on the PC
 ```
 
 - Up to 3 connections. Only one of them can be the interactive shell; if it is in use you are asked "Take it over?". `y` takes it over together with the running application.
+- A half-typed line survives a lost connection: it is shown again when you reconnect, and does not run until you press Enter.
 - While an application runs on the console, `ssh … 'command'` waits.
 - This SSH server was written for Monocs. Do not expose it directly to the internet.
 

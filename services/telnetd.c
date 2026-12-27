@@ -322,7 +322,7 @@ static void attach_shell(bool takeover)
         say("Monocs telnet\r\n");
     // アプリ（前の接続で動かした fd・mi など）が動いていれば何も入れない（入れると、そのアプリが Enter を受けた）
     if (!monocs_app_running())
-        monocs_console_input(takeover ? "\x0c" : "\r", 1);  // シェルにプロンプトを出させる（引き継いだら Ctrl-L で打ちかけの行ごと）
+        monocs_console_input(takeover ? "\x0c" : MONOCS_CONSOLE_REDRAW, 1);    // プロンプトと打ちかけの行を出させる（引き継いだら Ctrl-L で）
 }
 
 // コンソールにつなぐ（USB からはすぐ、Wi-Fi からはログインの後）。ほかの接続（切れずに残ったものも）が

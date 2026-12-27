@@ -158,6 +158,8 @@ int monocs_console_read(void *buf, int n)
 void monocs_console_input(const void *p, int n)
 {
     clock_gettime(CLOCK_MONOTONIC, &con_last_input);
+    if (n == 1 && *(const char *)p == 0x1E)     // monocs.h の MONOCS_CONSOLE_REDRAW
+        p = "\x12";     // Linux の端末の「行を出し直す」（VREPRINT）
     if (pty_fd >= 0 && write(pty_fd, p, (size_t)n) < 0)
         perror("pty write");
 }

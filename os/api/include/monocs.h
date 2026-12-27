@@ -82,6 +82,9 @@ int monocs_console_open(void);               // 写しを受け取り始める�
 void monocs_console_close(void);
 int monocs_console_read(void *buf, int n);   // コンソールに出た文字を読む（待たない。読んだバイト数）
 void monocs_console_input(const void *p, int n);  // シェルへの入力を差し込む（Ctrl-C も扱う。入りきらない分は捨てる）
+// シェルに、次の行へプロンプトと打ちかけの行を出し直させる入力（1 バイト。写しを開いた後に送る。Enter を送ると、
+// 前の接続で打ちかけていた行が動いてしまう）
+#define MONOCS_CONSOLE_REDRAW "\x1e"
 int monocs_console_input_some(const void *p, int n); // 同じだが、入りきらない分は受け取らない。受け取ったバイト数
 unsigned monocs_console_input_flushes(void);       // 止めるキーで読まれていない入力を捨てた回数（増えたら、預かった入力も捨てる）
 void monocs_console_set_size(int rows, int cols); // 端末の画面の大きさ（monocs_term_size が返す。0 なら知らない）
