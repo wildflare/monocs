@@ -27,6 +27,8 @@ bool is_int_arith(Node *node) {
   case ND_NEG:
   case ND_BITNOT:
   case ND_BSWAP:
+  case ND_RBIT:
+  case ND_CLZ:
   case ND_BITAND:
   case ND_BITOR:
   case ND_BITXOR:

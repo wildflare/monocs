@@ -139,6 +139,8 @@ void _add_type(Node *node) {
     node->ty = ty_eval_int;
     return;
   case ND_BSWAP:
+  case ND_RBIT:
+  case ND_CLZ:
     add_type(node->m.lhs);
     return;   // 型は作ったときに決めてある（引数の型と同じ大きさの符号なし）
   case ND_BITNOT:

@@ -229,6 +229,12 @@ IrInst *ir_expr(Node *node) {
     if (node->ty->size == 4 && !ir_is_signed(node->ty))
       not->wform = true;
     return ir_normalize(not, node->ty);
+  case ND_RBIT:
+  case ND_CLZ: {
+    IrInst *r = ir_un(node->kind == ND_RBIT ? IR_RBIT : IR_CLZ, ir_expr(node->m.lhs));
+    r->size = node->m.lhs->ty->size;
+    return r;
+  }
   case ND_BSWAP: {
     IrInst *r = ir_un(IR_BSWAP, ir_expr(node->m.lhs));
     r->size = node->ty->size;

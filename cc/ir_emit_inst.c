@@ -416,6 +416,13 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
   case IR_MSUB:
     ir_emit_muladd(in);
     return;
+  case IR_RBIT:
+  case IR_CLZ: {
+    AOp d = ir_dstA(in), a = ir_srcA(in->a, aX(16));
+    E2(in->op == IR_RBIT ? "rbit" : "clz", in->size == 8 ? d : aWof(d), in->size == 8 ? a : aWof(a));
+    ir_finish_dstA(in);
+    return;
+  }
   case IR_BSWAP:
     ir_emit_bswap(in);
     return;

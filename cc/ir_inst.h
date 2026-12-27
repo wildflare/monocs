@@ -18,6 +18,7 @@ typedef enum {
   IR_ROR,               // a を定数 b だけ右に回す（wform なら 32 ビット）
   IR_MADD, IR_MSUB,     // c + a*b、c - a*b（ir_fold_madd。size が 4 なら w レジスタの命令）
   IR_BSWAP,             // バイトの並びの入れ替え（size 2・4・8。上位は 0）
+  IR_RBIT, IR_CLZ,      // ビットの並びの入れ替え・上から続く 0 の数（size は入力の幅 4・8。上位は 0）
   IR_EXT,               // a を size バイトに切り詰め、sign なら符号拡張（size 8 は何もしない）
   IR_BOOL,              // a != 0
   IR_CMP,               // cond（CC_*）で a と b を比べた 0/1

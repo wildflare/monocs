@@ -203,6 +203,12 @@ static Token *has_builtin_macro(Token *start) {
                 equal(tok, "__builtin_bswap16") ||
                 equal(tok, "__builtin_bswap32") ||
                 equal(tok, "__builtin_bswap64") ||
+                equal(tok, "__builtin_clz") ||
+                equal(tok, "__builtin_clzl") ||
+                equal(tok, "__builtin_clzll") ||
+                equal(tok, "__builtin_ctz") ||
+                equal(tok, "__builtin_ctzl") ||
+                equal(tok, "__builtin_ctzll") ||
                 equal(tok, "__builtin_constant_p") ||
                 equal(tok, "__builtin_expect") ||
                 equal(tok, "__builtin_expect_with_probability") ||

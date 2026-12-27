@@ -23,6 +23,8 @@ static bool gen_void_expr2(Node *node) {
   case ND_NOT:
   case ND_BITNOT:
   case ND_BSWAP:
+  case ND_RBIT:
+  case ND_CLZ:
   case ND_CAST:
     gen_void_expr(node->m.lhs);
     return true;

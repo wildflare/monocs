@@ -244,7 +244,7 @@ void ir_scan_addr(Node *node, IrSet *pinned) {
     ir_scan_addr(node->m.lhs, pinned);
     ir_scan_addr(node->m.rhs, pinned);
     return;
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_RBIT: case ND_CLZ: case ND_NOT: case ND_CAST: case ND_DEREF:
   case ND_EXPR_STMT: case ND_RETURN:
     ir_scan_addr(node->m.lhs, pinned);
     return;

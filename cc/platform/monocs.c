@@ -215,13 +215,7 @@ static const char *const gcc_builtin_macros[] = {
   "__builtin_signbit(x)=({ union { double __d; unsigned long __u; } __t = { (x) }; (int)(__t.__u >> 63); })",
   "__builtin_signbitl(x)=({ union { long double __d; unsigned long __u[2]; } __t = { (x) }; "
       "(int)(__t.__u[1] >> 63); })",
-  // ビット数え（clz・ctz は 0 のとき 32 か 64。GCC では未定義）
-  "__builtin_clz(x)=({ unsigned int __r; __asm__(\"clz %w0, %w1\" : \"=r\"(__r) : \"r\"((unsigned int)(x))); (int)__r; })",
-  "__builtin_clzl(x)=({ unsigned long __r; __asm__(\"clz %0, %1\" : \"=r\"(__r) : \"r\"((unsigned long)(x))); (int)__r; })",
-  "__builtin_clzll(x)=__builtin_clzl(x)",
-  "__builtin_ctz(x)=({ unsigned int __r; __asm__(\"rbit %w0, %w1\\n\\tclz %w0, %w0\" : \"=r\"(__r) : \"r\"((unsigned int)(x))); (int)__r; })",
-  "__builtin_ctzl(x)=({ unsigned long __r; __asm__(\"rbit %0, %1\\n\\tclz %0, %0\" : \"=r\"(__r) : \"r\"((unsigned long)(x))); (int)__r; })",
-  "__builtin_ctzll(x)=__builtin_ctzl(x)",
+  // ビット数え（clz・ctz は組み込み。parse_builtin.c）
   "__builtin_popcountl(x)=({ unsigned long __v = (x); __v = __v - ((__v >> 1) & 0x5555555555555555UL); "
       "__v = (__v & 0x3333333333333333UL) + ((__v >> 2) & 0x3333333333333333UL); "
       "__v = (__v + (__v >> 4)) & 0x0f0f0f0f0f0f0f0fUL; (int)((__v * 0x0101010101010101UL) >> 56); })",

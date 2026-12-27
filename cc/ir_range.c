@@ -39,8 +39,11 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
     return v->size > 0 && v->size < 8 && ir_known_fits(v->size * 8, v->sign, bits, sign);
   case IR_F2I:       // 負の数・範囲を越えた数でも、w レジスタの命令の結果
   case IR_F2B:
+  case IR_RBIT:
   case IR_BSWAP:     // size の幅でゼロ拡張された値
     return v->size < 8 && ir_known_fits(v->size * 8, false, bits, sign);
+  case IR_CLZ:       // 0〜64
+    return ir_known_fits(7, false, bits, sign);
   case IR_CAS:
   case IR_CMP:
   case IR_FCMP:

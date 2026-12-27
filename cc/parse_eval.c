@@ -477,6 +477,8 @@ int64_t eval2(Node *node, EvalContext *ctx) {
   }
   case ND_NOT:    return !eval(lhs);
   case ND_BITNOT: return eval_sign_extend(ty, ~eval(lhs));
+  case ND_RBIT:   return (int64_t)const_rbit(eval(lhs), ty->size * 8);
+  case ND_CLZ:    return const_clz(eval(lhs), lhs->ty->size * 8);
   case ND_BSWAP: {
     uint64_t u = eval(lhs), r = 0;
     for (int i = 0; i < ty->size; i++)

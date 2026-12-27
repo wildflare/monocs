@@ -328,6 +328,11 @@ static IrInst *ir_simplify(IrInst *in) {
     if (ir_fits(a, 1, false))
       return a;
     return NULL;
+  case IR_RBIT:
+  case IR_CLZ:
+    if (a->op == IR_CONST)
+      return ir_const_before(in, in->op == IR_RBIT ? (int64_t)const_rbit(a->imm, in->size * 8) : const_clz(a->imm, in->size * 8));
+    return NULL;
   case IR_BSWAP:
     if (a->op == IR_CONST) {
       uint64_t u = a->imm, r = 0;

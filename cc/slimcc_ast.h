@@ -172,6 +172,8 @@ typedef enum {
   ND_NOT,       // !
   ND_BITNOT,    // ~
   ND_BSWAP,     // __builtin_bswap16・32・64（バイトの並びの入れ替え。型の大きさで）
+  ND_RBIT,      // ビットの並びの入れ替え（__builtin_ctz は、これの ND_CLZ）
+  ND_CLZ,       // __builtin_clz（入力の型の幅で。0 なら 32・64）
   ND_LOGAND,    // &&
   ND_LOGOR,     // ||
   ND_RETURN,    // "return"
@@ -369,6 +371,8 @@ Node *new_var_node(Obj *obj, Token *tok);
 Obj *new_lvar(Type *ty);
 bool is_const_var(Obj *var);
 bool is_const_expr(Node *node, int64_t *val);
+uint64_t const_rbit(uint64_t v, int bits);     // ビットの並びの入れ替え（parse_builtin.c）
+int const_clz(uint64_t v, int bits);
 bool is_const_expr_strict(Node *node, int64_t *val);
 bool is_const_fp(Node *node, FPVal *fval);
 bool is_const_zero_bitint(Node *node);

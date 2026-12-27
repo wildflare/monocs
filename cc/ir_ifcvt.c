@@ -24,7 +24,7 @@ static bool ir_ifcvt_ok(IrInst *in) {
     return in->op == IR_FCONST;
   switch (in->op) {
   case IR_CONST: case IR_ADD: case IR_SUB: case IR_AND: case IR_OR: case IR_XOR:
-  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_EXT: case IR_BOOL:
+  case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_NOT: case IR_BSWAP: case IR_RBIT: case IR_CLZ: case IR_EXT: case IR_BOOL:
   case IR_CMP:
     return true;
   default:

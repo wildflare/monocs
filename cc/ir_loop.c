@@ -19,7 +19,7 @@ bool ir_dup_ok(Node *n, int *count) {
   case ND_ASSIGN: case ND_ARITH_ASSIGN: case ND_POST_INCDEC: case ND_COMMA:
   case ND_LOGAND: case ND_LOGOR:
     return ir_dup_ok(n->m.lhs, count) && ir_dup_ok(n->m.rhs, count);
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_ADDR:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_RBIT: case ND_CLZ: case ND_NOT: case ND_CAST: case ND_ADDR:
     return ir_dup_ok(n->m.lhs, count);
   case ND_COND:
     return ir_dup_ok(n->ctrl.cond, count) && ir_dup_ok(n->ctrl.then, count) &&
@@ -86,7 +86,7 @@ bool ir_unroll_body_ok(Node *n, IrUnroll *u, int *count) {
   case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
   case ND_COMMA: case ND_LOGAND: case ND_LOGOR: case ND_CHAIN:
     return ir_unroll_body_ok(n->m.lhs, u, count) && ir_unroll_body_ok(n->m.rhs, u, count);
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_RBIT: case ND_CLZ: case ND_NOT: case ND_CAST: case ND_DEREF:
   case ND_MEMBER: case ND_ADDR: case ND_EXPR_STMT: case ND_RETURN:
     return ir_unroll_body_ok(n->m.lhs, u, count);
   case ND_COND: case ND_IF:
@@ -257,7 +257,7 @@ static bool ir_div_has_call(Node *n) {
       if (ir_div_has_call(c))
         return true;
     return false;
-  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_NOT: case ND_CAST: case ND_DEREF:
+  case ND_POS: case ND_NEG: case ND_BITNOT: case ND_BSWAP: case ND_RBIT: case ND_CLZ: case ND_NOT: case ND_CAST: case ND_DEREF:
   case ND_MEMBER: case ND_ADDR: case ND_EXPR_STMT:
     return ir_div_has_call(n->m.lhs);
   default:

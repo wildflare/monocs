@@ -110,6 +110,41 @@ static Node *builtin_bswap(Token **rest, Token *tok) {
   return node;
 }
 
+// 上から・下から続く 0 の数（2026-12-28。前はインラインアセンブリのマクロで、使う関数のレジスタが減っていた）
+uint64_t const_rbit(uint64_t v, int bits) {
+  uint64_t r = 0;
+  for (int i = 0; i < bits; i++)
+    r = r << 1 | (v >> i & 1);
+  return r;
+}
+
+int const_clz(uint64_t v, int bits) {
+  int n = 0;
+  while (n < bits && !(v >> (bits - 1 - n) & 1))
+    n++;
+  return n;
+}
+
+static Node *builtin_count_zeros(Token **rest, Token *tok) {
+  Token *start = tok;
+  bool low = equal(tok, "__builtin_ctz") || equal(tok, "__builtin_ctzl") || equal(tok, "__builtin_ctzll");
+  Type *ty = equal(tok, "__builtin_ctz") || equal(tok, "__builtin_clz") ? ty_uint : ty_ulong;
+  tok = skip_tk(tok->next, TK_LPAREN);
+  Node *x = new_cast(assign(&tok, tok), ty);
+  add_type(x);
+  *rest = skip_tk(tok, TK_RPAREN);
+  int64_t v;
+  if (is_const_expr(x, &v))
+    return new_num(const_clz(low ? const_rbit(v, ty->size * 8) : v, ty->size * 8), start);
+  if (low) {
+    x = new_unary(ND_RBIT, x, start);
+    x->ty = ty;
+  }
+  Node *node = new_unary(ND_CLZ, x, start);
+  node->ty = ty_int;
+  return node;
+}
+
 static Node *builtin_constant_p(Token **rest, Token *tok) {
   Node *node = new_node(ND_NUM, tok);
   tok = skip_tk(tok->next, TK_LPAREN);
@@ -322,6 +357,12 @@ static const Builtin builtins[] = {
   {"__builtin_bswap16", builtin_bswap, false},
   {"__builtin_bswap32", builtin_bswap, false},
   {"__builtin_bswap64", builtin_bswap, false},
+  {"__builtin_clz", builtin_count_zeros, false},
+  {"__builtin_clzl", builtin_count_zeros, false},
+  {"__builtin_clzll", builtin_count_zeros, false},
+  {"__builtin_ctz", builtin_count_zeros, false},
+  {"__builtin_ctzl", builtin_count_zeros, false},
+  {"__builtin_ctzll", builtin_count_zeros, false},
   {"__builtin_constant_p", builtin_constant_p, false},
   {"__builtin_expect", builtin_expect, false},
   {"__builtin_expect_with_probability", builtin_expect_with_probability, false},

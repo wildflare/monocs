@@ -217,6 +217,13 @@ static bool gen_gp_unary(Node *node, int sz) {
     gen_expr(node->m.lhs);
     Printstn("mvn x0, x0");
     return true;
+  case ND_RBIT:
+  case ND_CLZ: {
+    gen_expr(node->m.lhs);
+    const char *r = node->m.lhs->ty->size == 8 ? "x0" : "w0";
+    Printftn("%s %s, %s", node->kind == ND_RBIT ? "rbit" : "clz", r, r);
+    return true;
+  }
   case ND_BSWAP:   // 上位は 0（size 2 の入力は上位が 0）
     gen_expr(node->m.lhs);
     if (node->ty->size == 8)
