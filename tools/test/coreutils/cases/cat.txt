@@ -1,0 +1,11 @@
+cat words.txt
+cat words.txt words.txt
+cat < words.txt
+cat - < words.txt
+head -n 2 words.txt | cat words.txt - words.txt
+printf 'a\r\nb\000c\004d' | cat | od -c
+printf '' | cat
+cat nofile
+cat nofile words.txt
+cat .
+cat words.txt | cat | cat - | wc -c

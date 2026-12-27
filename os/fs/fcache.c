@@ -123,6 +123,22 @@ void fc_invalidate(const char *path)
     FC_UNLOCK();
 }
 
+// フォルダの名前を変えた: その下のファイルのキャッシュを捨てる（vfs_lock の中で。2026-12-27。それまでは残り、
+// 前に読んだファイルが、動かした後のフォルダでも古い中身のまま見えた）
+void fc_invalidate_under(const char *path)
+{
+    char key[FCACHE_PATH];
+    bool ok = vfs_make_key(path, key);
+    size_t n = ok ? strlen(key) : 0;
+    FC_LOCK();
+    for (struct fcache *c = fc_head, *next; c; c = next) {
+        next = c->next;
+        if (!ok || (strncmp(c->key, key, n) == 0 && c->key[n] == '/'))
+            fc_unlink(c);
+    }
+    FC_UNLOCK();
+}
+
 // size バイトを足せるよう、使われていない古いものから捨てる
 static void fc_make_room(size_t size)
 {
@@ -174,7 +190,6 @@ struct fcache *fc_load(const char *key, FIL *fil)
     c->size = size;
     FILINFO info;
     bool have_info = f_stat(key, &info) == FR_OK;
-    c->mtime = have_info ? fat_time(info.fdate, info.ftime) : 0;
     c->stamp = have_info ? (uint32_t)info.fdate << 16 | info.ftime : 0;
     c->hash = fc_hash(key);
     FC_LOCK();

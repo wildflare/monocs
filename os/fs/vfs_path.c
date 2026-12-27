@@ -92,6 +92,13 @@ static void fill_stat(struct stat *st, FSIZE_t size, bool is_dir, time_t mtime, 
     st->st_blocks = (blkcnt_t)((size + cluster - 1) / cluster * (cluster / 512));
 }
 
+// キャッシュにあるファイルの日時。覚えたときに UNIX 時間に直すと、起動の直後（タイムゾーンが決まる前）に読んだものが
+// 9 時間ずれたままになる（2026-12-27）
+static time_t fc_mtime(const struct fcache *c)
+{
+    return fat_time((WORD)(c->stamp >> 16), (WORD)c->stamp);
+}
+
 int fstat_unlocked(int fd, struct stat *st)
 {
     if (fd >= 0 && fd < FD_CONSOLE_COUNT) {
@@ -102,7 +109,7 @@ int fstat_unlocked(int fd, struct stat *st)
     struct vfs_file *f = vfs_get_file(fd);
     if (!f)
         return -1;
-    fill_stat(st, f->fc ? f->fc->size : f_size(&f->fil), false, f->fc ? f->fc->mtime : 0, f->ino);
+    fill_stat(st, f->fc ? f->fc->size : f_size(&f->fil), false, f->fc ? fc_mtime(f->fc) : 0, f->ino);
     return 0;
 }
 
@@ -111,7 +118,7 @@ static int stat_cached_locked(const char *key, struct stat *st)
 {
     struct fcache *c = fc_find(key);
     if (c) {
-        fill_stat(st, c->size, false, c->mtime, ino_of(key));
+        fill_stat(st, c->size, false, fc_mtime(c), ino_of(key));
         return 0;
     }
     if (neg_has(key)) {
@@ -254,8 +261,10 @@ int rename(const char *from, const char *to)
     neg_forget(to, false);
     FILINFO fi;
     FRESULT r = f_rename(from, to);
-    if (r == FR_OK && f_stat(to, &fi) == FR_OK && (fi.fattrib & AM_DIR))
+    if (r == FR_OK && f_stat(to, &fi) == FR_OK && (fi.fattrib & AM_DIR)) {
         neg_forget(to, true);
+        fc_invalidate_under(from);
+    }
     if (r == FR_EXIST) {
         if (f_stat(to, &fi) == FR_OK && !(fi.fattrib & AM_DIR) && f_stat(from, &fi) == FR_OK &&
             !(fi.fattrib & AM_DIR) && f_unlink(to) == FR_OK)

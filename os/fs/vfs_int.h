@@ -22,8 +22,7 @@ struct fcache {
     char key[FCACHE_PATH];
     char *data;
     size_t size;
-    time_t mtime;           // ファイルの日時（stat が返す）
-    uint32_t stamp;         // FAT の生の日時（fdate << 16 | ftime。vfs_file_stamp）
+    uint32_t stamp;         // FAT の生の日時（fdate << 16 | ftime。0 は知らない）。UNIX 時間には聞かれたときに直す（fc_mtime）
     int refs;               // 開いている fd の数
     bool dropped;           // リストから外した（refs が 0 になったら解放する）
 };
@@ -127,6 +126,7 @@ uint32_t fc_hash(const char *key);
 void fc_release(struct fcache *c);
 struct fcache *fc_find(const char *key);
 void fc_invalidate(const char *path);
+void fc_invalidate_under(const char *path);      // フォルダの下のもの全部
 struct fcache *fc_load(const char *key, FIL *fil);
 bool neg_has(const char *key);
 void neg_add(const char *key);
