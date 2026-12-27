@@ -28,18 +28,19 @@ The first run takes longer because it compiles the program. Use a window larger 
 | Key | What it does |
 |---|---|
 | ↑ ↓ / W S | Forward, back |
-| ← → | Turn |
+| ← → / move the mouse sideways | Turn |
 | A D / `,` `.` | Step sideways |
 | Ctrl / F / J / left click | Fire |
-| Space / E | Open doors, press switches |
+| Space / E / right click | Open doors, press switches |
 | Shift | Run |
-| 1–7 | Choose a weapon |
-| Esc / Enter | Menu, select |
+| 1–7 / wheel | Choose a weapon |
+| Esc / Enter | Menu, select (with the mouse: move up and down to choose, left click to select, right click to go back) |
 | Ctrl-C | Quit at once |
 
 Saved games and settings are kept in `~/.local/share/doom`.
 
 - On terminals that report key releases (such as Windows Terminal), you move only while a key is down and can hold several keys. On others, a key counts as released after 0.15 seconds without input.
+- A terminal only reports the mouse inside its window. To turn further, move to the edge of the window: you keep turning there for up to 2 seconds. To bring the pointer back without turning, go around outside the window and enter from the other side. The speed is under Options → Mouse sensitivity in the menu.
 - The picture is 1 or 2 times 320×240, depending on the window. `DOOM_SCALE=1 doom` makes it small, for slow connections.
 - The sounds are the ones made for the old PC speaker. Windows Terminal plays them. There is no music.
 - To use a WAD file you own: `doom -iwad FILE.wad`.

@@ -9,9 +9,11 @@
 #include "doomgeneric.h"
 #include "doomstat.h"
 #include "doomtype.h"
+#include "d_event.h"
 #include "i_sound.h"
 #include "i_system.h"
 #include "i_video.h"
+#include "m_controls.h"
 #include "m_misc.h"
 #include "w_wad.h"
 #include "z_zone.h"
@@ -37,9 +39,25 @@ void DG_SleepMs(uint32_t ms)
     nanosleep(&t, NULL);
 }
 
+// ゲームの 1 コマごとに、0 を返すまで呼ばれる（i_input.c の I_GetEvent）。最後にマウスの動きも渡す
 int DG_GetKey(int *pressed, unsigned char *key)
 {
-    return dgt_key(pressed, key);
+    if (dgt_key(pressed, key))
+        return 1;
+    event_t e = {.type = ev_mouse};
+    if (dgt_mouse(&e.data1, &e.data2, &e.data3)) {
+        // 右は「使う」に（元は、押している間は横歩き）、ホイールは武器。設定のファイルで変えてあれば、そのまま
+        if (mousebstrafe == 1 && mousebuse == -1)
+            mousebstrafe = -1, mousebuse = 1;
+        if (mousebprevweapon == -1 && mousebnextweapon == -1)
+            mousebprevweapon = 3, mousebnextweapon = 4;
+        if (menuactive)
+            e.data2 = 0;                // 上下で選ぶ。左右は、つまみが動いてしまう
+        else
+            e.data3 = 0;                // 前後には歩かない
+        D_PostEvent(&e);
+    }
+    return 0;
 }
 
 // 試験用（DOOM_FRAMES=ファイル）: 1 コマごとに、ゲームの状態（乱数の番号と、自分の位置・向き・体力）と、絵の指紋を書く。
@@ -59,6 +77,7 @@ static void log_frame(void)
         h = (h ^ I_VideoBuffer[i]) * 16777619u;
     const player_t *p = &players[consoleplayer];
     fprintf(out, "%d %d %x %x %x %x %d %08x\n", gametic, prndindex, p->mo->x, p->mo->y, p->mo->z, p->mo->angle, p->health, h);
+    fflush(out);
 }
 
 void DG_DrawFrame(void)

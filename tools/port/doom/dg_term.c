@@ -178,6 +178,66 @@ static void doom_keys(int key, int out[2])
     }
 }
 
+// ---- マウス: 端末は、窓の中の位置だけを知らせる ----
+
+static struct {
+    bool seen;
+    double x, y, at;                    // 最後の位置（絵の点）と時刻
+    double turn, up;                    // まだ渡していない動き
+    int held, pulse;                    // 押しているボタンと、前に渡してから押したもの
+    int sent;                           // 最後に渡したボタン
+} mouse;
+
+#define HALF_TURN   4096                // DOOM のマウスの値で 180 度
+
+// 窓の左右の端まで動かしたら -1・1（その先へは動かせないので、少しの間、同じ向きに回り続ける）
+static int at_edge(void)
+{
+    double cell = (double)term.src_w * term.tile_w / term.pic_w;    // 1 ますの幅（絵の点で）
+    double col = term.pic_x + mouse.x / cell;
+    return col < 1.5 ? -1 : col > term.cols - 1.5 ? 1 : 0;
+}
+
+static void mouse_event(const TermEvent *e, double now)
+{
+    if (e->type == TERM_MOVE) {
+        double dx = e->x - mouse.x, dy = e->y - mouse.y, gap = now - mouse.at;
+        // 初めてと、窓の外を回って別の所から入ったとき（間があいて飛んだ）は、動きに数えない
+        if (mouse.seen && !(gap > 0.3 && fabs(dx) > bw * 0.15)) {
+            mouse.turn += dx * HALF_TURN / bw;      // 絵の幅で半回転
+            mouse.up -= dy * 240 / bh;
+        }
+        if (!mouse.seen || dx || dy)
+            mouse.at = now;
+        mouse.seen = true, mouse.x = e->x, mouse.y = e->y;
+    } else if (e->type == TERM_WHEEL) {
+        mouse.pulse |= e->y > 0 ? 8 : e->y < 0 ? 16 : 0;
+    } else {
+        int bit = 1 << e->key;
+        mouse.held = e->type == TERM_DOWN ? mouse.held | bit : mouse.held & ~bit;
+        if (e->type == TERM_DOWN)
+            mouse.pulse |= bit;
+    }
+}
+
+int dgt_mouse(int *buttons, int *dx, int *dy)
+{
+    if (!term.is_open || !term.src_w || !term.pic_w || !bw)
+        return 0;
+    double out = fabs(mouse.turn) < 48 ? mouse.turn : mouse.turn / 2;       // ます単位で届く端末でも、なめらかに
+    mouse.turn -= out;
+    if (mouse.seen && now_s() - mouse.at < 2)
+        out += at_edge() * 90;          // 1 秒に約 140 度
+    *dx = (int)lround(out);
+    *dy = (int)mouse.up;
+    mouse.up -= *dy;
+    *buttons = mouse.held | mouse.pulse;
+    mouse.pulse = 0;
+    bool change = *dx || *dy || *buttons != mouse.sent;
+    mouse.sent = *buttons;
+    return change;
+}
+
 int dgt_key(int *pressed, unsigned char *key)
 {
     double now = now_s();
@@ -200,14 +260,11 @@ int dgt_key(int *pressed, unsigned char *key)
             release(to[0], now);
             release(to[1], now);
             break;
+        case TERM_MOVE:
         case TERM_DOWN:
         case TERM_UP:
-            if (e.key == 0) {           // 左のボタンで撃つ
-                if (e.type == TERM_DOWN)
-                    press(KEY_FIRE, true, now);
-                else
-                    release(KEY_FIRE, now);
-            }
+        case TERM_WHEEL:
+            mouse_event(&e, now);
             break;
         case TERM_RESIZE:
             choose_size();
