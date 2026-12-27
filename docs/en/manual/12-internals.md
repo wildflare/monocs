@@ -25,13 +25,13 @@ An application's heap is thrown away as a whole when it ends. Code and constants
 
 | Core | Role |
 |---|---|
-| 0 | The shell, the application's main, the timer interrupt (UART and USB only while the shell waits) |
+| 0 | The shell, the application's main, the OS timer interrupt. While no application is running, also the UART, USB and Wi-Fi interrupts |
 | 1, 2 | Threads, shared compiling |
 | 3 | Services. While an application runs, also the UART and USB interrupts and Wi-Fi receiving |
 
 A core with nothing to do sleeps. That goes for the shell waiting for a key, a program waiting in `nanosleep` or `usleep`, and the core of a thread that has no work.
 
-- In short waits the core wakes about every 7 µs to look at the clock, and keeps watching it only for the last 10 µs or so. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and usually wakes less than 1 µs late (main can be about 40 µs late while data arrives over USB).
+- In short waits the core wakes about every 7 µs to look at the clock, and keeps watching it only for the last 10 µs or so. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and usually wakes less than 1 µs late (main was at most 1.7 µs late under constant USB traffic).
 - What does not sleep: a waiting loop you write yourself, `gpio_wait`, and `timer_delay_us` for less than 10 ms (always, in a thread).
 - `top` shows how much each core rests, and `clock` shows the temperature.
 

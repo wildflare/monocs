@@ -57,7 +57,7 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 | Linux, tuned (real-time priority, isolated cores) | 78 µs |
 | Linux, as installed | 5,234 µs |
 
-And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, too, both main and threads stay under 1 µs, because the service core handles USB.
+And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell.
 
@@ -104,7 +104,7 @@ int main(void)
 | Serial devices (a software UART) | `-lsoftuart` | `softuart` |
 
 - **Try it from the shell first**: `gpio readall` shows the state of all 40 pins as a table, and `pwm 18 servo 1500` turns a servo to its center.
-- **On time**: a program wakes up less than 1 µs late, even while the network is busy ([measured above](#your-programs-run-almost-on-bare-metal)).
+- **On time**: a program wakes up only about 1 µs late, even while the network is busy ([measured above](#your-programs-run-almost-on-bare-metal)).
 - **Leave it running**: turn a program into a service and it starts at power-on, for example as a device that shows its readings in a web browser.
 
 The [tutorial](docs/en/tutorial/README.md) takes you through it step by step, starting with the wiring (an LED, a button, a servo and a temperature sensor). Signals are 3.3 V. The pinout and the functions are in [chapter 9](docs/en/manual/09-hardware.md) of the manual.
@@ -219,9 +219,11 @@ The four Cortex-A53 cores each have a role (asymmetric multiprocessing). Service
 
 | Core | Role |
 |---|---|
-| 0 | The shell and the application's main. The timer interrupt also goes here, and the UART and USB interrupts while the shell is waiting |
+| 0 | The shell and the application's main. The OS timer interrupt also goes here, and so do the UART, USB and Wi-Fi interrupts while no application is running |
 | 1, 2 | Application work (pthreads, OpenMP, `monocs_core_start`) and parallel compiling. Threads take turns only when there are more threads than cores |
 | 3 | Background services (ssh, HTTP, telnet, Wi-Fi, time sync). Applications can use it when no service runs. While an application runs, it also takes the UART and USB interrupts and receives from Wi-Fi |
+
+**The core that receives data changes when an application starts and ends.** While one is running, core 3 does it, so that main is not interrupted. The rest of the time core 0 does it, since it is free: core 3 also decrypts ssh, and sharing the work between two cores makes incoming files faster.
 
 **A core with nothing to do sleeps**, whether it is waiting for a key or, in `nanosleep`, for the next piece of work. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and still wakes just as precisely.
 
