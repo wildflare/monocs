@@ -1,0 +1,244 @@
+// doomgeneric（GPLv2 の DOOM のソース）が求める関数。Monocs でも Linux でも同じソースで動く
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "doomgeneric.h"
+#include "doomstat.h"
+#include "doomtype.h"
+#include "i_sound.h"
+#include "i_system.h"
+#include "i_video.h"
+#include "m_misc.h"
+#include "w_wad.h"
+#include "z_zone.h"
+#include "dg.h"
+
+void DG_Init(void) {}
+
+void DG_SetWindowTitle(const char *title) { (void)title; }
+
+uint32_t DG_GetTicksMs(void)
+{
+    static struct timespec start;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!start.tv_sec && !start.tv_nsec)
+        start = t;
+    return (t.tv_sec - start.tv_sec) * 1000 + (t.tv_nsec - start.tv_nsec) / 1000000;
+}
+
+void DG_SleepMs(uint32_t ms)
+{
+    struct timespec t = {ms / 1000, ms % 1000 * 1000000};
+    nanosleep(&t, NULL);
+}
+
+int DG_GetKey(int *pressed, unsigned char *key)
+{
+    return dgt_key(pressed, key);
+}
+
+// 試験用（DOOM_FRAMES=ファイル）: 1 コマごとに、ゲームの状態（乱数の番号と、自分の位置・向き・体力）と、絵の指紋を書く。
+// 絵は下の帯を除く（顔は、時計で変わる乱数を使う）。壁の模様をはみ出して読む DOOM の癖で、まれに 1 点だけ違うことがある
+static void log_frame(void)
+{
+    extern int prndindex;
+    static int last = -1;
+    static FILE *out;
+    if (gametic == last || gamestate != GS_LEVEL || leveltime < 40)     // 面が変わるときの溶ける絵も、時計で動く
+        return;
+    if (!out && !(out = fopen(getenv("DOOM_FRAMES"), "w")))
+        return;
+    last = gametic;
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < SCREENWIDTH * (SCREENHEIGHT - 32); i++)
+        h = (h ^ I_VideoBuffer[i]) * 16777619u;
+    const player_t *p = &players[consoleplayer];
+    fprintf(out, "%d %d %x %x %x %x %d %08x\n", gametic, prndindex, p->mo->x, p->mo->y, p->mo->z, p->mo->angle, p->health, h);
+}
+
+void DG_DrawFrame(void)
+{
+    static uint32_t palette[256];
+    static int logging = -1;
+    if (logging < 0)
+        logging = getenv("DOOM_FRAMES") != NULL;
+    if (logging)
+        log_frame();
+    for (int i = 0; i < 256; i++)
+        palette[i] = colors[i].r | colors[i].g << 8 | colors[i].b << 16;
+    dgt_show(I_VideoBuffer, palette);
+}
+
+void dgd_quit(void)
+{
+    I_Quit();
+    exit(0);
+}
+
+// 文を出す前に端末を戻す（i_system.c の I_Error から。tools/port/doom.sh が足す）
+void DG_Restore(void)
+{
+    dgt_close();
+    if (getenv("DOOM_STAT"))
+        fprintf(stderr, "%d pictures sent\n", dgt_shown);
+}
+
+// ---- 音: 効果音のうち、昔の PC の内蔵スピーカー用のもの（WAD の DP…。1/140 秒ごとの音の高さ）を、端末の鳴らす音
+// （DECPS。C5〜C7 の 1 音ずつ、1/32 秒の倍数）に直す。先に送りすぎると、次の効果音に替えられないので、少しずつ送る ----
+
+int use_libsamplerate;
+float libsamplerate_scale;
+
+static struct { const byte *tone; int len, at, priority, volume, channel; } now_playing;
+static uint32_t sent_until;             // 送った音が鳴り終わる時刻
+
+static boolean snd_init(boolean prefix) { (void)prefix; return dgt_tty() || isatty(1); }
+static void nothing(void) {}
+
+static int snd_lump(sfxinfo_t *s)
+{
+    char name[16];
+    if (s->link)
+        s = s->link;
+    snprintf(name, sizeof name, "dp%s", s->name);
+    return W_CheckNumForName(name);
+}
+
+static int snd_start(sfxinfo_t *s, int channel, int vol, int sep)
+{
+    (void)sep;
+    int lump = snd_lump(s), len;
+    if (lump < 0 || vol < 16 || W_LumpLength(lump) < 5)
+        return -1;
+    if (now_playing.tone && s->priority > now_playing.priority)     // 数の小さいほうが大事
+        return -1;
+    const byte *p = W_CacheLumpNum(lump, PU_STATIC);
+    len = p[2] | p[3] << 8;
+    if (len > W_LumpLength(lump) - 4)
+        len = W_LumpLength(lump) - 4;
+    now_playing.tone = p + 4;
+    now_playing.len = len;
+    now_playing.at = 0;
+    now_playing.priority = s->priority;
+    now_playing.volume = 1 + vol * 6 / 127;
+    now_playing.channel = channel;
+    return channel;
+}
+
+static void snd_stop(int channel)
+{
+    if (now_playing.channel == channel)
+        now_playing.tone = NULL;
+}
+
+static boolean snd_playing(int channel)
+{
+    return now_playing.tone && now_playing.channel == channel;
+}
+
+static void snd_update(void)
+{
+    uint32_t t = DG_GetTicksMs();
+    if (!dgt_tty())
+        return;
+    if (sent_until < t)
+        sent_until = t;
+    while (now_playing.tone && sent_until < t + 40) {
+        int from = now_playing.at * 140 / 32, to = (now_playing.at + 1) * 140 / 32, tone = 0;
+        if (from >= now_playing.len) {
+            now_playing.tone = NULL;
+            break;
+        }
+        for (int i = from; i < to && i < now_playing.len; i++)      // この間の、いちばん高い音
+            if (now_playing.tone[i] > tone)
+                tone = now_playing.tone[i];
+        int note = 0;
+        if (tone) {
+            note = 53 + (tone - 1) / 2 - 71;        // 1 が F3（175Hz）で、2 つで半音。C5 = 1
+            while (note < 1)
+                note += 12;
+            while (note > 25)
+                note -= 12;
+        }
+        dgt_note(now_playing.volume, note);
+        now_playing.at++;
+        sent_until += 31;
+    }
+}
+
+static void snd_params(int channel, int vol, int sep) { (void)channel, (void)vol, (void)sep; }
+static void snd_cache(sfxinfo_t *s, int n) { (void)s, (void)n; }
+
+static snddevice_t devices[] = {SNDDEVICE_SB, SNDDEVICE_PAS, SNDDEVICE_GUS, SNDDEVICE_PCSPEAKER};
+sound_module_t DG_sound_module = {
+    devices, 4, snd_init, nothing, snd_lump, snd_update, snd_params, snd_start, snd_stop, snd_playing, snd_cache};
+
+static boolean mus_init(void) { return true; }          // 曲はない（一度に 1 音なので、効果音に使う）
+static void mus_volume(int v) { (void)v; }
+static void *mus_register(void *d, int n) { (void)n; return d; }
+static void mus_handle(void *h) { (void)h; }
+static void mus_play(void *h, boolean loop) { (void)h, (void)loop; }
+static boolean mus_playing(void) { return false; }
+music_module_t DG_music_module = {
+    devices, 4, mus_init, nothing, mus_volume, nothing, nothing, mus_register, mus_handle, mus_play, nothing, mus_playing, nothing};
+
+// ---- 始め: ゲームのデータ（WAD）を探し、設定とセーブを置くフォルダに移る ----
+
+static char *find_wad(void)
+{
+    static const char *const names[] = {"doom.wad", "doom2.wad", "doom1.wad", "freedoom1.wad", "freedoom2.wad"};
+    static char path[PATH_MAX];
+    const char *home = getenv("HOME"), *e = getenv("DOOMWADDIR");
+    char apps[PATH_MAX];
+    snprintf(apps, sizeof apps, "%s/apps/doom", home ? home : "/root");
+    const char *dirs[] = {e, ".", apps, "/usr/share/games/doom"};
+    for (int d = 0; d < 4; d++)
+        for (int i = 0; dirs[d] && i < 5; i++) {
+            char p[PATH_MAX];
+            snprintf(p, sizeof p, "%s/%s", dirs[d], names[i]);
+            if (access(p, R_OK) == 0 && realpath(p, path))
+                return path;
+        }
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    char **args = calloc(argc + 4, sizeof *args), *wad;
+    int n = 0;
+    boolean has_wad = false;
+    for (int i = 0; i < argc; i++) {
+        char full[PATH_MAX];
+        has_wad |= !strcmp(argv[i], "-iwad");
+        // フォルダを移るので、ファイルの引数は絶対パスに
+        args[n++] = i > 0 && argv[i][0] != '-' && access(argv[i], F_OK) == 0 && realpath(argv[i], full) ? strdup(full) : argv[i];
+    }
+    if (!has_wad) {
+        if (!(wad = find_wad())) {
+            fprintf(stderr, "doom: no WAD file (put doom1.wad or freedoom1.wad in ~/apps/doom, or use -iwad FILE)\n");
+            return 1;
+        }
+        args[n++] = "-iwad";
+        args[n++] = wad;
+    }
+    args[n++] = "-nogui";                   // 誤りを知らせる窓（zenity）を探さない
+    const char *home = getenv("HOME");
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof dir, "%s/.local/share/doom", home ? home : "/root");
+    for (char *p = dir + 1; (p = strchr(p, '/')); p++) {
+        *p = '\0';
+        mkdir(dir, 0755);
+        *p = '/';
+    }
+    mkdir(dir, 0755);
+    if (chdir(dir) != 0)
+        perror(dir);
+    doomgeneric_Create(n, args);
+    for (;;)
+        doomgeneric_Tick();
+}
