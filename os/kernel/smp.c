@@ -13,6 +13,7 @@
 #include <setjmp.h>
 #include "board.h"
 #include "klog.h"
+#include "waitprof.h"
 #include "smp.h"
 #include "pmu.h"
 #include "../libc/heap.h"
@@ -106,11 +107,13 @@ int smp_core_state(int core)
         cpu_set_fp_state(0);    // 前の仕事が変えた丸めの向きを残さない
         malloc_kernel_reset();  // 前の仕事が malloc_kernel_begin の中で止められていても戻す
         pmu_job_begin();
+        waitprof_job(true);
         apptls_enter(cores[core].apptls);   // アプリの TLS の変数を初期値に（なければ外すだけ）
         cores[core].fn(cores[core].arg);
         cpu_irq_off();
         apptls_cur = nullptr;
         pmu_job_end();
+        waitprof_job(false);
         cpu_barrier();
         cores[core].state = CORE_DONE;
         cpu_wake_others();
@@ -195,8 +198,11 @@ bool smp_wait(int core)
 {
     if (core < 1 || core >= SMP_MAX_CORES || cores[core].state == CORE_OFFLINE)
         return false;
-    while (cores[core].state == CORE_RUNNING)
+    while (cores[core].state == CORE_RUNNING) {
+        uint64_t t0 = cpu_counter();
         wfe();
+        waitprof_note(WAIT_SLEEP, nullptr, t0, cpu_counter());
+    }
     cpu_barrier();
     bool ok = cores[core].state == CORE_DONE;
     cores[core].state = CORE_IDLE;
@@ -250,6 +256,7 @@ static int abort_result[SMP_MAX_CORES];
     lock_release_all(core); // 同期例外のときは、ロックを持ったまま止まっていることがある
     sched_core_reset(core); // 交代で動かしていたスレッドを捨て、コアの TLS・スタックの基準に戻す
     pmu_job_end();          // 数えていたら、止められるまでの分を足す（os/arch/aarch64/pmu.c）
+    waitprof_job(false);
     cpu_barrier();
     cores[core].state = abort_result[core];
     cpu_wake_others();

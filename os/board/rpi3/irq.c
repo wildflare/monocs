@@ -14,6 +14,7 @@
 #include "wifi.h"
 #include "../../net/net.h"
 #include "pmu.h"
+#include "../../kernel/waitprof.h"
 #include "../../kernel/klog.h"
 #include "../../kernel/smp.h"
 #include "../../kernel/spin.h"
@@ -82,15 +83,12 @@ static void dispatch_gpu(void)
 }
 
 // サービスのコアで受けたもの（os/kernel/smp.c の smp_handle_irq から）。コア 0 が wfi で眠って待っていれば起こす。
-// 起きていれば知らせない（main の邪魔をしない）。眠る直前と重なると見逃すが、次の 10ms のタイマーで起きる
+// 起きていれば知らせない（main の邪魔をしない）
 void board_device_irq(void)
 {
     atomic_fetch_add_explicit(&device_irqs, 1, memory_order_relaxed);
     dispatch_gpu();
-    cpu_wake_others();
-    dsb_sy();
-    if (cpu0_sleeping())
-        board_wake_core0();
+    cpu_wake_waiters();
 }
 
 // コア 0 のタイマーから: サービスのコアに任せたのに、USB・UART の割り込みが 3 回続けて（約 30ms）上がったまま
@@ -135,6 +133,7 @@ void irq_dispatch(void)
         return;
     }
 
+    waitprof_irq(source == IRQ_SOURCE_CNTPNS);      // perf wait: 何で目を覚ましたか
     if (source & IRQ_SOURCE_MBOX0) {
         mmio_write32(CORE0_MBOX0_CLR, 0xFFFFFFFF);  // 起こされただけ（戻ったところで待っていたものを見直す）
         dsb_sy();                                   // 戻る前に線を下げる（下がる前に戻ると、もう一度受ける）

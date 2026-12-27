@@ -6,6 +6,7 @@
 #include "pmu.h"
 #include "fault.h"
 #include "../kernel/ksym.h"
+#include "../kernel/waitprof.h"
 #include "run_int.h"
 
 // perf record のサンプルのうち、このアプリの番地のものに関数名を付ける（アプリのコードと記号表を捨てる前に）。
@@ -56,6 +57,29 @@ void run_name_samples(SlimccImage *img)
                 s[i].call_names[c] = intern_name(name);
         }
     }
+}
+
+// perf wait の、アプリの中の呼び出し元に名前を付ける（いちばん近いものには行も）
+void run_name_waits(SlimccImage *img)
+{
+    int n;
+    WaitSite *s = waitprof_sites(&n);
+    for (int i = 0; i < n; i++)
+        for (int c = 0; c < WAIT_APP_CALLS && s[i].app[c]; c++) {
+            size_t off;
+            const void *at = (const void *)(s[i].app[c] - 4);
+            const char *name = slimcc_symbol_at(img, at, &off), *file;
+            int line;
+            if (s[i].app_names[c] || !name)
+                continue;
+            char text[160];
+            if (slimcc_line_at(img, at, &file, &line)) {
+                const char *base = strrchr(file, '/');
+                snprintf(text, sizeof text, "%s (%s:%d)", name, base ? base + 1 : file, line);
+                name = text;
+            }
+            s[i].app_names[c] = intern_name(name);
+        }
 }
 
 // アプリを動かす。アプリの実行中（アプリが system() を呼んだ）なら入れ子: 子のアプリの終わりの片付け（開いた

@@ -34,6 +34,8 @@ extern struct klock vfs_lock, vfs_fc_lock;
 void klock_acquire(struct klock *l);
 void klock_release(struct klock *l);
 
+const char *lock_name(const struct klock *l);
+
 // アプリ用（monocs_mutex_lock・monocs_mutex_unlock）。中断は後回しにしない
 void app_mutex_lock(struct klock *l);
 void app_mutex_unlock(struct klock *l);

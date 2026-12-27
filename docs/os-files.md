@@ -24,7 +24,7 @@
 | exception.c・fault.c | 例外の振り分けと表示、アプリが止まった場所の記録 |
 | app_fenv.c | `<fenv.h>` の、状態をまとめて扱う関数（picolibc のものは丸めの向きを入れていない） |
 | mmu.c・tls.c | ページ表（恒等マップ）、コアごとの `_Thread_local` |
-| pmu.c・perf.c | 性能カウンタと、シェルの perf |
+| pmu.c・perf.c | 性能カウンタと、シェルの perf（`perf wait` は os/kernel/waitprof.c） |
 | debug.c・debug_brk・line・value・expr・cmd.c | デバッガー（run -d）: 止める・進める、BRK、番地と行、値の表示、式、コマンド |
 | cpu.h・sysreg.h | CPU の小さな操作（ほかのフォルダはこれを使う） |
 
@@ -60,6 +60,7 @@
 | svc.c・svc_run.c | サービス: 始める・止める・一覧、コア 3 で回す側と見張り |
 | contap.c・termtrack.c・term.c・rexec.c・ttydev.c | telnet・ssh へのコンソールの写し、端末のモードとマウスの覚え、画面の大きさ、ssh のコマンド、端末の相手（コンソールか `ssh -t`） |
 | kcmd.c・kcmd_run・sys・boot・app・date.c | カーネルのコマンドの表と中身、sh を支える関数 |
+| waitprof.c | `perf wait`: 待っていた時間を場所ごとに集めて出す |
 | klog.c・klog_file.c・watchdog.c・tryboot.c | 記録（dmesg）、ウォッチドッグと固まりの調べ、試しの起動 |
 | memory.c・reclaim.c・execmem.c・clock.c・sysstat.c・ksym.c・version.c | ヒープの領域、足りないときにキャッシュを捨てて縮める、使っていないところの無効、プログラムの機械語・定数・変数の置き場所（書けない・実行できる塊、前後が無効な変数）、日時、top の数字、カーネルの関数名、版 |
 

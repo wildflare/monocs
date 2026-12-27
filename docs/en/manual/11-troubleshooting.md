@@ -10,6 +10,7 @@
 | `top` | Cores, memory, services |
 | `mem`, `clock` | Memory and the SD card; clock speed and temperature |
 | `perf record COMMAND` | Which functions take the time |
+| `perf wait COMMAND` | Where it waited, for what, and for how long (sleeps, locks, the SD card) |
 
 ## An application crashed
 

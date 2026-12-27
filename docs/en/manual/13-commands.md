@@ -29,7 +29,7 @@ Commands that share a name with a Linux command work almost the same way. `help 
 | `cache [clear [NAME]]` | The compile cache |
 | `svc [start FILE\|stop NAME]` | Services |
 | `time` `timeout SECONDS` `watch` | Measure, limit, repeat |
-| `perf CMD`, `perf record CMD` | Measure performance |
+| `perf CMD`, `perf record CMD`, `perf wait CMD` | Measure performance |
 | `basic [FILE.bas]` | [BASIC](basic.md) |
 
 ## The machine

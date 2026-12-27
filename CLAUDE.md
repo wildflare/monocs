@@ -1440,4 +1440,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - 引数なしの `cat` が 1 文字ずつ写していて、毎秒 1.7MB だった（rexec の輪と、遅さが 2 つ重なっていた）。
   - 教訓: 速さの原因は、直した後に測って確かめる。試験が本当に見つけられるかは、直す前のカーネルで確かめる（negcache の初めの版は、直す前でも通った）。
 - 速さをまとめて測る `tools/bench/run.py`（2026-12-28。ユーザーの希望）: 実機で 20 項目（CoreMark・nbody・STREAM・素数・DOOM・コンパイル・起動・SD カード・ssh・iperf3・起きる時刻の遅れ）を約 1 分半で測り、tools/bench/history.tsv に足して、1 つ前の版と比べる。使い方と読み方は tools/bench/README.md。**カーネル・コンパイラ・sshd を直したら、実機に入れた後にこれを流す**（ユーザーの許可は、カーネルを入れるときと同じ）。CoreMark・STREAM・iperf3 はリポジトリに入れず、tools/bench/fetch.sh が取ってくる。iperf3 はソースを変えず、tools/bench/iperf_monocs.h を -include で読ませるだけ。
+- 待ち時間を調べる `perf wait [-n TOP] CMD`（2026-12-28。ユーザーの希望。os/kernel/waitprof.c）: `perf record` には眠っている時間が見えないので、待った場所ごとに合計・回数・平均・最大・呼び出し元の行を出す。集めるのは、眠る所（どれも cpu_idle・cpu_idle_account を通る）、ふさがっていた OS のロック（lock.c）、SD カード（sdhost.c）、smp_wait。集めていないときは印を 1 回見るだけ。続けて眠り直したもの（0.1ms 以内）は 1 つの待ち。`tick` はコア 0 の待ちが 10ms のタイマーで終わった割合。**新しく「眠って待つ」所を作ったら cpu_idle・cpu_wait・cpu_idle_account のどれかを通す**。試験 tools/test/waitprof/run.sh。
+  - 作ってすぐ見つけたもの: main（コア 0）が pipe・socketpair・ループバックのソケットを待っているとき、別のスレッドが書いても 10ms ごとのタイマーまで気づかなかった（sev は wfe のコアしか起こさず、コア 0 は wfi で眠る）。cpu_wake_waiters（os/board/rpi3/timer.c）で、コア 0 には割り込みを送る。眠る直前に来た知らせも落とさない（wake_pending）。**待っている相手がコア 0 かもしれない所では、cpu_wake_others でなく cpu_wake_waiters を使う**。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

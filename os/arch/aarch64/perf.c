@@ -3,6 +3,8 @@
 //   perf record [-e EV] [-p N] [-g] CMD...  EV が N 回起きるごとに、動いていた番地を記録し、関数ごとに多い順に並べる
 //                                    （-g: 関数ごとに、多い呼び出し元の並び。x30 とフレームポインタをたどったもの）
 //
+//   perf wait [-n TOP] CMD...      待っていた時間を場所ごとに（os/kernel/waitprof.c）
+//
 // 関数の名前: アプリのものは、アプリが終わる前に os/slimcc/run.c が付ける。カーネルのものは /boot/kernel8.sym
 // （ビルドで作る。tools/perf/mksym.py。1 行目に今のカーネルの識別があり、違えば番地のまま出す）で引く。
 
@@ -15,6 +17,7 @@
 #include "../../kernel/kshell.h"
 #include "pmu.h"
 #include "../../kernel/ksym.h"
+#include "../../kernel/waitprof.h"
 
 #define LINE_MAX_LEN 1024
 
@@ -39,7 +42,9 @@ static int perf_usage(void)
 {
     fprintf(stderr, "usage: perf [-e EVENT,...] [-c] COMMAND [ARGS...]        数える（-l でイベントの一覧）\n"
                     "       perf record [-e EVENT] [-p N] [-n TOP] [-g] [-o FILE] COMMAND [ARGS...]\n"
-                    "                                   EVENT が N 回起きるごとに、動いていた関数を記録する（-g で呼び出し元も）\n");
+                    "                                   EVENT が N 回起きるごとに、動いていた関数を記録する（-g で呼び出し元も）\n"
+                    "       perf wait [-n TOP] COMMAND [ARGS...]\n"
+                    "                                   どこで・何を・何秒待ったか\n");
     return 2;
 }
 
@@ -423,5 +428,7 @@ int cmd_perf(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "record"))
         return perf_record(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "wait"))
+        return cmd_perf_wait(argc, argv);
     return perf_stat(argc, argv);
 }

@@ -90,7 +90,7 @@ const KCmd kcmd_table[] = {
     { "dmesg",    cmd_dmesg,    H_SYS, "dmesg [-c|-C]", "カーネルの記録",
       "起動の表示・例外・Wi-Fi・USB・サービスのできごと。-c は出して消す、-C は消すだけ" },
     { "perf",     cmd_perf,     H_SYS, "perf [-e EV,...] [-c] CMD...", "性能カウンタで数える",
-      "キャッシュのミスなど。-l で数えられるものの一覧。perf record CMD でどの関数か" },
+      "キャッシュのミスなど。-l で数えられるものの一覧。perf record CMD でどの関数か、perf wait CMD でどこで待ったか" },
     { "watchdog", cmd_watchdog, H_SYS, "watchdog [on|off|status]", "固まったら再起動する", "off で止まったままにする" },
     { "wbtrace",  cmd_wbtrace,  H_SYS, "wbtrace [HOST PORT [FULL_BELOW] | off]", "SD カードへの書き出しを UDP で送る",
       "電源断の調べ用（tools/test/power/）" },

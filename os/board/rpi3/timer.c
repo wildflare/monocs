@@ -2,12 +2,15 @@
 // 出典: ARM DDI 0487 D11（Generic Timer）、D13.8（CNTP_CTL_EL0 など）
 
 #include <stdatomic.h>
+#include "cpu.h"
+#include "board.h"
 #include "timer.h"
 #include "../../kernel/smp.h"
 #include "../../kernel/tryboot.h"
 #include "../../kernel/watchdog.h"
 #include "../../kernel/svc.h"
 #include "../../kernel/sched.h"
+#include "../../kernel/waitprof.h"
 #include "led.h"
 #include "uart.h"
 #include "sysreg.h"
@@ -24,9 +27,9 @@ static uint64_t interval;
 static bool running;            // ティックの割り込みが動いている（cpu_idle で眠っても起きられる）
 static uint64_t idle_count;     // cpu_idle で眠っていた時間（CNTPCT の数）
 
-// コア 0 が wfi で眠っている（ほかのコアが USB などの割り込みを受けたとき、起こすかを決める: irq.c の board_device_irq）
+// コア 0 が wfi で眠っている（cpu_wake_waiters が、割り込みで起こすかを決める）
 static atomic_bool sleeping;
-bool cpu0_sleeping(void) { return atomic_load_explicit(&sleeping, memory_order_relaxed); }
+static atomic_bool wake_pending;    // 起こす知らせがあった（眠る直前に来たものを落とさないように）
 
 void timer_init(void)
 {
@@ -49,12 +52,29 @@ void cpu_idle(void)
     if (!running || cpu_id() != 0)
         return;
     uint64_t t0 = read_sysreg(cntpct_el0);
-    atomic_store_explicit(&sleeping, true, memory_order_relaxed);
-    __asm__ volatile("dsb sy\n\twfi" ::: "memory");
+    // cpu_wake_waiters と対: 向こうは「知らせ → 眠っているか」、こちらは「眠る印 → 知らせ」の順に見るので、
+    // どちらかが必ず気づく（どちらも seq_cst）
+    atomic_store(&sleeping, true);
+    if (!atomic_exchange(&wake_pending, false))
+        __asm__ volatile("dsb sy\n\twfi" ::: "memory");
     atomic_store_explicit(&sleeping, false, memory_order_relaxed);
-    idle_count += read_sysreg(cntpct_el0) - t0;
+    uint64_t t1 = read_sysreg(cntpct_el0);
+    idle_count += t1 - t0;
+    waitprof_note(WAIT_SLEEP, nullptr, t0, t1);
     if (!(read_sysreg(daif) & DAIF_I))
         signal_point();     // 割り込みが入る状態で待っていたら、届いたシグナルを渡す（os/libc/signal.c）
+}
+
+// データが届いた・空きができたとき、待っているコアを全部起こす（2026-12-28）。コア 1〜3 は wfe なので sev で、コア 0 は
+// wfi なので割り込みで。前は sev だけの所（pipe・ループバックなど）があり、main が 10ms ごとのタイマーまで気づかなかった
+void cpu_wake_waiters(void)
+{
+    cpu_wake_others();
+    if (cpu_id() == 0)
+        return;
+    atomic_store(&wake_pending, true);
+    if (atomic_load(&sleeping))
+        board_wake_core0();
 }
 
 // このコアのタイマーのイベントストリーム（CNTKCTL_EL1。S3_0_C14_C1_0: slimcc の内蔵アセンブラは名前を知らない）。
@@ -137,6 +157,8 @@ void cpu_idle_account(uint64_t ticks)
         idle_count += ticks;
     else
         smp_add_idle(cpu_id(), ticks);
+    uint64_t now = read_sysreg(cntpct_el0);     // どの呼び出し元も、眠りから戻ってすぐ呼ぶ
+    waitprof_note(WAIT_SLEEP, nullptr, now - ticks, now);
 }
 
 // カウントをマイクロ秒に（掛け算であふれないよう、秒とその端数に分けて）

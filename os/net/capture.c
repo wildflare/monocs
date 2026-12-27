@@ -71,7 +71,7 @@ void net_capture_frame(int ifindex, bool out, const void *frame, uint32_t len)
         }
     }
     spin_unlock_irq(&lock, daif);
-    cpu_wake_others();
+    cpu_wake_waiters();
 }
 
 int capture_open(int ifindex, int snaplen, int bufsize)

@@ -43,7 +43,7 @@ Pipe pipes[PIPE_MAX];
 // 待っているほかのコア（cpu_wait の wfe）を起こす（2026-12-04）
 void pipe_wake(void)
 {
-    cpu_wake_others();
+    cpu_wake_waiters();
 }
 
 PipeFd pipe_fds[VFS_MAX_FILES];

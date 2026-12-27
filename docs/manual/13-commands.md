@@ -29,7 +29,7 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 | `cache [clear [名前]]` | コンパイルのキャッシュ |
 | `svc [start FILE\|stop 名前]` | サービス |
 | `time` `timeout 秒` `watch` | 時間を測る・区切る・くり返す |
-| `perf CMD`・`perf record CMD` | 性能を測る |
+| `perf CMD`・`perf record CMD`・`perf wait CMD` | 性能を測る |
 | `basic [FILE.bas]` | [BASIC](basic.md) |
 
 ## 機械

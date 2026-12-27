@@ -95,7 +95,7 @@ int epoll_fd_close(int fd)
     klock_release(&epoll_lock);
     free(items);
     vfs_fd_put_socket(fd);      // ほかの epoll からも外す（epoll_forget）
-    cpu_wake_others();
+    cpu_wake_waiters();
     return 0;
 }
 

@@ -44,7 +44,7 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
     if (!p) {
         c->peer_closed = true;
         c->events++;
-        cpu_wake_others();
+        cpu_wake_waiters();
         return ERR_OK;
     }
     if (RX_SIZE - 1 - tcp_rx_used(c) < p->tot_len)
@@ -60,7 +60,7 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
     }
     pbuf_free(p);   // 窓は、アプリが読んだときに開ける
     c->events++;
-    cpu_wake_others();
+    cpu_wake_waiters();
     return ERR_OK;
 }
 
@@ -72,7 +72,7 @@ static void on_err(void *arg, err_t err)
     c->error = true;
     c->peer_closed = true;
     c->events++;
-    cpu_wake_others();
+    cpu_wake_waiters();
 }
 
 static void attach(int h, struct tcp_pcb *pcb)
@@ -101,7 +101,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err)
     tcp_conns[h].netif = net_input_kind();  // 今処理しているパケット（ハンドシェイクの最後の ACK）が届いた口
     l->backlog[l->nbacklog++] = h;
     l->events++;
-    cpu_wake_others();
+    cpu_wake_waiters();
     return ERR_OK;
 }
 
@@ -112,7 +112,7 @@ static err_t on_connected(void *arg, struct tcp_pcb *pcb, err_t err)
     if (err == ERR_OK)
         c->state = C_CONNECTED;
     c->events++;
-    cpu_wake_others();
+    cpu_wake_waiters();
     return ERR_OK;
 }
 

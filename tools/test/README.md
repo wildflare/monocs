@@ -56,6 +56,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
 | `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
 | `sh tools/test/negcache/run.sh` | VFS の「ないとわかっているパス」の覚えと、ファイルのキャッシュ（中身・日時）。作る・消す・ファイルやフォルダの名前を変えるを乱数で | QEMU（先に `make sdimage`） |
+| `sh tools/test/waitprof/run.sh [KERNEL\|hw]` | `perf wait`: わかっている待ちが、正しい場所と長さで出るか。別のスレッドが pipe に書いたら main がすぐ起きるか | QEMU か実機 |
 | `sh tools/test/ttyintr/run.sh` | 端末の read とシグナル（EINTR・SA_RESTART）、短い眠りだけを繰り返すプログラムへのシグナルが Linux と同じ | QEMU（先に `make sdimage`） |
 | `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/date/run.sh` | `date +書式` が GNU の date と同じか（`os/kernel/kcmd_date.c`） | QEMU（先に `make sdimage`） |

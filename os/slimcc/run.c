@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "../libc/pthread_os.h"
+#include "../kernel/waitprof.h"
 #include "../kernel/klog.h"
 #include "../libc/heap.h"
 #include "../libc/termios_os.h"
@@ -245,6 +246,7 @@ static bool app_enter(AppState *a, char **argv)
         return false;
     }
     if (a->user_outer) {
+        waitprof_app_begin();   // perf wait（os/kernel/waitprof.c）
         pmu_app_begin();    // perf の間なら、アプリの実行中だけを数える（pmu.c。外側のアプリだけ）
         wifi_offload_for_app(true); // アプリの間は Wi-Fi の受信をサービスのコアで（wifi.c）
     }
@@ -330,11 +332,14 @@ static void app_restore(const AppState *a, SlimccImage *img, int depth)
     vfs_fd_console_restore(a->fdmap);
     if (a->user_outer) {
         pmu_app_end();
+        waitprof_app_end();
         wifi_offload_for_app(false);
     }
     malloc_app_stop();
     if (pmu_recording() && a->user_outer)
         run_name_samples(img);
+    if (a->user_outer)
+        run_name_waits(img);
     // curses のアプリが endwin を呼ばずに終わった・止められたとき、端末のモードを始めのものに戻す（2026-12-15 まで
     // は Monocs の小さな curses がしていた）。止まった場所を出す前に（ncurses が ONLCR を外したままだと行が崩れる）
     term_modes_restore(&a->term);

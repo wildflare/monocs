@@ -62,7 +62,7 @@ static void on_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_add
     s->count++;
     s->events++;
     pbuf_free(p);
-    cpu_wake_others();     // 待っているほかのコアを起こす（2026-12-04）
+    cpu_wake_waiters();     // 待っているほかのコアを起こす（2026-12-04）
 }
 
 static int open_on(const ip_addr_t *local, int port);

@@ -8,6 +8,7 @@
 
 #include "svc.h"
 #include <sys/lock.h>
+#include "waitprof.h"
 #include "lock.h"
 #include "smp.h"
 #include "uart.h"
@@ -90,6 +91,7 @@ static void take(struct klock *l, bool defer)
     if (defer)
         svc_lock_enter(me);     // 待つ時間も外す
     SpinWait w = {0};
+    uint64_t t0 = 0;                // ふさがっていたら、待ち始めた時刻（perf wait）
     for (;;) {
         uint64_t daif = cpu_irq_save();
         if (!atomic_exchange_explicit(&l->word, 1, memory_order_acquire)) {
@@ -98,9 +100,13 @@ static void take(struct klock *l, bool defer)
             if (defer)
                 depth(me)++;
             cpu_irq_restore(daif);
+            if (t0)
+                waitprof_note(WAIT_LOCK, l, t0, cpu_counter());
             return;
         }
         cpu_irq_restore(daif);
+        if (!t0)
+            t0 = cpu_counter();
         while (atomic_load_explicit(&l->word, memory_order_relaxed))
             cpu_relax_wait(&w);
     }
@@ -141,6 +147,14 @@ void abort_defer_end(void)
         svc_lock_leave(me);
     if (depth(me) > 0 && --depth(me) == 0 && me != 0)
         smp_check_abort(); // 後回しにしていた中断（コア 0 の Ctrl-C は次のタイマー割り込みで止まる）
+}
+
+// 表示に出す名前（perf wait）
+const char *lock_name(const struct klock *l)
+{
+    return l == &vfs_lock ? "vfs (SD card)" : l == &vfs_fc_lock ? "file cache" :
+           l == &__lock___libc_recursive_mutex.k ? "malloc" :
+           (uintptr_t)l >= (uintptr_t)pool && (uintptr_t)l < (uintptr_t)(pool + LOCK_POOL_SIZE) ? "FILE" : "other";
 }
 
 void klock_acquire(struct klock *l) { take(l, true); }

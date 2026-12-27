@@ -105,6 +105,7 @@ SlimccImage *load_executable(const char *path, bool service);
 
 // ---- faultprint.c ----
 void run_name_samples(SlimccImage *img);
+void run_name_waits(SlimccImage *img);         // perf wait
 void run_print_fault(SlimccImage *img, char *where, size_t size);
 
 // ---- imgcache.c ----

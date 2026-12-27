@@ -16,6 +16,7 @@
 // ここはコマンドと読み書き・リセットの前の後始末。カードの準備（初期化・クロック・High Speed）は sd_card.c
 
 #include <stdatomic.h>
+#include "../../kernel/waitprof.h"
 #include "../../kernel/klog.h"
 #include "sdhost_int.h"
 #include "board.h"
@@ -335,7 +336,7 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
 {
     if (!sdhost_card.ready)
         return false;
-    uint64_t t0 = timer_now_us();
+    uint64_t t0 = timer_now_us(), c0 = timer_count();
     if (write) {
         stats.writes++;
         stats.write_sectors += count;
@@ -355,6 +356,7 @@ static bool sd_rw(bool write, uint32_t sector, uint32_t count, uint8_t *p)
         stats.write_us += timer_now_us() - t0;
     else
         stats.read_us += timer_now_us() - t0;
+    waitprof_note(write ? WAIT_SD_WRITE : WAIT_SD_READ, nullptr, c0, timer_count());
     return true;
 }
 

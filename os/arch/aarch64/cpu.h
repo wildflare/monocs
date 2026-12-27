@@ -103,6 +103,13 @@ static inline void cpu_timer_stop(void)
 }
 
 // ---- スレッドの番地（TLS の土台）と、このコアのスタックの基準（あふれの確かめ。os/arch/aarch64/vectors.S）----
+// 今のフレームポインタ（{前の x29, 戻り先} の組を指す。AAPCS64）
+static inline uint64_t cpu_frame(void)
+{
+    uint64_t v;
+    __asm__("mov %0, x29" : "=r"(v));
+    return v;
+}
 static inline uint64_t cpu_thread_pointer(void) { return read_sysreg(tpidr_el0); }
 static inline void cpu_set_thread_pointer(uint64_t v) { write_sysreg(tpidr_el0, v); }
 static inline uint64_t cpu_stack_guard(void) { return read_sysreg(tpidr_el1); }
