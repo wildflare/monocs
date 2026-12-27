@@ -4,7 +4,7 @@
 
 [![release](https://img.shields.io/github/v/release/wildflare/monocs)](https://github.com/wildflare/monocs/releases/latest)
 
-Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル OS です。電源を入れて約 4.3 秒でシェルが出て、その場で C を書き、コンパイルして動かせます。
+Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル OS です。電源を入れて約 4.3 秒でシェルが出て、その場で C を書き、コンパイルして動かせます。小さなプログラムのコンパイルは 0.1 秒です。
 
 ```
 /root> nano hello.c        # 書く
@@ -12,9 +12,13 @@ Raspberry Pi Zero 2 W で動く、C で書いたシンプルなベアメタル O
 Hello, Monocs!
 ```
 
+**できること**
+
 1. **[作ったアプリは、ほぼベアメタル](#作ったアプリはほぼベアメタル)**: CPU もハードウェアも、プログラムがそのまま使えます。
 2. **[GPIO でセンサーやサーボも](#gpio-でセンサーやサーボも)**: 部品をつないで、数行の C で動かせます。
 3. **[ターミナルでいろいろできる](#ターミナルでいろいろできる)**: 書く、直す、読む、グラフィックスを出す、ゲームで遊ぶ。画面のケーブルは要りません。
+
+**この先** — 試すなら [使い始める](#使い始める)、中身を知るなら [仕組み](#仕組み) と [守りとセキュリティ](#守りとセキュリティ)、ソースから作るなら [自分で作る](#自分で作る)、くわしい説明は [文書](#文書)。
 
 ## 作ったアプリは、ほぼベアメタル
 
@@ -111,7 +115,7 @@ int main(void)
 
 ## ターミナルでいろいろできる
 
-PC から USB か Wi-Fi で、いつもの端末（ssh・telnet）でつなぐだけです。ふつうは文字しか出ないターミナルに、Monocs はグラフィックスも出します。下のものは、どれも最初から入っています。
+PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）でつなぐだけです。ふつうは文字しか出ないターミナルに、Monocs はグラフィックスも出します。下のものは、どれも最初から入っています。
 
 | したいこと | 使うもの |
 |---|---|
@@ -120,14 +124,16 @@ PC から USB か Wi-Fi で、いつもの端末（ssh・telnet）でつなぐ�
 | **まちがいを探す** | 落ちたら、その行を表示する。`run -g` は変数の値も、`run -d` はデバッガー |
 | **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
 | **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`tar`・`tcpdump` など |
-| **ブラウザで** | 端末のソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
+| **Linux 用の C を動かす** | C23 と、POSIX・ソケット・epoll・pthread・OpenMP・ncurses。Lua・SQLite・vim・QuickJS も、ソースのまま動いた（この 4 つは入っていないので、使うなら自分で入れる） |
+| **GPU で計算する** | ループに `#pragma omp target` を付ける。GPU と CPU のどちらで動かすかは Monocs が決める（[GPU の手引き](docs/qpu.md)） |
+| **ブラウザで** | ターミナルのソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
 
 | | |
 |---|---|
 | ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
 | **グラフィックス** — `run -fopenmp /usr/share/samples/mandel.c`。GPU で計算し、この画面は 0.04 秒。矢印と + - で見て回る | **読む** — `mdv FILE.md`。`mdv` は Linux と Windows でも動く |
 
-グラフィックス（画像・グラフ・ゲームの画面など）は、Sixel に対応した端末（Windows Terminal 1.22 以降など）で、そのまま表示されます。対応していない端末では、文字で代わりに描きます。
+グラフィックス（画像・グラフ・ゲームの画面など）は、Sixel に対応したターミナル（Windows Terminal 1.22 以降など）で、そのまま表示されます。対応していないターミナルでは、文字で代わりに描きます。
 
 ### ゲームも
 
@@ -142,8 +148,8 @@ PC から USB か Wi-Fi で、いつもの端末（ssh・telnet）でつなぐ�
 
 - **なめらかに動く**: 1 秒に 60 コマ。変わった所だけを送るので、Wi-Fi の ssh 越しでも遊べます。
 - **3D も描ける**: C のグラフィックスのライブラリ [raylib](https://www.raylib.com/) がそのまま使えます（音の関数とシェーダーは除く。[使い方](docs/programming-guide.md#85-絵と-3draylib)）。
-- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます（Windows Terminal など、音を鳴らす命令 DECPS のわかる端末と postty で）。
-- **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応する端末で）。
+- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます（Windows Terminal など、音を鳴らす命令 DECPS のわかるターミナルと postty で）。
+- **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応するターミナルで）。
 
 ![回る立方体](docs/images/cube.gif)
 
@@ -153,19 +159,7 @@ BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い
 
 見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
 
-## 特徴
-
-| 特徴 | 中身 |
-|---|---|
-| **ソースのまま動かす** | C のコンパイラ（slimcc-a64）とリンカが OS の中にあり、メモリの上でコンパイルして動かす |
-| **セルフホスト** | Monocs の上でカーネルと C ライブラリを作り直せる |
-| **速い** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒）。小さなプログラムは 0.1 秒でコンパイル |
-| **シンプル** | 同時に動くアプリは 1 つ。仮想メモリなし（番地 = 物理番地）。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
-| **Linux に近い** | bash に近いシェル、POSIX・ソケット（AF_UNIX も）・epoll・pthread・OpenMP・iconv、`_Complex`・`_Thread_local` を含む C23。Lua・SQLite・vim・nano・QuickJS・curl・tcpdump・xz・zstd がソースのまま動く |
-| **つないで使う** | USB（シリアル・イーサネット）、Wi-Fi、SSH（sftp・scp・sshfs、Ed25519 の鍵も）、telnet、ブラウザ（[postty](#ブラウザからつなぐ)）、HTTP・HTTPS（curl は HTTP/2 も）、IPv4 と IPv6、mDNS（`名前.local` でつなげる） |
-| **GPU** | VideoCore IV の GPU の 12 個の QPU で計算する。ループに `#pragma omp target` を付ければ、GPU と CPU のどちらで動かすかを Monocs が決める（[docs/qpu.md](docs/qpu.md)） |
-
-## 動かす
+## 使い始める
 
 要るもの: Raspberry Pi Zero 2 W、microSD カード、データも通る micro-B の USB ケーブル、PC（Linux がおすすめ）。
 
@@ -180,13 +174,13 @@ BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い
 | USB シリアル | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00`（終わりは Ctrl-A、Ctrl-X） |
 | ブラウザ | `http://192.168.7.2:22888/`（下の 2 行で始めてから） |
 
-Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。
+Wi-Fi でもつなげます（`/etc/wpa_supplicant.conf` に設定を書き、`passwd` でパスワードを決めてから `ssh monocs@アドレス`）。mDNS があるので、アドレスの代わりに `monocs.local` でもつなげます。ファイルのやりとりは、`sftp`・`scp`・`sshfs` でできます。
 
 サンプルは `/usr/share/samples` にあります。くわしくは [マニュアルの第 2 章](docs/manual/02-setup.md) と [第 3 章](docs/manual/03-connect.md) を見てください。
 
 ### ブラウザからつなぐ
 
-ブラウザの端末 [postty](https://github.com/wildflare/postty) が最初から入っています。同じシェルに、グラフィックスと音、ファイルを上げ下げするパネルも付きます。Monocs のシェルで:
+ブラウザのターミナル [postty](https://github.com/wildflare/postty) が最初から入っています。同じシェルに、グラフィックスと音、ファイルを上げ下げするパネルも付きます。Monocs のシェルで:
 
 ```sh
 passwd                     # ブラウザでログインする名前とパスワード
@@ -198,6 +192,15 @@ svc start /root/postty     # 始める
 暗号化のない HTTP なので、自分のネットワークの中だけで使ってください。画面の部品はブラウザがインターネットから読むので、ブラウザを動かす PC はネットにつながっている必要があります。
 
 ## 仕組み
+
+### つくり
+
+| | |
+|---|---|
+| **シンプル** | 同時に動くアプリは 1 つ。アプリは OS の関数を直接呼ぶ。コアの 1 つはサービス用 |
+| **ソースのまま動かす** | C のコンパイラ（slimcc-a64）とリンカが OS の中にあり、メモリの上でコンパイルして動かす。付いてくるコマンドやサービスも、ソースのまま入っている |
+| **自分で自分を作れる** | Monocs の上で、カーネルと C ライブラリを作り直せる |
+| **すぐ起動する** | 電源を入れてシェルまで約 4.3 秒（ファームウェア約 2.8 秒 + Monocs 約 1.5 秒） |
 
 ### メモリマップ
 

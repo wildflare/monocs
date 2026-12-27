@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 [![release](https://img.shields.io/github/v/release/wildflare/monocs)](https://github.com/wildflare/monocs/releases/latest)
 
-Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. About 4.3 seconds after power-on, you get a shell where you can write C, compile it on the device and run it right away.
+Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. About 4.3 seconds after power-on, you get a shell where you can write C, compile it on the device and run it right away. A small program compiles in 0.1 seconds.
 
 ```
 /root> nano hello.c        # write it
@@ -12,9 +12,13 @@ Monocs is a simple bare-metal OS for the Raspberry Pi Zero 2 W, written in C. Ab
 Hello, Monocs!
 ```
 
+**What you can do**
+
 1. **[Your programs run almost on bare metal](#your-programs-run-almost-on-bare-metal)**: the CPU and the hardware are theirs to use directly.
 2. **[Sensors and servos over GPIO](#sensors-and-servos-over-gpio)**: connect parts and drive them with a few lines of C.
 3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read, draw and play games, with no display cable.
+
+**From here** — to try it, see [Getting started](#getting-started); for what is inside, [How it works](#how-it-works) and [Safety and security](#safety-and-security); to build it from source, [Building](#building); for the full story, [Documents](#documents).
 
 The manual, the tutorial and the guides are available in English (see [Documents](#documents)); the other documents are in Japanese.
 
@@ -122,6 +126,8 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
 | **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
 | **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `tar`, `tcpdump` and more |
+| **Run C written for Linux** | C23 with POSIX, sockets, epoll, pthreads, OpenMP and ncurses. Lua, SQLite, vim and QuickJS have run from unmodified source too (these four are not included; add them yourself) |
+| **Compute on the GPU** | Mark a loop with `#pragma omp target`, and Monocs chooses whether to run it on the GPU or the CPU ([the GPU guide](docs/en/qpu.md)) |
 | **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |
 
 | | |
@@ -155,18 +161,6 @@ You can write games in BASIC too. `basic`, in the style of N88-BASIC, is include
 
 The samples ship as source. Change one, `run` it again, and it changes.
 
-## Features
-
-| Feature | What it means |
-|---|---|
-| **Runs from source** | A C compiler (slimcc-a64) and linker live inside the OS; programs are compiled in memory and run |
-| **Self-hosting** | Rebuilds its own kernel and C library |
-| **Fast** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs). Small programs compile in 0.1 s |
-| **Simple** | One application at a time. No virtual memory (addresses are physical). Applications call OS functions directly. One core is kept for services |
-| **Feels like Linux** | A bash-like shell, POSIX, sockets (AF_UNIX too), epoll, pthreads, OpenMP and iconv, C23 with `_Complex` and `_Thread_local`. Lua, SQLite, vim, nano, QuickJS, curl, tcpdump, xz and zstd run from unmodified source |
-| **Built for remote use** | USB (serial and Ethernet), Wi-Fi, SSH (sftp, scp, sshfs, Ed25519 keys), telnet, a web browser (with [postty](#from-a-web-browser)), HTTP/HTTPS (HTTP/2 in curl), IPv4 and IPv6, mDNS (reach it as `NAME.local`) |
-| **GPU** | Run code on the 12 QPUs of the VideoCore IV GPU, or mark a loop with `#pragma omp target` and let Monocs choose GPU or CPU ([docs/en/qpu.md](docs/en/qpu.md)) |
-
 ## Getting started
 
 You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carries data, and a PC (Linux recommended).
@@ -182,7 +176,7 @@ You need a Raspberry Pi Zero 2 W, a microSD card, a micro-B USB cable that carri
 | USB serial | `picocom /dev/serial/by-id/usb-Monocs_Monocs_console-if00` (quit with Ctrl-A, Ctrl-X) |
 | Web browser | `http://192.168.7.2:22888/`, after starting postty (below) |
 
-Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`).
+Wi-Fi works too (put the settings in `/etc/wpa_supplicant.conf`, set a password with `passwd`, then `ssh monocs@ADDRESS`). With mDNS, `monocs.local` works in place of the address. Copy files with `sftp`, `scp` or `sshfs`.
 
 Sample programs are in `/usr/share/samples`. For details, see [chapter 2](docs/en/manual/02-setup.md) and [chapter 3](docs/en/manual/03-connect.md) of the manual.
 
@@ -200,6 +194,15 @@ Open `http://192.168.7.2:22888/` (over Wi-Fi, use the address of the board). `,f
 It is plain HTTP, so use it only inside your own network. The browser loads parts of the page from the internet, so the PC that runs the browser needs a connection.
 
 ## How it works
+
+### Design
+
+| | |
+|---|---|
+| **Simple** | One application at a time. Applications call OS functions directly. One core is kept for services |
+| **Runs from source** | A C compiler (slimcc-a64) and linker live inside the OS; programs are compiled in memory and run. The included commands and services are installed as source too |
+| **Rebuilds itself** | Monocs can rebuild its own kernel and C library |
+| **Starts quickly** | A shell about 4.3 s after power-on (about 2.8 s of firmware boot + 1.5 s of Monocs) |
 
 ### Memory map
 
