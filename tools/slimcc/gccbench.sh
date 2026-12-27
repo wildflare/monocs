@@ -16,7 +16,7 @@ for f in "$@"; do
         -fno-asynchronous-unwind-tables -mno-outline-atomics -nostdinc -isystem build/monocs-root/usr/include \
         -isystem cc/slimcc_headers/include -std=gnu23 ${GCCFLAGS:-} -S -o - "$f" |
     python3 tools/slimcc/neon_words.py |
-    sed -E 's/^\tb(eq|ne|lt|le|gt|ge|hi|ls|mi|pl|vs|vc)\t/\tb.\1\t/; s/^\tbcc\t/\tb.lo\t/; s/^\tbcs\t/\tb.hs\t/
+    sed -E 's/^\tb(eq|ne|lt|le|gt|ge|hi|ls|mi|pl|vs|vc)\t/\tb.\1\t/; s/^\tbcc\t/\tb.lo\t/; s/^\tbcs\t/\tb.hs\t/; s/\tuxtw\tx([0-9]+), /\tmov\tw\1, /
             s/^\t\.section\t\.rodata.*/\t.section .rodata/; s/^\t\.section\t\.text[^,]*,.*/\t.text/; /^\t\.(ident|cfi)/d
             /^\t\.section\t\.note/d; /^\t\.(arch|cpu)/d
             s/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/\\n"/' > "$W/body"

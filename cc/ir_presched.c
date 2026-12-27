@@ -3,7 +3,7 @@
 // 命令の並べ替え（sched_*.c）はレジスタを割り当てた後なので、同じレジスタの使い回しに縛られ、読み書きする番地も土台の
 // レジスタでしか比べられない。待ちの長い浮動小数点の計算（足し算 4、積和 8、割り算・平方根 22 サイクル）では、その間に
 // 入れられる仕事が残っていても動かせず、待ちがそのまま積もっていた（nbody の平方根の間の掛け算、fft の re と im）。
-// そこで、ループの中の浮動小数点の計算があるブロックだけ、割り当ての前に、値の依存とメモリの重なり（ir_may_alias）だけを
+// そこで、ループの中の浮動小数点の計算があるブロックと、整数の計算が長く続くブロック（2026-12-27）だけ、割り当ての前に、値の依存とメモリの重なり（ir_may_alias）だけを
 // 守って並べ替える。同時に生きる値が多くなりすぎないよう数え、上限に近ければ、減らすものから出す。
 // 同じ模型で数えて速くならなければ、元の順のまま。細かい詰めは、今までどおり割り当ての後の並べ替えがする。
 
@@ -14,6 +14,7 @@
 #define PS_MIN_COLD 4     // ループの外で並べ替える、小数の計算の数
 #define PS_FP_LIVE 17     // 同時に生きる浮動小数点の値の上限（割り当てられるのは 21 個。v8〜v15 は退避が要る）
 #define PS_INT_LIVE 14
+#define PS_MIN_INT 16     // 整数だけの並びを並べ替える、命令の数（暗号・ハッシュの、同じ計算が何組も並ぶループ。2026-12-27）
 
 typedef enum { PP_NONE, PP_ALU, PP_LS, PP_FP, PP_FMA, PP_FDIV } PsPipe;
 
@@ -31,6 +32,7 @@ typedef struct {
   int8_t dep[PS_MAX][PS_MAX];   // i の後、j を出せるまで（依存がなければ -1）
   int *idx;                     // 値の番号 → 今の並びの中の番号 + 1
   int *left;                    // 値の番号 → この並びに残っている、使う所の数
+  bool ints;                    // 整数だけの並び
 } PreSched;
 
 // 動かさない命令（呼び出し・まとまりで出すもの・volatile など。並びはここで切る）
@@ -114,6 +116,10 @@ static int ps_latency(const PsNode *x, const PsNode *j) {
     return x->lat > 4 ? x->lat - 4 : 1;     // 積和の足す側は遅くてよい
   if (j->pipe == PP_LS && (u->a == x->in || u->c == x->in) && x->lat)
     return x->lat + 1;                      // 番地は 1 サイクル早く要る
+  // ずらす側の入力・ずらす命令と掛け算の入力も（sched_model.c。2026-12-27）
+  if (x->lat && x->lat < 3 && !x->in->fp && ((u->bshift && u->b == x->in) || u->op == IR_ROR || u->op == IR_SHL || u->op == IR_SHR ||
+                              u->op == IR_SAR || u->op == IR_MUL || ((u->op == IR_MADD || u->op == IR_MSUB) && u->c != x->in)))
+    return x->lat + 1;
   return x->lat;
 }
 
@@ -199,14 +205,38 @@ static void ps_pressure(PreSched *P, int i, int *fp, int *gp) {
   }
 }
 
-static void ps_list(PreSched *P, int *order, int live_fp, int live_gp) {
+static void ps_use(PreSched *P, int i, int by) {
+  IrInst *in = P->n[i].in;
+  for (int m = 0; m < ps_noperands(in); m++) {
+    IrInst *v = ps_operand(in, m);
+    if (v)
+      P->left[v->id] += by;
+  }
+}
+
+// 元の順で、同時に生きる整数の値のいちばん多いとき
+static int ps_max_live(PreSched *P, int live) {
+  int max = live;
+  for (int i = 0; i < P->cnt; i++) {
+    int f, g;
+    ps_pressure(P, i, &f, &g);
+    live += g;
+    max = live > max ? live : max;
+    ps_use(P, i, -1);
+  }
+  for (int i = 0; i < P->cnt; i++)
+    ps_use(P, i, 1);
+  return max;
+}
+
+static void ps_list(PreSched *P, int *order, int live_fp, int live_gp, int max_gp) {
   PsClock c = {0};
   int ready[PS_MAX] = {0};
   uint64_t done[PS_WORDS] = {0};
   for (int k = 0; k < P->cnt; k++) {
     for (;;) {
       int best = -1, wait = -1;
-      bool tight = live_fp >= PS_FP_LIVE || live_gp >= PS_INT_LIVE;
+      bool tight = live_fp >= PS_FP_LIVE || live_gp >= max_gp;
       int bestgain = 0;
       for (int i = 0; i < P->cnt; i++) {
         PsNode *n = &P->n[i];
@@ -216,7 +246,11 @@ static void ps_list(PreSched *P, int *order, int live_fp, int live_gp) {
         if (tight) {      // 生きている値が多い: 減らすものから。待ってでも、増やすものは後にする
           int f, g;
           ps_pressure(P, i, &f, &g);
-          gain = (live_fp >= PS_FP_LIVE ? f : 0) + (live_gp >= PS_INT_LIVE ? g : 0);
+          gain = (live_fp >= PS_FP_LIVE ? f : 0) + (live_gp >= max_gp ? g : 0);
+          // 増やさないものどうしなら、今出せて、終わりまで長いものから（整数。2026-12-27）
+          if (P->ints && gain <= 0 && ready[i] <= c.cyc && ps_fits(&c, n->pipe) &&
+              (best < 0 || n->height > P->n[best].height))
+            best = i;
           if (wait < 0 || gain < bestgain) {
             wait = i;
             bestgain = gain;
@@ -228,7 +262,11 @@ static void ps_list(PreSched *P, int *order, int live_fp, int live_gp) {
         if (best < 0 || n->height > P->n[best].height)
           best = i;
       }
-      if (tight) {
+      if (tight && best < 0 && P->ints && bestgain <= 0) {
+        ps_tick(&c);
+        continue;
+      }
+      if (tight && best < 0) {
         best = wait;
         while (ready[best] > c.cyc || !ps_fits(&c, P->n[best].pipe))
           ps_tick(&c);
@@ -241,12 +279,7 @@ static void ps_list(PreSched *P, int *order, int live_fp, int live_gp) {
       ps_pressure(P, best, &f, &g);
       live_fp += f;
       live_gp += g;
-      IrInst *in = P->n[best].in;
-      for (int m = 0; m < ps_noperands(in); m++) {
-        IrInst *v = ps_operand(in, m);
-        if (v)
-          P->left[v->id]--;
-      }
+      ps_use(P, best, -1);
       order[k] = best;
       done[best / 64] |= 1ULL << (best % 64);
       ps_issue(&c, &P->n[best]);
@@ -258,12 +291,26 @@ static void ps_list(PreSched *P, int *order, int live_fp, int live_gp) {
   }
 }
 
+// in からの写し（合流の変数へ）の元の値は、その変数の前の値を使い終わってから作る
+static void ps_keep_copies(PreSched *P, IrInst *in) {
+  for (; in; in = in->next) {
+    if (in->op != IR_COPY || !in->b || !in->a)
+      continue;
+    int d = P->idx[in->a->id] - 1;
+    for (int u = 0; d >= 0 && u < d; u++)
+      for (int k = 0; k < ps_noperands(P->n[u].in); k++)
+        if (ps_operand(P->n[u].in, k) == in->b)
+          ps_edge(P, u, d, 0);
+  }
+}
+
 // first から cnt 個（動かしてよいものだけ）を並べ替える。next はその後ろの命令
-static void ps_region(PreSched *P, IrBlock *bb, IrInst *first, IrInst *next) {
+static void ps_region(PreSched *P, IrBlock *bb, IrInst *first, IrInst *next, bool hot) {
   int nfp = 0;
   for (int i = 0; i < P->cnt; i++)
     nfp += ps_is_fp_arith(P->n[i].in);
-  if (nfp < 2 || P->cnt < 4)
+  P->ints = hot && nfp < 2 && P->cnt >= PS_MIN_INT;
+  if ((nfp < 2 || P->cnt < 4) && !P->ints)
     return;
   int cnt = P->cnt;
   for (int i = 0; i < cnt; i++) {
@@ -299,15 +346,10 @@ static void ps_region(PreSched *P, IrBlock *bb, IrInst *first, IrInst *next) {
     if (P->left[v->id] < v->uses)
       P->left[v->id] += v->uses;
   }
-  for (IrInst *cp = next; cp; cp = cp->next) {
-    if (cp->op != IR_COPY || !cp->b || !cp->a)
-      continue;
-    int d = P->idx[cp->a->id] - 1;
-    for (int u = 0; d >= 0 && u < d; u++)
-      for (int k = 0; k < ps_noperands(P->n[u].in); k++)
-        if (ps_operand(P->n[u].in, k) == cp->b)
-          ps_edge(P, u, d, 0);
-  }
+  ps_keep_copies(P, next);
+  for (int i = 0; i < bb->nsucc; i++)       // 写しだけのブロック（戻る辺）に分かれているとき（2026-12-27）
+    if (bb->succ[i]->npreds == 1)
+      ps_keep_copies(P, bb->succ[i]->first);
   for (int i = cnt - 1; i >= 0; i--) {
     int h = P->n[i].lat;
     for (int j = i + 1; j < cnt; j++)
@@ -325,8 +367,10 @@ static void ps_region(PreSched *P, IrBlock *bb, IrInst *first, IrInst *next) {
   int order[PS_MAX], orig[PS_MAX];
   for (int i = 0; i < cnt; i++)
     orig[i] = i;
-  ps_list(P, order, live_fp, live_gp);
-  if (ps_simulate(P, order) < ps_simulate(P, orig)) {
+  // 整数だけなら、元の順より多くの値を同時に生かさない（並びをまたいで生きる値の数は、ここではわからない）
+  ps_list(P, order, live_fp, live_gp, P->ints ? ps_max_live(P, live_gp) : PS_INT_LIVE);
+  int now = ps_simulate(P, order), was = ps_simulate(P, orig);
+  if (P->ints ? now * 20 < was * 19 : now < was) {
     IrInst *prev = first->prev;
     for (int k = 0; k < cnt; k++) {
       IrInst *in = P->n[order[k]].in;
@@ -370,12 +414,13 @@ void ir_presched(void) {
   PreSched *P = NULL;
   for (int b = 0; b < ir_norder; b++) {
     IrBlock *bb = ir_order[b];
-    if (!(hot && hot[b]) && !ir_fp_block(bb))
+    bool h = hot && hot[b];
+    if (!h && !ir_fp_block(bb))
       continue;
-    int nfp = 0;
-    for (IrInst *in = bb->first; in; in = in->next)
+    int nfp = 0, n = 0;
+    for (IrInst *in = bb->first; in; in = in->next, n++)
       nfp += ps_is_fp_arith(in);
-    if (nfp < 2)
+    if (nfp < 2 && n < PS_MIN_INT)
       continue;
     if (!P) {
       P = ir_alloc(sizeof(PreSched));
@@ -388,7 +433,7 @@ void ir_presched(void) {
       next = in->next;
       if (ps_fixed(in)) {
         if (first)
-          ps_region(P, bb, first, in);
+          ps_region(P, bb, first, in, h);
         first = NULL;
         P->cnt = 0;
         continue;
@@ -397,12 +442,12 @@ void ir_presched(void) {
         first = in;
       P->n[P->cnt++].in = in;
       if (P->cnt == PS_MAX) {
-        ps_region(P, bb, first, next);
+        ps_region(P, bb, first, next, h);
         first = NULL;
         P->cnt = 0;
       }
     }
     if (first)
-      ps_region(P, bb, first, NULL);
+      ps_region(P, bb, first, NULL, h);
   }
 }

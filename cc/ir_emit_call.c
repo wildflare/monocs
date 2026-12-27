@@ -2,6 +2,25 @@
 
 #include "ir_int.h"
 
+// 呼び出し in の引数を xr に置くか
+static bool ir_is_arg_reg(IrInst *in, int r) {
+  for (int i = 0; i < in->nargs; i++) {
+    Type *aty = in->argtys ? in->argtys[i] : NULL;
+    if (in->argregs[i] < 0 || in->args[i]->fp)
+      continue;
+    int n = 1;
+    if (aty) {
+      ArgInfo ai = gen_classify(aty);
+      if (ai.cls == AC_HFA)
+        continue;
+      n = ai.nreg;
+    }
+    if (r >= in->argregs[i] && r < in->argregs[i] + n)
+      return true;
+  }
+  return false;
+}
+
 // 関数の呼び出し
 void ir_emit_call(IrInst *in) {
   // スタックで渡す引数（2026-11-21）: sp を下げて [sp + オフセット] に書く。作業用は x16・x17・x8 だけ
@@ -34,9 +53,9 @@ void ir_emit_call(IrInst *in) {
       }
     }
   }
-  // 関数のポインタが x0〜x7 にあれば、引数を写す前に x17 へ
+  // 関数のポインタが、引数を置く x0〜x7 にあれば、引数を写す前に x17 へ
   bool fn_x17 = false;
-  if (!in->sym && in->a->reg && ir_is_low_reg(in->a->reg)) {
+  if (!in->sym && in->a->reg && ir_is_low_reg(in->a->reg) && ir_is_arg_reg(in, ir_phys(in->a->reg))) {
     E2("mov", aX(17), aX(ir_phys(in->a->reg)));
     fn_x17 = true;
   }

@@ -462,6 +462,25 @@ for s in 1 2 3 4 5 6 7 8; do
     if [ -f "$TMP/gvar$s/ok" ]; then ok "種 $s: $(wc -l < "$TMP/gvar$s/g.out") 行 × 4 通り"; else ng "種 $s"; fi
 done
 
+echo "8C. 1 バイトずつの読み書きをまとめる（test-a64/bytes_gen.py）、整数の並べ替え（intblock_gen.py）: GCC と同じ結果"
+mixgen() {  # NAME SEED OPTIONS（GCC と両方に）
+    d="$TMP/$1$2"; mkdir -p "$d"
+    python3 test-a64/$1.py "$2" > "$d/t.c"
+    gcc -w -O1 $3 -o "$d/g" "$d/t.c" && $CC -w $3 -o "$d/s" "$d/t.c" && timeout 10 "$d/g" > "$d/g.out" && timeout 10 "$d/s" > "$d/s.out" &&
+        cmp -s "$d/g.out" "$d/s.out" && echo ok > "$d/ok"
+}
+for g in bytes_gen intblock_gen; do
+    for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        mixgen $g $s "$([ $g = bytes_gen ] && echo -fno-strict-aliasing)" &
+        [ $((s % 4)) -eq 0 ] && wait
+    done
+    n=$(ls "$TMP"/$g*/ok 2>/dev/null | wc -l)
+    if [ "$n" = 12 ]; then ok "$g: 12 種"; else ng "$g: $n / 12 種"; fi
+done
+n=$($CC -std=gnu17 -S -o - test-a64/bytes_merge.c | awk '/^"/ { f = $1 } /^\t[a-z]/ && !/^\tret/ { a[f]++ }
+    END { for (i = 1; i <= 8; i++) printf "%d ", a["\"f" i "\":"] }')
+if [ "$n" = "2 3 2 1 2 1 2 2 " ]; then ok "まとまる（命令の数 $n）"; else ng "まとまらない: $n"; fi
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

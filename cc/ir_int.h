@@ -288,6 +288,9 @@ bool ir_cse_fp(void);
 bool ir_is_pure(IrInst *in);
 void ir_dce(void);
 
+// ir_bytes.c
+bool ir_join_bytes(void);
+
 // ir_width.c
 void ir_mark_low32(void);
 void ir_fold_addresses(void);

@@ -73,6 +73,8 @@ static void ir_optimize(void) {
   if (ir_cse_fp())          // 読み出しをまとめて同じ値とわかった計算も
     ir_fixup();
   ir_dce();
+  if (ir_join_bytes())      // b[0] << 24 | b[1] << 16 | … を 1 回の読み出しに（2026-12-27）
+    ir_dce();
   ir_fuse_fma();
   if (ir_rotate_mem_loops())    // while (*p) など（2026-12-23）
     ir_dce();
