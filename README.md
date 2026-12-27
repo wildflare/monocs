@@ -16,7 +16,7 @@ Hello, Monocs!
 
 1. **[Your programs run almost on bare metal](#your-programs-run-almost-on-bare-metal)**: the CPU and the hardware are theirs to use directly.
 2. **[Sensors and servos over GPIO](#sensors-and-servos-over-gpio)**: connect parts and drive them with a few lines of C.
-3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read, draw and play games, with no display cable.
+3. **[Plenty to do in the terminal](#plenty-to-do-in-the-terminal)**: write, debug, read, draw and play games.
 
 **From here** — to try it, see [Getting started](#getting-started); for what is inside, [How it works](#how-it-works) and [Safety and security](#safety-and-security); to build it from source, [Building](#building); for the full story, [Documents](#documents).
 
