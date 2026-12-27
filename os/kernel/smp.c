@@ -103,6 +103,7 @@ int smp_core_state(int core)
         idle_ticks[core] += ticks_now() - t0;
         cpu_barrier();
         cpu_irq_on(); // 仕事中だけ、中断の割り込みを受ける
+        cpu_set_fp_state(0);    // 前の仕事が変えた丸めの向きを残さない
         malloc_kernel_reset();  // 前の仕事が malloc_kernel_begin の中で止められていても戻す
         pmu_job_begin();
         apptls_enter(cores[core].apptls);   // アプリの TLS の変数を初期値に（なければ外すだけ）

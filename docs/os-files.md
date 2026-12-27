@@ -22,6 +22,7 @@
 |---|---|
 | boot.S・vectors.S・sched_switch.S | 起動、例外の入口、スレッドの切り替え |
 | exception.c・fault.c | 例外の振り分けと表示、アプリが止まった場所の記録 |
+| app_fenv.c | `<fenv.h>` の、状態をまとめて扱う関数（picolibc のものは丸めの向きを入れていない） |
 | mmu.c・tls.c | ページ表（恒等マップ）、コアごとの `_Thread_local` |
 | pmu.c・perf.c | 性能カウンタと、シェルの perf |
 | debug.c・debug_brk・line・value・expr・cmd.c | デバッガー（run -d）: 止める・進める、BRK、番地と行、値の表示、式、コマンド |

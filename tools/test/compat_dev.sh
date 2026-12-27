@@ -183,5 +183,7 @@ sh "$R/tools/test/ipv6/run.sh" hw || fail=1
 # 22. BASIC
 sh "$R/tools/test/basic/run.sh" hw || fail=1
 sh "$R/tools/test/basic/monocs.sh" hw || fail=1
+# 23. C の規格の残りの関数（math.h・fenv.h など）
+sh "$R/tools/test/cstd/run.sh" hw || fail=1
 [ $fail -eq 0 ] && echo "compat: すべて ok" || echo "compat: 失敗あり"
 exit $fail

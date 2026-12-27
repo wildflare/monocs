@@ -37,6 +37,7 @@ struct app_ctx {
     char name[48];                      // argv[0] の最後の部分（top）
     char argv0[128];                    // argv[0] そのもの（error() の頭）
     struct console_error outer_error;   // 外側の stdout の書けなかった印
+    uint64_t outer_fp;                  // 外側の浮動小数点の状態（fesetround など）
     bool shell;                         // シェル（/usr/bin/sh。カーネルが起動の最後に動かしたもの。2026-12-15）
 };
 
@@ -130,6 +131,7 @@ static int run_atexit(struct app_ctx *c, int status)
 static void leave(struct app_ctx *c)
 {
     cpu_event_stream(false);        // 短い眠り（cpu_sleep_until）の途中で止められたときに残さない
+    cpu_set_fp_state(c->outer_fp);  // アプリが変えた丸めの向きを残さない
     console_error_end(c->outer_error);
     if (c->outer)
         abort_defer_begin();        // system() に戻る（また後回しにする）
@@ -165,6 +167,8 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
             c.name[n - 2] = '\0';      // /bin/top/top.c → top
     }
     c.outer_error = console_error_begin();
+    c.outer_fp = cpu_fp_state();
+    cpu_set_fp_state(0);
     int r = setjmp(c.jb);
     if (r == 0) {
         uint64_t daif = spin_lock_irq(&intr_lock);

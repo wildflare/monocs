@@ -108,5 +108,14 @@ static inline void cpu_set_thread_pointer(uint64_t v) { write_sysreg(tpidr_el0, 
 static inline uint64_t cpu_stack_guard(void) { return read_sysreg(tpidr_el1); }
 static inline void cpu_set_stack_guard(uint64_t v) { write_sysreg(tpidr_el1, v); isb(); }
 
+// ---- 浮動小数点の状態（<fenv.h>: 丸めの向きと、起きた例外の印）----
+// 上の 32 ビットが FPCR、下の 32 ビットが FPSR。0 が、プログラムの始まりの状態（いちばん近い値への丸め、印なし）
+static inline uint64_t cpu_fp_state(void) { return read_sysreg(fpcr) << 32 | (uint32_t)read_sysreg(fpsr); }
+static inline void cpu_set_fp_state(uint64_t v)
+{
+    write_sysreg(fpcr, v >> 32);
+    write_sysreg(fpsr, v & 0xFFFFFFFF);
+}
+
 // システム制御レジスタ（起動の表示）
 static inline uint64_t cpu_system_control(void) { return read_sysreg(sctlr_el1); }

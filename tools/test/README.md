@@ -50,6 +50,8 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc_run.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
 | `sh tools/test/fault/run.sh` | 落ちたときの表示: 画面には原因と行だけ、レジスタの値は dmesg に。ほかのコアの仕事・サービスが落ちても、アプリの落ちた場所と取り違えない | QEMU（先に `make sdimage`） |
 | `sh tools/test/runn/run.sh` | `run -n`（コンパイルだけ）: 動かないこと、オプション、終了の値、結果が `run` と同じキャッシュに残ること | QEMU（先に `make sdimage`） |
+| `sh tools/test/cstd/run.sh` | C の規格・POSIX の関数の抜けを埋めたもの（`<math.h>` の残り、`<fenv.h>`、`pthread_cleanup_push`、`pathconf`、ワイド文字の printf など）が Linux と同じか。丸めの向きと pthread のキーが次のアプリに残らないか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/jq/run.sh` | jq（`sh tools/port/jq.sh`）: 公式の試験 879 個と、コマンドとしての使い方が Linux の jq と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/test/filelock/run.sh` | `fopen` したまま終わるアプリを繰り返しても・64 個より多く開いても、コアどうしがロックを待ち合って止まらないか（`os/kernel/lock.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/date/run.sh` | `date +書式` が GNU の date と同じか（`os/kernel/kcmd_date.c`） | QEMU（先に `make sdimage`） |
 | `sh tools/test/leak/run.sh` | カーネル用のヒープが、同じ操作（コマンド・`make`・例外・`timeout`・入れ子・サービスの開始と停止など 23 項目）の繰り返しで増え続けないか。約 2 分 | QEMU（先に `make sdimage`） |

@@ -210,3 +210,50 @@ char *realpath(const char *restrict path, char *restrict resolved)
     memcpy(resolved, buf, len + 1);
     return resolved;
 }
+
+// pathconf・fpathconf: glibc と同じ考えの値。picolibc のものは、POSIX が求める最小の値（ファイル名 14 文字、パス 255 文字）を
+// 返すので、それでバッファを取るプログラムがあふれる（2026-12-27）
+long pathconf(const char *path, int name)
+{
+    if (!path || !*path) {
+        errno = ENOENT;
+        return -1;
+    }
+    switch (name) {
+    case _PC_NAME_MAX:
+    case _PC_MAX_CANON:
+    case _PC_MAX_INPUT:
+        return 255;
+    case _PC_PATH_MAX:
+        return PATH_MAX;
+    case _PC_PIPE_BUF:
+        return 4096;            // os/libc/pipe.c の PIPE_ATOMIC
+    case _PC_LINK_MAX:          // FAT にリンクはない
+    case _PC_CHOWN_RESTRICTED:
+    case _PC_NO_TRUNC:
+        return 1;
+    case _PC_FILESIZEBITS:
+        return 33;              // 4GB まで
+    case _PC_VDISABLE:
+    case _PC_2_SYMLINKS:
+        return 0;
+    case _PC_REC_INCR_XFER_SIZE:
+    case _PC_REC_MAX_XFER_SIZE:
+    case _PC_REC_MIN_XFER_SIZE:
+    case _PC_REC_XFER_ALIGN:
+    case _PC_ALLOC_SIZE_MIN:
+    case _PC_SYMLINK_MAX:
+    case _PC_ASYNC_IO:
+    case _PC_PRIO_IO:
+    case _PC_SYNC_IO:
+        return -1;              // 決まった値がない（errno は変えない）
+    }
+    errno = EINVAL;
+    return -1;
+}
+
+long fpathconf(int fd, int name)
+{
+    struct stat st;
+    return fstat(fd, &st) < 0 ? -1 : pathconf(".", name);
+}

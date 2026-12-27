@@ -211,6 +211,7 @@ typedef struct {
     TermModes term;         // 端末のモード（代わりの画面・マウスなど。os/kernel/contap.c）
     const TermModes *outer_term;
     PosixApp posix;         // getopt の状態・シグナル・ロケール・環境変数など（os/libc/posix.c）
+    PthreadApp pthread;     // main のスレッドの優先度など（os/libc/pthread.c）
     char cwd[512];
     bool have_cwd;
     int16_t fdmap[3];       // dup2 で向けた 0〜2（os/fs/vfs.c）
@@ -247,6 +248,7 @@ static bool app_enter(AppState *a, char **argv)
         pmu_app_begin();    // perf の間なら、アプリの実行中だけを数える（pmu.c。外側のアプリだけ）
         wifi_offload_for_app(true); // アプリの間は Wi-Fi の受信をサービスのコアで（wifi.c）
     }
+    pthread_app_begin(&a->pthread);
     vfs_fd_console_save(a->fdmap);
     fault_clear();
     return true;
@@ -324,7 +326,7 @@ static int exit_status(SlimccImage *img, const char *path, enum app_result resul
 // 動かした後の片付けの前半: アプリの設定を戻す（ヒープはまだある）
 static void app_restore(const AppState *a, SlimccImage *img, int depth)
 {
-    pthread_app_end(depth); // このアプリのスレッドの記録を消す（コアは app_call が止めた）
+    pthread_app_end(&a->pthread, depth); // このアプリのスレッドの記録・キーを消す（コアは app_call が止めた）
     vfs_fd_console_restore(a->fdmap);
     if (a->user_outer) {
         pmu_app_end();

@@ -238,7 +238,8 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **stdio**: printf 系（`printf` `fprintf` `sprintf` `snprintf` と v 版）、scanf 系、`puts` `fputs` `putchar` `fputc` `getchar` `fgetc` `fgets` `ungetc`、`fopen` `fdopen` `freopen` `fclose` `fread` `fwrite` `fflush` `fseek` `ftell` `rewind` `fgetpos` `fsetpos` `feof` `ferror` `clearerr` `fileno`、`remove` `rename` `perror` `setvbuf` `setbuf`、`getline` `getdelim`
 - **stdlib**: `malloc` `calloc` `realloc` `free` `aligned_alloc` `posix_memalign`、`atoi` 系、`strto*`（`strtold` まで）、`abs` 系、`div` 系、`qsort` `bsearch` `rand` `srand`、`exit` `_Exit` `abort` `atexit`（32 個まで） `getenv`
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
-- **ctype**、**math**（double・float・一部の long double）、`isnan` などのマクロ
+- **ctype**、**math**（C の規格にある関数のすべて。double・float・long double。ほかに `sincos` `exp10` `j0` `lgamma_r` などの拡張。C23 で増えた `roundeven`・`sinpi` などはない）、`isnan` などのマクロ
+- **fenv**（2026-12-27）: 丸めの向き `fesetround`、例外の印 `fetestexcept`、`feholdexcept` など。スレッドは作ったスレッドの向きを受け継ぎ、アプリが終わると元に戻る。例外で止める `feenableexcept` は、CPU にないのでいつも失敗する。`printf`・`strtod` は丸めの向きを見ない（いつもいちばん近い値。glibc は見る）
 - **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_getres` `clock_settime` `settimeofday` `nanosleep` `clock_nanosleep`
 - **ファイル**: `open` `close` `read` `write` `pread` `pwrite` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）、`scandir` `alphasort` `versionsort`（2026-12-13）、フォルダを `open(DIR, O_RDONLY)` で開ける（Linux と同じ。fstat・fsync・fchdir・`openat` などの土台に使える。read は EISDIR、書き込みで開くと EISDIR、フォルダでないものに `O_DIRECTORY` は ENOTDIR。2026-12-18）、`mkdirat`、`unlinkat`（`AT_REMOVEDIR`。フォルダに付けないと EISDIR。Monocs の `unlink`・`rmdir` はファイルとフォルダのどちらも消す）、`getpriority` `setpriority`（覚えるだけ）
 - **プログラムの実行**: `system`（→ 6.4）
@@ -281,7 +282,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、本物の `fork`・`exec*`（形だけ。→ 5.1）、`<threads.h>`、`memalign`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、IPv6、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（→ 11.1）。
+`ualarm`、本物の `fork`・`exec*`（形だけ。→ 5.1）、`<threads.h>`、`quick_exit`、`memalign`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 
@@ -566,7 +567,7 @@ Linux と同じ書き方で、空いたコアを使える。**空いたコアが
 - 足したスレッドは、ヒープにスタックを取る（`pthread_attr_setstacksize` の大きさ、既定は 8MB か空きの 1/16 の小さいほう。取れなければ半分ずつ小さくして 64KB まで）。コアを丸ごと持つスレッドは、今までどおりコアのスタック（8MB）。
 - 交代で動くスレッドは、ほかのスレッドが動く間（最大 10ms）止まる。周期の正確さ（tutorial の 5 章）が要るスレッドは、空いたコアの数までに。`sysconf(_SC_NPROCESSORS_ONLN)`・`get_nprocs()`（`<sys/sysinfo.h>`）はコア 0 を含むコアの数（3）なので、「コアの数 − 1 本のスレッド + main」で分けるとちょうど埋まる（例: `samples/primes_pthread.c`。実機で 3 スレッド 494ms、`primes_mc.c` と同じ）。
 - 回って待つ（アトミックな変数を読み続ける）スレッドは、待つ相手が同じコアにいると、タイマーで交代するまで（10ms）進まない。待つなら mutex・条件変数を使うか、ループの中で `sched_yield()` を呼ぶ。
-- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。
+- ある: `pthread_create`・`join`・`detach`・`exit`・`self`・`equal`・`setname_np`、attr（detachstate、stacksize（コアより多く作って交代で動くスレッドのスタック））、mutex（NORMAL・RECURSIVE・ERRORCHECK、trylock・timedlock）、条件変数（timedwait。CLOCK_REALTIME・CLOCK_MONOTONIC）、`pthread_once`、key（`pthread_key_create`・`setspecific`、スレッドの終わりに destructor）、`pthread_cleanup_push`・`pop`、読み書きのロック、バリア、スピンロック、`sched_yield`、`pthread_sigmask`・`pthread_kill`、優先度（`pthread_setschedparam`・`sched_setscheduler` など。受け付けて覚えるだけ: コアを丸ごと持つスレッドは割り込まれないので、いつもいちばん高い優先度で動いているのと同じ。交代で動くスレッドは同じ順に回る。`mlockall` も何もしない）。ない: `pthread_cancel`（ENOSYS）。アプリの `_Thread_local`・`__thread` の変数はスレッドごと（2026-12-11 から。→ 4.2）。
 - 待つ関数（mutex・条件変数・join など）は、コアを wfe で眠らせて待つ。条件変数の signal は、待っているもの全部を起こす（POSIX が認める「余分に起きる」）。
 - スレッドの中の `exit()`・例外（NULL への書き込みなど）は、アプリ全体を終わらせる（Linux と同じ。例外なら `$?` は 139）。main から戻ると、動いているスレッドは止まる。シグナル（Ctrl-C など）は main のスレッドに届く。
 - スレッドの中では system()・popen・curses・`monocs_core_start` は使えない（コア 0 のもの）。サービスからはスレッドを作れない。

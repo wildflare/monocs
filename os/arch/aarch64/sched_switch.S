@@ -1,6 +1,6 @@
 // スレッドの切り替え（os/kernel/sched.c。2026-12-04）
 // void sched_switch(struct sched_ctx *from, const struct sched_ctx *to)
-//   呼ばれた側が残すレジスタ（x19〜x30、sp、d8〜d15。AAPCS64）と FPCR・TPIDR_EL0（TLS）・TPIDR_EL1（スタックの
+//   呼ばれた側が残すレジスタ（x19〜x30、sp、d8〜d15。AAPCS64）と FPCR・FPSR・TPIDR_EL0（TLS）・TPIDR_EL1（スタックの
 //   あふれの基準）を from に書き、to から戻して ret する。割り込みを止めて呼ぶ（sched.c）。
 //   新しいスレッドは、to の x30 を sched_thread_entry、x19 をそのスレッド（SchedThread *）にしておく
     .text
@@ -25,6 +25,8 @@ sched_switch:
     str     x9, [x0, #176]
     mrs     x9, tpidr_el1
     str     x9, [x0, #184]
+    mrs     x9, fpsr
+    str     x9, [x0, #192]
 
     ldp     x19, x20, [x1, #0]
     ldp     x21, x22, [x1, #16]
@@ -44,6 +46,8 @@ sched_switch:
     msr     tpidr_el0, x9
     ldr     x9, [x1, #184]
     msr     tpidr_el1, x9
+    ldr     x9, [x1, #192]
+    msr     fpsr, x9
     isb
     ret
     .size sched_switch, . - sched_switch

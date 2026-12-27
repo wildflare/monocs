@@ -114,6 +114,23 @@ int pthread_cancel(pthread_t thread);
 int pthread_setcancelstate(int state, int *old);
 int pthread_setcanceltype(int type, int *old);
 void pthread_testcancel(void);
+
+// 片付けの関数。push と pop は、同じ { } の中で組にして書く（POSIX）。間で pthread_exit すると呼ばれる
+struct _pthread_cleanup_buffer {
+    void (*fn)(void *);
+    void *arg;
+    struct _pthread_cleanup_buffer *prev;
+};
+void _pthread_cleanup_push(struct _pthread_cleanup_buffer *b, void (*fn)(void *), void *arg);
+void _pthread_cleanup_pop(struct _pthread_cleanup_buffer *b, int execute);
+#define pthread_cleanup_push(fn, arg) \
+    do { \
+        struct _pthread_cleanup_buffer __cleanup_buf; \
+        _pthread_cleanup_push(&__cleanup_buf, (fn), (arg))
+#define pthread_cleanup_pop(execute) \
+        _pthread_cleanup_pop(&__cleanup_buf, (execute)); \
+    } while (0)
+
 int pthread_setname_np(pthread_t thread, const char *name);
 // 優先度（受け付けて覚えるだけ。Monocs のスレッドはコアを 1 つまるごと持ち、割り込まれないので効き目はない）
 int pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *param);

@@ -18,6 +18,8 @@ typedef struct {
     jmp_buf exit_jb;    // pthread_exit で戻るところ（そのコアのスタックの上）
     void *keys[PTHREAD_KEYS_MAX];
     char name[16];
+    uint64_t fp;        // 作ったスレッドの浮動小数点の状態（丸めの向き。POSIX: 受け継ぐ）
+    struct _pthread_cleanup_buffer *cleanup;    // pthread_cleanup_push したもの（新しい順）
     int policy, prio;   // pthread_setschedparam で覚えたもの（効き目はない。下の「優先度」）
 } Thr;
 

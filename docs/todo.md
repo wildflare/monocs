@@ -33,6 +33,7 @@ Linux のプログラムで当たりやすい順に並べています。
 - **言語・コンパイラ**:
   - （済み、2026-12-18）サービスが定義する `_Thread_local` の変数（コア 3 の TLS の中にサービスごとの場所。os/kernel/svc.c）
   - `long double` を中間表現で扱う（2026-12-18 に保留。カーネルで中間表現を通らない 70 関数のうち約 50 が long double のため（softfp128・ldtoa・strtold・コンパイラの定数の計算）。速くなるのは long double を使うところだけ。進めるなら先に printf などの速さを測る）
+  - C の規格の関数で、まだないもの（2026-12-27 に機械的に調べた）: `<threads.h>`（C11 のスレッド。pthread の上の薄いヘッダーで作れる）、`quick_exit`・`at_quick_exit`、C23 で増えた数学関数（`roundeven`・`sinpi`・`fmaximum` など。picolibc にもない）
   - 整数の複素数（`_Complex int`。GCC の拡張、使うプログラムをほとんど見ない。2026-12-18 に保留）。`_Imaginary` は GCC も受け付けないので作らない
 - **そのほか**:
   - （済み、2026-12-26）SD カードがいっぱいのとき、書けなかったことが伝わらなかった（`echo hi > F` が成功のまま F が空、`fclose` が 0、`sed -i` が元のファイルを空に）。コンパイルのキャッシュも空きを 4MB 残す。試験 tools/test/diskfull。

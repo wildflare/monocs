@@ -158,3 +158,11 @@ int fputws(const wchar_t *restrict s, FILE *restrict f)
             return -1;
     return 0;
 }
+
+// 向きは覚えない（上のとおり、混ぜてもどちらも書ける）。picolibc のものは __SWIDE の印を付けるので、その後のワイド文字が
+// 4 バイトのまま出た（2026-12-27）
+int fwide(FILE *f, int mode)
+{
+    (void)f;
+    return mode > 0 ? 1 : mode < 0 ? -1 : 0;
+}

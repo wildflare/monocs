@@ -13,6 +13,7 @@ struct sched_ctx {
     uint64_t fpcr;
     uint64_t tpidr_el0;     // TLS（スレッドごと）
     uint64_t tpidr_el1;     // スタックのあふれを調べる基準（vectors.S。スレッドごと）
+    uint64_t fpsr;
 };
 
 typedef struct sched_thread {

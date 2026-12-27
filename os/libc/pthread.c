@@ -15,6 +15,8 @@
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
 #include "../kernel/spin.h"
+#include "../kernel/svc.h"
+#include "cpu.h"
 #include "../kernel/memory.h"
 #include "heap.h"
 #include "pthread_int.h"
@@ -26,8 +28,10 @@ static Thr thr[MAX_THREADS];
 static void *main_keys[PTHREAD_KEYS_MAX];       // main のスレッドの pthread_setspecific
 static atomic_flag table_lock;
 static pthread_t next_id = 1;                   // main は 1
+static struct _pthread_cleanup_buffer *main_cleanup;    // main のスレッドの pthread_cleanup_push
 struct pthr_key {
     volatile bool used;
+    int level;                  // 作ったアプリの入れ子の深さ（終わったら返す。サービスのものは 0）
     void (*destructor)(void *);
 };
 
@@ -86,6 +90,7 @@ static void run_destructors(Thr *t)
 static void trampoline(void *arg)
 {
     Thr *t = arg;
+    cpu_set_fp_state(t->fp);
     if (setjmp(t->exit_jb) == 0)
         t->ret = t->start(t->arg);
     run_destructors(t);
@@ -130,6 +135,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
     t->detached = attr && attr->detachstate == PTHREAD_CREATE_DETACHED;
     t->start = start;
     t->arg = arg;
+    t->fp = cpu_fp_state();
     if (thread)
         *thread = t->id;
     pthr_table_give();
@@ -211,9 +217,32 @@ int pthread_detach(pthread_t id)
     return r;
 }
 
+// 片付けの関数（pthread_cleanup_push・pop。pthread.h のマクロが呼ぶ）。pthread_exit が、新しい順に残りを呼ぶ
+static struct _pthread_cleanup_buffer **cleanup_list(void)
+{
+    Thr *t = self_thr();
+    return t ? &t->cleanup : &main_cleanup;
+}
+
+void _pthread_cleanup_push(struct _pthread_cleanup_buffer *b, void (*fn)(void *), void *arg)
+{
+    struct _pthread_cleanup_buffer **list = cleanup_list();
+    *b = (struct _pthread_cleanup_buffer){fn, arg, *list};
+    *list = b;
+}
+
+void _pthread_cleanup_pop(struct _pthread_cleanup_buffer *b, int execute)
+{
+    *cleanup_list() = b->prev;
+    if (execute)
+        b->fn(b->arg);
+}
+
 void pthread_exit(void *retval)
 {
     Thr *t = self_thr();
+    for (struct _pthread_cleanup_buffer *b; (b = *cleanup_list());)
+        _pthread_cleanup_pop(b, 1);
     if (t) {
         t->ret = retval;
         longjmp(t->exit_jb, 1);
@@ -370,6 +399,7 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
     for (unsigned k = 0; k < PTHREAD_KEYS_MAX; k++) {
         if (!pthr_keys[k].used) {
             pthr_keys[k].used = true;
+            pthr_keys[k].level = svc_owner() > 0 ? 0 : app_depth();
             pthr_keys[k].destructor = destructor;
             main_keys[k] = nullptr;
             for (int i = 0; i < MAX_THREADS; i++)
@@ -423,23 +453,28 @@ int sched_yield(void)
 
 // ---- アプリの出入り（os/slimcc/run.c）----
 
-// アプリ（入れ子の深さ level）が終わった: そのアプリと中のアプリのスレッドの記録を消す（コアは app_call が
+void pthread_app_begin(PthreadApp *outer)
+{
+    *outer = (PthreadApp){pthr_main_policy, pthr_main_prio, main_cleanup};
+    pthr_main_policy = SCHED_OTHER;
+    pthr_main_prio = 0;
+    main_cleanup = nullptr;
+}
+
+// 終わったアプリ（入れ子の深さ level）と、その中のアプリのスレッドの記録・キーを消す（コアは app_call が
 // smp_abort_level で止めてある）
-void pthread_app_end(int level)
+void pthread_app_end(const PthreadApp *outer, int level)
 {
     sched_reap();   // 終わったスレッドのスタックを、アプリのヒープを捨てる前に返す
     pthr_table_take();
-    for (int i = 0; i < MAX_THREADS; i++) {
-        if (thr[i].state != T_FREE && thr[i].level >= level) {
+    for (int i = 0; i < MAX_THREADS; i++)
+        if (thr[i].state != T_FREE && thr[i].level >= level)
             thr[i].state = T_FREE;
-        }
-    }
-    if (level <= 1) {
-        memset(main_keys, 0, sizeof main_keys);
-        pthr_main_policy = SCHED_OTHER;
-        pthr_main_prio = 0;
-        for (int k = 0; k < PTHREAD_KEYS_MAX; k++)
+    for (int k = 0; k < PTHREAD_KEYS_MAX; k++)
+        if (pthr_keys[k].level >= level)
             pthr_keys[k].used = false;
-    }
     pthr_table_give();
+    pthr_main_policy = outer->policy;
+    pthr_main_prio = outer->prio;
+    main_cleanup = outer->cleanup;
 }

@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fenv.h>
 #include <locale.h>
 #include <math.h>
 #include <setjmp.h>
@@ -40,6 +41,13 @@ size_t __locale_mb_cur_max(void);
 // 読み替える。アプリが qsort_r・strerror_r の名前で探すのは、_GNU_SOURCE でコンパイルしたもの）
 // アプリの setlocale（os/libc/posix.c。posix.h は sys/types.h を読み、lwIP の BYTE_ORDER とぶつかるので、宣言だけ）
 char *app_setlocale(int category, const char *name);
+// GNU などの拡張（fenv.h が見せるかは、コンパイラによって違う）
+extern char lib_feenableexcept[] __asm__("feenableexcept"), lib_fedisableexcept[] __asm__("fedisableexcept"), lib_fegetexcept[] __asm__("fegetexcept");
+extern char lib_fesetexcept[] __asm__("fesetexcept"), lib_fegetmode[] __asm__("fegetmode"), lib_fesetmode[] __asm__("fesetmode");
+int app_fegetenv(fenv_t *env);              // os/arch/aarch64/app_fenv.c
+int app_fesetenv(const fenv_t *env);
+int app_feholdexcept(fenv_t *env);
+int app_feupdateenv(const fenv_t *env);
 extern char **__argv;       // プログラムの argv（os/libc/posix.c）
 int app_fflush(FILE *f);
 FILE *app_fopen(const char *path, const char *mode);
