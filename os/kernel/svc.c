@@ -369,3 +369,15 @@ void svc_autostart(void)
     }
     fclose(f);
 }
+
+bool svc_running(void)
+{
+    return svc_runner_on;
+}
+
+void svc_name_samples(void)
+{
+    for (int i = 0; i < SVC_MAX; i++)
+        if (svcs[i].used && svcs[i].img)
+            slimcc_name_samples(svcs[i].img, svcs[i].name);
+}

@@ -3,7 +3,8 @@
 //       D7.10（共通のイベントの番号）、Cortex-A53 TRM 12 章（6 個のイベントカウンタ）
 //
 // 数えるのは、コア 0 と、数えている間に始まったコア 1〜3 の仕事（アプリの monocs_core_start など）。
-// コア 3 のサービスは数えない（数え始める前から動いているので）。
+// サービスのコア（コア 3）は、perf -s のときだけ数える: サービスは数え始める前から動いているので、割り込みで頼んで、
+// サービスの途中でも始める・止める（ask_service_core・pmu_service_sync）。眠っている間（wfe）は数えない。
 // イベントカウンタは 32 ビットなので、1GHz では数秒であふれる。あふれたら PMU の割り込み（ARM ローカル周辺の
 // 要因 9。os/board/rpi3/irq.c の irq_init でそのコアの IRQ に配る）で上位を数える。サイクルカウンタは 64 ビット（PMCR_EL0.LC）。
 // OS とアプリは同じ EL1 で動くので、カーネル（割り込みなど）の分も入る。wfi で眠っている間は数えない。
@@ -14,6 +15,8 @@
 #include "board.h"
 #include "pmu.h"
 #include "../../kernel/smp.h"
+#include "../../kernel/svc.h"
+#include "exception.h"
 #include "mmu.h"
 #include "sysreg.h"
 #include "timer.h"
@@ -56,6 +59,8 @@ static uint64_t acc[SMP_MAX_CORES][PMU_MAX_EVENTS + 1];  // コアごと（最�
 static volatile bool used[SMP_MAX_CORES];
 static volatile bool job_counting[SMP_MAX_CORES];
 static uint64_t t_start, t_end;
+static bool with_services;          // サービスのコアも数える（perf -s）
+static atomic_uint svc_asked, svc_answered;     // サービスのコアへの頼みごとの番号と、済んだ番号
 
 // サンプリング（perf record）: イベント 0 が period 回起きるごとにあふれさせ、割り込みで止まっていた番地を記録する
 static volatile bool sampling;
@@ -183,7 +188,7 @@ void pmu_handle_irq(void)
             if (k < PMU_MAX_SAMPLES) {
                 samples[k].pc = irq_elr[core];
                 samples[k].core = (uint8_t)core;
-                samples[k].name = nullptr;
+                samples[k].name = samples[k].who = nullptr;
                 samples[k].off = 0;
                 walk_calls(core, samples[k].calls);
                 for (int c = 0; c < PMU_CALLS; c++)
@@ -230,6 +235,40 @@ PmuSample *pmu_samples_mut(int *n)
     return samples;
 }
 
+// サービスのコアの割り込みから: 数えていれば止めて足し、測っている間なら 0 から数え始める。アプリを始めるとき
+// （pmu_app_begin）も、これで前の分が捨てられる。runner が終われば pmu_job_end が止める
+void pmu_service_sync(void)
+{
+    int core = cpu_id();
+    unsigned asked = atomic_load(&svc_asked);
+    if (job_counting[core])
+        hw_stop_add(core);
+    job_counting[core] = counting && !frozen;
+    if (job_counting[core]) {
+        memset(acc[core], 0, sizeof(acc[core]));
+        used[core] = true;
+        hw_start();
+    }
+    atomic_store(&svc_answered, asked);
+}
+
+// サービスのコアに、counting・frozen の変わったことを知らせて、済むまで待つ（コア 0 から。割り込みを止めずに）
+static void ask_service_core(void)
+{
+    if (!with_services)
+        return;
+    unsigned n = atomic_fetch_add(&svc_asked, 1) + 1;
+    board_ipi_send(SVC_CORE, PMU_MBOX_BIT);
+    uint64_t t0 = timer_now_us();
+    while (atomic_load(&svc_answered) != n && timer_now_us() - t0 < 200000)
+        cpu_relax();
+}
+
+void pmu_with_services(void)
+{
+    with_services = true;
+}
+
 static void reset_counts(void)
 {
     memset(acc, 0, sizeof(acc));
@@ -249,6 +288,7 @@ void pmu_begin(const uint16_t *events_, int n)
     t_start = timer_now_us();
     hw_start();
     cpu_irq_restore(daif);
+    ask_service_core();
 }
 
 void pmu_app_begin(void)
@@ -266,6 +306,7 @@ void pmu_app_begin(void)
     t_start = timer_now_us();
     hw_start();
     cpu_irq_restore(daif);
+    ask_service_core();
 }
 
 void pmu_app_end(void)
@@ -277,6 +318,7 @@ void pmu_app_end(void)
     t_end = timer_now_us();
     frozen = true;
     cpu_irq_restore(daif);
+    ask_service_core();
 }
 
 void pmu_job_begin(void)
@@ -308,8 +350,9 @@ void pmu_end(PmuResult *r)
         t_end = timer_now_us();
     }
     counting = false;
-    sampling = false;
     cpu_irq_restore(daif);
+    ask_service_core();
+    sampling = with_services = false;   // sampling は、サービスのコアが止めてから（hw_stop_add が見る）
 
     memset(r, 0, sizeof(*r));
     r->n = nev;

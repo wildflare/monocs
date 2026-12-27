@@ -1,11 +1,12 @@
 // シェルの perf: CPU の性能カウンタ（PMU。os/arch/aarch64/pmu.c）で数える
 //   perf [-e EV,...] [-c] CMD...     命令の数、キャッシュのアクセスとミスなどを数える
+//   （どちらも -s で、サービスのコアも。ssh の暗号などの時間がわかる）
 //   perf record [-e EV] [-p N] [-g] CMD...  EV が N 回起きるごとに、動いていた番地を記録し、関数ごとに多い順に並べる
 //                                    （-g: 関数ごとに、多い呼び出し元の並び。x30 とフレームポインタをたどったもの）
 //
 //   perf wait [-n TOP] CMD...      待っていた時間を場所ごとに（os/kernel/waitprof.c）
 //
-// 関数の名前: アプリのものは、アプリが終わる前に os/slimcc/run.c が付ける。カーネルのものは /boot/kernel8.sym
+// 関数の名前: アプリのものは、アプリが終わる前に os/slimcc/run.c が付ける。サービスのものは、測り終えてから付ける。カーネルのものは /boot/kernel8.sym
 // （ビルドで作る。tools/perf/mksym.py。1 行目に今のカーネルの識別があり、違えば番地のまま出す）で引く。
 
 // strdup の宣言のため
@@ -17,6 +18,7 @@
 #include "../../kernel/kshell.h"
 #include "pmu.h"
 #include "../../kernel/ksym.h"
+#include "../../kernel/svc.h"
 #include "../../kernel/waitprof.h"
 
 #define LINE_MAX_LEN 1024
@@ -40,8 +42,8 @@ static const char *with_commas(uint64_t v, char *buf)
 
 static int perf_usage(void)
 {
-    fprintf(stderr, "usage: perf [-e EVENT,...] [-c] COMMAND [ARGS...]        数える（-l でイベントの一覧）\n"
-                    "       perf record [-e EVENT] [-p N] [-n TOP] [-g] [-o FILE] COMMAND [ARGS...]\n"
+    fprintf(stderr, "usage: perf [-e EVENT,...] [-c] [-s] COMMAND [ARGS...]   数える（-l でイベントの一覧、-s でサービスのコアも）\n"
+                    "       perf record [-e EVENT] [-p N] [-n TOP] [-g] [-s] [-o FILE] COMMAND [ARGS...]\n"
                     "                                   EVENT が N 回起きるごとに、動いていた関数を記録する（-g で呼び出し元も）\n"
                     "       perf wait [-n TOP] COMMAND [ARGS...]\n"
                     "                                   どこで・何を・何秒待ったか\n");
@@ -52,6 +54,15 @@ typedef struct {
     const PmuEvent *ev[PMU_MAX_EVENTS];
     int n;
 } Selection;    // 数えるイベント
+
+// -s: サービスのコアも数える
+static void want_services(void)
+{
+    if (svc_running())
+        pmu_with_services();
+    else
+        fprintf(stderr, "perf: -s: no service is running\n");
+}
 
 static int list_events(void)
 {
@@ -114,7 +125,7 @@ static void print_ratio(const Selection *sel, const PmuResult *r, int k, uint64_
 }
 
 // 結果の表示（stderr。コマンドの出力をリダイレクトしても見えるように）
-static void print_stat(const Selection *sel, const PmuResult *r, bool per_core)
+static void print_stat(const Selection *sel, const PmuResult *r, bool per_core, bool services)
 {
     int ncores = 0;
     uint64_t cycles = 0;
@@ -133,10 +144,10 @@ static void print_stat(const Selection *sel, const PmuResult *r, bool per_core)
         print_ratio(sel, r, k, cycles);
         fprintf(stderr, "\n");
     }
-    for (int c = 0; per_core && c < 4; c++) {
+    for (int c = 0; (per_core || services) && c < 4; c++) {
         if (!r->used_core[c])
             continue;
-        fprintf(stderr, "  core %d: cycles %s", c, with_commas(r->per_core[c][r->n], b));
+        fprintf(stderr, "  core %d%s: cycles %s", c, c == SVC_CORE && services ? " (services)" : "", with_commas(r->per_core[c][r->n], b));
         for (int k = 0; k < sel->n; k++)
             fprintf(stderr, ", %s %s", sel->ev[k]->name, with_commas(r->per_core[c][k], b));
         fprintf(stderr, "\n");
@@ -147,13 +158,15 @@ static int perf_stat(int argc, char **argv)
 {
     static const char *const defaults[] = {"inst", "l1d", "l1d-miss", "l1i-miss", "l2", "l2-miss"};
     Selection sel = {0};
-    bool per_core = false;
+    bool per_core = false, services = false;
     int i = 1;
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (!strcmp(argv[i], "-l"))
             return list_events();
         if (!strcmp(argv[i], "-c")) {
             per_core = true;
+        } else if (!strcmp(argv[i], "-s")) {
+            services = true;
         } else if (!strcmp(argv[i], "-e") && i + 1 < argc) {
             if (!select_events(&sel, argv[++i]))
                 return 2;
@@ -170,11 +183,13 @@ static int perf_stat(int argc, char **argv)
     for (int k = 0; k < sel.n; k++)
         nums[k] = sel.ev[k]->num;
 
+    if (services)
+        want_services();
     pmu_begin(nums, sel.n);
     int status = kshell_run_argv(argc - i, argv + i);
     PmuResult r;
     pmu_end(&r);
-    print_stat(&sel, &r, per_core);
+    print_stat(&sel, &r, per_core, services);
     return status;
 }
 
@@ -186,7 +201,7 @@ static int perf_stat(int argc, char **argv)
 typedef struct {
     const char *name;   // 関数名（番地のままなら buf）
     char buf[24];
-    bool app;
+    const char *who;    // "app"・サービスの名前・"kernel"
     int count;
     int cores[4];
 } Hit;
@@ -199,10 +214,11 @@ static int cmp_hit(const void *a, const void *b)
     return strcmp(x->name, y->name);
 }
 
-// サンプルの関数名（アプリ、カーネル、どちらでもなければ番地を buf に）
-static const char *sample_name(const PmuSample *s, bool have_k, char *buf, size_t size, bool *app)
+// サンプルの関数名（アプリ・サービス、カーネル、どちらでもなければ番地を buf に）
+static const char *sample_name(const PmuSample *s, bool have_k, char *buf, size_t size, const char **who)
 {
-    *app = s->name != nullptr;
+    static const char kernel[] = "kernel";
+    *who = s->name ? s->who : kernel;
     const char *name = s->name;
     if (!name && have_k)
         name = ksym_at(s->pc);
@@ -245,16 +261,16 @@ typedef struct {
     int count;
 } Chain;
 
-// 関数 name（app）のサンプルの、多い呼び出し元の並びを 3 つまで表示する
-static void print_callers(FILE *f, const PmuSample *s, int n, const char *name, bool app, bool have_k)
+// 関数 name（who）のサンプルの、多い呼び出し元の並びを 3 つまで表示する
+static void print_callers(FILE *f, const PmuSample *s, int n, const char *name, const char *who, bool have_k)
 {
     enum { MAXC = 64 };
     static Chain chains[MAXC];
     int nc = 0, other = 0, total = 0;
     for (int k = 0; k < n; k++) {
         char buf[24];
-        bool a;
-        if (strcmp(sample_name(&s[k], have_k, buf, sizeof(buf), &a), name) || a != app)
+        const char *w;
+        if (strcmp(sample_name(&s[k], have_k, buf, sizeof(buf), &w), name) || w != who)
             continue;
         total++;
         char chain[160];
@@ -291,6 +307,7 @@ typedef struct {
     long every;             // -p
     int top;                // -n
     bool callers;           // -g
+    bool services;          // -s
     const char *out;        // -o
 } RecordOpts;
 
@@ -318,6 +335,8 @@ static int record_options(RecordOpts *o, int argc, char **argv)
             o->out = argv[++i];
         } else if (!strcmp(argv[i], "-g")) {
             o->callers = true;
+        } else if (!strcmp(argv[i], "-s")) {
+            o->services = true;
         } else {
             perf_usage();
             return 0;
@@ -337,10 +356,10 @@ static Hit *count_hits(const PmuSample *s, int n, bool have_k, int *nhits)
     Hit *hits = calloc((size_t)n + 1, sizeof(Hit));
     for (int k = 0; hits && k < n; k++) {
         char tmp[24];
-        bool app;
-        const char *name = sample_name(&s[k], have_k, tmp, sizeof(tmp), &app);
+        const char *who;
+        const char *name = sample_name(&s[k], have_k, tmp, sizeof(tmp), &who);
         int h = 0;
-        while (h < *nhits && (hits[h].app != app || strcmp(hits[h].name, name)))
+        while (h < *nhits && (hits[h].who != who || strcmp(hits[h].name, name)))
             h++;
         if (h == *nhits) {
             if (name == tmp) {
@@ -349,7 +368,7 @@ static Hit *count_hits(const PmuSample *s, int n, bool have_k, int *nhits)
             } else {
                 hits[h].name = name;
             }
-            hits[h].app = app;
+            hits[h].who = who;
             ++*nhits;
         }
         hits[h].count++;
@@ -365,7 +384,7 @@ static Hit *count_hits(const PmuSample *s, int n, bool have_k, int *nhits)
 static void format_hit(char *line, size_t size, const Hit *h, int n, bool show_cores)
 {
     int len = snprintf(line, size, "  %5.1f%%  %6d  %-6s %s", 100.0 * h->count / n, h->count,
-                       h->app ? "app" : "kernel", h->name);
+                       h->who, h->name);
     if (!show_cores)
         return;
     len += snprintf(line + len, size - (size_t)len, "  (core");
@@ -384,11 +403,15 @@ static int perf_record(int argc, char **argv)
     if (!pmu_event_supported(o.ev->num))
         fprintf(stderr, "perf: this CPU does not count '%s'; nothing will be recorded\n", o.ev->name);
 
+    if (o.services)
+        want_services();
     pmu_record_begin(o.ev->num, (uint32_t)o.every);
     int status = kshell_run_argv(argc - i, argv + i);
     PmuResult r;
     pmu_end(&r);
 
+    if (o.services)
+        svc_name_samples();
     int n, lost, nhits;
     const PmuSample *s = pmu_samples(&n, &lost);
     const char *why = nullptr;
@@ -414,7 +437,7 @@ static int perf_record(int argc, char **argv)
         if (f)
             fprintf(f, "%s\n", line);
         if (o.callers && h < o.top)
-            print_callers(stderr, s, n, hits[h].name, hits[h].app, have_k);
+            print_callers(stderr, s, n, hits[h].name, hits[h].who, have_k);
     }
     if (nhits > o.top)
         fprintf(stderr, "  ... %d more%s\n", nhits - o.top, o.out ? "" : " (-n で増やす、-o FILE で全部を書く)");

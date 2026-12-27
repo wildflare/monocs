@@ -25,6 +25,8 @@ void svc_check(void);
 int svc_owner(void);
 // top: i 番目（0〜）の枠のサービスの名前と service_poll の中にいた時間（cntpct のカウント）。空なら false
 bool svc_stat(int i, char *name, size_t size, uint64_t *busy_ticks, uint64_t *polls, uint64_t *work_polls);
+bool svc_running(void);         // サービスのコアでサービスが動いているか
+void svc_name_samples(void);    // perf record -s: サービスの番地のサンプルに名前を付ける（シェルから）
 uint64_t svc_sleeps(void);     // サービスのコアが眠った回数
 
 // サービスの関数を見張る（2026-12-04）。コア 0 のタイマー割り込みから: 長く戻らないサービスをコア 3 に知らせる

@@ -32,6 +32,8 @@ typedef struct {
     uint64_t elapsed_us;
 } PmuResult;
 void pmu_end(PmuResult *r);
+// 次の pmu_begin・pmu_record_begin から pmu_end まで、サービスのコアも数える（perf -s）
+void pmu_with_services(void);
 
 // os/slimcc/run.c: アプリの実行の前後（数えている間なら、コンパイルの分を捨て、アプリの終わりで止める）
 void pmu_app_begin(void);
@@ -40,6 +42,7 @@ void pmu_app_end(void);
 // os/kernel/smp.c: コア 1〜3 の仕事の前後
 void pmu_job_begin(void);
 void pmu_job_end(void);
+void pmu_service_sync(void);     // サービスのコアの、PMU_MBOX_BIT の割り込みから
 
 // サンプリング（perf record）: event が every 回起きるごとに、そのとき動いていた番地を記録する
 #define PMU_MAX_SAMPLES 65536
@@ -48,7 +51,8 @@ typedef struct {
     uint64_t pc;
     uint64_t calls[PMU_CALLS];  // 呼び出し元（[0] は x30、続きはフレームポインタをたどったもの。0 = なし）
     uint8_t core;
-    const char *name;   // アプリの関数名（アプリが終わる前に os/slimcc/run.c が付ける。カーネルのものは NULL）
+    const char *name;   // アプリ・サービスの関数名（コードを捨てる前に os/slimcc/faultprint.c が付ける。カーネルのものは NULL）
+    const char *who;    // だれの関数か（"app" かサービスの名前。カーネルのものは NULL）
     const char *call_names[PMU_CALLS];  // 同じく、呼び出し元
     uint64_t off;
 } PmuSample;

@@ -1464,4 +1464,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - Quake を物差しに、コンパイラを速くした（2026-12-28。ユーザーの提案。docs/slimcc-codegen.md の 51）: `GAME=quake sh tools/slimcc/gamebench.sh gcc new=cc/slimcc-monocs`（DOOM の doombench.sh から改名）。demo2 の計算が毎秒 170.8 → 195.7 コマ（GCC -O2 は 197.1）。浮動小数点の計算・v0〜v7・fcsel・型とメンバーによる重なりの判定・ポインタの差・int の添字。
   - **前からの誤ったコードを 2 つ直した（公開中の 0.1.12 にもある）**: `s->next->arr[1]` の形と、共用体を別の型のメンバーで書いた後に、古い値を使うことがあった（gccmatch/alias_struct.c）。書き込みを前へ動かす段では、型だけで「重ならない」と決めない（ir_may_clobber）。
   - 遊んでいる間の待ち（perf wait、160×50 の窓、USB の ssh）: 毎秒 72 コマで、待ちのほとんどは ssh の送信と次のコマ待ち。カーネルの引っかかりは、始まりの SD カードの最大 18ms だけ。
+- サービスのコアも `perf` で測る（2026-12-28。ユーザーの希望）: `perf -s CMD`・`perf record -s -e cycles CMD`。サービスは数え始める前から動いているので、コア 0 がメールボックス 0 のビット 16（PMU_MBOX_BIT）で頼み、コア 3 が割り込みの中で始める・止める（os/arch/aarch64/pmu.c の pmu_service_sync。始める・アプリを始める・終わるときに、済むまで待つ）。名前は測り終えてから付ける（svc_name_samples）。-s なしの道は前と同じ。QEMU は PMU の割り込みを真似ないので、`perf record` は実機だけ。試験 tools/test/perfsvc/run.sh [KERNEL|hw]。
+  - **実機で run.py を流している間は、Pi 5 でビルドをしない**（ssh の 3 項目が 2〜10 割遅く出て、遅くなったと見誤りかけた）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

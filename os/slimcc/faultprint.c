@@ -35,8 +35,9 @@ static const char *intern_name(const char *name)
     return copy;
 }
 
-void run_name_samples(SlimccImage *img)
+void slimcc_name_samples(SlimccImage *img, const char *who)
 {
+    who = intern_name(who);
     int n;
     PmuSample *s = pmu_samples_mut(&n);
     for (int i = 0; i < n; i++) {
@@ -45,6 +46,7 @@ void run_name_samples(SlimccImage *img)
             const char *name = slimcc_symbol_at(img, (const void *)s[i].pc, &off);
             if (name) {
                 s[i].name = intern_name(name);
+                s[i].who = who;
                 s[i].off = off;
             }
         }
@@ -57,6 +59,11 @@ void run_name_samples(SlimccImage *img)
                 s[i].call_names[c] = intern_name(name);
         }
     }
+}
+
+void run_name_samples(SlimccImage *img)
+{
+    slimcc_name_samples(img, "app");
 }
 
 // perf wait の、アプリの中の呼び出し元に名前を付ける（いちばん近いものには行も）

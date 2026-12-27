@@ -277,6 +277,8 @@ void smp_handle_irq(uint64_t *elr)
     }
     if (src & BOARD_IRQ_IPI) {
         uint32_t bits = board_ipi_take(core);
+        if (bits & PMU_MBOX_BIT)
+            pmu_service_sync();
         // 長く戻らないサービス（os/kernel/svc.c）。ロックを持っている間は、次の知らせまで後回し
         if ((bits & SVC_STUCK_MBOX_BIT) && lock_depth(core) == 0 && svc_redirect(elr, SVC_STUCK))
             return;
