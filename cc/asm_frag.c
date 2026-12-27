@@ -38,6 +38,11 @@ static bool ao_mem(const AOp *o, Mem *m) {
     if (o->mode == AOM_IDXLSL)
       m->shift = (Shift){.kind = SH_LSL, .amount = o->sh, .has_amount = true};
     return true;
+  case AOM_LO12:
+    m->mode = AM_RELOC;
+    strcpy(m->rel.mod, "lo12");
+    m->rel.e = (Expr){.sym = (char *)o->s, .val = o->imm};
+    return true;
   case AOM_GOTLO:
     m->mode = AM_RELOC;
     strcpy(m->rel.mod, "got_lo12");
@@ -134,7 +139,7 @@ static bool frag_adrp(const AOp *op, int n) {
   if (n != 2 || !ao_gpr(&op[0], &rd) || op[1].kind != AO_SYM)
     return false;
   if (op[1].mode == AS_PLAIN)
-    asm_add_fixup(FX_ADRP, 0, true, op[1].s, 0);
+    asm_add_fixup(FX_ADRP, 0, true, op[1].s, op[1].imm);
   else if (op[1].mode == AS_GOT)
     asm_add_fixup(FX_OTHER, R_ADR_GOT_PAGE, false, op[1].s, 0);
   else

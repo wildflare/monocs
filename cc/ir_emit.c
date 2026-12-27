@@ -115,6 +115,13 @@ AOp ir_fmem(int64_t ofs, int sz, AOp scratch) {
   return ir_memop(ir_fofs(ofs), aX(29), sz, scratch);
 }
 
+// 大域変数のページ（IR_GADDR の page）
+void ir_e_page(AOp reg, IrInst *v) {
+  AOp s = aSym(gen_symbol(v->sym), AS_PLAIN);
+  s.imm = v->imm;
+  E2("adrp", reg, s);
+}
+
 void ir_e_symaddr(AOp reg, Obj *var) {
   const char *sym = gen_symbol(var);
   if (use_direct(var)) {
@@ -145,6 +152,10 @@ AOp ir_srcA(IrInst *v, AOp scratch) {
   if (!v->spill) {
     if (v->op == IR_CONST) {
       ir_mov_imm(scratch, v->imm);
+      return scratch;
+    }
+    if (ir_page_addr(v)) {
+      ir_e_page(scratch, v);
       return scratch;
     }
     internal_error();

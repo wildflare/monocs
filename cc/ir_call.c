@@ -204,6 +204,8 @@ IrInst *ir_funcall(Node *node) {
     if (!ir_value_ty(a->ty))
       ir_unsupported();
     in->argtys[in->nargs] = NULL;
+    if (in->nargs < 64 && !on_stack && a->ty->size == 4 && !ir_fp_ty(a->ty))
+      in->imm |= (int64_t)(1ULL << in->nargs);          // 上位 32 ビットは決まっていなくてよい（ir_use_low32）
     ir_add_arg(in, ir_cast(v, a->arg_expr->ty, a->ty));
   }
   if (is_direct_fncall(fexpr))

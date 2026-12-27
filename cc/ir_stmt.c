@@ -107,6 +107,7 @@ static void ir_return(Node *node) {
     if (!ir_value_ty(rty))
       ir_unsupported();
     in->a = ir_cast(ir_expr(node->m.lhs), node->m.lhs->ty, rty);
+    in->size = rty->kind != TY_BOOL ? rty->size : 0;    // 4 なら、上位 32 ビットは決まっていなくてよい（ir_use_low32）
   }
   ir_emit(in);
 }

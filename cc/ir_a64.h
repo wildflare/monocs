@@ -120,6 +120,11 @@ static inline AOp aMemGot(AOp base, const char *sym) {
   return (AOp){.kind = AO_MEM, .mode = AOM_GOTLO, .r = base.r, .s = sym};
 }
 
+// [base, :lo12:sym+off]
+static inline AOp aMemLo12(AOp base, const char *sym, int64_t off) {
+  return (AOp){.kind = AO_MEM, .mode = AOM_LO12, .r = base.r, .s = sym, .imm = off};
+}
+
 // ラベルなど（記録の文字列に写す）
 static inline AOp aText(const char *s) { return (AOp){.kind = AO_TEXT, .s = ir_rec_store(s, (int)strlen(s))}; }
 

@@ -52,6 +52,11 @@ static bool ir_sr_match(IrInst *m, IrLoopInfo *L, int il, IrInst **phi_out, int6
 static IrInst *ir_sr_mul_pre(IrBlock *pre, IrInst *x, int64_t xc, IrInst *k) {
   if (k->op == IR_CONST && (!x || x->op == IR_CONST))
     return ir_const_before(pre->last, (int64_t)((uint64_t)(x ? x->imm : xc) * (uint64_t)k->imm));
+  if (!x || x->op == IR_CONST) {      // 0 から始める・1 ずつ増やすなら、掛けない（2026-12-27）
+    int64_t v = x ? x->imm : xc;
+    if (v == 0 || v == 1)
+      return v ? k : ir_const_before(pre->last, 0);
+  }
   IrInst *mul = ir_new(IR_MUL);
   mul->a = x ? x : ir_const_before(pre->last, xc);
   mul->b = k;
@@ -60,6 +65,8 @@ static IrInst *ir_sr_mul_pre(IrBlock *pre, IrInst *x, int64_t xc, IrInst *k) {
 }
 
 static IrInst *ir_sr_add_pre(IrBlock *pre, IrInst *x, IrInst *y) {
+  if (y->op == IR_CONST && !y->imm)
+    return x;
   IrInst *add = ir_new(IR_ADD);
   add->a = x;
   add->b = y;

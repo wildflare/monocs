@@ -100,6 +100,36 @@ static bool lit_collect(Lit *T, IrInst *z, IrInst *m) {
   return lit_count(T) == T->nuse + 2;
 }
 
+// 0 にする z のうち、後の書き込みがすべて上書きする頭と終わり（8 バイトずつ）を省く（2026-12-27）。全部なら z を消す。
+// 書く前に読み直すもの（ビットフィールド）があるときは、そのまま
+static void lit_trim_zero(Lit *T, IrInst *z) {
+  bool set[LIT_MAX_SIZE] = {0};
+  for (int k = 0; k < T->nops; k++) {
+    if (T->ops[k].in->op != IR_STORE)
+      return;
+    memset(set + T->ops[k].off, true, T->ops[k].in->size);
+  }
+  int lo = 0, hi = (int)T->size;
+  while (lo < hi && set[lo])
+    lo++;
+  while (hi > lo && set[hi - 1])
+    hi--;
+  if (lo == hi) {
+    ir_remove(z);
+    return;
+  }
+  lo &= -8;
+  hi = MIN((hi + 7) & -8, (int)T->size);
+  z->imm = hi - lo;
+  if (lo) {
+    IrInst *at = ir_new(IR_ADD);
+    at->a = z->a;
+    at->b = ir_const_before(z, lo);
+    ir_insert_before(z, at);
+    z->a = at;
+  }
+}
+
 static bool lit_sink(IrInst *m) {
   IrInst *src = m->b;
   if (src->op != IR_LADDR || m->vol || m->imm > LIT_MAX_SIZE)
@@ -142,6 +172,7 @@ static bool lit_sink(IrInst *m) {
     }
     ir_insert_before(m, in);
   }
+  lit_trim_zero(T, z);
   ir_remove(m);
   return true;
 }

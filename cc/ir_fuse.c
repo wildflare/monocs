@@ -40,7 +40,58 @@ static bool ir_foldable_shift(IrInst *user, IrInst *s) {
 
 // (x << a) >> b（定数。x の形）を ubfx・sbfx・ubfiz・sbfiz の 1 命令に（2026-12-18。ビットフィールドの読み出し
 // ir_bf_extend の形）。SHR・SAR の a を x にして、bshift に a の量を置く（上の 2 ビットは 1 = lsl）
+// (x >> k) & (2^n - 1) を ubfx に（2026-12-27）。使うビットがどれも、ずらす前の x の 32 ビット（x の形なら 64 ビット）の
+// 中にあるときだけ（w の形の計算・印の付いた入力の上位のビットは決まっていない）
+static bool ir_fold_and_shift(IrInst *in) {
+  IrInst *s = in->a;
+  uint64_t m = (uint64_t)in->b->imm;
+  if ((s->op != IR_SHR && s->op != IR_SAR) || s->fp || s->uses != 1 || s->bshift || s->bb != in->bb || !s->b ||
+      s->b->op != IR_CONST || s->b->imm <= 0 || s->b->imm > 62 || s->a->op == IR_CONST || s->a->fp || !m || (m & (m + 1)))
+    return false;
+  int k = (int)s->b->imm, n = 0;
+  while (n < 64 && m >> n & 1)
+    n++;
+  if (n + k > (ir_shift_x_form(s) && !s->a->low32 ? 63 : 32))
+    return false;
+  in->op = IR_SHR;
+  in->a = s->a;
+  in->b->uses--;
+  in->b = ir_const_before(in, 64 - n);
+  in->b->uses = 1;
+  in->bshift = (uint8_t)(1 << 6 | (64 - k - n));
+  in->wform = in->nsw = in->low32 = in->w32 = false;
+  s->b->uses--;
+  s->uses = 0;
+  ir_remove(s);
+  return true;
+}
+
+// (int64_t)x << k（x は 32 ビット以下）を sbfiz・ubfiz に（2026-12-27）
+static bool ir_fold_ext_shl(IrInst *in) {
+  IrInst *s = in->a;
+  if (s->op != IR_EXT || s->size > 4 || s->low32 || s->uses != 1 || s->bb != in->bb || s->a->op == IR_CONST || s->a->fp ||
+      in->nsw || in->low32 || !ir_shift_x_form(in) || in->b->imm <= 0 || in->b->imm >= 64 - 8 * s->size)
+    return false;
+  int k = (int)in->b->imm;
+  in->op = s->sign ? IR_SAR : IR_SHR;
+  in->a = s->a;
+  in->b->uses--;
+  in->b = ir_const_before(in, 64 - 8 * s->size - k);
+  in->b->uses = 1;
+  in->bshift = (uint8_t)(1 << 6 | (64 - 8 * s->size));
+  in->w32 = false;
+  s->uses = 0;
+  ir_remove(s);
+  return true;
+}
+
 static bool ir_fold_bfx(IrInst *in) {
+  if (!in->fp && in->b && in->b->op == IR_CONST && !in->bshift) {
+    if (in->op == IR_AND)
+      return ir_fold_and_shift(in);
+    if (in->op == IR_SHL)
+      return ir_fold_ext_shl(in);
+  }
   if ((in->op != IR_SHR && in->op != IR_SAR) || in->fp || !in->b || in->b->op != IR_CONST ||
       in->b->imm < 0 || in->b->imm >= 64 || !ir_shift_x_form(in))
     return false;
@@ -270,6 +321,66 @@ void ir_fold_shifted(void) {
       s->uses = 0;
       ir_remove(s);
     }
+}
+
+// x の計算を、フラグも作る adds・subs にして pos の直前に置けるか（x と pos の間で x を使わない）
+static bool ir_subs_ok(IrInst *x, IrInst *pos) {
+  if ((x->op != IR_ADD && x->op != IR_SUB) || x->fp || x->bb != pos->bb || x->a->fp || x->b->fp ||
+      (x->a->op == IR_CONST && x->b->op == IR_CONST) || (x->b->op == IR_CONST && !x->b->imm))
+    return false;
+  int n = 0;
+  for (IrInst *in = x->next; in != pos; in = in->next) {
+    if (!in || ++n > 40 || in->op == IR_CALL || in->a == x || in->b == x || in->c == x)
+      return false;
+    for (int i = 0; i < in->nargs; i++)
+      if (in->args[i] == x)
+        return false;
+  }
+  return true;
+}
+
+// 計算した値と 0 を比べて分岐する・ある値と定数を比べて、その定数を引いた値も使う（while (n--) など）なら、比べる命令を
+// なくして subs・adds のフラグで分岐する（2026-12-27）
+void ir_fold_subs(void) {
+  for (int i = 0; i < ir_norder; i++) {
+    IrInst *br = ir_order[i]->last;
+    if (!br || br->op != IR_CBR || br->a->fp)
+      continue;
+    IrInst *c = br->a, *x = NULL;
+    if (c->op == IR_CMP && !c->c && !c->flags && c->next == br && c->uses == 1 && !c->a->fp) {
+      x = c->a;
+      // x の計算があふれない（nsw）ので、フラグの V は 0 で、符号つきの比べがそのまま使える
+      if (c->b->op != IR_CONST || c->b->imm || !(x->op == IR_ADD || x->op == IR_SUB) || !ir_nsw_w(x) ||
+          c->cond > CC_GE || !ir_subs_ok(x, c))
+        continue;
+      c->b->uses--;
+    } else if (c->op != IR_CMP && c->op != IR_FCMP && c->uses > 1) {
+      // 分岐が v != 0 で、同じブロックに x = v - 1 がある: 引いて借りがなければ（v が 1 以上なら）v は 0 でなかった
+      int n = 0;
+      for (x = br->prev; x && ++n < 40; x = x->prev)
+        if (x->op == IR_ADD && !x->fp && x->a == c && x->b->op == IR_CONST && x->b->imm == -1)
+          break;
+      if (!x || n >= 40 || ir_shift_x_form(x) == br->w32 || !ir_subs_ok(x, br))
+        continue;
+      c->uses--;
+      c = ir_new(IR_CMP);
+      c->cond = CC_HS;
+      ir_vals[c->id] = c;
+      c->uses = 1;
+      ir_insert_before(br, c);
+      br->a = c;
+      c->a = x;
+      x->uses++;
+    } else {
+      continue;
+    }
+    c->b = NULL;
+    c->flags = x->flags = true;
+    if (x->next != c) {
+      ir_remove(x);
+      ir_insert_before(c, x);
+    }
+  }
 }
 
 // 比較のすぐ後の条件分岐で、その比較の値がほかで使われなければ、まとめて b.cond にする

@@ -286,14 +286,15 @@ static int ir_scan_spill(IrScan *s, IrInst *cur) {
       cvict = j;
   }
   if (cvict < 0 && (victim < 0 || !ir_spill_cheaper(s->active[victim], cur, s->wt))) {
-    cur->spill = ir_new_spill(cur);
+    if (!ir_page_addr(cur))     // ページの番地は、逃がさず使う所で作り直す（ir_srcA が adrp する）
+      cur->spill = ir_new_spill(cur);
     return 0;
   }
   int j = cvict >= 0 ? cvict : victim;
   IrInst *v = s->active[j];
   int reg = v->reg;
   v->reg = 0;
-  if (cvict < 0)
+  if (cvict < 0 && !ir_page_addr(v))
     v->spill = ir_new_spill(v);   // 定数なら、逃がす場所もなし（作り直す）
   s->active[j] = s->active[--s->nactive];
   return reg;

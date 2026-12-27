@@ -134,7 +134,7 @@ static int frag_make(void) {
       strs += r->len + 1;
     for (int k = 0; r->kind == IRR_INSN && k < r->nop; k++)
       if ((r->op[k].kind == AO_TEXT || r->op[k].kind == AO_SYM ||
-           (r->op[k].kind == AO_MEM && r->op[k].mode == AOM_GOTLO)) && r->op[k].s)
+           (r->op[k].kind == AO_MEM && (r->op[k].mode == AOM_GOTLO || r->op[k].mode == AOM_LO12))) && r->op[k].s)
         strs += strlen(r->op[k].s) + 1;
   }
   IrRec *recs = heap_malloc(sizeof(IrRec) * nfrag_order + strs + 1);
@@ -150,7 +150,7 @@ static int frag_make(void) {
     }
     for (int k = 0; r->kind == IRR_INSN && k < r->nop; k++) {
       AOp *o = &r->op[k];
-      if ((o->kind == AO_TEXT || o->kind == AO_SYM || (o->kind == AO_MEM && o->mode == AOM_GOTLO)) && o->s) {
+      if ((o->kind == AO_TEXT || o->kind == AO_SYM || (o->kind == AO_MEM && (o->mode == AOM_GOTLO || o->mode == AOM_LO12))) && o->s) {
         size_t l = strlen(o->s);
         memcpy(pool, o->s, l + 1);
         o->s = pool;

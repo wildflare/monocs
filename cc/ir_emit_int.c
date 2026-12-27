@@ -9,6 +9,7 @@ void ir_emit_binary(IrInst *in) {
     [IR_UDIV] = "udiv", [IR_AND] = "and", [IR_OR] = "orr", [IR_XOR] = "eor",
     [IR_SHL] = "lsl", [IR_SHR] = "lsr", [IR_SAR] = "asr",
   };
+  bool flags = (in->op == IR_ADD || in->op == IR_SUB) && in->flags;
   if (ir_fused[in->id])
     return;   // x & 2^k を分岐（tbz・tbnz）とまとめた（IR_CBR が出す）
   // add・sub の即値の形では、番号 31 は xzr ではなく sp（定数 0 の入力は mov で x16 に。2026-11-21、QuickJS）
@@ -44,10 +45,10 @@ void ir_emit_binary(IrInst *in) {
     if (m)
       E3("lsl", d, d, aI(m));
   } else if (imm_b && in->b->imm < 0 && (in->op == IR_ADD || in->op == IR_SUB)) {
-    E3(in->op == IR_ADD ? "sub" : "add", d, a, aI(-in->b->imm));
+    E3(in->op == IR_ADD ? flags ? "subs" : "sub" : flags ? "adds" : "add", d, a, aI(-in->b->imm));
   } else if (imm_b) {
     bool logic = in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;
-    E3(names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
+    E3(flags ? in->op == IR_ADD ? "adds" : "subs" : names[in->op], d, a, aI(logic && w ? (int64_t)(uint32_t)in->b->imm : in->b->imm));
   } else if (in->bnot && !in->fp && in->op != IR_MUL) {
     AOp b = ir_srcA(in->b, aX(17));
     E3(in->op == IR_AND ? "bic" : in->op == IR_OR ? "orn" : "eon", d, a, w ? aWof(b) : b);
@@ -56,10 +57,10 @@ void ir_emit_binary(IrInst *in) {
     if (w && (in->bshift & 63) >= 32)
       internal_error();   // ir_fold_shifted は w の形には 32 未満だけ
     AOp b = ir_srcA(in->b, aX(17));
-    E4(names[in->op], d, a, w ? aWof(b) : b, aShift(sh[in->bshift >> 6], in->bshift & 63));
+    E4(flags ? in->op == IR_ADD ? "adds" : "subs" : names[in->op], d, a, w ? aWof(b) : b, aShift(sh[in->bshift >> 6], in->bshift & 63));
   } else {
     AOp b = ir_srcA(in->b, aX(17));
-    E3(names[in->op], d, a, w ? aWof(b) : b);
+    E3(flags ? in->op == IR_ADD ? "adds" : "subs" : names[in->op], d, a, w ? aWof(b) : b);
   }
   if (w && in->nsw && !in->low32)
     E2("sxtw", ir_dstA(in), d);
@@ -127,6 +128,11 @@ void ir_emit_ext(IrInst *in) {
 
 // 整数の比較（ccmp も）
 void ir_emit_cmp(IrInst *in) {
+  if (in->flags) {
+    if (!ir_fused[in->id])
+      internal_error();
+    return;
+  }
   bool imm_b = ir_imm_operand(in, in->b);  // 定数がレジスタを持っていても即値で（2026-11-21）
   AOp a = imm_b ? ir_base_srcA(in->a, aX(16)) : ir_srcA(in->a, aX(16));    // 即値の形では 31 は sp
   bool w = in->w32;

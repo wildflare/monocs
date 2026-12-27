@@ -16,7 +16,7 @@ static bool ir_is_leaf(void) {
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       switch (in->op) {
-      case IR_CALL: case IR_MEMCPY: case IR_MEMZERO: case IR_ASM: case IR_ASMOUT:
+      case IR_CALL: case IR_ASM: case IR_ASMOUT:      // IR_MEMCPY・IR_MEMZERO はどの大きさでも関数を呼ばない
       case IR_PARAM_STRUCT: case IR_ALLOCA:   // alloca は sp を動かす（戻るときに x29 から戻す）
         return false;
       case IR_FSQRT:

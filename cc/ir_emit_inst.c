@@ -4,6 +4,8 @@
 
 // ロード・ストアの番地。土台は x16、アドレス計算の作業用は x8
 static AOp ir_mem_operand(IrInst *in) {
+  if (in->page)
+    return aMemLo12(ir_srcA(in->a, aX(16)), gen_symbol(in->a->sym), in->a->imm);
   AOp base = in->fp_base ? aX(29) : ir_base_srcA(in->a, aX(16));
   if (in->c)
     return aMemIdx(base, ir_srcA(in->c, aX(8)), in->shift);
@@ -413,6 +415,11 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_finish_dstA(in);
     return;
   case IR_GADDR:
+    if (in->page) {
+      if (in->reg)      // なければ、使う所で作る（ir_srcA）
+        ir_e_page(ir_dstA(in), in);
+      return;
+    }
     ir_e_symaddr(ir_dstA(in), in->sym);
     ir_finish_dstA(in);
     return;

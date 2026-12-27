@@ -111,7 +111,7 @@ void ir_make_order(void) {
   ir_move_exits();
   ir_rotate_loops();
 
-  ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
+  ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + ir_nblocks + 1));    // ir_fold_subs がブロックに 1 つまで足す
   for (int i = 0; i < ir_norder; i++)
     for (IrInst *in = ir_order[i]->first; in; in = in->next)
       ir_vals[in->id] = in;

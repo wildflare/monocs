@@ -47,6 +47,15 @@ static bool ir_use_low32(IrInst *in, IrInst *v) {
   case IR_BOOL:
   case IR_CBR:
     return in->w32;
+  // int の戻り値・レジスタで渡す int の引数の上位 32 ビットは、決まっていなくてよい（AAPCS64 の 6.8.2。受け取る側が
+  // 広げる。2026-12-27）
+  case IR_RET:
+    return in->size == 4 && !in->nargs && !in->ty;
+  case IR_CALL:
+    for (int i = 0; i < in->nargs; i++)
+      if (in->args[i] == v && (i >= 64 || !((uint64_t)in->imm >> i & 1)))
+        return false;
+    return v != in->a;
   case IR_PHI:
     return in->low32;
   case IR_SELECT:     // 選ぶ値（b・c）は phi と同じ。条件（a）は IR_CBR と同じ
@@ -134,6 +143,29 @@ void ir_mark_low32(void) {
   }
 }
 
+// 広げなくてよくなった 4 バイトへの拡張（ir_mark_low32）は、ただの写し。元の値をそのまま使う（2026-12-27）。ただし、元の値に
+// low32 の印がなく、使う計算が入力の印を見て w の形になるもの（ir_nsw_w。結果は広げて使う int の計算）なら残す
+void ir_drop_ext32(void) {
+  for (int b = 0; b < ir_nblocks; b++)
+    if (ir_blocks[b]->reachable)
+      for (IrInst *in = ir_blocks[b]->first; in; in = in->next)
+        if (ir_is_nsw32(in) && !in->low32) {
+          if (in->a->op == IR_EXT)
+            in->a->copy_kept = true;
+          if (in->b->op == IR_EXT)
+            in->b->copy_kept = true;
+        }
+  for (int b = 0; b < ir_nblocks; b++)
+    if (ir_blocks[b]->reachable)
+      for (IrInst *in = ir_blocks[b]->first; in; in = in->next)
+        if (in->op == IR_EXT && in->size == 4 && in->low32 && (!in->copy_kept || (in->a->low32 && in->a->op != IR_EXT))) {
+          in->repl = in->a;
+          ir_repl_pending = true;
+        }
+  if (ir_repl_pending)
+    ir_fixup();
+}
+
 // ロード・ストアのアドレスを、アドレッシングモードに畳み込む:
 //   [x29 + ofs]（メモリに置いた局所変数）、[base + imm]、[base + idx]、[base + idx << log2(size)]
 void ir_fold_addresses(void) {
@@ -184,6 +216,44 @@ void ir_fold_addresses(void) {
       }
     }
   }
+}
+
+// 大域変数の番地を、同じオフセットの読み書きの土台にだけ使うなら、ページだけをレジスタに置き、残りは読み書きの命令に
+// 書く（adrp x, sym; ldr w, [x, :lo12:sym]。2026-12-27。前はどれも adrp・add・ldr の 3 命令だった）。
+// 並びを決めた後、レジスタを割り当てる前に。uses は数えてあること
+static int ir_lo12_size(IrInst *in) {
+  return in->op == IR_LOAD && in->fp ? in->fsz : in->op == IR_STORE && in->b->fp ? in->b->fsz : in->size;
+}
+
+// a を土台に、1 命令の :lo12: で書ける読み書きか
+static bool ir_lo12_ok(IrInst *in) {
+  IrInst *a = in->a;
+  if ((in->op != IR_LOAD && in->op != IR_STORE) || in->acq || in->fp_base || in->c || !a || a->op != IR_GADDR || in->b == a)
+    return false;
+  int size = ir_lo12_size(in);
+  return use_direct(a->sym) && in->imm >= 0 && in->imm % size == 0 && get_align(a->sym) % size == 0;
+}
+
+void ir_fold_lo12(void) {
+  int n = 0;
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (in->op == IR_GADDR) {
+        in->visit = 0;          // 土台に使う読み書きの数
+        n++;
+      }
+  if (!n)
+    return;
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (ir_lo12_ok(in) && (!in->a->visit || in->a->imm == in->imm)) {
+        in->a->imm = in->imm;
+        in->a->visit++;
+      }
+  for (int i = 0; i < ir_norder; i++)
+    for (IrInst *in = ir_order[i]->first; in; in = in->next)
+      if (ir_lo12_ok(in) && in->a->visit == in->a->uses)
+        in->page = in->a->page = true;
 }
 
 // bb を pred から来る辺を除く（phi の引数も一緒に）

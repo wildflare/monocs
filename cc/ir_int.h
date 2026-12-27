@@ -291,6 +291,9 @@ void ir_dce(void);
 // ir_width.c
 void ir_mark_low32(void);
 void ir_fold_addresses(void);
+void ir_fold_lo12(void);
+void ir_drop_ext32(void);
+void ir_fold_subs(void);
 void ir_remove_edge(IrBlock *pred, IrBlock *bb);
 bool ir_fold_branches(void);
 
@@ -411,6 +414,8 @@ extern TLS int ir_small_frame;     // 小さなフレームの大きさ（x29・
 int64_t ir_fofs(int64_t ofs);      // フレームの場所の番号 → 今の x29 からの位置
 AOp ir_fmem(int64_t ofs, int sz, AOp scratch);
 void ir_e_symaddr(AOp reg, Obj *var);
+void ir_e_page(AOp reg, IrInst *v);
+static inline bool ir_page_addr(IrInst *v) { return v->op == IR_GADDR && v->page; }
 void ir_call_sym(Obj *fn);
 AOp ir_srcA(IrInst *v, AOp scratch);
 AOp ir_base_srcA(IrInst *v, AOp scratch);

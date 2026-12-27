@@ -439,6 +439,29 @@ for s in 1 2 3 4; do
     if [ -f "$TMP/memop$s/ok" ]; then ok "種 $s: 300 個の関数"; else ng "種 $s"; fi
 done
 
+echo "8B. 大域変数の読み書き・abs・ubfx・subs・int の受け渡し（test-a64/gvar_gen.py）: GCC と同じ結果（GCC の .o と混ぜても）"
+gvargen() {
+    d="$TMP/gvar$1"; mkdir -p "$d"
+    for p in a b; do
+        python3 test-a64/gvar_gen.py "$1" $p > "$d/$p.c"
+        gcc -w -O1 -fwrapv -fno-strict-aliasing -c -o "$d/g$p.o" "$d/$p.c" && $CC -w -fno-pie -c -o "$d/s$p.o" "$d/$p.c" &&
+            $CC -w -fPIC -S -o "$d/$p.s" "$d/$p.c" && $CC -w -c -o "$d/t$p.o" "$d/$p.s" || return
+    done
+    gcc -no-pie -o "$d/g" "$d/ga.o" "$d/gb.o" && timeout 10 "$d/g" > "$d/g.out" || return
+    for m in "sa sb" "sa gb" "ga sb" "ta tb"; do
+        set -- $m
+        gcc -no-pie -o "$d/x" "$d/$1.o" "$d/$2.o" && timeout 10 "$d/x" > "$d/x.out" && cmp -s "$d/g.out" "$d/x.out" || return
+    done
+    echo ok > "$d/ok"
+}
+for s in 1 2 3 4 5 6 7 8; do
+    gvargen $s &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+for s in 1 2 3 4 5 6 7 8; do
+    if [ -f "$TMP/gvar$s/ok" ]; then ok "種 $s: $(wc -l < "$TMP/gvar$s/g.out") 行 × 4 通り"; else ng "種 $s"; fi
+done
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

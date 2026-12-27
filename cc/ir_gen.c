@@ -379,6 +379,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   if (opt_sched)
     ir_hoist_joins();
   ir_mark_low32();
+  ir_drop_ext32();
   ir_fold_shifted();
   ir_drop_frame();
   ir_out_of_ssa();
@@ -386,9 +387,11 @@ static bool ir_gen_fn_body(Obj *fn) {
   ir_make_order();
   if (opt_sched)
     ir_presched();    // 浮動小数点のループを、レジスタを割り当てる前に並べ替える（2026-12-23）
+  ir_fold_subs();
   ir_fused = ir_alloc(ir_nvals + 1);
   ir_mark_fused();
   ir_drop_imm_uses();
+  ir_fold_lo12();
 
   ir_liveness();
   ir_intervals();

@@ -72,6 +72,10 @@ int ao_print(char *b, const AOp *o) {
     b[n++] = '"';
     n += ao_puts(b + n, o->s);
     b[n++] = '"';
+    if (o->imm) {
+      b[n++] = '+';
+      n += ao_putd(b + n, o->imm);
+    }
     return n;
   case AO_MEM: {
     b[n++] = '[';
@@ -102,6 +106,16 @@ int ao_print(char *b, const AOp *o) {
     case AOM_POST:
       n += ao_puts(b + n, "], #");
       return n + ao_putd(b + n, o->imm);
+    case AOM_LO12:
+      n += ao_puts(b + n, ", :lo12:\"");
+      n += ao_puts(b + n, o->s);
+      b[n++] = '"';
+      if (o->imm) {
+        b[n++] = '+';
+        n += ao_putd(b + n, o->imm);
+      }
+      b[n++] = ']';
+      return n;
     case AOM_GOTLO:
       n += ao_puts(b + n, ", :got_lo12:\"");
       n += ao_puts(b + n, o->s);

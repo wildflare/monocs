@@ -1,4 +1,4 @@
-// 中間表現: 大きさが定数の memcpy・memmove・memset・memcmp と、文字列リテラルの strlen を、呼び出しにせず命令に
+// 中間表現: 大きさが定数の memcpy・memmove・memset・memcmp と、abs、文字列リテラルの strlen を、呼び出しにせず命令に
 //
 // memcpy(&v, p, 8) のような「番地のそろっていない読み書き」の書き方が、GCC と同じくロード 1 つになる（2026-12-25）。
 // 部品（8・4・2・1 バイト）ごとの読み書きにするので、ir_mem2reg が局所変数を値にできる。型の組は 0（何とでも重なる）。
@@ -124,6 +124,21 @@ IrInst *ir_libc_inline(Node *node) {
   if (ir_libc_call(node, "strlen", a, 1)) {
     Obj *lit = ir_literal_arg(a[0]);
     return lit && memchr(lit->init_data, 0, lit->ty->size) ? ir_const(strlen(lit->init_data)) : NULL;
+  }
+  // abs・labs・llabs は cneg に（2026-12-27。DOOM の FixedDiv は、2 回の呼び出しが時間の半分以上だった）
+  if ((ir_libc_call(node, "abs", a, 1) || ir_libc_call(node, "labs", a, 1) || ir_libc_call(node, "llabs", a, 1)) &&
+      is_integer(node->ty) && node->call.args->ty->size == node->ty->size && node->ty->size >= 4) {
+    IrInst *v = ir_cast(ir_expr(a[0]), a[0]->ty, node->ty);
+    IrInst *neg = ir_un(IR_NEG, v);
+    neg->nsw = node->ty->size == 4;
+    neg = ir_normalize(neg, node->ty);
+    IrInst *ge = ir_bin(IR_CMP, v, ir_const(0));
+    ge->cond = CC_GE;
+    IrInst *in = ir_new(IR_SELECT);
+    in->a = ge;
+    in->b = v;
+    in->c = neg;
+    return ir_emit(in);
   }
   bool copy = ir_libc_call(node, "memcpy", a, 3), move = !copy && ir_libc_call(node, "memmove", a, 3);
   if (copy || move) {

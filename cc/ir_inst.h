@@ -22,7 +22,7 @@ typedef enum {
   IR_BOOL,              // a != 0
   IR_CMP,               // cond（CC_*）で a と b を比べた 0/1
   IR_LADDR,             // メモリに置いた局所変数のアドレス（slot）
-  IR_GADDR,             // 大域変数・関数のアドレス（sym）
+  IR_GADDR,             // 大域変数・関数のアドレス（sym）。page なら sym + imm のページだけ（adrp。ir_fold_lo12）
   IR_TP,                // スレッドポインタ（mrs tpidr_el0。関数の中では変わらない）
   IR_TLSADDR,           // TLS の変数のアドレス（sym）: a（IR_TP）+ 変数のオフセット（local-exec・initial-exec）
   IR_LOAD,              // [a] から size バイト（sign なら符号拡張）
@@ -178,7 +178,13 @@ struct IrInst {
   bool cross_call;  // 生存区間が関数呼び出しをまたぐ
   // FSQRT の引数が負にならない（二乗の和など。ir_mark_sqrt）: errno のために sqrt を呼ぶことがないので、
   // 確かめずに fsqrt だけにし、呼び出しとしても扱わない
-  bool sqrt_nonneg;
+  // GADDR では page（上のとおり）。LOAD・STORE では、a がその GADDR で、番地は [a, :lo12:sym + imm]
+  union {
+    bool sqrt_nonneg;
+    bool page;
+    bool copy_kept; // EXT: ir_drop_ext32 の印
+    bool flags;     // ADD・SUB: フラグも作る（adds・subs）。CMP: フラグはすぐ前のそれが作るので、比べない（ir_fold_subs）
+  };
   // CALL の戻り値が _Bool（0 か 1。AAPCS64 で下位 8 ビットに入る）。すぐ後の分岐だけに使うなら tbz w0, #0（2026-11-27）
   // MUL では mreg: 定数を、ずらす命令と足し算に分けず、レジスタに置く（ir_mark_muladd。後で madd・msub にまとめる。2026-12-23）
   union {

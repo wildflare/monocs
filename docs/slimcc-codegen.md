@@ -1345,3 +1345,25 @@ zstd・mbedTLS・lwIP・curl・自分のソースに 1,700 か所以上ある。
 - 実機（tools/slimcc/bench/memops.c、百万サイクル）: 273 → 58（GCC -O2 は 52）。sha・ray・strops・list・life・fft・crc は変わらない。
   カーネルの大きさも変わらない。
 - 試験: `cc/test-a64/gccmatch/mem_inline.c`（大きさ 0〜70、ずれた番地、重なり、memcmp の使い方、読み替え）、cc-test の 8A（memop_gen.py。乱数の関数 1,200 個）。
+
+## 49. DOOM を物差しに: 大域変数の番地・abs・subs・ubfx（2026-12-27）
+
+ふつうの大きさの、大域変数を多く使う C のプログラムとして、DOOM の計算だけ（`doom -timedemo demo1`）を GCC -O2 と関数ごとに比べた。
+道具は `tools/slimcc/doombench.sh`（`gcc`・前の slimcc・今の slimcc を、実機のカーネルを入れ替えずに並べる）。ゲームの部分で 1.19 倍だった
+差が 1.07 倍になった（百万サイクル: 13,430 → 12,100、GCC 11,316。毎秒 472 → 519 枚、GCC 551）。
+
+- **大域変数の読み書き**（ir_width.c の `ir_fold_lo12`）: `adrp`・`add`・`ldr` の 3 命令を、`adrp`・`ldr [x, :lo12:v]` の 2 命令に。番地を
+  読み書きの土台にだけ、どれも同じオフセットで使うとき、値はページの番地になる（`IR_GADDR` の `page`）。レジスタが足りなければ、逃がさず
+  使う所で `adrp` し直す。変数の境界が読み書きの大きさより小さい（packed など）ときはしない。
+- **`abs`・`labs`・`llabs`** を `cneg` に（ir_libc.c）。FixedDiv は、2 回の呼び出しが時間の半分以上だった。
+- **`subs`・`adds`**（ir_fuse.c の `ir_fold_subs`）: `int c = a - b; if (c < 0)` は引いた命令のフラグで分岐する。`while (n--)` は、
+  引いて借りがなければ（n が 1 以上だったので）戻る。前は写しの `mov` と `cbnz` が要った。
+- **`ubfx`・`sbfiz`**（`ir_fold_bfx`）: `(x >> k) & 0x7f`、`(int64_t)x << k`。
+- **上位 32 ビットを広げない**: `int` の戻り値と、レジスタで渡す `int` の引数（AAPCS64 では受け取る側が広げる）。広げなくてよくなった
+  拡張は、写しにせず元の値を使う（`ir_drop_ext32`）。
+  **つまずき**: 元の値に low32 の印がないと、印を見て w の形になる `int` の計算（`ir_nsw_w`）が x の形に変わり、上位のごみが混ざった。
+  2・3 世代目の一致と gccmatch/va_arg.c が見つけた。そういう計算が使うときは拡張を残す。
+- `*p = (T){…}` の 0 埋めのうち、後の書き込みが上書きする頭と終わりを省く（ir_literal.c の `lit_trim_zero`）。構造体の写し・0 埋めだけの
+  関数はフレームを取らない（呼び出しになることはない）。強度の削減で、0 から始まるもの・1 ずつ増えるものの掛け算を作らない。
+- 試験: cc-test の 8B（gvar_gen.py。2 つのファイルを slimcc と GCC で作って混ぜる）、gccmatch/gvar_ops.c・lit_trim.c。
+- コンパイラの手間は 0.3% 増。
