@@ -57,7 +57,7 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 | Linux, tuned (real-time priority, isolated cores) | 78 µs |
 | Linux, as installed | 5,234 µs |
 
-And the core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
+The core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late. Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
 
 Unlike real bare metal, a mistake rarely means a reset: when a program crashes, Monocs shows the source line and usually takes you back to the shell.
 
