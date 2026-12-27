@@ -146,10 +146,11 @@ Your terminal is a game console as well. This is the picture that Breakout, runn
 - **Sound**: simple, one note at a time, but enough for effects and background music (in postty and in terminals that know the command for it, DECPS, such as Windows Terminal).
 - **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
 
-| | |
-|---|---|
-| ![A turning cube](docs/images/cube.gif) | ![Breakout in BASIC](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`. Drawn by three CPU cores, without the GPU | **BASIC** — `basic basic/block.bas`. The same game in BASIC. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)) |
+![A turning cube](docs/images/cube.gif)
+
+This is `run -lraylib raylib/cube.c`, drawn by three CPU cores without the GPU.
+
+You can write games in BASIC too. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)), and `basic basic/block.bas` is the same Breakout written in BASIC.
 
 The samples ship as source. Change one, `run` it again, and it changes.
 

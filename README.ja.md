@@ -144,10 +144,11 @@ total = 550
 - **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます（Windows Terminal など、音を鳴らす命令 DECPS のわかる端末と postty で）。
 - **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応する端末で）。
 
-| | |
-|---|---|
-| ![回る立方体](docs/images/cube.gif) | ![BASIC のブロック崩し](docs/images/basic-block.gif) |
-| **3D** — `run -lraylib raylib/cube.c`。GPU を使わず、3 つのコアで描く | **BASIC** — `basic basic/block.bas`。同じゲームの BASIC 版。N88-BASIC 風の `basic` も入っている（[使い方](docs/manual/basic.md)） |
+![回る立方体](docs/images/cube.gif)
+
+上は `run -lraylib raylib/cube.c` です。GPU を使わず、3 つのコアで描いています。
+
+BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い方](docs/manual/basic.md)）、同じブロック崩しの BASIC 版が `basic basic/block.bas` で動きます。
 
 見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
 
