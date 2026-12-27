@@ -74,6 +74,7 @@ typedef struct {
 
 static Deadline deadline_us(int64_t us)
 {
+    signal_check();         // 待たない poll・select だけを繰り返すプログラムにも渡す
     Deadline d = {.zero = us == 0, .sigs = signal_delivered()};
     if (us > 0)
         d.end = timer_now_us() + (uint64_t)us;

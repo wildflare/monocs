@@ -358,6 +358,7 @@ int epoll_pwait(int epfd, struct epoll_event *events, int max, int timeout, cons
         return epoll_fail(EINVAL);
     if (!events)
         return epoll_fail(EFAULT);
+    signal_check();         // 待たない epoll_wait だけを繰り返すプログラムにもシグナルを渡す
     sigset_t old;
     if (ss)
         sigprocmask(SIG_SETMASK, ss, &old);

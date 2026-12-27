@@ -1434,4 +1434,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - `term_show_indexed`（lib/raylib/termscreen.c）: 1 点 1 バイトの色の番号の絵を、広げず・色に直さずに Sixel にする。DOOM の絵を出す仕事が半分に。試験 tools/test/raylib/indexed.c（run.sh の中。Sixel を絵に戻して比べる）。
   - **ssh の暗号に chacha20-poly1305@openssh.com**（services/sshd/chachapoly.c。自作、RFC 8439 と OpenSSH の PROTOCOL.chacha20poly1305）: OpenSSH はこれを選ぶ。aes128-ctr + hmac-sha2-256 は GCC でも 1 バイト約 77 サイクルかかり、コンパイラでは縮まらなかった。前の方式も残す（`ssh -c aes128-ctr`）。試験 tools/ssh/chachapoly_test.py（RFC の例と OpenSSL）、tools/ssh/test.sh（本物の ssh で 2 つの方式と鍵の交換し直し）。実機（USB、20MB の `cat`）: 2.4 → 1.3 秒。詰め物の乱数もまとめて作る（pad_bytes）。
   - ssh のコマンドの標準入力（os/kernel/rexec.c）が毎秒 1.7MB だった（暗号によらず）: 16KB の輪を、コア 0 が 10ms のタイマーごとにしか見ていなかった。届いたらコア 0 を起こし、輪は 64KB に。**割り込みを止めて cpu_idle で眠る形にしたら、その後で signal_point を呼ぶ**（cpu_idle の中では呼ばれなくなるので）。
+- 実機に入れて試していて見つけた、前からの不具合 3 つ（2026-12-27）:
+  - **フォルダの名前を変えると、その下の、前に読んだファイルが古い中身のまま見えた**（11-06 から。SD カードの中身は正しい）: os/fs/vfs_path.c の rename が fc_invalidate_under で下のキャッシュを捨てる。sshd のフォルダを入れ替えたのに古い sshd が動いて気づいた。キャッシュにあるファイルの日時も、FAT の生の日時から聞かれたときに直す（起動の直後に読んだものが 9 時間ずれていた）。試験 tools/test/negcache（中身と日時も見る）。
+  - **10ms 以下の眠りや、待たない poll だけを繰り返すプログラムに、シグナルの関数が呼ばれなかった**: DOOM がゲームの間、窓の大きさの変化に気づかなかった。signal_check を sleep・poll・select・epoll_wait の入口で呼ぶ。待つ所のない計算だけのプログラムに届かないのは、今も同じ。試験 tools/test/ttyintr/shortsleep.c。
+  - 引数なしの `cat` が 1 文字ずつ写していて、毎秒 1.7MB だった（rexec の輪と、遅さが 2 つ重なっていた）。
+  - 教訓: 速さの原因は、直した後に測って確かめる。試験が本当に見つけられるかは、直す前のカーネルで確かめる（negcache の初めの版は、直す前でも通った）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

@@ -144,6 +144,12 @@ void signal_point(void)
     }
 }
 
+void signal_check(void)
+{
+    if (!cpu_irqs_off())
+        signal_point();
+}
+
 uint32_t signal_delivered(void)
 {
     return atomic_load(&delivered);

@@ -175,6 +175,8 @@ static int sleep_other_core(uint64_t end)
 
 static int sleep_until_count(uint64_t end)
 {
+    // 短い眠りだけを繰り返すプログラムにもシグナルを渡す（2026-12-27。前は 1 ティックより長く眠るときだけだった）
+    signal_check();
     uint32_t sigs = signal_delivered();
     uint64_t tick = timer_freq() / TIMER_HZ;
     if (cpu_id() != 0)
@@ -183,10 +185,12 @@ static int sleep_until_count(uint64_t end)
         uint64_t now = timer_count();
         if (now >= end)
             return 0;
-        if (end - now > tick)
-            cpu_idle();
-        else
+        if (end - now <= tick) {
             cpu_sleep_until(end);
+            signal_check();
+            return 0;
+        }
+        cpu_idle();
         if (signal_delivered() != sigs)
             return EINTR;
     }

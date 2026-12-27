@@ -24,5 +24,6 @@ bool signal_send_timeout(int sig);
 // 渡す場所: コア 0 が待つところ（割り込みが入る状態で）から呼ぶ。アプリが動いていて、カーネルのロックを
 // 持っていなければ、届いたものの関数を呼ぶ
 void signal_point(void);
+void signal_check(void);            // 同じ。割り込みを止めている所からも呼べる（そのときは何もしない）
 uint32_t signal_delivered(void);    // 関数を呼んだ回数（nanosleep・select が EINTR で戻るため）
 uint32_t signal_delivered_norestart(void);  // そのうち SA_RESTART のない関数の回数（ソケットの待ちが EINTR で戻るため）
