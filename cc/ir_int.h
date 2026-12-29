@@ -25,7 +25,7 @@
 // 最適化:    ir_cleanup.c（片付け）、ir_simplify.c（簡約）、ir_range.c（値の範囲・平方根）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
 //            ir_loadelim.c・ir_loadpre.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_fsm.c（状態機械の switch を飛ばす）、ir_strength.c、ir_licm.c、
 //            ir_hoist.c・ir_presched.c（小数の計算の並べ替え）
-// 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_layout.c（ブロックの並び）、ir_a64.c（レジスタの組と規約）
+// 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_coalesce.c（写しでつながる値をまとめる）、ir_layout.c（ブロックの並び）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c・ir_emit_int.c・ir_emit_vec.c・ir_emit_call.c（命令ごと）、
 //            ir_fuse.c（まとめる印）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
 //
@@ -309,7 +309,7 @@ bool ir_distinct_vars(IrInst *x, IrInst *y);
 bool ir_may_alias(IrInst *x, IrInst *y);
 bool ir_may_clobber(IrInst *x, IrInst *y);
 bool ir_nonneg(IrInst *v);
-void ir_load_elim(void);
+bool ir_load_elim(void);  // まとめた読み出しがあれば true
 
 // ir_loadpre.c
 bool ir_load_pre(void);
@@ -350,6 +350,7 @@ void ir_drop_empty_blocks(void);
 extern TLS IrInst **ir_vals;  // 番号 → 値
 extern TLS IrBlock **ir_order;
 extern TLS int ir_norder;
+extern TLS int ir_nmain;  // 並びのうち、出口（.rtn）より前に出すブロックの数。後ろは、戻らない道（ir_move_cold）
 extern TLS bool *ir_fused;  // 番号 → 条件分岐とまとめた比較
 extern TLS int *ir_live_ids;
 extern TLS int ir_nlive;
@@ -359,7 +360,7 @@ bool ir_covers(IrInst *v, int pos);
 int ir_next_intersection(IrInst *v, IrInst *cur);
 
 // ir_regalloc.c
-void ir_linear_scan(void);
+void ir_linear_scan(const int *web);
 // ir_fpfix.c
 void ir_keep_fp_args(void);
 bool *ir_hot_blocks(void);
@@ -377,6 +378,9 @@ bool ir_fp_block(IrBlock *bb);
 // ir_hoist.c
 void ir_hoist_joins(void);
 void ir_hoist_after_div(void);
+
+// ir_coalesce.c
+void ir_allocate(void);
 
 // ir_layout.c
 void ir_make_order(void);

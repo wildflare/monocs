@@ -527,6 +527,14 @@ done
 n=$(ls "$TMP"/cond_gen*/ok 2>/dev/null | wc -l)
 if [ "$n" = 8 ]; then ok "cond_gen: 8 種"; else ng "cond_gen: $n / 8 種"; fi
 
+echo "8I. 値の多い、命令を順に解釈するループ（test-a64/interp_gen.py）: GCC と同じ結果"
+for s in 1 2 3 4 5 6 7 8; do
+    mixgen interp_gen $s "-fwrapv -fno-strict-aliasing" &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+n=$(ls "$TMP"/interp_gen*/ok 2>/dev/null | wc -l)
+if [ "$n" = 8 ]; then ok "interp_gen: 8 種"; else ng "interp_gen: $n / 8 種"; fi
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

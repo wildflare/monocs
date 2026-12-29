@@ -96,6 +96,41 @@ static void ir_move_exits(void) {
   }
 }
 
+TLS int ir_nmain;
+
+// 戻らない呼び出し（assert の失敗・abort・error など）で終わるブロックと、そこへしか行かないブロックを、関数の出口より後ろへ
+// 移す（GCC と同じ。2026-12-29）。前は途中に挟まり、ふだん通る道が毎回飛び越していた
+static void ir_move_cold(void) {
+  ir_nmain = ir_norder;
+  bool *cold = ir_alloc(ir_nblocks);
+  int n = 0;
+  for (int i = ir_norder - 1; i > 0; i--) {     // 後ろから（行き先は、ふつう後ろにある）
+    IrBlock *bb = ir_order[i];
+    IrInst *t = bb->last;
+    if (!t)
+      continue;
+    bool c = t->op == IR_UNREACH && t->prev && t->prev->op == IR_CALL;
+    if (t->op == IR_BR || t->op == IR_CBR) {
+      c = true;
+      for (int k = 0; k < bb->nsucc; k++)
+        c &= cold[bb->succ[k]->id];
+    }
+    cold[bb->id] = c;
+    n += c;
+  }
+  if (!n)
+    return;
+  IrBlock **out = ir_alloc(sizeof(IrBlock *) * n);
+  int k = 0, no = 0;
+  for (int i = 0; i < ir_norder; i++)
+    if (cold[ir_order[i]->id])
+      out[no++] = ir_order[i];
+    else
+      ir_order[k++] = ir_order[i];
+  memcpy(ir_order + k, out, sizeof(IrBlock *) * no);
+  ir_nmain = k;
+}
+
 // ir_order（ブロックの並び）と ir_vals（番号 → 値）を作る
 void ir_make_order(void) {
   // ブロックの並び（深さ優先の帰りがけ順の逆）
@@ -110,6 +145,7 @@ void ir_make_order(void) {
   }
   ir_move_exits();
   ir_rotate_loops();
+  ir_move_cold();
 
   ir_vals = ir_alloc(sizeof(IrInst *) * (ir_nvals + ir_nblocks + 1));    // ir_fold_subs がブロックに 1 つまで足す
   for (int i = 0; i < ir_norder; i++)

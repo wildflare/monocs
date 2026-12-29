@@ -118,12 +118,12 @@ static void ir_scan_hints(IrScan *s) {
   }
 }
 
-static void ir_scan_init(IrScan *s) {
+static void ir_scan_init(IrScan *s, const int *web) {
   s->list = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
   s->n = 0;
   for (int i = 0; i < ir_nvals; i++) {
     IrInst *v = ir_vals[i];
-    if (v && v->nrng && (ir_needs_reg(v) || v->op == IR_PHI)) {
+    if (v && v->nrng && (!web || web[i] == i) && (ir_needs_reg(v) || v->op == IR_PHI)) {
       v->rcur = 0;
       s->list[s->n++] = v;
     }
@@ -143,6 +143,13 @@ static void ir_scan_init(IrScan *s) {
       s->hot[ir_order[i]->id] = hotb[i];
   }
   s->wt = ir_spill_weights();
+  for (int i = 0; web && i < ir_nvals; i++) {   // まとめた値の重みは代表に。まとめたい相手も、代表を見る
+    if (web[i] != i)
+      s->wt[web[i]] += s->wt[i];
+    IrInst *v = ir_vals[i], *h = v ? ir_resolve(v->hint) : NULL;
+    if (h && h->id < ir_nvals)
+      v->hint = web[h->id] == web[i] ? NULL : ir_vals[web[h->id]];
+  }
   s->low = ir_low_ok(&s->no67);
   s->lowf = ir_low_fp_ok();
   s->preg = s->low || s->lowf ? ir_fixed_hints() : NULL;
@@ -193,6 +200,8 @@ static void ir_scan_free(IrScan *s, IrInst *cur, IrRegs *g) {
   }
   if (low && s->no67)
     free_until[6] = free_until[7] = 0;
+  if (low && cur->op == IR_CALL && cur->next && cur->next->op == IR_X1)
+    free_until[1] = 0;    // x1 は、次の IR_X1 が読む
   if (low && (cur->op == IR_PARAM || cur->start <= s->param_end))
     for (int k = 0; k <= 7; k++)
       if (cur->op != IR_PARAM || k != cur->imm)
@@ -284,6 +293,8 @@ static int ir_pick_reg(IrScan *s, IrInst *cur, const IrRegs *g) {
 static bool ir_can_evict(IrScan *s, IrInst *v, IrInst *cur) {
   if (v->fp != cur->fp || (cur->cross_call && !ir_is_callee_reg(v->reg)))
     return false;
+  if (v->reg == 1 && cur->op == IR_CALL && cur->next && cur->next->op == IR_X1)
+    return false;
   for (int k = 0; k < s->ninactive; k++)
     if (s->inactive[k]->reg == v->reg && ir_next_intersection(s->inactive[k], cur) >= 0)
       return false;
@@ -322,9 +333,10 @@ static int ir_scan_spill(IrScan *s, IrInst *cur) {
 }
 
 // 線形走査（Wimmer and Franz。区間を分けず、逃がすときは区間全体）
-void ir_linear_scan(void) {
+// web は、まとめた値の番号 → 代表の番号（ir_coalesce.c。なければ NULL）
+void ir_linear_scan(const int *web) {
   IrScan s;
-  ir_scan_init(&s);
+  ir_scan_init(&s, web);
   for (int i = 0; i < s.n; i++) {
     IrInst *cur = s.list[i];
     if (cur->cross_call && cur->fp && cur->fsz == VEC_FSZ)

@@ -125,10 +125,11 @@ static void ir_emit_const(IrInst *in) {
 // 写し（SSA を抜けるときに入れたもの）
 static void ir_emit_copy(IrInst *in) {
   IrInst *dst = in->b ? in->b : in;
-  if (!dst->reg && !dst->spill)
-    return; // 使われない
+  if (ir_emits_nothing(in))
+    return; // 使われない、同じ所にある
+  // 逃がした値・定数は、写す先のレジスタに直接読む（2026-12-29。前は x17 に読んでから mov していた）
   if (dst->fp) {
-    AOp s = ir_fsrcA(in->a, 31);
+    AOp s = ir_fsrcA(in->a, dst->reg ? dst->reg - 32 : 31);
     if (dst->reg) {
       AOp d = aF(dst->reg - 32, dst->fsz);
       if (!ao_same(d, s)) {
@@ -142,7 +143,7 @@ static void ir_emit_copy(IrInst *in) {
     }
     return;
   }
-  AOp s = ir_srcA(in->a, aX(17));
+  AOp s = ir_srcA(in->a, aX(dst->reg ? ir_phys(dst->reg) : 17));
   if (dst->reg) {
     if (!ao_same(aX(ir_phys(dst->reg)), s))
       E2("mov", aX(ir_phys(dst->reg)), s);
@@ -493,7 +494,8 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
       ir_finish_fdstA(in);
       return;
     }
-    E2("mov", ir_dstA(in), aX(1));
+    if (!ao_same(ir_dstA(in), aX(1)))
+      E2("mov", ir_dstA(in), aX(1));
     ir_finish_dstA(in);
     return;
   case IR_ALLOCA:

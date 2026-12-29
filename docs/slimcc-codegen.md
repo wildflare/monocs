@@ -104,7 +104,7 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 | ファイル | ターゲット | 中身 |
 |---|---|---|
-| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop・ir_vec*）・割り当て（ir_outssa・ir_live・ir_regalloc・ir_layout）。一覧は ir_int.h の頭、命令とブロックの形は ir_inst.h |
+| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop・ir_vec*）・割り当て（ir_outssa・ir_live・ir_regalloc・ir_coalesce・ir_layout）。一覧は ir_int.h の頭、命令とブロックの形は ir_inst.h |
 | cc/ir_a64.c・ir_a64.h | AArch64 | レジスタの組と順・呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）・即値（ir_imm_operand・ir_mul_shape）・レジスタなしで使える定数（ir_target_free_const） |
 | cc/ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c | AArch64 | 命令の記録とかけら、tbz の書き直し、命令ごとの出力（ir_emit_inst1）、比較と分岐をまとめる印（ir_mark_fused）、フレームの入口と出口（ir_emit_fn） |
 | cc/sched_table.c・sched_ops.c・sched_model.c | Cortex-A53 | 命令の並べ替え: 命令の表、行の読み解き、模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
@@ -1500,3 +1500,39 @@ Linux との比べに残った素数の 1.2 倍と、実際のプログラム（
   誤りでコンパイルできないことがあった（ir_out_of_ssa。輪になった写しの一時的な値に、小数の印がなかった。gccmatch/fp_swap.c）。
 - 試験: cc-test の 8G（shuffle_gen.py）・8H（cond_gen.py）。
 - 残り: 小さな関数の展開（GCC は index2value などを呼び出し元に入れる）、解釈ループの中で使う番地の、レジスタからの追い出し。
+
+## 55. SQLite・jq・MicroPython を物差しに（2026-12-29）
+
+Lua（54）と同じやり方。`python3 tools/slimcc/gccapp.py DIR NAME` が、プログラムのフォルダを GCC -O2 の出したコードと slimcc の出した
+コードの 2 つにして実機に送る（カーネルは入れ替えなくてよい）。`--tag` で、直す前と後を並べて置ける。
+
+| 百万サイクル | 前 | 後 | GCC -O2 | GCC との比 |
+|---|---|---|---|---|
+| SQLite 3.54.1: 数え上げ・追加 | 104・208 | 92・180 | 69・150 | 1.51・1.39 → 1.33・1.20 |
+| SQLite: 索引・グループ・結合 | 273・233・226 | 243・208・205 | 203・173・168 | 1.34 → 1.21 |
+| SQLite: LIKE・JSON | 186・160 | 165・148 | 136・119 | 1.36 → 1.23 |
+| jq 1.8.2: 読んで出す・グループ | 483・424 | 476・403 | 384・296 | 1.25・1.42 → 1.24・1.36 |
+| jq: 計算の多いもの（`map(. * 2 + 1)`） | 941 | 834 | 574 | 1.63 → 1.45 |
+| Lua: 並べ替え・小数・オブジェクト | 522・328・1,107 | 482・318・1,129 | 394・287・948 | 1.32 → 1.22（並べ替え） |
+| MicroPython 1.29.0（7 つ） | 22〜173 | 22〜173 | 18〜155 | 0.97〜1.24（ほとんど同じ） |
+
+- **写しでつながる値を 1 つの変数にまとめて割り当て直す**（cc/ir_coalesce.c）: SQLite にいちばん効いた。SSA を抜けると、1 つの変数が
+  ループの頭の値と switch の後の値に分かれ、レジスタが足りないと片方だけがスタックに逃げる。sqlite3VdbeExec では、case の終わりごとに
+  変えてもいない変数を 6 個読んで写し、写す先にも退避の要るレジスタを 6 本使っていた。値を逃がした関数だけ、生きている間の重ならない
+  写しの両側を 1 つの区間にして線形走査をやり直し、見積もりが良くなったときだけ採る。sqlite3VdbeExec のスタックの読み書きは 3,520 →
+  1,049 個。レジスタの足りている関数の出力は変わらない。コンパイルの手間は 55 の全部を合わせて 1% 増。
+- **逃がした値・定数の写しは、写す先に直接読む**（ir_emit_copy。前は x17 に読んでから mov）。
+- **戻らない道（assert の失敗・abort など）を関数の出口より後ろへ**（ir_layout.c の ir_move_cold）: ふだんの道が飛び越さない。並びの
+  ir_nmain から後ろが、`ret` の後に出る。
+- **読み出しをまとめて同じ値とわかった整数の計算も、まとめ直す**（ir_gen.c。ir_load_elim の後の ir_cse）。
+- **引数に定数を渡す static の関数は、24 命令まで展開**（ir_call.c の IR_INLINE_SIZE_CARG）: 定数が中で畳まれて小さくなる。40 にしても
+  速くならず、コードだけ増えた。
+- **16 バイトの構造体を受け取る関数でも、x0〜x7 を値に**（ir_a64.c の ir_low_ok、ir_regalloc.c）: 前は 1 つ受け取るだけで使わなくなり、
+  そのまま渡せる値を行き来させていた。
+- 試験: cc-test の 8I（interp_gen.py）。生きている間の重なりの確かめをわざと外すと、24 種すべてで見つかる。
+- 試して入れなかったもの: 小さな関数を何でも大きめに展開する（30・60 命令など）。jq は 7% 速いが、コンパイラ自身のコードが 7〜15%、
+  コンパイルの時間が 5〜12% 増える。
+- **測るときの注意**: 解釈ループの 1 行だけのプログラム（Lua・MicroPython の loop）は、まれに 1.5〜5 倍遅い状態で走る。同じ実行ファイルを
+  起動し直すと戻る。命令の数・分岐の外れ・キャッシュのミスは同じで、GCC の版でも起きる。原因はわかっていない。2 回測って速いほうを採る。
+- 残り: 1 か所からしか呼ばれない大きめの static の関数の展開（jq の scan・parse_token、SQLite の insertCellFast など。後で呼ばれるかが
+  1 回の通しではわからない）、呼び出しで終わる関数の `b`（末尾の呼び出し）。

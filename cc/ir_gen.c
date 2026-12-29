@@ -69,8 +69,12 @@ static void ir_optimize(void) {
     ir_dce();
   }
   ir_fold_addresses();
-  ir_load_elim();
-  if (ir_cse_fp())          // 読み出しをまとめて同じ値とわかった計算も
+  // 読み出しをまとめて同じ値とわかった計算も、まとめる（整数は 2026-12-29 から。前は、p->a + p->b を 2 回書くと、読み出しだけ
+  // 1 回になって、足し算が 2 つ残っていた）
+  bool same = ir_load_elim();
+  if (same)
+    ir_cse();
+  if (!same && ir_cse_fp())
     ir_fixup();
   ir_dce();
   if (ir_join_bytes())      // b[0] << 24 | b[1] << 16 | … を 1 回の読み出しに（2026-12-27）
@@ -403,7 +407,7 @@ static bool ir_gen_fn_body(Obj *fn) {
 
   ir_liveness();
   ir_intervals();
-  ir_linear_scan();
+  ir_allocate();
   ir_keep_fp_args();
   ir_hoist_edge_copies();
   ir_place_edge_copies();

@@ -303,10 +303,15 @@ static bool ir_only_branch(IrBlock *b) {
 // 残っていると、前のブロックが後ろのブロックへ落ちて進めず、b が 1 つ余る。先もそうしたブロックのものは残す（中身の
 // ない無限ループの輪で、たどり着く所をなくさない）
 void ir_drop_empty_blocks(void) {
-  int k = 1;
-  for (int i = 1; i < ir_norder; i++)
+  int k = 1, nmain = ir_nmain;
+  for (int i = 1; i < ir_norder; i++) {
+    if (i == nmain)
+      ir_nmain = k;
     if (!ir_only_branch(ir_order[i]) || ir_only_branch(ir_order[i]->succ[0]))
       ir_order[k++] = ir_order[i];
+  }
+  if (nmain == ir_norder)
+    ir_nmain = k;
   ir_norder = k;
   for (int i = 0; i < k; i++)
     ir_order[i]->order = i;

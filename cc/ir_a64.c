@@ -23,6 +23,9 @@ uint8_t *ir_fixed_hints(void) {
       if (in->op == IR_CALL) {
         if (in->size && !in->ty && in->id <= ir_nvals)
           preg[in->id] = in->fp ? 32 : IR_X0;
+        IrInst *x1 = in->next;
+        if (x1 && x1->op == IR_X1 && !x1->fp && x1->id <= ir_nvals)
+          preg[x1->id] = 1;
         for (int k = 0; k < in->nargs; k++)
           if (!(in->argtys && in->argtys[k]))
             ir_fix_hint(preg, in->args[k], in, in->argregs[k]);
@@ -39,7 +42,9 @@ uint8_t *ir_fixed_hints(void) {
 // x0〜x7 を値に割り当ててよいか（2026-11-16）: x0〜x7 を作業用に使う命令がない。前は x0〜x7 をいつも割り当てず、
 // 小さな葉の関数（fnv_hash など）でも退避の要る x19〜 を使い、入口と出口で保存・復元していた（GCC は x0〜x7 も使う）。
 // 2026-11-27 から関数を呼ぶ関数でも（呼び出しをまたぐ値は x19〜 のまま。呼び出しの引数は並列に写す ir_par_move）。
-// 構造体の引数（x0〜x7 に読み込みながら写す）・構造体の戻り値の 2 語目（IR_X1）のある関数は使わない。
+// 構造体の引数（x0〜x7 に読み込みながら写す）のある関数は使わない。16 バイトの構造体の戻り値の 2 語目（IR_X1）は、呼び出しの
+// すぐ後に x1 から取るので、1 語目を x1 に置かなければよい（ir_scan_free。2026-12-29。前は、この命令が 1 つでもある関数では
+// x0〜x7 を使わず、jq の jv・QuickJS の JSValue などを受け渡しするたびに、値を行き来させていた）。
 // 構造体のコピー（IR_MEMCPY。逃がした土台を x6・x7 に読む）のある関数では x6・x7 だけ使わない（*no67。2026-11-27）
 bool ir_low_ok(bool *no67) {
   *no67 = false;
@@ -51,10 +56,6 @@ bool ir_low_ok(bool *no67) {
         break;
       case IR_ASM: case IR_ASMOUT: case IR_PARAM_STRUCT:
       case IR_CAS: case IR_XCHG:
-        return false;
-      case IR_X1:
-        if (in->fp)
-          break;
         return false;
       case IR_CALL:
         for (int k = 0; in->argtys && k < in->nargs; k++)

@@ -298,8 +298,8 @@ void ir_emit_inst(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
 
 // 並びの i 番目のブロックの終わりから落ちて着くブロック（間の、何も出さずに次へ落ちるだけのブロックは通る）
 IrBlock *ir_fallthrough(int i) {
-  int j = i + 1;
-  while (j + 1 < ir_norder) {
+  int j = i + 1, end = i < ir_nmain ? ir_nmain : ir_norder;   // 出口をまたいでは落ちない
+  while (j + 1 < end) {
     IrBlock *b = ir_order[j];
     if (!b->last || b->last->op != IR_BR || b->succ[0] != ir_order[j + 1])
       break;
@@ -310,7 +310,7 @@ IrBlock *ir_fallthrough(int i) {
       break;
     j++;
   }
-  return j < ir_norder ? ir_order[j] : NULL;
+  return j < end ? ir_order[j] : NULL;
 }
 
 // 何も出さない命令（phi、同じレジスタへのコピー、使われないコピー、即値の定数）
@@ -321,6 +321,8 @@ bool ir_emits_nothing(IrInst *in) {
   case IR_COPY: {
     IrInst *dst = in->b ? in->b : in;
     if (!dst->reg && !dst->spill)
+      return true;
+    if (dst->spill && in->a->spill == dst->spill)     // 同じ場所に逃がした（ir_coalesce.c）
       return true;
     return dst->reg && in->a->reg == dst->reg && !in->a->spill;
   }

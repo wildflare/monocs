@@ -5,6 +5,7 @@
 #define IR_INLINE_SIZE 12         // 展開する関数の大きさ（最適化した後の命令の数。30 では .text が 2 割増えて速さは変わらなかった）
 #define IR_INLINE_SIZE_LOOP 40    // ループの中から呼ぶ、呼び出しもループも持たない関数（.text は 0.24% 増）
 
+#define IR_INLINE_SIZE_CARG 24    // 引数に定数を渡す static の関数（定数が中で畳まれて小さくなる。2026-12-29。jq の stack_push_block など）
 #define IR_INLINE_SIZE_ONCE 80    // ループの中から呼ぶ、呼び出しを持たない static の関数の、最初の 1 か所だけ（ループを持っていてもよい）
 
 // 命令にする数学の関数（2026-12-28 に ceil・floor などを足した）: MK_SQRT・MK_FABS・MK_RND + FR_*。ほかは -1
@@ -62,16 +63,21 @@ static bool ir_in_loop(void) {
 
 // 展開する大きさの上限。ループの中から呼ぶ、呼び出しもループも持たない関数は大きめに（2026-12-23。1 文字を値に直すなど。
 // ループを持つ関数は、呼び出しの手間が小さく、展開するとレジスタが足りなくなって遅くなることがある）
-static int ir_inline_limit(Obj *fn) {
+static int ir_inline_limit(Obj *fn, Node *call) {
   if (fn->is_always_inline)
     return IR_INLINE_SIZE_ALWAYS;
+  int base = IR_INLINE_SIZE;
+  int64_t v;
+  for (Obj *a = fn->is_static && !ir_ninlines ? call->call.args : NULL; a; a = a->param_next)
+    if (a->arg_expr && a->arg_expr->ty && ir_scalar_ty(a->arg_expr->ty) && !ir_fp_ty(a->arg_expr->ty) && is_const_expr(a->arg_expr, &v))
+      base = IR_INLINE_SIZE_CARG;
   if (!ir_in_loop())
-    return IR_INLINE_SIZE;
+    return base;
   // 1 か所からしか呼ばれない static の関数は、展開してもコードが増えない（元の関数は出さない。GCC の
   // -finline-functions-called-once）。後で呼ばれるかはまだわからないので、最初の 1 か所だけにする（増えても 1 つ分。2026-12-23）
   if (fn->is_static && fn->ir_leaf && !fn->ir_once)
     return IR_INLINE_SIZE_ONCE;
-  return fn->ir_simple ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE;
+  return fn->ir_simple ? IR_INLINE_SIZE_LOOP : base;
 }
 
 static bool ir_can_inline(Node *node) {
@@ -81,7 +87,7 @@ static bool ir_can_inline(Node *node) {
   Obj *fn = fexpr->m.var;
   if (!fn->ir_inlinable || fn == ir_fn || fn->is_weak || fn->is_noinline)
     return false;
-  if (fn->ir_size > ir_inline_limit(fn))
+  if (fn->ir_size > ir_inline_limit(fn, node))
     return false;
   for (int i = 0; i < ir_ninlines; i++)
     if (ir_inlines[i].fn == fn)

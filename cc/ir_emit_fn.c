@@ -130,6 +130,7 @@ static bool ir_falls_into_next(int i) {
   case IR_RET:
   case IR_INDBR:
   case IR_SWTAB:
+  case IR_UNREACH:
     return false;
   case IR_BR:
     return bb->succ[0] == next || ir_thread(bb->succ[0]) == next;
@@ -174,11 +175,11 @@ static bool ir_loop_head(int i) {
   return false;
 }
 
-static void ir_emit_blocks(void) {
+static void ir_emit_blocks(int from, int to) {
   bool *hot = opt_sched ? ir_hot_blocks() : NULL;
   bool *ref = ir_branch_targets();
-  bool falls = true;   // 前に出したブロックの終わりから落ちてくる
-  for (int i = 0; i < ir_norder; i++) {
+  bool falls = !from;   // 前に出したブロックの終わりから落ちてくる
+  for (int i = from; i < to; i++) {
     IrBlock *bb = ir_order[i];
     if (i > 0 && !falls && !ref[bb->id])
       continue;
@@ -249,7 +250,7 @@ static void ir_emit_fn2(Obj *fn) {
   ir_setup_fbase(frame);
   ir_ret_here = leaf || (ir_small_frame && !nsave);
 
-  ir_emit_blocks();
+  ir_emit_blocks(0, ir_nmain);
 
   Printfsn(".L.ir.%" PRIi64 ".rtn:", ir_label_base);
   ir_save_regs(save, nsave, true);
@@ -263,4 +264,6 @@ static void ir_emit_fn2(Obj *fn) {
     E3("ldp", aX(29), aX(30), aMemPost(aSP(), 16));
   }
   E0("ret");
+  if (ir_nmain < ir_norder)
+    ir_emit_blocks(ir_nmain, ir_norder);    // 戻らない道
 }
