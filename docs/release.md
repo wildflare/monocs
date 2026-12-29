@@ -41,12 +41,12 @@ Release を見て出す。
   2026-12-26 から、もとは公開用のフォルダ（`~/dev/tools/miniedit-public`・`filedeck-public`。GitHub のものと同じ）。作る前に、
   元のフォルダの直しが公開用にも入っているかを確かめる。
 - 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
-  （実機で約 20 秒、QEMU で約 40 秒）。
+  （実機で約 13 秒、QEMU で約 40 秒）。
 - ブラウザの端末 postty（2026-12-26 から。ユーザーの希望）: `/root/postty` と `/root/apps/,files.c`。apps.sh の `POSTTY_SRC`（既定は
   公開用のフォルダ `~/dev/tools/postty-public`）のコミットから写し、ページ（build/page.h）は作っておく。暗号化のない入口なので
   自動では始めない（/etc/services.txt にコメントの行だけ）。
 - MicroPython（2026-12-27 から。ユーザーと合意: 標準のコマンドにはせず、Release のイメージにだけ入れる）: `/root/apps/micropython`。
-  `tools/port/micropython.sh` が、決めた版（コミットのハッシュ）を取ってきて作る。初めの 1 回のコンパイルは実機で約 21 秒。
+  `tools/port/micropython.sh` が、決めた版（コミットのハッシュ）を取ってきて作る。初めの 1 回のコンパイルは実機で約 18 秒。
 - nano を取ってきて署名を確かめ、集めるのは `tools/port/nano.sh`（`tools/port/apps.sh` から）。リポジトリには入れない。
 - vim・Lua・SQLite・QuickJS も `APPS='vim lua sqlite3 qjs' sh tools/port/apps.sh DIR` で同じ形に集められる（作者の公開して
   いるハッシュで確かめる。Release には入れないことにした、2026-12-04）。入れたイメージは

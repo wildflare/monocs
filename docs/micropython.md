@@ -13,7 +13,7 @@ sh tools/port/micropython.sh                                    # 元のソー�
 python3 tools/uart/nos.py pushdir build/port/micropython-monocs /root/apps/micropython
 ```
 
-Monocs では名前だけで動きます。初めの 1 回はコンパイルに約 20 秒かかり（進み具合が出ます）、次からはすぐ始まります。
+Monocs では名前だけで動きます。初めの 1 回はコンパイルに約 18 秒かかり（進み具合が出ます）、次からはすぐ始まります。
 
 ```sh
 micropython                     # REPL（Ctrl-D で終わる）

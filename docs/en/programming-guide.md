@@ -472,7 +472,7 @@ The real raylib 6.2 (`-lraylib`; /usr/lib/raylib). raylib's CPU renderer (rlsw) 
 - **Ending**: ESC (change it with `SetExitKey`) or Ctrl-C makes `WindowShouldClose()` true. A program that does not look at it is ended by a second Ctrl-C.
 - **Not available**: sound (the functions can be called but are silent; for short sounds, `printf` the DECPS sequence that makes the terminal play them: `samples/raylib/block.c`), shaders, gamepads, the clipboard. The built-in font has only Latin letters and digits (for Japanese, load a TTF with `LoadFontEx`).
 - `printf` breaks the picture; use `TraceLog` (messages are kept while the picture is shown and go to standard error afterwards; WARNING and above by default).
-- The first use compiles raylib (about 10 seconds on the board; cached after that).
+- The first use compiles raylib (about 4 seconds on the board; cached after that).
 
 ### 8.6 Looking at results as a chart (mdv)
 

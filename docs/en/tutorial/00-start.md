@@ -46,7 +46,7 @@ ls
 
 There are two ways.
 
-- **The editor `nano` on Monocs**: open a file with `nano hello.c`, save with Ctrl-O (confirm with Enter) and quit with Ctrl-X. The first time, you wait about 20 s while nano itself is compiled.
+- **The editor `nano` on Monocs**: open a file with `nano hello.c`, save with Ctrl-O (confirm with Enter) and quit with Ctrl-X. The first time, you wait about 13 s while nano itself is compiled.
 - **An editor on your PC**: with `sshfs` on the PC, you can open Monocs's files like a folder on the PC.
 
   ```sh

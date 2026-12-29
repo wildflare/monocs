@@ -501,8 +501,9 @@ With most of these there was no error, only a wrong answer. "Published" means it
   that random tests did not. After changing block order or the order of computation, run this before the full verification.
 - **Large real programs are tests too.** SQLite, Lua, vim, QuickJS, mbedTLS and Quake each found something different. Those that come with an official
   test suite are especially useful.
-- **Limits inside the compiler break as well**: a 13,709-character string, a function with 10,540 blocks, a 270,000-line file. A failed allocation must always
-  become an error that stops the compile.
+- **Limits inside the compiler break as well**: a 13,709-character string, a function with 10,540 blocks, a 270,000-line file.
+- **A failed allocation always ends as an "out of memory" error** (`slimcc_out_of_memory` in `cc/zone.c`). When growing a table that lives until the next
+  compilation, change its size only after the allocation has succeeded. Item 17 of cc-test checks this (every allocation from some point on fails).
 
 ### 7.3 How to chase a bug
 

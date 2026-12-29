@@ -2,7 +2,7 @@
 
 [日本語](../../manual/06-programs.md) | English
 
-Programs run directly from their C sources. From the second time on, a cache makes them start at once. A large application takes a while to compile the first time (about 20 seconds for `nano`; the progress is shown).
+Programs run directly from their C sources. From the second time on, a cache makes them start at once. A large application takes a while to compile the first time (about 13 seconds for `nano`; the progress is shown).
 
 ```c
 #include <stdio.h>

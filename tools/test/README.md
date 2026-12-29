@@ -56,6 +56,10 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
 | `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
 | `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
+| `sh tools/test/reclaim/run.sh` | 大きなコンパイルの後（途中でアプリが落ちても）、アプリが空きのほとんどを 1 回で確保できるか | QEMU（先に `make sdimage`） |
+| `sh tools/test/reclaim/tight.sh` | コンパイルの途中でメモリが足りなくなったら、キャッシュを捨てて続けるか | QEMU（先に `make sdimage`） |
+| `sh tools/test/blockcache/run.sh` | SD カードの読み出しのキャッシュ（`os/fs/diskio.c`・`writeback.c`・`blockcache.c`）を乱数の読み書きで。フォルダを行き来しても読み直さないか | Linux |
+| `sh tools/test/memfile/run.sh` | メモリの中の一時ファイル（パイプ・`$(...)`・popen）。16MB を超えるもの、パイプの中のパイプ | QEMU（先に `make sdimage`） |
 | `sh tools/test/negcache/run.sh` | VFS の「ないとわかっているパス」の覚えと、ファイルのキャッシュ（中身・日時）。作る・消す・ファイルやフォルダの名前を変えるを乱数で | QEMU（先に `make sdimage`） |
 | `sh tools/test/waitprof/run.sh [KERNEL\|hw]` | `perf wait`: わかっている待ちが、正しい場所と長さで出るか。別のスレッドが pipe に書いたら main がすぐ起きるか | QEMU か実機 |
 | `sh tools/test/ttyintr/run.sh` | 端末の read とシグナル（EINTR・SA_RESTART）、短い眠りだけを繰り返すプログラムへのシグナルが Linux と同じ | QEMU（先に `make sdimage`） |

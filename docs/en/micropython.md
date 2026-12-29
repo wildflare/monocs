@@ -13,7 +13,7 @@ sh tools/port/micropython.sh                                    # fetches the so
 python3 tools/uart/nos.py pushdir build/port/micropython-monocs /root/apps/micropython
 ```
 
-On Monocs, it runs by its name. The first run compiles it, which takes about 20 seconds (the progress is shown); after that it starts at once.
+On Monocs, it runs by its name. The first run compiles it, which takes about 18 seconds (the progress is shown); after that it starts at once.
 
 ```sh
 micropython                     # the REPL (Ctrl-D ends it)
