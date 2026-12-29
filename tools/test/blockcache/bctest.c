@@ -23,6 +23,39 @@ bool sd_write(uint32_t s, uint32_t n, const void *b) { if (s + n > SECTORS) retu
 uint64_t timer_now_us(void) { maybe_step(); return now; }
 void *vfs_block_alloc(size_t n) { return rnd(20) ? malloc(n) : NULL; }
 
+static FATFS vol;                       // 窓（vol.win）を通る 1 セクタは、FAT・フォルダとして扱われる
+
+// 2 つのフォルダを行き来しても、カードから読み直さないか。1 クラスタ 64 セクタ、間隔はいろいろ
+static bool folders(void)
+{
+    static const int step[] = {64, 1024, 4096, 5440};
+    for (int k = 0; k < 4; k++) {
+        diskio_discard();
+        uint64_t before = 0;
+        for (int round = 0; round < 50; round++) {
+            for (int d = 0; d < 2; d++)
+                for (int i = 0; i < 40; i++)
+                    if (disk_read(0, vol.win, 64 + d * step[k] + i, 1) != RES_OK || memcmp(vol.win, want[64 + d * step[k] + i], 512))
+                        return false;
+            if (round == 0)
+                before = card_reads;
+        }
+        if (card_reads != before)
+            return printf("folders %d sectors apart: %llu sectors read again\n", step[k], (unsigned long long)(card_reads - before)), false;
+    }
+    // 書いたばかりの窓のセクタは、書き出した後もカードから読まない
+    memcpy(vol.win, want[300], 512);
+    vol.win[0] ^= 1, want[300][0] ^= 1;
+    uint64_t before = card_reads;
+    if (disk_write(0, vol.win, 300, 1) != RES_OK)
+        return false;
+    before = card_reads;        // 書く前の中身を覚える分（remember_pre）は除く
+    diskio_writeback(true);
+    if (disk_read(0, vol.win, 300, 1) != RES_OK || memcmp(vol.win, want[300], 512))
+        return false;
+    return card_reads == before || (printf("a written folder sector was read again\n"), false);
+}
+
 int main(int argc, char **argv)
 {
     static uint8_t b[300 * 512];
@@ -36,6 +69,10 @@ int main(int argc, char **argv)
     }
     memcpy(want, card, sizeof card);
     disk_initialize(0);
+    vol = (FATFS){.fatbase = 32, .fsize = 100, .n_fats = 2, .database = 232, .csize = 8, .n_fatent = (SECTORS - 232) / 8 + 2};
+    diskio_set_volume(&vol);
+    if (!folders())
+        return 1;
     uint32_t next = 0;
     for (long op = 0; op < ops; op++) {
         uint32_t n = rnd(6) ? 1 + rnd(8) : 1 + rnd(200), s = rnd(4) ? rnd(600) : rnd(SECTORS - n), k = rnd(100);
@@ -44,17 +81,27 @@ int main(int argc, char **argv)
         now += rnd(3000);
         if (k < 70) {
             diskio_no_cache(rnd(10) == 0);
-            if (disk_read(0, b, s, n) != RES_OK)
+            bool win = rnd(3) == 0;     // 窓を通す（1 セクタ）
+            if (win)
+                n = 1;
+            if (disk_read(0, win ? vol.win : b, s, n) != RES_OK)
                 return printf("read error at %u + %u\n", s, n), 1;
+            if (win)
+                memcpy(b, vol.win, 512);
             for (uint32_t i = 0; i < n; i++)
                 if (known[s + i] && memcmp(b + i * 512, want[s + i], 512))
                     return printf("op %ld: wrong data at sector %u (read %u + %u)\n", op, s + i, s, n), 1;
             reads += n;
             next = s + n;
         } else if (k < 90) {
+            bool win = rnd(3) == 0;
+            if (win)
+                n = 1;
             for (uint32_t i = 0; i < n * 512; i++)
                 b[i] = rnd(256);
-            if (disk_write(0, b, s, n) != RES_OK)
+            if (win)
+                memcpy(vol.win, b, 512);
+            if (disk_write(0, win ? vol.win : b, s, n) != RES_OK)
                 return printf("write error\n"), 1;
             memcpy(want[s], b, n * 512);
             memset(known + s, 1, n);

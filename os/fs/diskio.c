@@ -29,23 +29,45 @@
 
 static DSTATUS status = STA_NOINIT;
 
-// 1 セクタずつの飛び飛びの読み出し（FAT・ディレクトリ）を覚えておく（直接マップ、2MB）。書き込みでは中身を新しくする
+// 1 セクタずつの飛び飛びの読み出し（FAT・ディレクトリ）を覚えておく（2MB）。書き込みでは中身を新しくする。
+// セクタ番号を混ぜて組を決め、組の中の 8 つのどこかに置く（2026-12-29）。前は「番号 % 4096」の 1 か所だけで、1 クラスタが
+// 64 セクタの SD カードではフォルダの頭が 64 か所に集まり、2 つのフォルダを行き来するたびに追い出し合って、カードから
+// 読み直していた。混ぜ方は偏りの出にくいものを: 定数を掛けるだけでは、等間隔に並んだクラスタが同じ組に重なった
 #define SC_ENTRIES  4096
+#define SC_WAYS     8
+#define SC_SETS     (SC_ENTRIES / SC_WAYS)
 static uint8_t sc_data[SC_ENTRIES][SD_SECTOR_SIZE];
 static LBA_t sc_tag[SC_ENTRIES];    // セクタ番号 + 1（0 は空き）
+static uint8_t sc_next[SC_SETS];    // 組の中で、次に入れ替える所
 static DRESULT read_media2(BYTE *buff, LBA_t sector, UINT count, bool sequential);
+
+// 組の頭の番号
+static UINT sc_set(LBA_t sector)
+{
+    uint32_t h = (uint32_t)sector;      // MurmurHash3 の fmix32
+    h = (h ^ h >> 16) * 0x85ebca6bu;
+    h = (h ^ h >> 13) * 0xc2b2ae35u;
+    return (h ^ h >> 16) % SC_SETS * SC_WAYS;
+}
 
 uint8_t *sc_lookup(LBA_t sector)
 {
-    UINT i = sector % SC_ENTRIES;
-    return sc_tag[i] == sector + 1 ? sc_data[i] : nullptr;
+    UINT i = sc_set(sector);
+    for (UINT k = 0; k < SC_WAYS; k++)
+        if (sc_tag[i + k] == sector + 1)
+            return sc_data[i + k];
+    return nullptr;
 }
 
 static void sc_insert(LBA_t sector, const BYTE *data)
 {
-    UINT i = sector % SC_ENTRIES;
-    sc_tag[i] = sector + 1;
-    memcpy(sc_data[i], data, SD_SECTOR_SIZE);
+    uint8_t *c = sc_lookup(sector);
+    if (!c) {
+        UINT i = sc_set(sector), k = sc_next[i / SC_WAYS]++ % SC_WAYS;
+        sc_tag[i + k] = sector + 1;
+        c = sc_data[i + k];
+    }
+    memcpy(c, data, SD_SECTOR_SIZE);
 }
 
 FATFS *diskio_vol;                      // 区画の配置（diskio_set_volume。なければ順番を考えずに書く）
@@ -244,9 +266,9 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
             wb_rotate();        // 今までの分を先の表に回せば、これはその後に書かれる
         if (!wb_put(s, buff + k * SD_SECTOR_SIZE, meta))
             return RES_ERROR;
-        uint8_t *c = sc_lookup(s);
-        if (c)
-            memcpy(c, buff + k * SD_SECTOR_SIZE, SD_SECTOR_SIZE);
+        // FAT・フォルダ（FatFs の窓）は、なければ入れる（書き出した後に、カードから読み直さないように）
+        if (meta || sc_lookup(s))
+            sc_insert(s, buff + k * SD_SECTOR_SIZE);
         bc_put(s, 1, buff + k * SD_SECTOR_SIZE, false);
     }
     return RES_OK;
@@ -282,8 +304,9 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
             ra_count = 0;
         if (last - first + 1 < SC_ENTRIES) {
             for (LBA_t s = first; s <= last; s++)
-                if (sc_tag[s % SC_ENTRIES] == s + 1)
-                    sc_tag[s % SC_ENTRIES] = 0;
+                for (UINT i = sc_set(s), k = 0; k < SC_WAYS; k++)
+                    if (sc_tag[i + k] == s + 1)
+                        sc_tag[i + k] = 0;
         } else {
             for (UINT i = 0; i < SC_ENTRIES; i++)
                 if (sc_tag[i] && sc_tag[i] - 1 >= first && sc_tag[i] - 1 <= last)

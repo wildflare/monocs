@@ -13,7 +13,7 @@ one() {     # 種 サービス（なしなら、前の形の書き出し）
     timeout 60 python3 "$R/tools/test/qdrive.py" "$K" "$T/$1.img" 50 -- "run /root/test/wbtest.c /root/w check" > "$T/$1.b" 2>&1
     if grep -q "^run: 0 bad" "$T/$1.a" && grep -q "^check: 120 files, 0 bad" "$T/$1.b" && ! grep -q "NG" "$T/$1.f"; then
         echo "ok $1 ${2:-サービスなし}: $(grep -a operations "$T/$1.a" | tr -d '\r')"
-    else echo "NG $1"; tail -8 "$T/$1.a" "$T/$1.b"; fi
+    else echo "NG $1"; tail -n 8 "$T/$1.a" "$T/$1.b"; fi
 }
 { one 1 svc & one 2 svc & one 3 "" & wait; } | tee "$T/out"
 ! grep -q NG "$T/out"
