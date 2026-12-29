@@ -2,6 +2,9 @@
 //   write    40MB を続けて書いて fsync（MB/s）
 //   read     それを頭から読む（MB/s）。キャッシュ（32MB）より大きいので、続けて読めば SD カードから来る
 //   small    4KB のファイルを 200 個作り、読み、消して、sync（1 秒あたりのファイルの数）
+#ifdef __linux__
+#define _GNU_SOURCE
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,8 +41,12 @@ int main(int argc, char **argv)
         if (write(fd, buf, sizeof buf) != sizeof buf)
             die("write");
     }
-    if (fsync(fd) || close(fd))
+    if (fsync(fd))
         die("fsync");
+#ifdef __linux__
+    posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);   // Linux は空きメモリ全部をキャッシュに使うので、捨ててから読む（linux.py）
+#endif
+    close(fd);
     printf("write %.2f\n", MB / (now() - t));
     t = now();
     fd = open("bench.big", O_RDONLY);

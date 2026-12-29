@@ -15,6 +15,7 @@ KEY = os.environ.get("NOS_SSH_KEY", os.path.expanduser("~/.ssh/id_ecdsa_monocs")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "LogLevel=ERROR", "-i", KEY, "monocs@" + HOST]
 HISTORY, SRC = "tools/bench/history.tsv", "build/bench"
 B = "/root/bench"
+PRE = ""        # 行の前に付けるもの（linux.py が使う）
 
 # 項目: (説明, 単位, 大きいほうがよいか, ふだんの揺れ %)
 ITEMS = {
@@ -42,7 +43,7 @@ ITEMS = {
 got = {}
 
 def sh(cmd, timeout=90, **o):
-    p = subprocess.run(SSH + [cmd], capture_output=True, timeout=timeout, **o)
+    p = subprocess.run(SSH + [PRE + cmd], capture_output=True, timeout=timeout, **o)
     return p.stdout.decode(errors="replace") + p.stderr.decode(errors="replace")
 
 def put(name, value):
@@ -88,11 +89,14 @@ def doom():
     sh("cat /root/apps/doom/freedoom1.wad > /dev/null; run -n /root/apps/doom > /dev/null 2>&1")     # データを読み、コンパイルを済ませておく
     put("doom", find(r"\(([\d.]+) fps\)", sh("cd /tmp; doom -timedemo demo1 2>&1 | grep -a fps"), "doom"))
 
-def tools():
-    put("compile", 1000 * min(real(sh(f"cd {B}; time cc -c -o /dev/null iperf3/iperf_api.c"), "compile") for _ in range(4)))
+def launch():
     n = 40
     loop = "for i in " + " ".join(map(str, range(n))) + "; do basename x > /dev/null; done"
     put("launch", 1000 / n * min(real(sh("time " + loop), "launch") for _ in range(3)))
+
+def tools():
+    put("compile", 1000 * min(real(sh(f"cd {B}; time cc -c -o /dev/null iperf3/iperf_api.c"), "compile") for _ in range(4)))
+    launch()
     log = sh("cat /var/log/dmesg")
     began = {m[2]: float(m[1]) for m in re.finditer(r"\[\s*([\d.]+)\] svc: starting (\S+)", log)}
     built = [m[2] for m in re.finditer(r"\[\s*([\d.]+)\] svc: started (\S+)", log) if float(m[1]) - began.get(m[2], 1e9) > 1]
@@ -135,7 +139,7 @@ def ssh():
     put("ssh_down", mb / min(down)); put("ssh_up", mb / min(up))
 
 def network():
-    s = socket.create_connection((HOST, 80), timeout=5); me = s.getsockname()[0]; s.close()    # Monocs から見た、こちらのアドレス
+    s = socket.create_connection((HOST, 22), timeout=5); me = s.getsockname()[0]; s.close()    # 相手から見た、こちらのアドレス
     for port, (name, opt) in enumerate((("tcp_down", ""), ("tcp_up", "-R")), 5301):
         srv = subprocess.Popen([SRC + "/iperf3-linux", "-s", "-1", "-p", str(port)], stdout=subprocess.DEVNULL)
         try:
