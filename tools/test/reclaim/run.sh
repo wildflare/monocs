@@ -2,13 +2,15 @@
 # 大きなコンパイルの後でも、アプリが空きのほとんどを 1 回で確保できるか（os/kernel/reclaim.c。QEMU。先に make sdimage）
 #   sh tools/test/reclaim/run.sh [KERNEL]
 R=$(cd "$(dirname "$0")/../../.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-cp "$R/build/sdcard.img" "$T/sd.img"; P="$T/sd.img@@1048576"
+cp "${SD:-$R/build/sdcard.img}" "$T/sd.img"; P="$T/sd.img@@1048576"
 mmd -i "$P" ::/root/test 2>/dev/null; mcopy -i "$P" "$R/tools/test/reclaim/big.c" ::/root/test/
+echo 'int main(void) { *(volatile int *)0 = 1; }' > "$T/crash.c"; mcopy -i "$P" "$T/crash.c" ::/root/test/
 cat > "$T/t.sh" <<'S'
 cd /root/test
 size() { mem | sed -n 's/.*file cache \([0-9]*\) KB.*/\1/p'; }
 {
 cache clear; curl -V > /dev/null; xz -V > /dev/null; ls > /dev/null
+run crash.c 2> /dev/null                        # カーネルの関数名の表を読む（残るものが、広い空きに散らばらないか）
 run big.c 60                                    # 足りている: キャッシュは残る
 [ $(size) -gt 10000 ] && echo kept
 run big.c 4000                                  # とても足りない: キャッシュを捨てても無駄なので、残る
