@@ -1473,4 +1473,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - Linux との速さの比べ（2026-12-29。ユーザーの希望）: `tools/bench/linux.py` が、同じ Zero 2 W の Linux と、同じソースで並べて測る（tools/bench/README.md に結果）。反応の速さ（起きる時刻・起動・ssh）は Monocs、SD カードと整数の計算は Linux が上だった。そこから 2 つ直した:
   - **小さなファイル**: 200 個を作る・読む・消すのが Linux の 12 倍遅かった。SD カードではなく計算の無駄。(1) ファイルが変わるたびに、コンパイルのキャッシュが覚えた数千のパスを全部比べていた → そのパスだけを表で引く（cache_dep.c の cache_file_changed。フォルダの名前を変えたときだけ、下のパスも調べる cache_tree_changed）。(2) 消すたびに、まだ書いていないセクタの表を全部詰め直していた → 消す分だけ抜く（writeback.c の wb_remove）。(3) 書いたばかりでまだメモリにあるものを、SD カードからも読んでいた（diskio.c の disk_read）。
   - **CoreMark**: docs/slimcc-codegen.md の 53。
+  - 実機（0.1.13+5）: 小さなファイル 379 → 4,089 個/秒（Linux は 4,198）、CoreMark 2,129 → 2,799 回/秒（Linux は 3,338）。ほかの項目は前と同じで、compat_dev.sh すべて ok。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
