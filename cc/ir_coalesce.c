@@ -65,18 +65,15 @@ static void ir_rng_merge(IrInst *a, IrInst *b) {
 }
 
 // 逃がした値の読み書きと、残った写しの数（ループ 1 つごとに 8 倍）
-static int64_t ir_alloc_cost(int *depth, int *nspill) {
+static int64_t ir_alloc_cost(int *depth) {
   int64_t cost = 0;
-  *nspill = 0;
   for (int i = 0; i < ir_norder; i++) {
     int64_t f = depth ? 1LL << 3 * MIN(depth[i], 4) : 1;
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {
       if (in->op == IR_PHI)
         continue;
-      if (in->spill) {
+      if (in->spill)
         cost += f;
-        ++*nspill;
-      }
       if (in->op == IR_COPY) {
         if (!ir_emits_nothing(in))
           cost += f * (1 + (in->a->spill != 0) + (in->b && in->b->spill != 0));
@@ -145,14 +142,15 @@ static bool ir_join_copies(IrWebs *w, int *depth) {
 }
 
 void ir_allocate(void) {
-  IrAssign none, first;
-  ir_assign_save(&none);
+  int frame = ir_frame;
   ir_linear_scan(NULL);
-  int nspill, nspill2;
-  int *depth = ir_loop_depths();
-  int64_t cost = ir_alloc_cost(depth, &nspill);
-  if (!nspill || !depth)
+  if (ir_frame == frame)    // 逃がした値がない（ほとんどの関数。ここから先の手間をかけない）
     return;
+  int *depth = ir_loop_depths();
+  if (!depth)
+    return;
+  int64_t cost = ir_alloc_cost(depth);
+  IrAssign first;
   int n = ir_nvals;
   IrWebs w = {ir_alloc_nz(sizeof(int) * (n + 1)), ir_alloc_nz(sizeof(int *) * (n + 1)), ir_alloc_nz(sizeof(int) * (n + 1)),
               ir_alloc_nz(sizeof(IrInst *) * (n + 1)), ir_alloc_nz(n + 1)};
@@ -173,14 +171,18 @@ void ir_allocate(void) {
     for (int i = 0; i < n; i++)
       while (w.web[i] != w.web[w.web[i]])
         w.web[i] = w.web[w.web[i]];
-    ir_assign_restore(&none);
+    for (int i = 0; i < n; i++)       // 割り当てる前に戻す
+      if (ir_vals[i])
+        ir_vals[i]->reg = ir_vals[i]->spill = 0;
+    memset(ir_reg_used, 0, sizeof(ir_reg_used));
+    ir_frame = frame;
     ir_linear_scan(w.web);
     for (int i = 0; i < n; i++)
       if (ir_vals[i] && w.web[i] != i) {
         ir_vals[i]->reg = ir_vals[w.web[i]]->reg;
         ir_vals[i]->spill = ir_vals[w.web[i]]->spill;
       }
-    if (ir_alloc_cost(depth, &nspill2) >= cost)
+    if (ir_alloc_cost(depth) >= cost)
       ir_assign_restore(&first);
   }
   for (int i = 0; i < n; i++) {     // 区間は元に戻す（この後の段が、値ごとの始まりと終わりを見る）
