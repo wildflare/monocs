@@ -287,7 +287,7 @@ extern TLS int ir_nrpo;
 void ir_dominators(void);
 bool ir_dominates(IrBlock *a, IrBlock *b);
 bool ir_cse_candidate(IrInst *in);
-void ir_cse(void);
+void ir_cse(bool *only);  // only があれば、印の付いた値を使う計算だけを見る
 bool ir_cse_fp(void);
 bool ir_is_pure(IrInst *in);
 void ir_dce(void);
@@ -309,7 +309,7 @@ bool ir_distinct_vars(IrInst *x, IrInst *y);
 bool ir_may_alias(IrInst *x, IrInst *y);
 bool ir_may_clobber(IrInst *x, IrInst *y);
 bool ir_nonneg(IrInst *v);
-bool ir_load_elim(void);  // まとめた読み出しがあれば true
+bool *ir_load_elim(void);  // まとめた読み出しがあれば、残したほうの値の印（番号で引く）。なければ NULL
 
 // ir_loadpre.c
 bool ir_load_pre(void);
@@ -360,7 +360,8 @@ bool ir_covers(IrInst *v, int pos);
 int ir_next_intersection(IrInst *v, IrInst *cur);
 
 // ir_regalloc.c
-void ir_linear_scan(const int *web);
+int64_t *ir_spill_weights(const int *depth);
+void ir_linear_scan(const int *web, const int *depth, int64_t *wt);
 // ir_fpfix.c
 void ir_keep_fp_args(void);
 bool *ir_hot_blocks(void);

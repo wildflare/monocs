@@ -49,7 +49,7 @@ static void ir_optimize(void) {
     // 作り直す。2026-11-27）
     if (ir_fold_branches() || round == 0)
       ir_dominators();
-    ir_cse();
+    ir_cse(NULL);
     ir_dce();
     ir_div_const();
     uint64_t fp = ir_fingerprint();
@@ -71,9 +71,9 @@ static void ir_optimize(void) {
   ir_fold_addresses();
   // 読み出しをまとめて同じ値とわかった計算も、まとめる（整数は 2026-12-29 から。前は、p->a + p->b を 2 回書くと、読み出しだけ
   // 1 回になって、足し算が 2 つ残っていた）
-  bool same = ir_load_elim();
+  bool *same = ir_load_elim();
   if (same)
-    ir_cse();
+    ir_cse(same);
   if (!same && ir_cse_fp())
     ir_fixup();
   ir_dce();

@@ -290,10 +290,10 @@ static void ir_avail_loop(IrAvailSet *s, IrBlock *h, IrAvailOut *out) {
       ir_avail_clobber(s, in);
 }
 
-bool ir_load_elim(void) {
+bool *ir_load_elim(void) {
   IrAvailOut *out = ir_alloc(sizeof(IrAvailOut) * ir_nblocks);
   IrAvailSet cur;   // 大きいので、ループの外に置く（ブロックごとに作り直さない）
-  bool changed = false;
+  bool *changed = NULL;
   for (int i = 0; i < ir_nrpo; i++) {
     IrBlock *bb = ir_rpo[i];
     cur.e = cur.buf;
@@ -345,7 +345,9 @@ bool ir_load_elim(void) {
         if (v) {
           in->repl = v;
           ir_repl_pending = true;
-          changed = true;
+          if (!changed)
+            changed = ir_alloc(ir_nvals + 1);
+          changed[v->id] = true;
         } else {
           ir_avail_add(&cur, in, in);
         }

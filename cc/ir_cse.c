@@ -269,9 +269,13 @@ static uint64_t ir_expr_hash(IrInst *in) {
 }
 
 // 共通部分式の除去: 逆後順にたどり、自分を支配する同じ計算があれば置き換える
-void ir_cse(void) {
+// only があれば、印の付いた値（読み出しをまとめて、新しく同じになった入力）を使う計算と、前の回より後に作られた計算だけを見る: ほかは前の回と同じなので、
+// 新しくまとまることはない（2026-12-29。全部を見直すと、コンパイルが 0.5% 遅くなった）
+TLS static int ir_cse_seen;    // 全部を見た最後の回までに作られた値の数
+
+void ir_cse(bool *only) {
   int cap = 1;
-  while (cap < ir_nvals * 2 + 16)
+  while (cap < (only ? 64 : ir_nvals * 2 + 16))
     cap *= 2;
   IrInst **table = ir_alloc(sizeof(IrInst *) * cap);
   IrInst **chain = ir_alloc_nz(sizeof(IrInst *) * (ir_nvals + 1)); // 同じ hash の次（番号で引く。表に入れるときに書く）
@@ -282,6 +286,8 @@ void ir_cse(void) {
         continue;
       if (ir_repl_pending)
         ir_resolve_operands(in);
+      if (only && in->id < ir_cse_seen && !(in->a && only[in->a->id]) && !(in->b && only[in->b->id]))
+        continue;
       uint64_t h = ir_expr_hash(in) & (cap - 1);
       IrInst *found = NULL;
       for (IrInst *c = table[h]; c; c = chain[c->id])
@@ -292,6 +298,8 @@ void ir_cse(void) {
       if (found) {
         in->repl = found;
         ir_repl_pending = true;
+        if (only)
+          only[found->id] = true;
         continue;
       }
       if (in->id < ir_nvals) {
@@ -300,6 +308,8 @@ void ir_cse(void) {
       }
     }
   }
+  if (!only)
+    ir_cse_seen = ir_nvals;
   ir_cse_fp();
   if (ir_repl_pending)
     ir_fixup();

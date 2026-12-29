@@ -82,9 +82,8 @@ typedef struct {
 // 逃がす値を選ぶ重み（2026-11-21）: 定義と使う所の数（ループ 1 つごとに 8 倍）。重みが生きる長さのわりに小さい値
 // から逃がす（前は「いちばん遠くまで生きる値」で、QuickJS の JS_CallInternal では関数全体で使う pc などの、
 // いちばんよく使う値が先に逃がされていた）
-static int64_t *ir_spill_weights(void) {
+int64_t *ir_spill_weights(const int *depth) {
   int64_t *wt = ir_alloc(sizeof(int64_t) * (ir_nvals + 1));
-  int *depth = ir_loop_depths();
   for (int i = 0; i < ir_norder; i++) {
     int64_t f = depth ? 1LL << 3 * MIN(depth[i], 4) : 1;
     for (IrInst *in = ir_order[i]->first; in; in = in->next) {
@@ -118,7 +117,7 @@ static void ir_scan_hints(IrScan *s) {
   }
 }
 
-static void ir_scan_init(IrScan *s, const int *web) {
+static void ir_scan_init(IrScan *s, const int *web, const int *depth, int64_t *wt) {
   s->list = ir_alloc(sizeof(IrInst *) * (ir_nvals + 1));
   s->n = 0;
   for (int i = 0; i < ir_nvals; i++) {
@@ -136,13 +135,12 @@ static void ir_scan_init(IrScan *s, const int *web) {
   for (int r = 0; r < 64; r++)
     s->last_end[r] = -1;
   s->hot = NULL;
-  bool *hotb = opt_sched ? ir_hot_blocks() : NULL;
-  if (hotb) {
+  if (opt_sched && depth) {
     s->hot = ir_alloc(ir_nblocks);
     for (int i = 0; i < ir_norder; i++)
-      s->hot[ir_order[i]->id] = hotb[i];
+      s->hot[ir_order[i]->id] = depth[i] > 0;
   }
-  s->wt = ir_spill_weights();
+  s->wt = wt;
   for (int i = 0; web && i < ir_nvals; i++) {   // まとめた値の重みは代表に。まとめたい相手も、代表を見る
     if (web[i] != i)
       s->wt[web[i]] += s->wt[i];
@@ -333,10 +331,10 @@ static int ir_scan_spill(IrScan *s, IrInst *cur) {
 }
 
 // 線形走査（Wimmer and Franz。区間を分けず、逃がすときは区間全体）
-// web は、まとめた値の番号 → 代表の番号（ir_coalesce.c。なければ NULL）
-void ir_linear_scan(const int *web) {
+// web は、まとめた値の番号 → 代表の番号（ir_coalesce.c。なければ NULL）。depth は ir_loop_depths、wt は ir_spill_weights
+void ir_linear_scan(const int *web, const int *depth, int64_t *wt) {
   IrScan s;
-  ir_scan_init(&s, web);
+  ir_scan_init(&s, web, depth, wt);
   for (int i = 0; i < s.n; i++) {
     IrInst *cur = s.list[i];
     if (cur->cross_call && cur->fp && cur->fsz == VEC_FSZ)
