@@ -56,7 +56,7 @@ slimcc-leak: $(LIB_OBJS) test-a64/leak_main.c
 
 # 途中で落ちた後の次のコンパイルの試験（test-a64/abort_main.c）
 slimcc-abort: $(LIB_OBJS) test-a64/abort_main.c
-	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -Wl,--wrap=zone_malloc,--wrap=zone_calloc,--wrap=zone_realloc,--wrap=slimcc_vformat,--wrap=gen_expr,--wrap=gen_addr \
+	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -Wl,--wrap=zone_malloc,--wrap=zone_calloc,--wrap=zone_realloc,--wrap=slimcc_vformat,--wrap=gen_expr,--wrap=gen_addr,--wrap=malloc,--wrap=calloc,--wrap=realloc \
 	    -o $@ test-a64/abort_main.c $(LIB_OBJS) -ldl
 
 # Monocs のプラットフォーム（platform/monocs.c）で動かす slimcc-jit（picolibc のヘッダーとの組み合わせの確認用）

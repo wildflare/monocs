@@ -8,6 +8,7 @@
 // ゾーンが止まっているとき（内蔵アセンブラ、メモリ上のリンカ）は、通常のヒープを使う。
 
 #define SLIMCC_NO_ZONE
+#define SLIMCC_RAW_HEAP
 #include "slimcc.h"
 
 #define CHUNK_SIZE (1 << 20)
@@ -64,19 +65,27 @@ static bool in_zone(const void *p) {
   return false;
 }
 
+// ヒープが尽きた: コンパイルの途中なら、誤りで終える（戻らない）。NULL を返すと、呼び出し元はほとんど確かめずに書き込み、
+// カーネルのコードの領域や NULL に書いて止まった（2026-11-20、vim を 3 コアでコンパイルしたとき）。ゾーンの外の確保
+// （中間表現から渡すかけら・内蔵アセンブラ）も同じ（2026-12-29）。ゾーンを止めてから error を呼ぶ（error が使う確保は
+// 通常のヒープから。足りなければそれまで）。コンパイルの途中でなければ（読み込み・つなぐとき）戻り、NULL を返す
+void slimcc_out_of_memory(void) {
+  if (!slimcc_in_compile())
+    return;
+  active = false;
+  error("out of memory (%zu KB used by this compilation)", total / 1024);
+}
+
 void *zone_malloc(size_t n) {
   if (!active)
-    return malloc(n);
+    return heap_malloc(n);
   size_t need = sizeof(Header) + ((n + ALIGN - 1) & ~(size_t)(ALIGN - 1));
   if (!chunks || chunks->used + need > chunks->size) {
     size_t sz = need > CHUNK_SIZE / 4 ? need : CHUNK_SIZE;
     Chunk *ch = malloc(sizeof(Chunk) + sz);
     if (!ch) {
-      // ヒープが尽きた: このコンパイルを誤りで終える（NULL を返すと、呼び出し元はほとんど確かめずに書き込み、
-      // カーネルのコードの領域や NULL に書いて止まった。2026-11-20、vim を 3 コアでコンパイルしたとき）。
-      // ゾーンを止めてから（error が使う確保は通常のヒープから。足りなければそれまで）
-      active = false;
-      error("out of memory (%zu KB used by this compilation)", total / 1024);
+      slimcc_out_of_memory();
+      return NULL;
     }
     ch->size = sz;
     ch->used = 0;
@@ -103,7 +112,30 @@ void *zone_malloc(size_t n) {
 
 // ゾーンの外（通常のヒープ）に確保する（コンパイルをまたいで持つもの: tokenize のファイルの覚え、内蔵アセンブラに渡すかけら）
 void *heap_malloc(size_t n) {
-  return malloc(n);
+  void *p = malloc(n);
+  if (!p && n)
+    slimcc_out_of_memory();
+  return p;
+}
+
+void *heap_calloc(size_t n, size_t sz) {
+  void *p = calloc(n, sz);
+  if (!p && n && sz)
+    slimcc_out_of_memory();
+  return p;
+}
+
+void *heap_realloc(void *p, size_t n) {
+  void *q = realloc(p, n);
+  if (!q && n)
+    slimcc_out_of_memory();
+  return q;
+}
+
+char *heap_strdup(const char *s) {
+  size_t n = strlen(s) + 1;
+  char *p = heap_malloc(n);
+  return p ? memcpy(p, s, n) : NULL;
 }
 
 void heap_free(void *p) {
@@ -127,7 +159,7 @@ void *zone_realloc(void *p, size_t n) {
   if (!p)
     return zone_malloc(n);
   if (!in_zone(p))
-    return realloc(p, n);
+    return heap_realloc(p, n);
   Header *h = (Header *)p - 1;
   if (n <= h->size)
     return p;

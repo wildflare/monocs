@@ -37,6 +37,7 @@ static struct __lock pool_shared = { KLOCK_INIT };
 // コアごとに別のキャッシュラインに置く（4 つの int を並べると、3 コアが同じラインを奪い合った）
 static struct {
     alignas(CACHE_LINE) volatile int n;
+    volatile int deferred;      // n のうち、ロックではなく中断を後回しにしているだけの分（abort_defer_begin）
 } depth_of[SMP_MAX_CORES];
 #define depth(core) (depth_of[core].n)
 
@@ -138,6 +139,7 @@ void abort_defer_begin(void)
     int me = cpu_id();
     svc_lock_enter(me);
     depth(me)++;
+    depth_of[me].deferred++;
 }
 
 void abort_defer_end(void)
@@ -145,6 +147,8 @@ void abort_defer_end(void)
     int me = cpu_id();
     if (depth(me) == 1)
         svc_lock_leave(me);
+    if (depth_of[me].deferred > 0)
+        depth_of[me].deferred--;
     if (depth(me) > 0 && --depth(me) == 0 && me != 0)
         smp_check_abort(); // 後回しにしていた中断（コア 0 の Ctrl-C は次のタイマー割り込みで止まる）
 }
@@ -193,6 +197,12 @@ int lock_depth(int core)
     return depth(core);
 }
 
+bool lock_held(void)
+{
+    int me = cpu_id();
+    return depth(me) > depth_of[me].deferred;
+}
+
 static void force_release(struct klock *l, int core)
 {
     if (l->owner != core)
@@ -209,10 +219,13 @@ void lock_release_all(int core)
     force_release(&__lock___libc_recursive_mutex.k, core);
     force_release(&vfs_lock, core);
     force_release(&vfs_fc_lock, core);
+    force_release(&wb_lock, core);
+    force_release(&sd_lock, core);
     force_release(&pool_shared.k, core);
     for (int i = 0; i < POOL_SIZE; i++)
         force_release(&pool[i].k, core);
     depth(core) = 0;
+    depth_of[core].deferred = 0;
 }
 
 // picolibc のロックの関数（sys/lock.h）。すべて再帰できるロックにする

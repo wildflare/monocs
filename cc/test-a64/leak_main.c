@@ -5,6 +5,7 @@
 // 読み込みは、メモリが足りないとき（確保を 1 か所ずつ失敗させる）に NULL を返すかも見る
 
 #define SLIMCC_NO_ZONE
+#define SLIMCC_RAW_HEAP
 #include "../slimcc.h"
 #include "../libslimcc.h"
 #include <sys/mman.h>

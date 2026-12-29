@@ -50,6 +50,7 @@ void abort_defer_end(void);
 
 // このコアが持っているロックの数（重ねて取った分も数える）。0 でなければ中断を待たせる
 int lock_depth(int core);
+bool lock_held(void);           // このコアが本当にロックを持っているか（中断を後回しにしているだけなら false）
 bool svc_lock_busy(void);
 void svc_lock_forget(void);
 

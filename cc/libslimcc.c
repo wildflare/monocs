@@ -22,6 +22,11 @@ TLS static int user_incl_cnt;
 // ドライバ（main.c）が提供していた関数
 //
 
+// エラーで slimcc_compile に戻れるか
+bool slimcc_in_compile(void) {
+  return in_compile;
+}
+
 void cleanup_exit(int status) {
   if (in_compile)
     longjmp(error_jb, 1);
@@ -77,18 +82,22 @@ static int *absent_slot(const char *path) {
 }
 
 static void absent_add(const char *path) {
+  // 確保が失敗すると戻らない（slimcc_out_of_memory）。次のコンパイルも使う表なので、いつ抜けても合っている順に書く
   if (nabsent == capabsent) {
-    capabsent = capabsent ? capabsent * 2 : 64;
-    absent_paths = realloc(absent_paths, sizeof(char *) * capabsent);
+    int cap = capabsent ? capabsent * 2 : 64;
+    absent_paths = realloc(absent_paths, sizeof(char *) * cap);
+    int *tab = calloc(cap * 2, sizeof(int));
     free(absent_tab);
-    absent_tab = calloc(capabsent * 2, sizeof(int));
+    absent_tab = tab;
+    capabsent = cap;
     for (int i = 0; i < nabsent; i++)
       *absent_slot(absent_paths[i]) = i + 1;
   }
   int *slot = absent_slot(path);
   if (*slot)
     return;
-  absent_paths[nabsent++] = strdup(path);
+  char *copy = strdup(path);
+  absent_paths[nabsent++] = copy;
   *slot = nabsent;
 }
 
@@ -417,8 +426,11 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   Token *tok = preprocess_source(path, opt, is_asm_pp);
   out = open_memstream(&asm_text, &asm_len);
   generate(tok, out, is_asm_pp);
-  fclose(out);
+  bool lost = ferror(out);    // メモリが足りず、出力の一部が消えた（ここで止めないと、欠けた機械語になる）
+  lost |= fclose(out) != 0;
   out = NULL;
+  if (lost || !asm_text)
+    slimcc_out_of_memory();
   arena_off(&cc1_arena);
   opt_E = opt_cc1_asm_pp = false;
 

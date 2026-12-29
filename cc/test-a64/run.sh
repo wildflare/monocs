@@ -780,6 +780,15 @@ else
     ng "落ちた後のコンパイルがおかしい"
     grep -v "^0 of" "$TMP/abort" | head -8 | sed 's/^/      /'
 fi
+# 途中から先のメモリの確保がすべて失敗しても、落ちずに誤りになり、欠けた結果を返さず、次のコンパイルが正しいか
+if for f in $O/omptest.c "-g $O/target.c" test/function.c "-g test/builtin.c" test/vla.c test/asm.c; do
+       echo "$f $O/omptest.c"
+   done | xargs -P4 -L1 ./slimcc-abort -oom -n 40 > "$TMP/oom" 2>/dev/null; then
+    ok "メモリ不足 $(awk '/ bad$/ { n += $3 } END { print n }' "$TMP/oom") 回"
+else
+    ng "メモリ不足の後がおかしい"
+    grep -v "^0 of" "$TMP/oom" | head -8 | sed 's/^/      /'
+fi
 
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

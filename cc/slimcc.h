@@ -302,6 +302,8 @@ void run_linker(StringArray *paths, StringArray *args, const char *output);
 void zone_begin(void);
 void zone_end(void);
 size_t zone_total(void);
+void slimcc_out_of_memory(void);
+bool slimcc_in_compile(void);           // libslimcc.c
 void *zone_malloc(size_t n);
 void *zone_calloc(size_t n, size_t sz);
 void *zone_realloc(void *p, size_t n);
@@ -311,6 +313,9 @@ char *zone_strndup(const char *s, size_t n);
 void alloc_reset(void);
 #ifdef SLIMCC_LIBRARY
 void *heap_malloc(size_t n);
+void *heap_calloc(size_t n, size_t sz);
+void *heap_realloc(void *p, size_t n);
+char *heap_strdup(const char *s);
 void heap_free(void *p);
 #else
 # define heap_malloc(n) malloc(n)
@@ -330,6 +335,12 @@ const char *const *deps_get(int *n);
 # define free(p) zone_free(p)
 # define strdup(s) zone_strdup(s)
 # define strndup(s, n) zone_strndup(s, n)
+#elif defined(SLIMCC_LIBRARY) && !defined(SLIMCC_RAW_HEAP)
+// ゾーンの外（通常のヒープ）だが、コンパイルの途中で足りなくなったら誤りで終える（zone.c の slimcc_out_of_memory）
+# define malloc(n) heap_malloc(n)
+# define calloc(n, sz) heap_calloc(n, sz)
+# define realloc(p, n) heap_realloc(p, n)
+# define strdup(s) heap_strdup(s)
 #endif
 
 // 小さな書式の処理（strings.c）。コンパイラの中の snprintf はこれ（picolibc の vfprintf を通さない）

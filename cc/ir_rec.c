@@ -159,8 +159,9 @@ static int frag_make(void) {
     }
   }
   if (nfrags == capfrags) {
-    capfrags = capfrags ? capfrags * 2 : 64;
-    SlimccFrag *nf = heap_malloc(sizeof(SlimccFrag) * capfrags);
+    int cap = capfrags ? capfrags * 2 : 64;
+    SlimccFrag *nf = heap_malloc(sizeof(SlimccFrag) * cap);
+    capfrags = cap;             // 失敗すると戻らないので、取れてから
     if (nfrags)
       memcpy(nf, frags, sizeof(SlimccFrag) * nfrags);
     heap_free(frags);
