@@ -90,6 +90,8 @@ static void set_writers(int d)
 void exec_write_begin(void) { set_writers(1); }
 void exec_write_end(void) { set_writers(-1); }
 
+// 塊のメモリを取る。lock の外で呼ぶ: 足りなければキャッシュを捨てて取り直す（malloc_reclaim は、ロックを持っていると断る。
+// 2026-12-30。前は lock の中で取っていて、大きなコンパイルの後に、大きな配列を持つプログラムを始められなかった）。
 // below が NULL でなければ、それより低い番地に取れたときだけ作る
 static Chunk *new_chunk(size_t size, enum exec_kind kind, const char *below)
 {
@@ -108,11 +110,34 @@ static Chunk *new_chunk(size_t size, enum exec_kind kind, const char *below)
         free(c);
         return nullptr;
     }
-    *c = (Chunk){.next = chunks, .kind = kind, .base = base, .size = size, .tables = tables};
+    *c = (Chunk){.kind = kind, .base = base, .size = size, .tables = tables};
+    return c;
+}
+
+// 取った塊を一覧に入れ、許可を変える（lock の中で）
+static void add_chunk(Chunk *c)
+{
+    c->next = chunks;
+    chunks = c;
     protect(c);
-    for (size_t b = 0; tables && b < size / BLOCK; b++)
-        mmu_split_block((uintptr_t)base + b * BLOCK, tables + b * 512);
-    return chunks = c;
+    for (size_t b = 0; c->tables && b < c->size / BLOCK; b++)
+        mmu_split_block((uintptr_t)c->base + b * BLOCK, c->tables + b * 512);
+}
+
+// size の空きのある塊のうち、いちばん低いものから（lock の中で）。なければ NULL
+static char *lowest_gap(size_t size, enum exec_kind kind, Chunk **in, Piece ***at)
+{
+    char *p = nullptr;
+    for (Chunk *c = chunks; c; c = c->next) {
+        Piece **gap;
+        char *q = c->kind == kind && (!p || c->base < (*in)->base) ? find_gap(c, size, &gap) : nullptr;
+        if (q) {
+            *in = c;
+            p = q;
+            *at = gap;
+        }
+    }
+    return p;
 }
 
 // 空きのある塊 c が、使っている量のわりに高い番地にあるか（大きなコンパイルの直後に作った塊）。その余りに入れると、動いて
@@ -129,38 +154,36 @@ void *exec_alloc(size_t size, enum exec_kind kind, int owner)
     size = (size + PAGE - 1) & ~(PAGE - 1);
     if (!size || size >= MMU_RAM_END)
         return nullptr;
-    char *p = nullptr;
+    Chunk *in = nullptr;
     Piece **at = nullptr;
-    klock_acquire(&lock);
     malloc_kernel_begin();      // アプリの間でも、カーネル用のヒープから
     malloc_low_begin();
     Piece *n = malloc(sizeof *n);
-    Chunk *in = nullptr;        // 空きのある塊のうち、いちばん低いもの
-    for (Chunk *c = chunks; n && c; c = c->next) {
-        Piece **gap;
-        char *q = c->kind == kind && (!in || c->base < in->base) ? find_gap(c, size, &gap) : nullptr;
-        if (q) {
-            in = c;
-            p = q;
-            at = gap;
-        }
-    }
+    klock_acquire(&lock);
+    char *p = n ? lowest_gap(size, kind, &in, &at) : nullptr;
     if (n && (!p || too_high(in))) {
-        Chunk *c = new_chunk(size, kind, p ? in->base : nullptr);
-        if (c)
+        const char *below = p ? in->base : nullptr;
+        klock_release(&lock);
+        Chunk *c = new_chunk(size, kind, below);
+        klock_acquire(&lock);
+        if (c) {
+            add_chunk(c);
             p = find_gap(c, size, &at);
+        } else {
+            p = lowest_gap(size, kind, &in, &at);   // 離していた間に、ほかのコアが変えたかもしれない
+        }
     }
     if (p) {
         if (kind == EXEC_DATA)
             mmu_set_pages((uintptr_t)p, size, true);
         *n = (Piece){.next = *at, .p = p, .size = size, .owner = owner};
         *at = n;
-    } else {
-        free(n);
     }
+    klock_release(&lock);
+    if (!p)
+        free(n);
     malloc_low_end();
     malloc_kernel_end();
-    klock_release(&lock);
     return p;
 }
 
