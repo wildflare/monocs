@@ -15,6 +15,7 @@ KEY = os.environ.get("NOS_SSH_KEY", os.path.expanduser("~/.ssh/id_ecdsa_monocs")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "LogLevel=ERROR", "-i", KEY, "monocs@" + HOST]
 HISTORY, SRC = "tools/bench/history.tsv", "build/bench"
 B = "/root/bench"
+SSH_MB = 20     # ssh で送る・受け取る量
 PRE = ""        # 行の前に付けるもの（linux.py が使う）
 
 # 項目: (説明, 単位, 大きいほうがよいか, ふだんの揺れ %)
@@ -126,7 +127,7 @@ def ssh():
             raise RuntimeError(f"ssh: 返った行が違う（{back!r}）")
     p.stdin.close(); p.wait(10)
     put("ssh_trip", statistics.median(trip[10:]))
-    mb = 20
+    mb = SSH_MB
     data = os.urandom(1 << 20) * mb
     sh("cat > /tmp/bench.in", input=data)
     down, up = [], []

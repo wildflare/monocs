@@ -8,6 +8,7 @@ Monocs のアプリは 3 コアなので、並列は 3 スレッドどうし。L
 """
 import argparse, io, multiprocessing, os, re, subprocess, sys, tarfile, time, urllib.request
 import run as R         # リポジトリの一番上に移る
+R.SSH_MB = 8            # Wi-Fi なので少なめに
 
 EXTRA = {
     "primes1": ("素数（1 スレッド）", "ms", False), "primes3": ("素数（3 スレッド）", "ms", False),
@@ -43,7 +44,7 @@ def linux_side(target):
         ssh, host = ["bash", "-c"], "127.0.0.1"
     else:
         b, host = "$HOME/bench", target.split("@")[-1]
-        ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR", "-i", R.KEY, target]
+        ssh = ["ssh", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR", "-i", R.KEY, target]
     return Side(host, ssh, b, f'B="{b}"; PATH="$B/bin:$PATH"; export OMP_NUM_THREADS=3; ')
 
 def setup(lin):
@@ -67,7 +68,11 @@ def check(lin, force):
     lin.use()
     model = R.sh("tr -d '\\0' < /proc/device-tree/model").strip()
     isolated = R.sh("cat /sys/devices/system/cpu/isolated").strip()
-    load = float(R.sh("cat /proc/loadavg").split()[0])
+    for _ in range(20):     # 起動や前の測定の直後なら、落ち着くまで待つ
+        load = float(R.sh("cat /proc/loadavg").split()[0])
+        if load <= 0.5:
+            break
+        time.sleep(2)
     mhz = R.sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq").strip()
     print(f"Linux: {model}、{R.sh('uname -r').strip()}、最大 {int(mhz) // 1000 if mhz.isdigit() else '?'} MHz"
           f"（{R.sh('cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor').strip()}）、{R.sh('gcc --version').splitlines()[0]}")
