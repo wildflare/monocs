@@ -8,6 +8,7 @@
 void cache_begin(void);
 // VFS がファイルを書き換える・消す・名前を変える（key は絶対パス・小文字、NULL ならすべて）: 覚えたハッシュを忘れる
 void cache_file_changed(const char *key);
+void cache_tree_changed(const char *key);
 // 覚えたハッシュのファイルが書き換えられた・忘れたときに進む番号（つないだ結果を使い回せるかを、これで見る）
 unsigned cache_src_gen(void);
 // つないだ結果の覚え（os/slimcc/run.c）: key（絶対パス・小文字、NULL ならすべて）のファイルが変わった

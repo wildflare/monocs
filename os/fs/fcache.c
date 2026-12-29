@@ -9,6 +9,7 @@
 
 // コンパイルのキャッシュが覚えたハッシュを忘れさせる（os/slimcc/cache.c。cache.h はコンパイラのヘッダーを読むので宣言だけ）
 void cache_file_changed(const char *key);
+void cache_tree_changed(const char *key);     // フォルダ: その下のパスも
 
 // SD カードを使わない部分を守るロック（2026-11-12）: ファイルのキャッシュ、ないとわかっているパスの覚え、
 // ファイルの表の空き（used・fc・owner）、カレントディレクトリの写し（cwd）。キャッシュに当たる open・stat と、
@@ -109,9 +110,10 @@ void fc_invalidate(const char *path)
 {
     char key[FCACHE_PATH];
     // コンパイルのキャッシュが覚えている、ファイルの中身のハッシュも忘れさせる（os/slimcc/cache.c。2026-11-20）
-    cache_file_changed(vfs_make_key(path, key) ? key : nullptr);
+    bool ok = vfs_make_key(path, key);
+    cache_file_changed(ok ? key : nullptr);
     FC_LOCK();
-    if (!vfs_make_key(path, key)) {
+    if (!ok) {
         // 鍵を作れない（長すぎる）パスはキャッシュにないが、念のため全部捨てる
         while (fc_head)
             fc_unlink(fc_head);
@@ -130,6 +132,7 @@ void fc_invalidate_under(const char *path)
     char key[FCACHE_PATH];
     bool ok = vfs_make_key(path, key);
     size_t n = ok ? strlen(key) : 0;
+    cache_tree_changed(ok ? key : nullptr);
     FC_LOCK();
     for (struct fcache *c = fc_head, *next; c; c = next) {
         next = c->next;

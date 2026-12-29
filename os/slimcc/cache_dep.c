@@ -99,31 +99,49 @@ void dep_forget_all(void)
     unlock();
 }
 
-// VFS がファイルを書き換える・消す・名前を変える（key は絶対パス、小文字。NULL ならすべて）: そのパスと、その下の
-// パス（フォルダの名前を変えたとき）を忘れる
+// 枠 b の中の、key と同じ（tree ならその下も）パスを忘れる（dep_lock の中で）
+static void dep_drop(unsigned b, const char *key, size_t kl, bool tree)
+{
+    for (DepHash **pp = &dep_hashes[b]; *pp;) {
+        DepHash *d = *pp;
+        if (tree ? !strncasecmp(d->path, key, kl) && (d->path[kl] == '\0' || d->path[kl] == '/' || kl == 1)
+                 : !strcasecmp(d->path, key)) {
+            *pp = d->next;
+            free(d);
+            dep_count--;
+            atomic_fetch_add(&src_gen, 1);
+        } else {
+            pp = &d->next;
+        }
+    }
+}
+
+// VFS がファイルを書き換える・消す・名前を変える（key は絶対パス、小文字。NULL ならすべて）: そのパスを忘れる。
+// 前はいつも下のパスまで探していて、ファイルを 1 つ作る・閉じる・消すたびに、覚えた数千のパスを全部比べていた
+// （200 個の小さなファイルを作って消す時間の 6 割。2026-12-29）
 void cache_file_changed(const char *key)
 {
     atomic_fetch_add(&dep_gen, 1);
     image_cache_changed(key);   // つないだ結果の覚え（os/slimcc/run.c）: そのプログラムのフォルダの中が変わった
     lock();
-    if (!key) {
+    if (key)
+        dep_drop(dep_bucket(key), key, 0, false);
+    else
         dep_clear_locked();
-        unlock();
-        return;
-    }
-    size_t kl = strlen(key);
-    for (int b = 0; b < DEP_BUCKETS; b++)
-        for (DepHash **pp = &dep_hashes[b]; *pp;) {
-            DepHash *d = *pp;
-            if (!strncasecmp(d->path, key, kl) && (d->path[kl] == '\0' || d->path[kl] == '/' || kl == 1)) {
-                *pp = d->next;
-                free(d);
-                dep_count--;
-                atomic_fetch_add(&src_gen, 1);
-            } else {
-                pp = &d->next;
-            }
-        }
+    unlock();
+}
+
+// フォルダの名前が変わった: その下のパスも忘れる（key は上と同じ）
+void cache_tree_changed(const char *key)
+{
+    atomic_fetch_add(&dep_gen, 1);
+    image_cache_changed(key);
+    lock();
+    if (key)
+        for (unsigned b = 0; b < DEP_BUCKETS; b++)
+            dep_drop(b, key, strlen(key), true);
+    else
+        dep_clear_locked();
     unlock();
 }
 

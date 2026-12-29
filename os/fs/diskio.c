@@ -200,6 +200,16 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
         memcpy(buff, w, SD_SECTOR_SIZE);
         return RES_OK;
     }
+    // 全部がまだ書いていないものなら、SD カードは読まない（書いたばかりの小さなファイルを読むとき。2026-12-29）
+    if (count > 1 && count <= wb_count) {
+        UINT k = 0;
+        while (k < count && (w = wb_lookup(sector + k))) {
+            memcpy(buff + k * SD_SECTOR_SIZE, w, SD_SECTOR_SIZE);
+            k++;
+        }
+        if (k == count)
+            return RES_OK;
+    }
     from_card = false;
     DRESULT r = read_media(buff, sector, count, sequential);
     if (r != RES_OK)

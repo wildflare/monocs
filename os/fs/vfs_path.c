@@ -264,6 +264,7 @@ int rename(const char *from, const char *to)
     if (r == FR_OK && f_stat(to, &fi) == FR_OK && (fi.fattrib & AM_DIR)) {
         neg_forget(to, true);
         fc_invalidate_under(from);
+        fc_invalidate_under(to);    // 「ない」と覚えていた下のパスが、あることになる
     }
     if (r == FR_EXIST) {
         if (f_stat(to, &fi) == FR_OK && !(fi.fattrib & AM_DIR) && f_stat(from, &fi) == FR_OK &&

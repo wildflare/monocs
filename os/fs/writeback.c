@@ -412,32 +412,53 @@ void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrite
 }
 
 // 消えたクラスタの範囲 [first, last] の、まだ書いていないセクタを捨てる（CTRL_TRIM）。表を詰め直して、引く表を作り直す
+static UINT hash_at(UINT k)          // 表の位置 k を指している枠
+{
+    UINT h = wb_slot(wb_sector[k]);
+    while (wb_hash[h] != (int32_t)k + 1)
+        h = (h + 1) & (WB_HASH - 1);
+    return h;
+}
+
+// 1 つ抜く。空いた所には、終わりのものを持ってくる（書き出すときに番号順に並べるので、表の順は問わない）
+static void wb_remove(UINT k)
+{
+    // 抜いた枠の後ろに続くもののうち、その枠を通って探すものを詰める
+    UINT hole = hash_at(k);
+    for (UINT i = (hole + 1) & (WB_HASH - 1); wb_hash[i]; i = (i + 1) & (WB_HASH - 1)) {
+        UINT home = wb_slot(wb_sector[wb_hash[i] - 1]);
+        if (((i - home) & (WB_HASH - 1)) >= ((i - hole) & (WB_HASH - 1))) {
+            wb_hash[hole] = wb_hash[i];
+            hole = i;
+        }
+    }
+    wb_hash[hole] = 0;
+    UINT last = wb_count - 1;
+    if (k != last) {
+        wb_hash[hash_at(last)] = (int32_t)k + 1;
+        wb_sector[k] = wb_sector[last];
+        wb_meta[k] = wb_meta[last];
+        wb_pre[k] = wb_pre[last];
+        memcpy(wb_data[k], wb_data[last], SD_SECTOR_SIZE);
+    }
+    wb_count = last;
+    wb_trimmed++;
+}
+
 void wb_drop_range(LBA_t first, LBA_t last)
 {
-    UINT n = 0;
-    for (UINT k = 0; k < wb_count; k++) {
-        if (wb_sector[k] >= first && wb_sector[k] <= last)
-            continue;
-        if (n != k) {
-            wb_sector[n] = wb_sector[k];
-            wb_meta[n] = wb_meta[k];
-            wb_pre[n] = wb_pre[k];
-            memcpy(wb_data[n], wb_data[k], SD_SECTOR_SIZE);
+    if (last - first < wb_count) {      // 小さな範囲: 1 つずつ引く（前は表を全部詰め直していた。2026-12-29）
+        for (LBA_t s = first; s <= last; s++) {
+            uint8_t *p = wb_lookup(s);
+            if (p)
+                wb_remove((UINT)((p - wb_data[0]) / SD_SECTOR_SIZE));
         }
-        n++;
+    } else {
+        for (UINT k = wb_count; k-- > 0;)       // 後ろから: 持ってくる終わりのものは、もう調べてある
+            if (wb_sector[k] >= first && wb_sector[k] <= last)
+                wb_remove(k);
     }
-    if (n == wb_count)
-        return;
-    wb_trimmed += wb_count - n;
-    wb_count = n;
-    memset(wb_hash, 0, sizeof(wb_hash));
-    for (UINT k = 0; k < n; k++) {
-        UINT h = wb_slot(wb_sector[k]);
-        while (wb_hash[h])
-            h = (h + 1) & (WB_HASH - 1);
-        wb_hash[h] = (int32_t)k + 1;
-    }
-    if (!n)
+    if (!wb_count)
         wb_deadline = 0;
 }
 
