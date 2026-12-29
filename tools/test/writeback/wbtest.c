@@ -1,6 +1,7 @@
 // SD カードへの書き出しをサービスのコアが進めている間に、3 本のスレッドで作る・上書き・rename・消す・読み直す（2026-12-29）
-//   wbtest DIR run SEC [SEED]   中身を確かめながら SEC 秒。終わりに、残るはずのものを DIR/list に書く。いちばん長く
-//                               待った write・open も出す（標準エラー。速さの測定用）
+//   wbtest DIR run SEC [SEED]   DIR は空で始める。中身を確かめながら SEC 秒。終わりに、残るはずのものを DIR/list に書く。いちばん長く
+//                               待った write・open も出す（標準エラー。速さの測定用。環境変数
+//                               NOFSYNC=1 で fsync をしない）
 //   wbtest DIR check            list のとおりに残っているか（再起動の後に）
 #include <fcntl.h>
 #include <pthread.h>
@@ -63,7 +64,7 @@ static void *work(void *arg)
             double t0 = now();
             int fd = open(q, O_WRONLY | O_CREAT | O_TRUNC, 0644);
             int ok = fd >= 0 && write(fd, b, n) == (ssize_t)n;
-            if (rnd(&s) % 40 == 0)
+            if (rnd(&s) % 40 == 0 && !getenv("NOFSYNC"))
                 ok &= fsync(fd) == 0, t0 = now();
             ok &= close(fd) == 0;
             if (k < 3)
