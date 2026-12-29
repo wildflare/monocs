@@ -10,7 +10,8 @@
   何が公開されていないかは `git log --oneline origin/main..main`
 - **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.12+N.gコミット`）、手元の版は `git describe --tags`
 - **コードの形**: カーネル（os/）もコンパイラ（cc/）もハードウェアのライブラリ（lib/）も、役割ごとに 1 ファイル 500 行くらいまでに
-  分けてある。どこに何があるかは `docs/os-files.md`（カーネル・ドライバ）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）
+  分けてある。どこに何があるかは `docs/os-files.md`（カーネル・ドライバ）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）。
+  コンパイラを直すときは、まず `docs/slimcc-book.md`
 - **やることの一覧**: `docs/todo.md`。始める前にユーザーと相談する
 - **途中のもの**: なし（Wi-Fi の途切れは、Monocs の外が原因と見ている。todo.md の 4）
 - **再開の手順**:
