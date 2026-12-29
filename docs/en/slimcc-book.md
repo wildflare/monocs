@@ -546,7 +546,9 @@ SQLite and jq, revealed a new gap of 1.1 to 1.6 times, and each time the fixes h
 - When comparing speed on slimcc's own source, look at the machine code size too. More code may mean the amount of work has changed.
 - When the compiler gets slower, measure all four combinations of "source before and after" × "compiler that built it, before and after". That separates more work
   from worse code (record 55).
-- Small programs that are nothing but an interpreter loop occasionally run 1.5 to 5 times slower (with GCC's code too). We do not know why. Measure twice.
+- **Run `sync` before measuring.** A program whose output goes to a file or a pipe may have to wait, inside its own time, while what earlier programs wrote is
+  written out to the card (1 second after the first write), so a short program can look several times slower. This is what we had long listed as
+  "cause unknown" (record 55).
 
 ### 8.3 Verifying correctness
 
