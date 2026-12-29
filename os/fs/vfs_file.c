@@ -294,6 +294,8 @@ static int ftruncate_unlocked(int fd, off_t length)
 int ftruncate(int fd, off_t length)
 {
     fd = vfs_fd_slot(fd);
+    if (memfile_of(fd))
+        return memfile_ftruncate(fd, length);
     if (socket_is_fd(fd) || pipe_is_fd(fd) || null_fd(fd) || dir_fd(fd) || (fd >= 0 && fd < FD_CONSOLE_COUNT)) {
         errno = dir_fd(fd) ? EISDIR : EINVAL;
         return -1;

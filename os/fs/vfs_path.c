@@ -222,6 +222,8 @@ void dirs_close_owner_unlocked(int owner)
 
 int stat(const char *restrict path, struct stat *restrict st)
 {
+    if (memfile_path(path))
+        return memfile_stat(path, st);
     if (vfs_dev_kind(path) || is_dev_tty(path)) {
         null_stat(st);
         return 0;
@@ -243,6 +245,8 @@ int stat(const char *restrict path, struct stat *restrict st)
 
 int unlink(const char *path)
 {
+    if (memfile_path(path))
+        return memfile_unlink(path);
     klock_acquire(&vfs_lock);
     fc_invalidate(path);
     FRESULT r = f_unlink(path);
@@ -255,6 +259,10 @@ int unlink(const char *path)
 // 行き先がディレクトリなら、置き換えずに失敗する
 int rename(const char *from, const char *to)
 {
+    if (memfile_path(from) || memfile_path(to)) {
+        errno = EXDEV;
+        return -1;
+    }
     klock_acquire(&vfs_lock);
     fc_invalidate(from);
     fc_invalidate(to);

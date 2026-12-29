@@ -176,7 +176,7 @@ static bool ret_pending;        // return が呼ばれた
 static int ret_status;
 static bool exit_pending;       // 入れ子のシェルの中で exit が呼ばれた（その入れ子を終える）
 static int exit_status;
-static int nest;                // system()・sh・$(...)・ssh の exec の入れ子の深さ（一時ファイルの名前も分ける）
+static int nest;                // system()・sh・$(...)・ssh の exec の入れ子の深さ
 static int subshell_depth;      // ( … ) の深さ
 
 // 入れ子のシェルの終わり: exit が呼ばれていたら、その値にして印を消す
@@ -835,7 +835,7 @@ static int cmd_help(int argc, char **argv)
 //    コマンドの前の NAME=値 は、そのコマンドの間だけ環境変数。NAME=値 だけなら、シェルの変数（export するまで
 //    子には見えない）。
 // パイプは一時ファイルを使う（Monocs は同時に 1 つのプログラムしか動かさない。MS-DOS と同じ方式）:
-//   a | b | c → a の出力を /.pipe0 に書き、b は /.pipe0 を読んで /.pipe1 に書き、c は /.pipe1 を読む。
+//   a | b | c → a の出力を .pipe0 に書き、b は .pipe0 を読んで .pipe1 に書き、c は .pipe1 を読む。
 //   終わったら一時ファイルを消す。stderr はいつも画面
 
 enum { T_WORD, T_PIPE, T_OUT, T_APPEND, T_IN, T_AND, T_OR, T_SEMI, T_DUP, T_NL,
@@ -2514,22 +2514,34 @@ static bool redir_dup(int fd, int to)
 
 // 一時ファイルの名前（パイプ・ヒアドキュメント・$(...)）。シェルが入れ子で動く（system() の sh -c など）ので、
 // getpid（Monocs ではプログラムを動かすたびに変わる）でも分ける
-static void tmp_name(char *buf, size_t size, const char *kind, int n)
+// 置き場所はメモリの中の /dev/tmp（2026-12-29。前は SD カードの /tmp で、ほかのファイルの書き出しを待つことがあった）。
+// それのない古いカーネルでは /tmp
+static void tmp_name(char *buf, size_t size, const char *kind)
 {
-    snprintf(buf, size, "/tmp/.%s%d-%d", kind, (int)getpid(), n);
+    static unsigned seq;    // 毎回違う番号。前は段の番号で、{ a; b | c; } | d の内と外が同じファイルになり、c が自分の出力を読み続けた
+    static const char *dir;
+    if (!dir) {
+        int fd = open("/dev/tmp/.sh", O_WRONLY | O_CREAT, 0600);
+        dir = fd >= 0 ? "/dev/tmp" : "/tmp";
+        if (fd >= 0) {
+            close(fd);
+            unlink("/dev/tmp/.sh");
+        }
+    }
+    snprintf(buf, size, "%s/.%s%d-%u", dir, kind, (int)getpid(), ++seq);
 }
 
 static int run_text(const char *text);
 static int run_here(const char *text);
 
-// $(...): cmd を入れ子で動かし、標準出力を一時ファイル（/.subN）に取って返す（malloc。終わりの改行は除く）。
+// $(...): cmd を入れ子で動かし、標準出力を一時ファイル（.subN）に取って返す（malloc。終わりの改行は除く）。
 // 中の cd・export・代入は外に残さない（bash のサブシェルと同じ）
 static int subst_status = -1;   // このコマンドで最後に動かした $(...) の終了の値（なければ -1。代入だけの行の $?）
 
 static char *capture(const char *cmd)
 {
     char path[48];
-    tmp_name(path, sizeof path, "sub", nest);
+    tmp_name(path, sizeof path, "sub");
     char cwd[512];
     bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
     ShellSaved saved;
@@ -3760,6 +3772,7 @@ static int run_pipeline(Parser *P, Node *n)
     }
     int status = 0;
     char tmp[MAX_STAGES][48];
+    int ntmp = 0;           // 名前を付けた段の数（途中で抜けることがある）
     for (int i = 0; i < ns; i++) {
         Node *c = stages[i];
         // 語は、その段を動かす直前に展開する
@@ -3771,7 +3784,8 @@ static int run_pipeline(Parser *P, Node *n)
         int m = expand_tokens(P->t + a, b - a, &ex, &mem);
         Stage s = {0};
         int r = m < 0 ? 1 : build_stage(ex, m, &s);
-        tmp_name(tmp[i], sizeof tmp[i], "pipe", i + nest * MAX_STAGES);   // 入れ子の中のパイプは別の名前
+        tmp_name(tmp[i], sizeof tmp[i], "pipe");
+        ntmp = i + 1;
         if (r != 0) {
             stage_free(&s);
             free(mem);
@@ -3781,7 +3795,7 @@ static int run_pipeline(Parser *P, Node *n)
         }
         // パイプを先につなぎ、その上にコマンドのリダイレクトを重ねる（cmd > F | next の next は空の入力）
         char here[48];
-        tmp_name(here, sizeof here, "here", i + nest * MAX_STAGES);
+        tmp_name(here, sizeof here, "here");
         const char *in = i > 0 ? tmp[i - 1] : nullptr, *out = i + 1 < ns ? tmp[i] : nullptr;
         bool ok = true;
         if ((in && !redir_in(in)) || (out && !redir_out(out))) {
@@ -3857,7 +3871,7 @@ static int run_pipeline(Parser *P, Node *n)
         if (!ok)
             break;
     }
-    for (int i = 0; i + 1 < ns; i++)
+    for (int i = 0; i < ntmp && i + 1 < ns; i++)
         unlink(tmp[i]);
     return status;
 }

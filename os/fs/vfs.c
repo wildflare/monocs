@@ -176,6 +176,8 @@ void null_stat(struct stat *st)
 
 int open(const char *path, int flags, ...)
 {
+    if (memfile_path(path))
+        return memfile_open(path, flags);
     if (vfs_dev_kind(path) || is_dev_tty(path)) {
         FC_LOCK();
         int fd = slot_alloc_locked();
@@ -221,6 +223,8 @@ int vfs_close_object(int fd)
         errno = EBADF;
         return -1;
     }
+    if (memfile_of(fd))
+        return memfile_close(fd);
     FC_LOCK();
     bool done = close_cached_locked(fd);
     FC_UNLOCK();
@@ -258,6 +262,8 @@ ssize_t read(int fd, void *buf, size_t count)
         return pipe_read(fd, buf, count);
     if (epoll_is_fd(fd))
         return epoll_fd_read(fd, buf, count);   // timerfd は満了の数、epoll は EINVAL
+    if (memfile_of(fd))
+        return memfile_read(fd, buf, count, -1);
     if (null_fd(fd))
         return dev_read(fd, buf, count);
     if (dir_fd(fd)) {
@@ -298,6 +304,8 @@ ssize_t write(int fd, const void *buf, size_t count)
         errno = EINVAL;
         return -1;
     }
+    if (memfile_of(fd))
+        return memfile_write(fd, buf, count, -1);
     if (null_fd(fd))
         return (ssize_t)count;
     if (dir_fd(fd)) {
@@ -347,6 +355,8 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
     fd = vfs_fd_slot(fd);
     if (check_at(fd, offset) != 0)
         return -1;
+    if (memfile_of(fd))
+        return memfile_read(fd, buf, count, offset);
     if (null_fd(fd))
         return dev_read(fd, buf, count);
     if (dir_fd(fd)) {
@@ -368,6 +378,8 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
     fd = vfs_fd_slot(fd);
     if (check_at(fd, offset) != 0)
         return -1;
+    if (memfile_of(fd))
+        return memfile_write(fd, buf, count, offset);
     if (null_fd(fd))
         return (ssize_t)count;
     if (dir_fd(fd)) {
@@ -380,6 +392,8 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
 off_t lseek(int fd, off_t offset, int whence)
 {
     fd = vfs_fd_slot(fd);
+    if (memfile_of(fd))
+        return memfile_lseek(fd, offset, whence);
     if (null_fd(fd) || dir_fd(fd))
         return 0;
     if (socket_is_fd(fd) || pipe_is_fd(fd) || epoll_is_fd(fd) || vfs_fd_is_tty(fd)) {
@@ -411,6 +425,8 @@ int fstat(int fd, struct stat *st)
         epoll_fstat(fd, st);
         return 0;
     }
+    if (memfile_of(fd))
+        return memfile_fstat(fd, st);
     if (null_fd(fd) || vfs_fd_is_tty(fd)) {
         null_stat(st);
         return 0;
@@ -454,6 +470,7 @@ void vfs_close_owner(int owner)
         if (obj >= 0)
             vfs_close_object(obj);
     }
+    memfile_close_owner(owner);
     klock_acquire(&vfs_lock);
     vfs_close_owner_unlocked(owner);
     vfs_unlock();

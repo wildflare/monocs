@@ -15,7 +15,7 @@
 // popen・pclose（2026-11-14）: Monocs のパイプ（a | b）と同じく、一時ファイルを使う（同時には動かない）。
 //   "r": その場でコマンドを最後まで動かして、標準出力を一時ファイルに書き、それを読む FILE を返す
 //   "w": 一時ファイルに書く FILE を返し、pclose のときに、それを標準入力にしてコマンドを動かす
-// pclose は system() と同じ形の終了状態。一時ファイルは /.popenN（入れ子の段とで別の名前）。アプリが pclose せずに
+// pclose は system() と同じ形の終了状態。一時ファイルは /dev/tmp/.popenN（メモリの中。os/fs/memfile.c。入れ子の段とで別の名前）。アプリが pclose せずに
 // 終わったら、一時ファイルを消す（posix_app_end）。コア 0 のアプリからだけ（ほかは NULL、ENOSYS）
 #define POPEN_MAX 8
 static struct {
@@ -44,7 +44,7 @@ FILE *popen(const char *command, const char *mode)
         errno = EMFILE;
         return nullptr;
     }
-    snprintf(pops[i].path, sizeof pops[i].path, "/tmp/.popen%d", i + POPEN_MAX * app_depth());
+    snprintf(pops[i].path, sizeof pops[i].path, "/dev/tmp/.popen%d", i + POPEN_MAX * app_depth());
     bool w = mode[0] == 'w';
     FILE *f;
     if (w) {

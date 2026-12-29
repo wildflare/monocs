@@ -36,6 +36,8 @@ struct vfs_file {
     // open で読み出し専用に開いたフォルダ（Linux と同じ。2026-12-18、xz が出力の後でフォルダを開いて fsync する）。
     // key にパス（vfs_make_key の形）。read は EISDIR、fstat は stat、fsync は書き出し、fchdir・*at の土台にもなる。FIL は使わない
     bool dir;
+    struct memfile *mem;    // /dev/tmp のファイル（memfile.c。null は DEV_MEM。FIL は使わない）
+    unsigned char mem_mode; // それを開いた向き（FA_READ・FA_WRITE）
     uint32_t pos;
     uint32_t ino;           // stat の st_ino（ino_of。開いたパスから）
     // ファイルの終わりより先への lseek（POSIX では大きさを変えない）。FatFs の f_lseek は書き込みで開いたファイルを
@@ -67,13 +69,27 @@ extern FATFS vfs_fatfs;
 extern bool vfs_mounted;
 int vfs_set_errno(FRESULT r);
 int vfs_set_errno_create(FRESULT r);    // ファイル・フォルダを作るとき: FR_DENIED でカードがいっぱいなら ENOSPC
-enum { DEV_NULL = 1, DEV_ZERO, DEV_RANDOM };
+enum { DEV_NULL = 1, DEV_ZERO, DEV_RANDOM, DEV_MEM };
 unsigned char vfs_dev_kind(const char *path);
 bool null_fd(int fd);
 bool is_dev_tty(const char *path);
 bool dir_fd(int fd);
 void null_stat(struct stat *st);
 int vfs_close_object(int fd);
+
+// ---- memfile.c（メモリの中の一時ファイル /dev/tmp/名前）----
+bool memfile_path(const char *path);
+struct memfile *memfile_of(int fd);     // そのファイルの fd でなければ NULL
+int memfile_open(const char *path, int flags);
+int memfile_close(int fd);
+ssize_t memfile_read(int fd, void *buf, size_t count, off_t at);        // at が負なら fd の位置で
+ssize_t memfile_write(int fd, const void *buf, size_t count, off_t at);
+off_t memfile_lseek(int fd, off_t offset, int whence);
+int memfile_ftruncate(int fd, off_t length);
+int memfile_fstat(int fd, struct stat *st);
+int memfile_stat(const char *path, struct stat *st);
+int memfile_unlink(const char *path);
+void memfile_close_owner(int owner);
 
 // ---- vfs_open.c ----
 int open_cached_locked(const char *key);

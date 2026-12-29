@@ -26,8 +26,9 @@ cat: write error: No space left on device
 cat: 1
 cp: cannot copy '/root/big.txt' to '/root/y.txt': No space left on device
 cp: 1
-echo: write error: No space left on device
-tee: 0
+tee
+tee: /root/z.txt: No space left on device
+tee: 1
 echo: write error: No space left on device
 new file: 1
 sort: /root/s.txt: No space left on device
@@ -40,7 +41,7 @@ xxd: /root/h.txt: No space left on device
 xxd: 3
 /root/big.txt: OK
 big.txt is as before: 0
-seq: write error: No space left on device
+200000
 pipe: 0
 echo: write error: No space left on device
 echo: write error: No space left on device
