@@ -20,7 +20,7 @@ TEXT = {k: v[:3] for k, v in R.ITEMS.items()} | EXTRA
 TEXT["tcp_down"] = ("iperf3 実機 → Pi 5",) + TEXT["tcp_down"][1:]
 TEXT["tcp_up"] = ("iperf3 Pi 5 → 実機",) + TEXT["tcp_up"][1:]
 TEXT["sd_read"] = ("SD カードから読む（40MB）",) + TEXT["sd_read"][1:]
-ORDER = ["coremark", "nbody", "primes1", "primes3", "primes4", "stream1", "stream4", "stream4t", "launch", "sd_write", "sd_read", "sd_small",
+ORDER = ["coremark", "nbody", "primes1", "primes3", "primes4", "stream1", "stream4", "stream4t", "launch", "sd_write", "sd_read", "sd_small", "sd_sync",
          "ssh_trip", "ssh_login", "ssh_down", "ssh_up", "tcp_down", "tcp_up", "wake_main", "wake_thread", "wake_rt", "wake_rt_thread"]
 
 # Linux でも「run 名前」で動くようにする小さなスクリプトと、コンパイル

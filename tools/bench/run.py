@@ -31,7 +31,8 @@ ITEMS = {
     "boot":        ("起動からシェルまで（カーネルの中）", "秒", False, 10),
     "sd_write":    ("SD カードに書く（40MB）", "MB/s", True, 40),
     "sd_read":     ("SD カードから読む（40MB）", "MB/s", True, 10),
-    "sd_small":    ("小さなファイル（作る・読む・消す）", "個/秒", True, 40),
+    "sd_small":    ("小さなファイル（作る・読む・消す）", "個/秒", True, 15),
+    "sd_sync":     ("小さなファイルの後の sync（カードの待ち）", "ms", False, 1500),
     "ssh_trip":    ("ssh の 1 往復（つないだまま）", "ms", False, 20),
     "ssh_login":   ("ssh でつないで 1 行", "ms", False, 8),
     "ssh_down":    ("ssh で受け取る", "MB/s", True, 5),
@@ -113,6 +114,7 @@ def files():
         if not v:
             raise RuntimeError("files: " + out[-500:])
         put("sd_" + k, max(v))
+    put("sd_sync", statistics.median(float(x) for x in re.findall(r"^small_sync ([\d.]+)", out, re.M)))
 
 def ssh():
     def once():
