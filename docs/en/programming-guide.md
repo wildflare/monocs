@@ -370,6 +370,7 @@ What it does not do: writing to the SD card is not waited for (it happens about 
 ### 7.1 Size
 
 - The heap available to applications is about 370–390 MB at most on the real board (about 400 MB in total minus what the kernel uses). When it runs out, malloc returns NULL.
+- Large static arrays come out of the same 400 MB or so, when the program starts. If there is not enough, it does not start: `link error: out of memory`.
 - malloc is TLSF (O(1), fast). Alignment is 16 bytes.
 
 ### 7.2 The application heap (thrown away as a whole at the end)
@@ -397,8 +398,8 @@ void *p = (void *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);   // 64-byte boundar
 
 ### 7.5 What is protected and what is not
 
-- Stopped by an exception: NULL (the page at address 0), writing to kernel code and constants, stack overflow (guard pages), addresses with no RAM on the board.
-- Not protected: stray writes to kernel data, the heap and other applications' areas (they can corrupt things silently). Applications run at EL1, so on purpose they can do anything. If things go wrong, `reboot`.
+- Stopped by an exception: NULL (the page at address 0), writing to code and constants (the kernel's, and also a program's string literals and `const` data), running machine code placed in the heap, the stack or variables (`mprotect` with `PROT_EXEC` allows it), stack overflow (guard pages), the areas around a program's variables and most unused memory, addresses with no RAM on the board.
+- Not protected: stray writes to kernel data and to heap memory in use, and running over into a neighboring variable or malloc block (they can corrupt things silently). Applications run at EL1, so on purpose they can do anything. If things go wrong, `reboot`.
 
 ---
 

@@ -8,6 +8,8 @@
 
 - **公開しているもの**: GitHub の main と Release 0.1.15。その後のコミットは手元の main にある（push は、ユーザーが言ったときにまとめて）。
   何が公開されていないかは `git log --oneline origin/main..main`
+  - Release 0.1.15 に残っている不具合（main では直した。次の Release に入れる）: 大きなコンパイルの後に、約 100MB 以上の配列を持つプログラムが
+    out of memory で始まらないことがある。64MB を超える配列を持つものは、`cc -o` で作ると broken executable になる
 - **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.15+N.gコミット`）、手元の版は `git describe --tags`
 - **コードの形**: カーネル（os/）もコンパイラ（cc/）もハードウェアのライブラリ（lib/）も、役割ごとに 1 ファイル 500 行くらいまでに
   分けてある。どこに何があるかは `docs/os-files.md`（カーネル・ドライバ）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）。

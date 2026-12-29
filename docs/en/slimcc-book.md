@@ -614,6 +614,8 @@ Cycles, with GCC -O2 (without vectorization) as 1. Smaller is faster.
 
 In short, **loop computation is level with GCC. What remains is large programs with many small functions and many branches.**
 
+Compiling takes 1/15 to 1/42 of the time of GCC -O2 on the Pi 5, and 1/5 to 1/6 of GCC -O0 (zlib and md4c; compile-time record 10).
+
 ### 9.2 Why it remains
 
 - **Functions are emitted as they are read** (1.3). We cannot inline a fairly large function that is called from only one place (jq's scan, SQLite's

@@ -55,7 +55,7 @@ SD カードの初期化には最大で数秒かかります。速い点滅に�
 
 `make sdimage-self-auto` で `build/sdcard-self-auto.img` を作り、同じように SD カードに書き込んで起動します。
 起動時に `/autorun.c`（`tools/selfhost/autorun.c`）が、SD カードの `/usr/src/kernel` にあるソース一式から
-Monocs 自身のカーネルをビルドします（実機で約 10 秒）。
+Monocs 自身のカーネルをビルドします（実機で約 15 秒）。
 
 | LED の様子 | 意味 |
 |---|---|

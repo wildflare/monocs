@@ -56,7 +56,19 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
 | `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
 | `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
-| `sh tools/test/reclaim/run.sh` | 大きなコンパイルの後（途中でアプリが落ちても）、アプリが空きのほとんどを 1 回で確保できるか | QEMU（先に `make sdimage`） |
+| `sh tools/test/basic/run.sh [hw]` | BASIC（`bin/basic`）: 文・関数・エラーの出力、インタプリタと C に直したものの一致、絵。説明書の例は `basic/doc_test.py` | Linux、`hw` で実機 |
+| `sh tools/test/nx/run.sh [KERNEL\|hw]` | データの実行禁止と、機械語・定数の書き込み禁止。どこで例外になるかが Linux と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/ctrlc/run.sh` | アプリの終わりと重なった Ctrl-C が、消えずにシェルの行を止めるか | QEMU（先に `make sdimage`） |
+| `NOS_HOST=… python3 tools/test/reconnect/run.py` | つなぎ直したとき、切れる前に打ちかけていた行が動かないか（ssh・telnet） | 実機 |
+| `sh tools/test/sysret/run.sh` | `system()` の戻り値（WIFEXITED・WIFSIGNALED）を Linux と比べる | QEMU（先に `make sdimage`） |
+| `sh tools/test/unix/run.sh` | 名前を付ける AF_UNIX のソケットを Linux と比べる | QEMU（先に `make sdimage`） |
+| `sh tools/test/iconv/run.sh` | `iconv`（`-liconv`）を glibc と比べる | QEMU（先に `make sdimage`） |
+| `sh tools/test/xzzst/run.sh` | `xz`・`zstd` と、`tar` の .tar.xz・.tar.zst を Linux と比べる | QEMU（先に `make sdimage`） |
+| `sh tools/test/perfsvc/run.sh [KERNEL\|hw]` | `perf -s`: サービスの関数が名前付きで出るか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `NOS_HOST=… sh tools/test/mdns/run.sh` | mDNS（`monocs.local`）: 名前・サービスの問い合わせ、名前での ssh | 実機と Pi 5 |
+| `python3 tools/test/doom/play.py OUTDIR -- COMMAND…` | DOOM を端末のまねの中で遊び、絵の数・送る量を出す。Quake は `quake/play.py` | 実機か Linux |
+| `NOS_HOST=… python3 tools/test/soak/fdsoak.py [分 [種]]` | fd を操作し続けて、固まらないか | 実機 |
+| `sh tools/test/reclaim/run.sh` | 大きなコンパイルの後（途中でアプリが落ちても）、アプリが空きのほとんどを 1 回で確保できるか。大きな配列を持つプログラムが 1 回目で始まるか | QEMU（先に `make sdimage`） |
 | `sh tools/test/reclaim/tight.sh` | コンパイルの途中でメモリが足りなくなったら、キャッシュを捨てて続けるか | QEMU（先に `make sdimage`） |
 | `sh tools/test/blockcache/run.sh` | SD カードの読み出しのキャッシュ（`os/fs/diskio.c`・`writeback.c`・`blockcache.c`）を乱数の読み書きで。フォルダを行き来しても読み直さないか | Linux |
 | `sh tools/test/memfile/run.sh` | メモリの中の一時ファイル（パイプ・`$(...)`・popen）。16MB を超えるもの、パイプの中のパイプ | QEMU（先に `make sdimage`） |
