@@ -268,6 +268,8 @@ def main():
                 f.write("# tools/bench/run.py が足す: 日時、版、つなぎ方、項目、値（単位は run.py の ITEMS）\n")
             when = time.strftime("%Y-%m-%d %H:%M")
             f.writelines(f"{when}\t{version}\t{link}\t{k}\t{v:.6g}\n" for k, v in got.items())
+    elif not a.no_save:
+        print(f"保存していません（CPU の測定値 {clock} MHz、測れた項目 {len(got)} 個）")
     return 1 if failed else 2 if slow else 0
 
 if __name__ == "__main__":
