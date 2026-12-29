@@ -319,6 +319,7 @@ x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずで�
 | [docs/quake.md](docs/quake.md) | ssh の端末で Quake を遊ぶ（英語版は [docs/en/quake.md](docs/en/quake.md)） |
 | [docs/qpu.md](docs/qpu.md) | GPU の手引き（英語版は [docs/en/qpu.md](docs/en/qpu.md)） |
 | [docs/timing.md](docs/timing.md) | 起きる時刻の精度を Linux と比べた結果（英語版は [docs/en/timing.md](docs/en/timing.md)） |
+| [docs/slimcc-book.md](docs/slimcc-book.md) | slimcc の本: C コンパイラの作り、速くしたこと、やめたこと、不具合から学んだこと（英語版は [docs/en/slimcc-book.md](docs/en/slimcc-book.md)） |
 | [docs/resume.md](docs/resume.md) | 開発を再開するときの手引き |
 | [CLAUDE.md](CLAUDE.md) | 開発の経緯・測った数字・不具合の記録 |
 

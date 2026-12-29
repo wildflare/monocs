@@ -322,6 +322,7 @@ On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it h
 | [docs/en/quake.md](docs/en/quake.md) | Playing Quake in an ssh terminal |
 | [docs/en/qpu.md](docs/en/qpu.md) | The GPU guide |
 | [docs/en/timing.md](docs/en/timing.md) | Wake-up timing compared with Linux |
+| [docs/en/slimcc-book.md](docs/en/slimcc-book.md) | The slimcc book: how the C compiler works, what made it faster, what we dropped, and what the bugs taught us |
 | [docs/resume.md](docs/resume.md) | Notes for resuming development (Japanese) |
 | [CLAUDE.md](CLAUDE.md) | Development history, measurements and bug records (Japanese) |
 
