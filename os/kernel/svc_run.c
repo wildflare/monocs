@@ -15,6 +15,8 @@
 #include "cpu.h"
 #include "../libc/heap.h"
 #include "../net/net.h"
+#include "../fs/vfs.h"
+#include "../fs/writeback.h"
 
 Service svcs[SVC_MAX];
 
@@ -204,6 +206,7 @@ void svc_runner(void *arg)
     malloc_kernel_begin();  // サービスの確保は、アプリの実行中でもカーネル用のヒープから（os/libc/malloc.c）
     cpu_event_stream(true);
     wifi_set_offload(true); // Wi-Fi の受信の仕事もこのコアで（os/board/rpi3/wifi.c。2026-12-03）
+    atomic_store(&diskio_worker, true);     // SD カードへの書き出しも（os/fs/writeback.c。2026-12-29）
     for (;;) {
         if (svc_cmd != CMD_NONE)
             do_command();
@@ -211,6 +214,7 @@ void svc_runner(void *arg)
         core0_stall_check();
         net_core_poll();
         bool busy = wifi_core_poll();
+        busy |= vfs_writeback_poll();
         int n = 0;
         for (int i = 0; i < SVC_MAX; i++)
             if (svcs[i].active) {
@@ -219,6 +223,7 @@ void svc_runner(void *arg)
             }
         if (n == 0 && svc_cmd == CMD_NONE) {
             wifi_set_offload(false);
+            atomic_store(&diskio_worker, false);    // 途中のものは、次にファイルを触った人・シェルが書く
             cpu_event_stream(false);
             return;     // サービスがなくなった: コアを返す
         }

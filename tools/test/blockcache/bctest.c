@@ -7,6 +7,7 @@
 #include "ff.h"
 #include "diskio.h"
 #include "writeback.h"
+#include "../power/crashsim/bgcard.h"
 
 #define SECTORS 12000
 static uint8_t card[SECTORS][512], want[SECTORS][512];
@@ -17,15 +18,16 @@ static uint32_t seed;
 static uint32_t rnd(uint32_t n) { seed = seed * 1103515245u + 12345u; return (seed >> 8) % n; }
 
 bool sd_init(void) { return true; }
-bool sd_read(uint32_t s, uint32_t n, void *b) { if (s + n > SECTORS) return false; memcpy(b, card[s], n * 512); card_reads += n; return true; }
+bool sd_read(uint32_t s, uint32_t n, void *b) { if (s + n > SECTORS) return false; bg_before_read(); memcpy(b, card[s], n * 512); card_reads += n; maybe_step(); return true; }
 bool sd_write(uint32_t s, uint32_t n, const void *b) { if (s + n > SECTORS) return false; memcpy(card[s], b, n * 512); return true; }
-uint64_t timer_now_us(void) { return now; }
+uint64_t timer_now_us(void) { maybe_step(); return now; }
 void *vfs_block_alloc(size_t n) { return rnd(20) ? malloc(n) : NULL; }
 
 int main(int argc, char **argv)
 {
     static uint8_t b[300 * 512];
     seed = argc > 1 ? atoi(argv[1]) : 1;
+    worker_init(argc > 3 ? argv[3] : "0", argv[1]);
     long ops = argc > 2 ? atol(argv[2]) : 100000, reads = 0;
     for (int s = 0; s < SECTORS; s++) {
         for (int i = 0; i < 512; i++)

@@ -1,4 +1,15 @@
 // まだ書いていないセクタの表（ライトバック）: 書き込みをためて、電源がいつ切れても FAT が壊れない順番で書き出す
+//
+// 表は 2 つ（2026-12-29）: 書き込みをためる cur と、書き出している fl。期限が来たら入れ替え、fl はサービスのコアが
+// 少しずつ書く（diskio_step）。その間もファイルの操作は cur に進む。前は期限の後で最初にファイルを触ったプログラムが、
+// VFS のロックを持ったまま全部を書き終えるまで（0.1〜1.5 秒）待っていた。
+//   ・fl は、書き終えるまで次と入れ替えない。カードに届く順は「fl のすべて → cur のすべて」で、1 つの表の中の順は
+//     前と同じ（wb_flush の上の説明）なので、電源断の守りも変わらない
+//   ・cur の「カードにある中身」（pre）は、fl を書き終えた後の中身（remember_pre）
+//   ・読むときは cur → fl → カード。書き終えた fl も、次に入れ替えるまで消さない（ほかのコアがカードから古い中身を
+//     読んだ直後に書き終わっても、上に重ねられるように）
+//   ・cur は VFS のロック、書き出しの進み具合は wb_lock で守る。順は vfs_lock → wb_lock → SD カードのロック（sdhost.c）
+//   ・サービスがなければ（diskio_worker が偽）、前と同じく期限の後で触った人が全部書く
 
 #include "writeback.h"
 #include "ff.h"
@@ -7,6 +18,7 @@
 #include "sd.h"
 #include "timer.h"
 #include "diskio_int.h"
+#include "../kernel/lock.h"
 
 // ---- まだ書いていないセクタ（ライトバック） ----
 
@@ -14,20 +26,30 @@
 #define WB_HASH         16384           // 番号 → 表の位置（開番地法。2 の累乗）
 #define WB_DELAY_US     1000000         // 最初の書き込みから書き出すまで
 #define RUN_MAX         2048            // 1 回の書き込みのセクタ数（1MB）
+#define RUN_STEP        256             // サービスのコアが書くとき（1 回が長いと、カードを読みたい人が待つ）
 #define PRE_MAX         1024            // 書き出す前の中身を覚えておく FAT のセクタ（512KB）
 #define FREED_HASH      16384           // 前の書き出しの後で空いたクラスタ（番号 + 1 の開番地法。2 の累乗）
 #define FREED_BIG       16              // 大きな範囲（FREED_BIG_MIN クラスタ以上）はそのまま覚える
 #define FREED_BIG_MIN   256
-static uint8_t wb_data[WB_MAX][SD_SECTOR_SIZE];
-static LBA_t wb_sector[WB_MAX];
-static bool wb_meta[WB_MAX];            // FatFs の窓（FAT・フォルダ・FSInfo）から書いたもの
-static int16_t wb_pre[WB_MAX];          // FAT のセクタの、カードにある中身（pre_data の番号。-1 はなし）
-UINT wb_count;
-static int32_t wb_hash[WB_HASH];        // 表の位置 + 1（0 は空き）
-static uint64_t wb_deadline;            // 0 なら、まだ書いていないものはない
+typedef struct {
+    uint8_t data[WB_MAX][SD_SECTOR_SIZE];
+    LBA_t sector[WB_MAX];
+    bool meta[WB_MAX];                  // FatFs の窓（FAT・フォルダ・FSInfo）から書いたもの
+    int16_t pre[WB_MAX];                // FAT のセクタの、カードにある中身（pre_data の番号。-1 はなし）
+    UINT count;
+    int32_t hash[WB_HASH];              // 表の位置 + 1（0 は空き）
+    uint8_t pre_data[PRE_MAX][SD_SECTOR_SIZE];
+    UINT pre_count;
+} Batch;
+static Batch batches[2];
+static Batch *cur = &batches[0], *fl = &batches[1];
+static uint64_t wb_deadline;            // cur を書き出す時刻。0 なら、cur は空
+struct klock wb_lock = KLOCK_INIT;
+static atomic_bool pending;             // fl に、まだ書いていないものがある
+static bool wb_failed;                  // 書けなかったものがある（次の diskio_writeback(true) が返して消す）
+atomic_bool diskio_worker;
 static uint8_t run_buf[RUN_MAX * SD_SECTOR_SIZE];
-static uint8_t pre_data[PRE_MAX][SD_SECTOR_SIZE];
-static UINT pre_count;
+// 空いたクラスタ（cur の分だけ。fl の間に空いたものは、cur を fl より後に書くので待たずに使い直せる）
 static uint32_t freed_hash[FREED_HASH];
 static UINT freed_count;                // freed_hash の数
 static LBA_t big_first[FREED_BIG], big_last[FREED_BIG];
@@ -126,22 +148,33 @@ static UINT wb_slot(LBA_t sector)
     return (UINT)((sector * 2654435761u) & (WB_HASH - 1));
 }
 
-uint8_t *wb_lookup(LBA_t sector)
+static uint8_t *lookup(Batch *b, LBA_t sector)
 {
-    if (!wb_count)
+    if (!b->count)
         return nullptr;
     for (UINT h = wb_slot(sector);; h = (h + 1) & (WB_HASH - 1)) {
-        int32_t k = wb_hash[h];
+        int32_t k = b->hash[h];
         if (!k)
             return nullptr;
-        if (wb_sector[k - 1] == sector)
-            return wb_data[k - 1];
+        if (b->sector[k - 1] == sector)
+            return b->data[k - 1];
     }
+}
+
+uint8_t *wb_lookup(LBA_t sector)
+{
+    uint8_t *p = lookup(cur, sector);
+    return p ? p : lookup(fl, sector);
+}
+
+UINT wb_total(void)
+{
+    return cur->count + fl->count;
 }
 
 static int cmp_sector(const void *a, const void *b)
 {
-    LBA_t x = wb_sector[*(const UINT *)a], y = wb_sector[*(const UINT *)b];
+    LBA_t x = fl->sector[*(const UINT *)a], y = fl->sector[*(const UINT *)b];
     return x < y ? -1 : x > y;
 }
 
@@ -157,14 +190,14 @@ enum { C_DATA, C_FAT, C_DIRNEW, C_DIR, C_INFO };
 static bool newly_allocated(uint32_t c)
 {
     LBA_t fs = diskio_vol->fatbase + c / (SD_SECTOR_SIZE / 4);
-    uint8_t *now = wb_lookup(fs);
+    uint8_t *now = lookup(fl, fs);
     if (!now)
         return false;       // その FAT のセクタを変えていない
-    UINT k = (UINT)((now - wb_data[0]) / SD_SECTOR_SIZE);
-    if (wb_pre[k] < 0)
+    UINT k = (UINT)((now - fl->data[0]) / SD_SECTOR_SIZE);
+    if (fl->pre[k] < 0)
         return false;
     uint32_t o, n;
-    memcpy(&o, pre_data[wb_pre[k]] + (c % (SD_SECTOR_SIZE / 4)) * 4, 4);
+    memcpy(&o, fl->pre_data[fl->pre[k]] + (c % (SD_SECTOR_SIZE / 4)) * 4, 4);
     memcpy(&n, now + (c % (SD_SECTOR_SIZE / 4)) * 4, 4);
     return (o & 0x0FFFFFFFu) == 0 && (n & 0x0FFFFFFFu) != 0;
 }
@@ -173,12 +206,12 @@ static int wb_class(UINT k)
 {
     if (!diskio_vol)
         return C_DATA;
-    LBA_t s = wb_sector[k];
+    LBA_t s = fl->sector[k];
     if (diskio_is_fat(s))
         return C_FAT;
     if (s < diskio_vol->fatbase)
         return C_INFO;
-    if (!wb_meta[k])
+    if (!fl->meta[k])
         return C_DATA;
     // この書き出しで新しく使い始めたフォルダのクラスタ（フォルダを伸ばした・mkdir）は、前からあるフォルダの
     // セクタより先に書き、FAT でつなぐのは最後にする（dir_new。fat_step）
@@ -202,19 +235,19 @@ static bool dir_new(uint32_t c)
 }
 
 #define FAT_EOC(v)  ((v) >= 0x0FFFFFF8u)
-// FAT のセクタの、先に書く形。カードの中身（wb_pre）から始めて:
+// FAT のセクタの、先に書く形。カードの中身（fl->pre）から始めて:
 //   step 0: 新しく使い始めたクラスタ（カードでは空き）の項目だけを新しい中身にする（新しい鎖の中のつなぎも）
 //   step 1: さらに、終わりだったクラスタから先へのつなぎ（ファイルを伸ばした）も新しい中身にする
 // 空けた・縮めた・つなぎ替えたものはカードの中身のまま（書き出しの最後に書く）。2 つに分けるのは、複数の
 // セクタにまたがって伸ばしたとき、つなぎを書いたセクタだけが書けて、つないだ先の印がまだのまま切れないように
 static void fat_step(UINT k, int step, uint8_t *out)
 {
-    const uint8_t *now = wb_data[k];
-    if (wb_pre[k] < 0) {
+    const uint8_t *now = fl->data[k];
+    if (fl->pre[k] < 0) {
         memcpy(out, now, SD_SECTOR_SIZE);
         return;
     }
-    const uint8_t *pre = pre_data[wb_pre[k]];
+    const uint8_t *pre = fl->pre_data[fl->pre[k]];
     for (UINT i = 0; i < SD_SECTOR_SIZE; i += 4) {
         uint32_t o, n;
         memcpy(&o, pre + i, 4);
@@ -228,17 +261,6 @@ static void fat_step(UINT k, int step, uint8_t *out)
     }
 }
 
-static bool write_run(LBA_t start, UINT n)
-{
-    void (*tr)(bool, uint32_t, uint32_t, const uint8_t *, bool) = wb_trace;
-    if (tr)
-        tr(false, (uint32_t)start, n, run_buf, false);
-    bool w = sd_write((uint32_t)start, n, run_buf);
-    if (tr)
-        tr(true, (uint32_t)start, n, run_buf, w);
-    return w;
-}
-
 // 書き出しの間だけ使う表（表の位置ごと）
 static UINT order[WB_MAX];              // 番号の順
 static uint8_t cls[WB_MAX];             // どの組か（wb_class）
@@ -250,10 +272,10 @@ static void classify(void)
 {
     dirnew_count = 0;
     dirnew_overflow = false;
-    for (UINT i = 0; i < wb_count; i++) {
+    for (UINT i = 0; i < fl->count; i++) {
         order[i] = i;
         cls[i] = (uint8_t)wb_class(i);
-        uint32_t c = cls[i] == C_DIRNEW ? cluster_of(wb_sector[i]) : 0;
+        uint32_t c = cls[i] == C_DIRNEW ? cluster_of(fl->sector[i]) : 0;
         if (cls[i] != C_DIRNEW || dir_new(c))
             continue;
         if (dirnew_count < DIRNEW_MAX)
@@ -261,28 +283,28 @@ static void classify(void)
         else
             dirnew_overflow = true;
     }
-    qsort(order, wb_count, sizeof(UINT), cmp_sector);
+    qsort(order, fl->count, sizeof(UINT), cmp_sector);
 }
 
 // FAT のセクタごとに、段ごとの中身を作り、前の段と同じ中身の段は飛ばす（classify の後に。fat_step が dirnew を見る）
 static void plan_fat(void)
 {
-    for (UINT i = 0; i < wb_count; i++) {
+    for (UINT i = 0; i < fl->count; i++) {
         need[i] = 0;
         if (cls[i] != C_FAT)
             continue;
-        if (wb_pre[i] < 0) {
+        if (fl->pre[i] < 0) {
             need[i] = 1;            // カードの中身を覚えられなかった: 1 回で書く
             continue;
         }
-        uint8_t *i0 = fat_img[0][wb_pre[i]], *i1 = fat_img[1][wb_pre[i]];
+        uint8_t *i0 = fat_img[0][fl->pre[i]], *i1 = fat_img[1][fl->pre[i]];
         fat_step(i, 0, i0);
         fat_step(i, 1, i1);
-        if (memcmp(i0, pre_data[wb_pre[i]], SD_SECTOR_SIZE))
+        if (memcmp(i0, fl->pre_data[fl->pre[i]], SD_SECTOR_SIZE))
             need[i] |= 1;
         if (memcmp(i1, i0, SD_SECTOR_SIZE))
             need[i] |= 2;
-        if (memcmp(wb_data[i], i1, SD_SECTOR_SIZE))
+        if (memcmp(fl->data[i], i1, SD_SECTOR_SIZE))
             need[i] |= 4;
     }
 }
@@ -299,32 +321,10 @@ static bool in_pass(const Pass *p, UINT k)
 
 static const uint8_t *pass_data(const Pass *p, UINT k)
 {
-    return p->cls == C_FAT && wb_pre[k] >= 0 && p->fat < 2 ? fat_img[p->fat][wb_pre[k]] : wb_data[k];
+    return p->cls == C_FAT && fl->pre[k] >= 0 && p->fat < 2 ? fat_img[p->fat][fl->pre[k]] : fl->data[k];
 }
 
-static bool write_pass(const Pass *p)
-{
-    bool ok = true;
-    for (UINT i = 0; i < wb_count;) {
-        if (!in_pass(p, order[i])) {
-            i++;
-            continue;
-        }
-        // 同じ段で番号が続く間を 1 回の書き込みにする
-        LBA_t start = wb_sector[order[i]];
-        UINT n = 0;
-        while (i + n < wb_count && n < RUN_MAX && wb_sector[order[i + n]] == start + n && in_pass(p, order[i + n])) {
-            memcpy(run_buf + n * SD_SECTOR_SIZE, pass_data(p, order[i + n]), SD_SECTOR_SIZE);
-            n++;
-        }
-        if (!write_run(start, n))
-            ok = false;
-        i += n;
-    }
-    return ok;
-}
-
-// すべて書き出す。電源がどこで切れても、FAT とフォルダが食い違って使っているクラスタを失わないよう、順に書く
+// 書き出す順。電源がどこで切れても、FAT とフォルダが食い違って使っているクラスタを失わないよう、順に書く
 // （2026-12-04。電源を抜く試験で、FAT を先に・フォルダを後に書く途中で切れて、フォルダが空きのクラスタを指す・
 // rename した先の中身が書かれていない、が起きた。tools/test/power/）:
 //   1. ファイルの中身
@@ -336,60 +336,185 @@ static bool write_pass(const Pass *p)
 //   7. FSInfo など FAT より前のもの（空きの数は目安）
 // FAT のセクタは、前の段と同じ中身になる段では書かない（ふつうはほとんどの段が飛ぶ）
 // 番号が続くものは 1 回の複数ブロックの書き込みにする
-bool wb_flush(void)
+static const Pass passes[] = {
+    {C_DATA, 0}, {C_FAT, 0}, {C_FAT, 1}, {C_DIRNEW, 0}, {C_DIR, 0}, {C_FAT, 2}, {C_INFO, 0},
+};
+#define PASSES (sizeof passes / sizeof passes[0])
+
+static bool planned;                    // fl の順番を決めた（classify・plan_fat）
+static UINT at_pass, at_i;              // 次に書く段と、order の位置
+static bool in_flight;                  // 頼んだ書き込み（sd_write_start）の終わりを待っている
+static LBA_t run_start;
+static UINT run_n;
+
+// 次の 1 回分（同じ段で番号が続く間。max まで）を run_buf に集める。もうなければ false
+static bool next_run(UINT max)
 {
-    static const Pass passes[] = {
-        {C_DATA, 0}, {C_FAT, 0}, {C_FAT, 1}, {C_DIRNEW, 0}, {C_DIR, 0}, {C_FAT, 2}, {C_INFO, 0},
-    };
-    if (!wb_count)
+    for (; at_pass < PASSES; at_pass++, at_i = 0) {
+        const Pass *p = &passes[at_pass];
+        while (at_i < fl->count && !in_pass(p, order[at_i]))
+            at_i++;
+        if (at_i == fl->count)
+            continue;
+        run_start = fl->sector[order[at_i]];
+        run_n = 0;
+        while (at_i < fl->count && run_n < max && fl->sector[order[at_i]] == run_start + run_n && in_pass(p, order[at_i])) {
+            memcpy(run_buf + run_n * SD_SECTOR_SIZE, pass_data(p, order[at_i]), SD_SECTOR_SIZE);
+            run_n++;
+            at_i++;
+        }
         return true;
-    classify();
-    plan_fat();
-    bool ok = true;
-    for (UINT p = 0; p < sizeof passes / sizeof passes[0]; p++)
-        ok &= write_pass(&passes[p]);
-    wb_reset();
-    wb_flushes++;
+    }
+    return false;
+}
+
+static void trace(bool after, bool ok)
+{
+    void (*tr)(bool, uint32_t, uint32_t, const uint8_t *, bool) = wb_trace;
+    if (tr)
+        tr(after, (uint32_t)run_start, run_n, run_buf, ok);
+}
+
+// fl の書き出しを少し進める（wb_lock の中で）。wait なら 1 回分を書き終えるまで待ち、でなければカードを待たずに戻る
+static void advance(bool wait)
+{
+    if (in_flight) {
+        int r;
+        while (!(r = sd_write_poll()) && wait)
+            ;
+        if (!r)
+            return;
+        in_flight = false;
+        trace(true, r > 0);
+        wb_failed |= r < 0;
+        return;
+    }
+    if (!planned) {
+        classify();
+        plan_fat();
+        planned = true;
+        at_pass = at_i = 0;
+    }
+    if (!next_run(wait ? RUN_MAX : RUN_STEP)) {
+        planned = false;
+        wb_flushes++;
+        atomic_store(&pending, false);
+        return;
+    }
+    trace(false, false);
+    if (wait) {
+        bool ok = sd_write((uint32_t)run_start, run_n, run_buf);
+        trace(true, ok);
+        wb_failed |= !ok;
+    } else {
+        in_flight = true;
+        if (!sd_write_start((uint32_t)run_start, run_n, run_buf)) {
+            in_flight = false;
+            trace(true, false);
+            wb_failed = true;
+        }
+    }
+}
+
+bool diskio_pending(void)
+{
+    return atomic_load(&pending);
+}
+
+void diskio_step(void)
+{
+    if (!atomic_load(&pending) || !klock_try(&wb_lock))
+        return;     // sync などが、このコアの代わりに書いている
+    if (atomic_load(&pending))
+        advance(false);
+    klock_release(&wb_lock);
+}
+
+// 書き出し中のものを、書き終えるまで待つ（自分で書く）
+static void drain(void)
+{
+    if (!atomic_load(&pending))
+        return;
+    klock_acquire(&wb_lock);
+    while (atomic_load(&pending))
+        advance(true);
+    klock_release(&wb_lock);
+}
+
+static void batch_reset(Batch *b)
+{
+    b->count = 0;
+    b->pre_count = 0;
+    memset(b->hash, 0, sizeof b->hash);
+}
+
+// cur を書き出しに回し、空の表にためる。前の書き出しがまだなら、その終わりは待つ
+void wb_rotate(void)
+{
+    if (!cur->count)
+        return;
+    drain();
+    klock_acquire(&wb_lock);
+    Batch *b = fl;
+    batch_reset(b);
+    fl = cur;
+    cur = b;
+    atomic_store(&pending, true);
+    klock_release(&wb_lock);
+    freed_clear();
+    wb_deadline = 0;
+}
+
+// すべて書き出して、終わるまで待つ
+static bool wb_flush(void)
+{
+    wb_rotate();
+    drain();
+    bool ok = !wb_failed;
+    wb_failed = false;
     return ok;
 }
 
-// FAT のセクタを初めて書き換えるときに、カードにある中身を覚える（書き出す 2 で使う）。セクタのキャッシュは
-// まだ書き換えていない（disk_write が wb_put の後で書き換える）ので、あればそれがカードの中身
+// FAT のセクタを cur で初めて書き換えるときに、カードにある中身を覚える（書き出す 2 で使う）。書き出し中・書き出した
+// 表（fl）にあれば、それが cur を書くときのカードの中身。セクタのキャッシュはまだ書き換えていない（disk_write が
+// wb_put の後で書き換える）ので、あればそれも同じ中身
 static int16_t remember_pre(LBA_t sector)
 {
-    if (pre_count == PRE_MAX)
+    if (cur->pre_count == PRE_MAX)
         return -1;
-    uint8_t *dst = pre_data[pre_count];
-    uint8_t *c = sc_lookup(sector);
+    uint8_t *dst = cur->pre_data[cur->pre_count];
+    uint8_t *c = lookup(fl, sector);
+    if (!c)
+        c = sc_lookup(sector);
     if (c)
         memcpy(dst, c, SD_SECTOR_SIZE);
     else if (!sd_read((uint32_t)sector, 1, dst))
         return -1;
-    return (int16_t)pre_count++;
+    return (int16_t)cur->pre_count++;
 }
 
 bool wb_put(LBA_t sector, const BYTE *data, bool meta)
 {
-    uint8_t *p = wb_lookup(sector);
+    uint8_t *p = lookup(cur, sector);
     if (p) {
         memcpy(p, data, SD_SECTOR_SIZE);
         wb_rewrites++;
-        UINT k = (UINT)((p - wb_data[0]) / SD_SECTOR_SIZE);
-        wb_meta[k] = meta;
+        UINT k = (UINT)((p - cur->data[0]) / SD_SECTOR_SIZE);
+        cur->meta[k] = meta;
         return true;
     }
-    if ((wb_count == WB_MAX || (diskio_is_fat(sector) && pre_count == PRE_MAX)) && !wb_flush())
-        return false;
+    if ((cur->count == WB_MAX || (diskio_is_fat(sector) && cur->pre_count == PRE_MAX)))
+        wb_rotate();
     int16_t pre = diskio_is_fat(sector) ? remember_pre(sector) : -1;
-    UINT k = wb_count++;
-    wb_sector[k] = sector;
-    wb_meta[k] = meta;
-    wb_pre[k] = pre;
-    memcpy(wb_data[k], data, SD_SECTOR_SIZE);
+    UINT k = cur->count++;
+    cur->sector[k] = sector;
+    cur->meta[k] = meta;
+    cur->pre[k] = pre;
+    memcpy(cur->data[k], data, SD_SECTOR_SIZE);
     UINT h = wb_slot(sector);
-    while (wb_hash[h])
+    while (cur->hash[h])
         h = (h + 1) & (WB_HASH - 1);
-    wb_hash[h] = (int32_t)k + 1;
+    cur->hash[h] = (int32_t)k + 1;
     if (!wb_deadline)
         wb_deadline = timer_now_us() + WB_DELAY_US;
     return true;
@@ -397,14 +522,26 @@ bool wb_put(LBA_t sector, const BYTE *data, bool meta)
 
 bool diskio_writeback(bool force)
 {
-    if (!wb_count || (!force && timer_now_us() < wb_deadline))
-        return true;
-    return wb_flush();
+    if (force)
+        return wb_flush();
+    bool due = diskio_due(), left = atomic_load(&pending);
+    if (!atomic_load(&diskio_worker))
+        return !(due || left) || wb_flush();
+    if (due && !left)
+        wb_rotate();
+    return true;
+}
+
+// 期限が来たか（ロックなしで見る目安）
+bool diskio_due(void)
+{
+    uint64_t t = wb_deadline;
+    return t && timer_now_us() >= t;
 }
 
 void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrites, uint64_t *trimmed)
 {
-    *dirty = wb_count;
+    *dirty = cur->count + (atomic_load(&pending) ? fl->count : 0);
     *flushes = wb_flushes;
     *rewrites = wb_rewrites;
     if (trimmed)
@@ -414,8 +551,8 @@ void diskio_writeback_info(unsigned *dirty, uint64_t *flushes, uint64_t *rewrite
 // 消えたクラスタの範囲 [first, last] の、まだ書いていないセクタを捨てる（CTRL_TRIM）。表を詰め直して、引く表を作り直す
 static UINT hash_at(UINT k)          // 表の位置 k を指している枠
 {
-    UINT h = wb_slot(wb_sector[k]);
-    while (wb_hash[h] != (int32_t)k + 1)
+    UINT h = wb_slot(cur->sector[k]);
+    while (cur->hash[h] != (int32_t)k + 1)
         h = (h + 1) & (WB_HASH - 1);
     return h;
 }
@@ -425,49 +562,54 @@ static void wb_remove(UINT k)
 {
     // 抜いた枠の後ろに続くもののうち、その枠を通って探すものを詰める
     UINT hole = hash_at(k);
-    for (UINT i = (hole + 1) & (WB_HASH - 1); wb_hash[i]; i = (i + 1) & (WB_HASH - 1)) {
-        UINT home = wb_slot(wb_sector[wb_hash[i] - 1]);
+    for (UINT i = (hole + 1) & (WB_HASH - 1); cur->hash[i]; i = (i + 1) & (WB_HASH - 1)) {
+        UINT home = wb_slot(cur->sector[cur->hash[i] - 1]);
         if (((i - home) & (WB_HASH - 1)) >= ((i - hole) & (WB_HASH - 1))) {
-            wb_hash[hole] = wb_hash[i];
+            cur->hash[hole] = cur->hash[i];
             hole = i;
         }
     }
-    wb_hash[hole] = 0;
-    UINT last = wb_count - 1;
+    cur->hash[hole] = 0;
+    UINT last = cur->count - 1;
     if (k != last) {
-        wb_hash[hash_at(last)] = (int32_t)k + 1;
-        wb_sector[k] = wb_sector[last];
-        wb_meta[k] = wb_meta[last];
-        wb_pre[k] = wb_pre[last];
-        memcpy(wb_data[k], wb_data[last], SD_SECTOR_SIZE);
+        cur->hash[hash_at(last)] = (int32_t)k + 1;
+        cur->sector[k] = cur->sector[last];
+        cur->meta[k] = cur->meta[last];
+        cur->pre[k] = cur->pre[last];
+        memcpy(cur->data[k], cur->data[last], SD_SECTOR_SIZE);
     }
-    wb_count = last;
+    cur->count = last;
     wb_trimmed++;
 }
 
 void wb_drop_range(LBA_t first, LBA_t last)
 {
-    if (last - first < wb_count) {      // 小さな範囲: 1 つずつ引く（前は表を全部詰め直していた。2026-12-29）
+    if (last - first < cur->count) {      // 小さな範囲: 1 つずつ引く（前は表を全部詰め直していた。2026-12-29）
         for (LBA_t s = first; s <= last; s++) {
-            uint8_t *p = wb_lookup(s);
+            uint8_t *p = lookup(cur, s);
             if (p)
-                wb_remove((UINT)((p - wb_data[0]) / SD_SECTOR_SIZE));
+                wb_remove((UINT)((p - cur->data[0]) / SD_SECTOR_SIZE));
         }
     } else {
-        for (UINT k = wb_count; k-- > 0;)       // 後ろから: 持ってくる終わりのものは、もう調べてある
-            if (wb_sector[k] >= first && wb_sector[k] <= last)
+        for (UINT k = cur->count; k-- > 0;)       // 後ろから: 持ってくる終わりのものは、もう調べてある
+            if (cur->sector[k] >= first && cur->sector[k] <= last)
                 wb_remove(k);
     }
-    if (!wb_count)
+    if (!cur->count)
         wb_deadline = 0;
 }
 
-// ためたものの表を空にする（書き出した後と、書かずに捨てる diskio_discard から）
+// ためたものを、書かずに捨てる（diskio_discard から）
 void wb_reset(void)
 {
-    wb_count = 0;
-    pre_count = 0;
+    klock_acquire(&wb_lock);
+    while (in_flight)
+        advance(true);      // カードに渡したものは終わりまで
+    planned = false;
+    atomic_store(&pending, false);
+    batch_reset(fl);
+    batch_reset(cur);
+    klock_release(&wb_lock);
     freed_clear();
-    memset(wb_hash, 0, sizeof(wb_hash));
     wb_deadline = 0;
 }

@@ -12,6 +12,7 @@
 #include "ff.h"
 #include "diskio.h"
 #include "writeback.h"
+#include "bgcard.h"
 
 #define REC 64
 #define STATE_SIZE 6000
@@ -28,7 +29,9 @@ bool sd_read(uint32_t sector, uint32_t count, void *buf)
 {
     if ((uint64_t)(sector + count) * 512 > disk_size)
         return false;
+    bg_before_read();
     memcpy(buf, disk + (size_t)sector * 512, (size_t)count * 512);
+    maybe_step();
     return true;
 }
 
@@ -46,7 +49,7 @@ bool sd_write(uint32_t sector, uint32_t count, const void *buf)
     return true;
 }
 
-uint64_t timer_now_us(void) { return fake_us; }
+uint64_t timer_now_us(void) { maybe_step(); return fake_us; }
 void *vfs_block_alloc(size_t size) { return malloc(size); }
 
 DWORD get_fattime(void) { return ((DWORD)(2026 - 1980) << 25) | (12 << 21) | (4 << 16); }
@@ -74,8 +77,27 @@ static size_t small_size(uint32_t k) { return 100 + mix(k) % 8000; }
 // VFS の 1 つの操作の終わり（vfs_unlock）と、時間が進むこと
 static void op_end(void)
 {
-    fake_us += 3000;
+    fake_us += worker ? 30000 : 3000;   // 書き出しが、次の期限の後まで残ることもあるように
     diskio_writeback(false);
+    maybe_step();
+}
+
+// 書いたばかりのものを読み直す（新しい表 → 書き出し中の表 → カードの順に見えること）
+static void read_back(const char *path, const void *want, size_t n)
+{
+    static uint8_t got[9000];
+    FIL f;
+    UINT br = 0;
+    diskio_cache_drop();
+    if (f_open(&f, path, FA_READ) == FR_OK) {
+        f_read(&f, got, sizeof got, &br);
+        f_close(&f);
+    }
+    if (br != n || memcmp(got, want, n)) {
+        fprintf(stderr, "read back %s: wrong content\n", path);
+        exit(1);
+    }
+    op_end();
 }
 
 static void fsync_fil(FIL *f)
@@ -93,7 +115,10 @@ static void write_file(const char *path, const void *p, size_t n, int do_fsync)
         exit(1);
     }
     op_end();
-    f_write(&f, p, (UINT)n, &bw);
+    if (f_write(&f, p, (UINT)n, &bw) != FR_OK || bw != n) {
+        fprintf(stderr, "%s: the card is full (FILL is too small)\n", path);
+        exit(1);
+    }
     op_end();
     if (do_fsync)
         fsync_fil(&f);
@@ -189,6 +214,15 @@ static int run(const char *base, const char *outdir, int iters)
         fill(small, n, i + 4000000);
         memcpy(small, &i, 4);
         write_file(p, small, n, 0);
+        read_back(p, small, n);
+        if (i >= 5) {               // 5 回前に書いたもの
+            uint32_t k = i - 4;
+            snprintf(p, sizeof p, "/pwr/w%u", k % 5);
+            n = small_size(k + 99);
+            fill(small, n, k + 4000000);
+            memcpy(small, &k, 4);
+            read_back(p, small, n);
+        }
         // フォルダを作って中にファイルを置き、30 個前のものを消す（mkdir・rmdir の新しいクラスタ）
         if (i % 10 == 5) {
             snprintf(p, sizeof p, "/pwr/s%u", i);
@@ -212,7 +246,7 @@ static int run(const char *base, const char *outdir, int iters)
     diskio_writeback(true);
     fclose(cmds);
     fclose(marks);
-    printf("%llu commands\n", (unsigned long long)ncmds);
+    printf("%llu commands, %u steps between file operations\n", (unsigned long long)ncmds, interleaved);
     return 0;
 }
 
@@ -367,6 +401,7 @@ static int check(const char *img, long minsync)
 
 int main(int argc, char **argv)
 {
+    worker_init(getenv("WORKER"), getenv("SEED"));
     if (argc == 5 && !strcmp(argv[1], "run"))
         return run(argv[2], argv[3], atoi(argv[4]));
     if (argc == 4 && !strcmp(argv[1], "check"))

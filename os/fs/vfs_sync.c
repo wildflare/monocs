@@ -21,6 +21,20 @@ void vfs_sync(bool force)
     vfs_unlock();
 }
 
+// サービスのコアが回るたびに呼ぶ（os/kernel/svc_run.c）: 期限の来た書き込みを書き出しに回し、少しずつ書く。
+// 書いている途中なら true（眠らずにまた呼ぶ）。カードもロックも待たない
+bool vfs_writeback_poll(void)
+{
+    if (!diskio_pending()) {
+        if (!diskio_due() || !klock_try(&vfs_lock))
+            return false;
+        diskio_writeback(false);
+        klock_release(&vfs_lock);
+    }
+    diskio_step();
+    return diskio_pending();
+}
+
 // fsync・fdatasync: ファイルを書き出し（f_sync）、SD カードの書き込みのまとめ（os/fs/diskio.c）も書き出す
 // （Linux と同じく、戻ったら SD カードに書かれている）。ふだんの書き込みは 1 秒以内にまとめて書き出す
 static int fsync_unlocked(int fd)
@@ -36,7 +50,10 @@ static int fsync_unlocked(int fd)
             return vfs_set_errno(r);
         mark_others_stale(fd);
     }
-    diskio_writeback(true);
+    if (!diskio_writeback(true)) {
+        errno = EIO;
+        return -1;
+    }
     return 0;
 }
 

@@ -78,7 +78,7 @@ extern SdCard sdhost_card;
 
 // コマンドを送る。resp は NULL 可（長い応答なら 4 語、短い応答なら resp[0]）。失敗すると false
 bool sdhost_command(uint32_t index, uint32_t flags, uint32_t arg, uint32_t resp[4]);
-bool sdhost_pio(bool write, uint8_t *buf, int bytes);   // FIFO とやりとりする
+bool sdhost_pio(uint8_t *buf, int bytes);   // FIFO から読む
 bool sdhost_wait_idle(bool write);      // 次のコマンドを受けられるようになるのを待つ
 void sdhost_drain_fifo(void);           // FIFO に残った語を捨てる
 void sdhost_clear_errors(void);

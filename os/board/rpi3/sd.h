@@ -10,6 +10,12 @@
 bool sd_init(void);
 bool sd_read(uint32_t sector, uint32_t count, void *buf);
 bool sd_write(uint32_t sector, uint32_t count, const void *buf);
+// カードを待たない書き込み（count は SD_START_MAX まで。1 つずつ）: 始めてから、sd_write_poll を 0 でなくなるまで呼ぶ
+// （0: 途中、1: 書けた、-1: 失敗。終わりは 1 回だけ返す）。それまで buf を変えない。途中でほかのコアが読み書きすると、
+// そのコアが先にこれを終わらせる
+#define SD_START_MAX    0x1FF
+bool sd_write_start(uint32_t sector, uint32_t count, const void *buf);
+int sd_write_poll(void);
 
 // 読み書きの回数（コマンド）・セクタ数・かかった時間（シェルの mem で表示する）
 struct sd_stats {

@@ -152,13 +152,36 @@ void abort_defer_end(void)
 // 表示に出す名前（perf wait）
 const char *lock_name(const struct klock *l)
 {
-    return l == &vfs_lock ? "vfs (SD card)" : l == &vfs_fc_lock ? "file cache" :
+    return l == &vfs_lock ? "vfs (SD card)" : l == &vfs_fc_lock ? "file cache" : l == &wb_lock ? "write-back" : l == &sd_lock ? "SD card" :
            l == &__lock___libc_recursive_mutex.k ? "malloc" :
            (uintptr_t)l >= (uintptr_t)pool && (uintptr_t)l < (uintptr_t)(pool + LOCK_POOL_SIZE) ? "FILE" : "other";
 }
 
 void klock_acquire(struct klock *l) { take(l, true); }
 void klock_release(struct klock *l) { give(l, true); }
+
+bool klock_try(struct klock *l)
+{
+    if (l->owner != cpu_id() && atomic_load_explicit(&l->word, memory_order_relaxed))
+        return false;
+    int me = cpu_id();
+    if (l->owner == me) {
+        take(l, true);
+        return true;
+    }
+    svc_lock_enter(me);
+    uint64_t daif = cpu_irq_save();
+    bool got = !atomic_exchange_explicit(&l->word, 1, memory_order_acquire);
+    if (got) {
+        l->owner = me;
+        l->count = 1;
+        depth(me)++;
+    }
+    cpu_irq_restore(daif);
+    if (!got && depth(me) == 0)
+        svc_lock_leave(me);
+    return got;
+}
 
 // アプリ用（monocs_mutex_lock）。中断は後回しにしない（外し忘れても Ctrl-C で止められるように）。
 // 中断で持ったまま止まっても、ロックはアプリの領域にあり、アプリと一緒に捨てられる

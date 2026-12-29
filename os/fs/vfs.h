@@ -80,6 +80,7 @@ int vfs_dir_close(int handle);
 // 遅らせている SD カードへの書き込みを書き出す（os/fs/diskio.c のライトバック）。
 // force でなければ、最初の書き込みから 1 秒たっているときだけ（シェルが入力を待つ間に繰り返し呼ぶ）
 void vfs_sync(bool force);
+bool vfs_writeback_poll(void);
 
 // ファイルのキャッシュ（読み出し専用で開いたファイルをメモリに置く。vfs.c）の様子
 struct vfs_cache_info {

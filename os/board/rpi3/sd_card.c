@@ -95,7 +95,7 @@ static bool switch_func(bool set, uint8_t status[64])
     sdhost_drain_fifo();
     mmio_write32(SDHBCT, 64);
     mmio_write32(SDHBLC, 1);
-    bool ok = sdhost_command(6, R_SHORT | SDCMD_READ, arg, nullptr) && sdhost_pio(false, status, 64) && sdhost_wait_idle(false);
+    bool ok = sdhost_command(6, R_SHORT | SDCMD_READ, arg, nullptr) && sdhost_pio(status, 64) && sdhost_wait_idle(false);
     sdhost_drain_fifo();
     if (!ok || (mmio_read32(SDHSTS) & SDHSTS_ERROR_MASK)) {
         sdhost_clear_errors();

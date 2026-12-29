@@ -7,7 +7,8 @@
 //   書き込み: 書き込みを遅らせる（ライトバック。ユーザーと合意、2026-11-06）。まだ書いていないセクタの表
 //            （最大 4MB）にためて、同じセクタの書き直しは表の中でまとめる。書き出すのは、最初の書き込みから
 //            1 秒たったとき（diskio_writeback。ファイル操作のついでと、シェルが入力を待つ間）、表がいっぱいの
-//            とき、sync・fsync・reboot・poweroff のとき。セクタ番号の順に並べ、続くものは 1 回の複数ブロックの
+//            とき、sync・fsync・reboot・poweroff のとき。期限の来た分はサービスのコアが書く
+//            （2026-12-29。writeback.c の頭）。セクタ番号の順に並べ、続くものは 1 回の複数ブロックの
 //            書き込みにする。電源が切れると、書き出す前の分（最大約 1 秒）は失われる。
 //            アプリの終わりには待たない（2026-12-03。Linux と同じ。前はアプリの終わりにすべて書き出していて、
 //            mi で保存して終わるのに 0.6〜1.4 秒かかった）。
@@ -170,7 +171,7 @@ static DRESULT read_media2(BYTE *buff, LBA_t sector, UINT count, bool sequential
     // 先読みした中に、まだ書いていないセクタがあれば、その中身にしておく。読むたびに重ねるだけでは足りない:
     // 書き出した後は「まだ書いていない」印が消えるので、先読みに残った古い中身を返してしまう
     // （ビルドで書いたばかりの .o を読み直すときに起き、libc.a に古い中身が入った）
-    for (UINT k = 0; k < n && wb_count; k++) {
+    for (UINT k = 0; k < n && wb_total(); k++) {
         uint8_t *w = wb_lookup(sector + k);
         if (w)
             memcpy(ra_buf + k * SD_SECTOR_SIZE, w, SD_SECTOR_SIZE);
@@ -201,7 +202,7 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
         return RES_OK;
     }
     // 全部がまだ書いていないものなら、SD カードは読まない（書いたばかりの小さなファイルを読むとき。2026-12-29）
-    if (count > 1 && count <= wb_count) {
+    if (count > 1 && count <= wb_total()) {
         UINT k = 0;
         while (k < count && (w = wb_lookup(sector + k))) {
             memcpy(buff + k * SD_SECTOR_SIZE, w, SD_SECTOR_SIZE);
@@ -215,7 +216,7 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
     if (r != RES_OK)
         return r;
     // まだ書いていないセクタを、読んだものの上に重ねる（先読み・キャッシュの中身は古いことがある）
-    for (UINT k = 0; k < count && wb_count; k++) {
+    for (UINT k = 0; k < count && wb_total(); k++) {
         w = wb_lookup(sector + k);
         if (w)
             memcpy(buff + k * SD_SECTOR_SIZE, w, SD_SECTOR_SIZE);
@@ -239,10 +240,8 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
         LBA_t s = sector + k;
         // 前の書き出しの後で空いたクラスタを使い直すなら、先に書き出す（カードのフォルダが古いファイルとして
         // まだ指しているかもしれない。rename で置き換えた古い中身を、新しい中身で上書きしないように）
-        if (freed_any() && !diskio_is_fat(s) && freed_since_flush(s)) {
-            if (!wb_flush())
-                return RES_ERROR;
-        }
+        if (freed_any() && !diskio_is_fat(s) && freed_since_flush(s))
+            wb_rotate();        // 今までの分を先の表に回せば、これはその後に書かれる
         if (!wb_put(s, buff + k * SD_SECTOR_SIZE, meta))
             return RES_ERROR;
         uint8_t *c = sc_lookup(s);
@@ -276,8 +275,7 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
         LBA_t first = rt[0], last = rt[1];
         if (last < first)
             return RES_OK;
-        if (wb_count)
-            wb_drop_range(first, last);
+        wb_drop_range(first, last);
         freed_add(first, last);
         bc_drop(first, last);
         if (ra_count && first < ra_start + ra_count && ra_start <= last)

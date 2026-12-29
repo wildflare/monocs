@@ -30,9 +30,12 @@ struct __lock {
 extern struct __lock __lock___libc_recursive_mutex;
 // VFS（FatFs と SD カード）と、ファイルのキャッシュのロック（os/fs/vfs.c・fcache.c。順は vfs_lock → vfs_fc_lock）
 extern struct klock vfs_lock, vfs_fc_lock;
+// SD カードへの書き出しの進み具合（os/fs/writeback.c）と、SD カードのドライバ（sdhost.c）。順は vfs_lock → wb_lock → sd_lock
+extern struct klock wb_lock, sd_lock;
 
 void klock_acquire(struct klock *l);
 void klock_release(struct klock *l);
+bool klock_try(struct klock *l);         // 待たずに取る。ほかのコアが持っていれば false
 
 const char *lock_name(const struct klock *l);
 
