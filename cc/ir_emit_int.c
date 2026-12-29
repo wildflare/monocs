@@ -16,7 +16,7 @@ void ir_emit_binary(IrInst *in) {
   bool imm_b = ir_imm_operand(in, in->b);  // 定数がレジスタを持っていても即値で（2026-11-21）
   AOp a = imm_b && (in->op == IR_ADD || in->op == IR_SUB) ? ir_base_srcA(in->a, aX(16)) : ir_srcA(in->a, aX(16));
   AOp d = ir_dstA(in);
-  bool w = in->wform || ir_nsw_w(in) || (in->op == IR_SAR && in->low32 && in->w32);
+  bool w = in->wform || ir_nsw_w(in) || (in->op == IR_SAR && in->low32 && in->w32) || (in->op == IR_UDIV && in->wide);
   if (w) {
     a = aWof(a);
     d = aWof(d);
@@ -77,6 +77,9 @@ void ir_emit_rem(IrInst *in) {
     E4("msub", aWof(d), aR('w', 8), aWof(b), aWof(a));
     if (!in->low32)
       E2("sxtw", d, aWof(d));
+  } else if (in->op == IR_UREM && in->wide) {
+    E3("udiv", aR('w', 8), aWof(a), aWof(b));
+    E4("msub", aWof(ir_dstA(in)), aR('w', 8), aWof(b), aWof(a));
   } else {
     E3(in->op == IR_SREM ? "sdiv" : "udiv", aX(8), a, b);
     E4("msub", ir_dstA(in), aX(8), b, a);

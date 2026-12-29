@@ -7,7 +7,6 @@ TLS static size_t ir_side_len;
 
 #define IR_SMALL_FRAME 496    // stp・ldp の前置・後置の即値は -512〜504
 
-#define E0(mn) ir_insn(mn, 0, AO_NONE, AO_NONE, AO_NONE, AO_NONE)
 
 static void ir_emit_fn2(Obj *fn);
 
@@ -248,6 +247,7 @@ static void ir_emit_fn2(Obj *fn) {
     E3("stp", aX(19), aX(20), aMem(aX(29), -16));
   ir_save_regs(save, nsave, false);
   ir_setup_fbase(frame);
+  ir_ret_here = leaf || (ir_small_frame && !nsave);
 
   ir_emit_blocks();
 

@@ -526,8 +526,16 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     ir_emit_ret(in);
     return;
   case IR_BR:
-    if (bb->succ[0] != next_bb && ir_thread(bb->succ[0]) != next_bb)
-      E1("b", ir_labelA(ir_thread(bb->succ[0])));
+    if (bb->succ[0] != next_bb && ir_thread(bb->succ[0]) != next_bb) {
+      IrBlock *to = ir_thread(bb->succ[0]);
+      IrInst *first = to->first;
+      while (first != to->last && ir_emits_nothing(first))
+        first = first->next;
+      if (first->op == IR_INDBR)    // goto *p に飛ぶだけなら、その場で br（2026-12-29。行き先の予想も、命令ごとに分かれて当たりやすい）
+        E1("br", ir_base_srcA(first->a, aX(16)));
+      else
+        E1("b", ir_labelA(to));
+    }
     return;
   case IR_INDBR:
     E1("br", ir_base_srcA(in->a, aX(16)));

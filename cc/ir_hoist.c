@@ -1,4 +1,5 @@
-// 中間表現: if の後の小数の計算を、if の前に寄せる（前の計算と重ねて並べ替えられるように。ir_presched.c）
+// 中間表現: 計算を分岐の前に寄せる。if の後の小数の計算（前の計算と重ねて並べ替えられるように。ir_presched.c）と、割り算の答えを
+// 待つ間にできる、次の回の計算
 
 #include "ir_int.h"
 
@@ -110,6 +111,60 @@ void ir_hoist_joins(void) {
     if (!used) {
       ir_remove(c);
       ir_insert_before(D->last, c);
+    }
+  }
+}
+
+// 割り算の余りで決まる分岐の後の、ループを続ける側の計算を、分岐の前に（2026-12-29。素数の for (d = 3; d * d <= n; d += 2)
+// if (n % d == 0) … の d += 2 と d * d）: 余りの引き算（msub）を待つ間に掛け算が進む。通らなければ捨てるだけの、止まらない安い
+// 計算を HD_MAX 個まで。GCC も同じ順に並べる
+#define HD_MAX 3
+
+// v は、ブロック bb の中の（定数でない数での）割り算から作るか
+static bool hd_from_div(IrInst *v, IrBlock *bb, int depth) {
+  if (!v || v->bb != bb || depth > 4 || v->op == IR_PHI)
+    return false;
+  if (v->op == IR_SDIV || v->op == IR_UDIV || v->op == IR_SREM || v->op == IR_UREM)
+    return true;
+  return !v->fp && (v->op == IR_CMP || v->op == IR_SUB || v->op == IR_MUL || v->op == IR_EXT || v->op == IR_AND) &&
+         (hd_from_div(v->a, bb, depth + 1) || hd_from_div(v->b, bb, depth + 1));
+}
+
+static bool hd_cheap(IrInst *in) {
+  switch (in->op) {
+  case IR_ADD: case IR_SUB: case IR_MUL: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_SAR: case IR_EXT:
+    return !in->fp;
+  default:
+    return false;
+  }
+}
+
+void ir_hoist_after_div(void) {
+  if (!ir_has_div)
+    return;
+  for (int i = 0; i < ir_nrpo; i++) {
+    IrBlock *A = ir_rpo[i];
+    if (!A->last || A->last->op != IR_CBR || A->nsucc != 2 || A->succ[0] == A->succ[1] || !hd_from_div(A->last->a, A, 0))
+      continue;
+    for (int k = 0; k < 2; k++) {
+      IrBlock *S = A->succ[k];
+      bool back = false;        // S から、A を回るループの頭へ戻るか
+      for (int j = 0; j < S->nsucc; j++)
+        back |= S->succ[j]->idom && ir_dominates(S->succ[j], A);
+      if (S->npreds != 1 || !back)
+        continue;
+      IrInst *c = A->last->a, *pos = c->op == IR_CMP && c->next == A->last ? c : A->last;   // 比べと分岐は離さない
+      int n = 0;
+      for (IrInst *in = S->first, *next; in && n < HD_MAX; in = next) {
+        next = in->next;
+        if (in->op != IR_CONST && !hd_cheap(in))
+          continue;
+        if ((in->a && in->a->bb == S) || (in->b && in->b->bb == S) || in->c)
+          continue;
+        ir_remove(in);
+        ir_insert_before(pos, in);
+        n += in->op != IR_CONST;
+      }
     }
   }
 }

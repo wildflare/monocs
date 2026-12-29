@@ -329,6 +329,14 @@ void ir_emit_ret(IrInst *in) {
     if (!ao_same(v, aX(0)))
       E2("mov", aX(0), v);
   }
+  // 出口ですることがなければ（か、ldp 1 つだけなら）、終わりまで飛ばずにその場で戻る（2026-12-29。いちばん後ろのブロックは、
+  // そのまま出口に落ちる）
+  if (ir_ret_here && in->bb != ir_order[ir_norder - 1]) {
+    if (ir_small_frame)
+      E3("ldp", aX(29), aX(30), aMemPost(aSP(), ir_small_frame));
+    E0("ret");
+    return;
+  }
   {
     char lb[STRBUF_SZ];
     snprintf(lb, STRBUF_SZ, ".L.ir.%" PRIi64 ".rtn", ir_label_base);

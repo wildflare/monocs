@@ -91,6 +91,8 @@ void ir_mark_low32(void) {
         if (in->op == IR_MUL && !in->fp && !in->wform && !in->nsw && !ir_imm_operand(in, in->b))
           in->wide = ir_fits(in->a, 32, false) && ir_fits(in->b, 32, false) ? 1
                      : ir_fits(in->a, 32, true) && ir_fits(in->b, 32, true) ? 2 : 0;
+        else if (in->op == IR_UDIV || in->op == IR_UREM)    // 符号なしの割り算も、32 ビットに収まるなら w で（x より 8 サイクルほど速い。2026-12-29）
+          in->wide = ir_fits(in->a, 32, false) && ir_fits(in->b, 32, false);
   for (int b = 0; b < ir_nblocks; b++) {
     IrBlock *bb = ir_blocks[b];
     if (bb->reachable)

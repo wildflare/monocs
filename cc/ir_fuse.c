@@ -267,6 +267,29 @@ static void ir_fold_distrib(IrInst *in) {
   }
 }
 
+// p + i * 24 の掛け算（i * 3 をずらしたもの）は、ずらすほうを足し算の入力でする: i * 3 と add p, t, lsl #3（2026-12-29。3 命令が 2 つに。
+// 大きさ 12・24・40・48 などの構造体の配列の番地）。64 ビットの計算だけ
+static bool ir_fold_add_mul(IrInst *in) {
+  if (in->op != IR_ADD || in->nsw || in->wform)
+    return false;
+  for (int side = 1; side >= 0; side--) {
+    IrInst *m = side ? in->b : in->a, *o = side ? in->a : in->b;
+    int k = 0, sh = 0;
+    if (m->op != IR_MUL || m->fp || m->nsw || m->wform || m->uses != 1 || m->bb != in->bb || m == o || o->op == IR_CONST ||
+        m->b->op != IR_CONST || !ir_imm_operand(m, m->b) || !ir_mul_shape(m->b->imm, &k, &sh, NULL) || sh == 0)
+      continue;
+    int64_t odd = m->b->imm >> sh;
+    m->b->uses--;
+    m->b = ir_const_before(m, odd);
+    m->b->uses = 1;
+    in->a = o;
+    in->b = m;
+    in->bshift = (uint8_t)(1 << 6 | sh);
+    return true;
+  }
+  return false;
+}
+
 void ir_fold_shifted(void) {
   ir_count_uses();
   for (int bi = 0; bi < ir_nblocks; bi++)
@@ -293,7 +316,7 @@ void ir_fold_shifted(void) {
       if (ir_fold_bfx(in))
         continue;
       ir_fold_ror(in);
-      if (in->b->op != IR_CONST && ir_fold_madd(in))
+      if (in->b->op != IR_CONST && (ir_fold_madd(in) || ir_fold_add_mul(in)))
         continue;
       ir_logic_w(in);
       bool comm = in->op == IR_ADD || in->op == IR_AND || in->op == IR_OR || in->op == IR_XOR;

@@ -115,6 +115,7 @@ typedef struct {
 // 値のレジスタの番号では IR_X0（63）で表し、出力のときに 0 にする（ir_phys。2026-11-27）
 #define IR_X0 63
 #define AO_NONE ((AOp){0})
+#define E0(mn) ir_insn(mn, 0, AO_NONE, AO_NONE, AO_NONE, AO_NONE)
 #define E1(mn, a) ir_insn(mn, 1, a, AO_NONE, AO_NONE, AO_NONE)
 #define E2(mn, a, b) ir_insn(mn, 2, a, b, AO_NONE, AO_NONE)
 #define E3(mn, a, b, c) ir_insn(mn, 3, a, b, c, AO_NONE)
@@ -375,6 +376,7 @@ bool ir_fp_block(IrBlock *bb);
 
 // ir_hoist.c
 void ir_hoist_joins(void);
+void ir_hoist_after_div(void);
 
 // ir_layout.c
 void ir_make_order(void);
@@ -425,6 +427,7 @@ void ir_insn(const char *mn, int nop, AOp a, AOp b, AOp c, AOp d);
 void ir_mov_imm(AOp reg, int64_t v);
 void ir_add_imm(AOp dst, AOp src, int64_t val);
 extern TLS int ir_small_frame;     // 小さなフレームの大きさ（x29・x30 の 16 バイトも含む。0 なら x29 が頭の形）
+extern TLS bool ir_ret_here;       // 出口が ret だけか、ldp と ret だけ（その場で戻ってよい。ir_emit_ret）
 int64_t ir_fofs(int64_t ofs);      // フレームの場所の番号 → 今の x29 からの位置
 AOp ir_fmem(int64_t ofs, int sz, AOp scratch);
 void ir_e_symaddr(AOp reg, Obj *var);

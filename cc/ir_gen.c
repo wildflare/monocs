@@ -383,7 +383,7 @@ static bool ir_gen_fn_body(Obj *fn) {
   if (ir_merge_blocks())
     ir_dominators();
   if (opt_sched)
-    ir_hoist_joins();
+    ir_hoist_joins(), ir_hoist_after_div();
   ir_mark_low32();
   ir_index_sxtw();
   ir_drop_ext32();

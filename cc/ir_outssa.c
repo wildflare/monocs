@@ -130,6 +130,8 @@ void ir_out_of_ssa(void) {
             i++;
           IrInst *t = ir_new(IR_COPY);
           t->a = dst[i];
+          t->fp = dst[i]->fp;       // 小数の入れ替え（2026-12-29。前は整数の扱いになり、アセンブラの誤りになった）
+          t->fsz = dst[i]->fsz;
           ir_insert_before(term, t);
           for (int j = 0; j < n; j++)
             if (!done[j] && src[j] == dst[i])
@@ -138,6 +140,55 @@ void ir_out_of_ssa(void) {
       }
     }
   }
+}
+
+// 戻りの辺のブロック m の写しのうち、cp が書くレジスタの前の値を、別のレジスタに残すもの（cp より前にあり、その先が後で
+// 書かれない）。なければ NULL
+static IrInst *ir_saved_copy(IrBlock *m, IrInst *cp, IrInst *dst) {
+  IrInst *save = NULL;
+  for (IrInst *in = m->first; in != m->last; in = in->next) {
+    if (in->op != IR_COPY || ir_emits_nothing(in))
+      continue;
+    IrInst *d = in->b ? in->b : in;
+    if (save && d->reg == (save->b ? save->b : save)->reg && d->fp == dst->fp)
+      return NULL;
+    if (in == cp) {
+      if (!save)
+        return NULL;
+    } else if (!save && in->a->op != IR_CONST && in->a->reg == dst->reg && in->a->fp == dst->fp && !in->a->spill && d->fp == dst->fp) {
+      save = in;
+    }
+  }
+  return save;
+}
+
+// 写しを出し終えて空いた m を、bb から f へ抜ける辺に置き、抜けた先で使う v を save の先から戻す（while (b) { t = a % b; a = b;
+// b = t; } return a; など。2026-12-29。1 回ごとの分岐が 1 つ減り、抜けるときに写しが 1 つ増える）
+static void ir_restore_on_exit(IrBlock *bb, IrBlock *m, IrBlock *f, int k, IrInst *save, IrInst *v) {
+  IrInst *cp = ir_new(IR_COPY);
+  cp->a = save->b ? save->b : save;
+  cp->b = v;
+  cp->fp = v->fp;
+  cp->fsz = v->fsz;
+  ir_insert_before(m->last, cp);
+  bb->succ[k] = m;
+  m->succ[0] = f;
+  m->npreds = 1;
+  m->preds[0] = bb;
+  for (int q = 0; q < f->npreds; q++)
+    if (f->preds[q] == bb)
+      f->preds[q] = m;
+  // 並びを bb のすぐ後に
+  int from = 0, n = 0;
+  while (from < ir_norder && ir_order[from] != m)
+    from++;
+  memmove(ir_order + from, ir_order + from + 1, sizeof(IrBlock *) * (ir_norder - from - 1));
+  while (ir_order[n] != bb)
+    n++;
+  memmove(ir_order + n + 2, ir_order + n + 1, sizeof(IrBlock *) * (ir_norder - n - 2));
+  ir_order[n + 1] = m;
+  for (int i = 0; i < ir_norder; i++)
+    ir_order[i]->order = i;
 }
 
 void ir_hoist_edge_copies(void) {
@@ -163,6 +214,7 @@ void ir_hoist_edge_copies(void) {
         continue;
       int n = 0;
       bool ok = true;
+      IrInst *save = NULL, *back = NULL;    // 抜けた先で使う、写す前の値 back は、save の先に残っている
       for (IrInst *in = m->first; in != m->last && ok; in = in->next) {
         if (in->op != IR_COPY) {
           ok = ir_emits_nothing(in);
@@ -182,8 +234,10 @@ void ir_hoist_edge_copies(void) {
         for (int w = 0; w < IR_SET_WORDS(ir_nlive) && ok; w++)
           for (uint64_t bits = f->live_in[w]; bits && ok; bits &= bits - 1) {
             IrInst *v = ir_vals[ir_live_ids[w * 64 + ir_ctz(bits)]];
-            if (v && v->reg == dst->reg && v->fp == dst->fp)
-              ok = false;
+            if (!v || v->reg != dst->reg || v->fp != dst->fp)
+              continue;
+            ok = !back && !m->jmp_id && !v->spill && (save = ir_saved_copy(m, in, dst)) != NULL;
+            back = v;
           }
       }
       if (!ok || n == 0)
@@ -200,6 +254,8 @@ void ir_hoist_edge_copies(void) {
         if (h->preds[q] == m)
           h->preds[q] = bb;
       m->npreds = 0;
+      if (back)
+        ir_restore_on_exit(bb, m, f, 1 - k, save, back);
       break;
     }
   }

@@ -99,6 +99,7 @@ TLS int64_t ir_sp_adj;      // 土台が sp のとき、今 sp を下げてい�
 // （GCC と同じ形。sp を動かす命令が 1 つずつ減る）。中間表現の番号は「x29 を頭に置いたとき」のまま（負: 局所変数など、
 // 16 以上: スタックで渡された引数）なので、出すときに読み替える。0 なら今までの形
 TLS int ir_small_frame;
+TLS bool ir_ret_here;
 
 int64_t ir_fofs(int64_t ofs) {
   if (!ir_small_frame)

@@ -409,6 +409,29 @@ static IrInst *ir_range_check(Node *node) {
   return ir_binary(negate ? ND_GT : ND_LE, d, ir_const(span), ut, ty_int);
 }
 
+// 真偽を変えない型変換（整数を同じか広い幅に・_Bool に）を除いた式
+static Node *ir_cond_strip(Node *n) {
+  while (n->kind == ND_CAST) {
+    Node *a = n->m.lhs;
+    if (!a->ty || !ir_scalar_ty(a->ty) || !ir_scalar_ty(n->ty) || ir_fp_ty(a->ty) || ir_fp_ty(n->ty) ||
+        (n->ty->kind != TY_BOOL && n->ty->size < a->ty->size))
+      break;
+    n = a;
+  }
+  return n;
+}
+
+// 式の値が定数で決まる道があるか（(x = v, 1)・a ? (x = v, 1) : 0 など）
+static bool ir_cond_const_arm(Node *n) {
+  int64_t v;
+  n = ir_cond_strip(n);
+  while (n->kind == ND_COMMA || n->kind == ND_CHAIN)
+    n = ir_cond_strip(n->m.rhs);
+  if (n->kind == ND_COND && n->ctrl.then && n->ctrl.els)
+    return ir_cond_const_arm(n->ctrl.then) || ir_cond_const_arm(n->ctrl.els);
+  return is_const_expr(n, &v);
+}
+
 void ir_cond(Node *node, IrBlock *t, IrBlock *f) {
   int64_t val;
   if (is_const_expr(node, &val)) {
@@ -420,7 +443,33 @@ void ir_cond(Node *node, IrBlock *t, IrBlock *f) {
     ir_branch(rc, t, f);
     return;
   }
+  Node *bare = ir_cond_strip(node);
+  if (bare != node) {
+    ir_cond(bare, t, f);
+    return;
+  }
   switch (node->kind) {
+  case ND_COMMA:
+  case ND_CHAIN:
+    ir_expr(node->m.lhs);
+    ir_cond(node->m.rhs, t, f);
+    return;
+  case ND_COND: {
+    // a ? (x = v, 1) : 0 は、1・0 を値にして合流させずに、それぞれの道から直接飛ぶ（2026-12-29）。合流させると、x を書いていない
+    // 道の古い x まで合流し、使わない値がループをまたいで生き続ける（Lua の足し算などの tonumberns。命令 1 つごとに、小数の
+    // 値を 30 個以上写していた）
+    if (!node->ctrl.then || !node->ctrl.els || !ir_scalar_ty(node->ty) || !ir_cond_const_arm(node))
+      break;
+    IrBlock *a = ir_new_block(), *b = ir_new_block();
+    ir_cond(node->ctrl.cond, a, b);
+    ir_seal(a);
+    ir_seal(b);
+    ir_cur = a;
+    ir_cond(node->ctrl.then, t, f);
+    ir_cur = b;
+    ir_cond(node->ctrl.els, t, f);
+    return;
+  }
   case ND_LOGAND: {
     IrBlock *mid = ir_new_block();
     ir_cond(node->m.lhs, mid, f);
