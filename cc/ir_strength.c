@@ -5,7 +5,7 @@
 // 誘導変数の強度の削減（2026-12-11）: ループの頭の phi P が 1 回ごとに定数 s を足す変数（64 ビットか、あふれない
 // 符号つき int）のとき、ループの中の P * K と (P + c) * K（K はループの外で決まる値）を、新しい phi Q（初めは
 // P の初めの値 * K、1 回ごとに s * K を足す）と Q + c * K に置き換える（掛け算をループの中から除く。2 次元配列の
-// 行の番地 a[k][j] の k * 行の大きさ など）。符号なしの 32 ビット（wform）は 2^32 で回るので扱わない。
+// 行の番地 a[k][j] の k * 行の大きさ など）。符号なしの 32 ビット（wform）は 2^32 で回るので、32 ビットのまま進める（4.）。
 // 置き換えるのはループの中の使い道だけ（外の使い道は元の掛け算のまま。使われなければ ir_dce が除く）
 #define IR_SR_MAX 4
 
@@ -397,6 +397,111 @@ static void ir_sr_early_loads(IrSr *S) {
     }
 }
 
+// 4. 符号なしの 32 ビットの T * K と T * K + c'（行列の a[k * N + j] など。2026-12-29）を、32 ビットのまま K ずつ進める Q に
+//    （足し算も掛け算も 2^32 で回るので、答えは同じ）。小さなループだけ: 外のループでは、掛け算 1 回よりレジスタのほうが惜しい
+#define IR_SR_WLOOP 4
+
+// x + y（NULL は 0）を 32 ビットで。どちらもなければ 0
+static IrInst *ir_sr_wsum(IrBlock *pre, IrInst *x, IrInst *y) {
+  if (!x && !y)
+    return ir_const_before(pre->last, 0);
+  IrInst *one = !x ? y : !y ? x : NULL;
+  if (one && ir_fits(one, 32, false))
+    return one;
+  IrInst *in = ir_new(one ? IR_EXT : IR_ADD);
+  in->a = one ? one : x;
+  in->b = one ? NULL : y;
+  if (one)
+    in->size = 4;
+  else
+    in->wform = true;
+  ir_insert_before(pre->last, in);
+  return in;
+}
+
+// (x + c) * K を 32 ビットで（x は NULL なら 0）。0 なら NULL
+static IrInst *ir_sr_wmul_pre(IrBlock *pre, IrInst *x, int64_t c, IrInst *k) {
+  if (x && x->op == IR_CONST) {
+    c += x->imm;
+    x = NULL;
+  }
+  c &= 0xffffffff;
+  if (!x && c == 0)
+    return NULL;
+  if (!x && k->op == IR_CONST)
+    return ir_const_before(pre->last, (int64_t)((uint64_t)c * (uint64_t)k->imm & 0xffffffff));
+  if (!x && c == 1)
+    return k;
+  IrInst *t = !x ? ir_const_before(pre->last, c) : c ? ir_sr_wsum(pre, x, ir_const_before(pre->last, c)) : x;
+  IrInst *m = ir_new(IR_MUL);
+  m->a = t;
+  m->b = k;
+  m->wform = true;
+  ir_insert_before(pre->last, m);
+  return m;
+}
+
+// v を使う命令がすべてループの中なら、その数と最後のものを返す。外にもあれば 0
+static int ir_sr_loop_users(IrInst *v, IrLoopInfo *L, IrInst **user) {
+  int n = 0;
+  for (int j = 0; j < ir_nrpo; j++)
+    for (IrInst *u = ir_rpo[j]->first; u; u = u->next) {
+      bool uses = u->a == v || u->b == v || u->c == v;
+      for (int a = 0; a < u->nargs && !uses; a++)
+        uses = u->args[a] == v;
+      if (!uses)
+        continue;
+      if (!L->in[ir_rpo[j]->id])
+        return 0;
+      *user = u;
+      n++;
+    }
+  return n;
+}
+
+static void ir_sr_wmul(IrSr *S, IrInst *m) {
+  IrLoopInfo *L = S->L;
+  if (m->op != IR_MUL || !m->wform || m->fp || m->repl)
+    return;
+  for (int side = 0; side < 2; side++) {
+    IrInst *t = side ? m->b : m->a, *k = side ? m->a : m->b, *phi = t;
+    int64_t c = 0;
+    if (!ir_licm_outside(k, L->in) || (k->op == IR_CONST && !(k->imm & (k->imm - 1))))
+      continue;
+    if (t->op == IR_ADD && !t->fp && t->b->op == IR_CONST && t->a->op == IR_PHI) {
+      phi = t->a;
+      c = t->b->imm;
+    }
+    if (phi->op != IR_PHI || phi->bb != L->head || phi->fp || phi->nargs != 2)
+      continue;
+    IrInst *inc = phi->args[S->il];
+    if (inc->op != IR_ADD || inc->fp || inc->a != phi || inc->b->op != IR_CONST || !L->in[inc->bb->id])
+      continue;
+    // 1 つの足し算にだけ使うなら、その足し算ごと
+    IrInst *u = NULL, *ofs = NULL, *target = m;
+    int n = ir_sr_loop_users(m, L, &u);
+    if (!n)
+      return;
+    if (n == 1 && u->op == IR_ADD && u->wform && !u->fp && u->a != u->b) {
+      IrInst *o = u->a == m ? u->b : u->a, *dummy;
+      if (ir_licm_outside(o, L->in) && ir_sr_loop_users(u, L, &dummy)) {
+        ofs = o;
+        target = u;
+      }
+    }
+    IrInst *init = ir_sr_wsum(S->pre, ir_sr_wmul_pre(S->pre, phi->args[S->ip], c, k), ofs);
+    IrInst *step = ir_sr_wmul_pre(S->pre, NULL, inc->b->imm, k);
+    if (!step)
+      return;
+    IrInst *q = ir_sr_new_iv(L->head, S->ip, S->il, init, step, inc);
+    q->args[S->il]->wform = true;
+    ir_sr_replace_in_loop(L, target, q);
+    ir_sr_changed = true;
+    S->made++;
+    return;
+  }
+}
+
 void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
   IrBlock *h = L->head;
   if (h->npreds != 2)
@@ -417,5 +522,9 @@ void ir_strength_reduce(IrLoopInfo *L, IrBlock *pre) {
       for (IrInst *m = ir_rpo[i]->first; m; m = m->next)
         if (!ir_sr_mul(&S, m))
           break;
+  for (int i = 0; i < ir_nrpo && L->size <= IR_SR_WLOOP; i++)
+    if (L->in[ir_rpo[i]->id])
+      for (IrInst *m = ir_rpo[i]->first; m && S.made < IR_SR_MAX; m = m->next)
+        ir_sr_wmul(&S, m);
   ir_sr_early_loads(&S);
 }

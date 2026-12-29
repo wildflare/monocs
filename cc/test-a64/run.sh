@@ -507,6 +507,9 @@ for s in 1 2 3 4 5 6 7 8; do
 done
 n=$(ls "$TMP"/promote_gen*/ok 2>/dev/null | wc -l)
 if [ "$n" = 8 ]; then ok "promote_gen: 8 種"; else ng "promote_gen: $n / 8 種"; fi
+n=$($CC -S -o - test-a64/promote.c | awk '/^"/ { f = $1; l = 0 } /p2align 3/ { l = 1 } /\tb\.l/ { l = 0 }
+    l && /\t(csel|uxtb|mul|madd|str) / { a[f]++ } END { printf "%d %d", a["\"crc\":"], a["\"mul\":"] }')
+if [ "$n" = "0 1" ]; then ok "promote.c: ループの中（$n）"; else ng "promote.c: ループの中に余分な命令（$n）"; fi
 
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do

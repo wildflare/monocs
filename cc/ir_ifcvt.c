@@ -330,6 +330,106 @@ static void ir_select_conds(void) {
     }
 }
 
+// 同じ条件の csel が、ずらす命令をはさんで続く形（CRC を 1 ビットずつ進める if (bit) { crc ^= K; } crc >>= 1; if (bit) crc |= T;。
+// 2026-12-29）を、1 つの xor に:
+//   y = c ? x ^ K : x;  z = y >> n;  w = c ? z | T : z   →   w = (x >> n) ^ (c ? (K >> n) | T : 0)
+// c が 1 ビットを見るだけなら、選ぶ代わりに、そのビットを 64 ビットに広げた値との & で作る（比べと csel がなくなる）
+//
+// もう幅に収まっている値の & を除いた値
+static IrInst *ir_strip_mask(IrInst *v) {
+  v = ir_resolve(v);
+  if (v->op == IR_AND && !v->fp && !v->bshift && !v->bnot && v->b->op == IR_CONST && v->b->imm > 0 &&
+      !(v->b->imm & (v->b->imm + 1)) && ir_fits(v->a, __builtin_ctzll(~(uint64_t)v->b->imm), false))
+    return ir_resolve(v->a);
+  return v;
+}
+
+// v が c ? base op K : base か。base と K を返す
+static bool ir_sel_const_op(IrInst *v, IrOp op, IrInst **base, uint64_t *k) {
+  if (v->op != IR_SELECT || v->fp || v->bshift || v->repl)
+    return false;
+  IrInst *t = ir_resolve(v->b), *f = ir_strip_mask(v->c);
+  if ((t->op != op && t->op != IR_XOR) || t->bshift || t->bnot || t->b->op != IR_CONST || ir_strip_mask(t->a) != f)
+    return false;
+  *base = f;
+  *k = (uint64_t)t->b->imm;
+  return *k && *k >> 32 == 0;
+}
+
+static IrInst *ir_op_const(IrOp op, IrInst *a, int64_t k, IrInst *pos) {
+  IrInst *in = ir_new(op);
+  in->a = a;
+  in->b = ir_const_before(pos, k);
+  ir_insert_before(pos, in);
+  return in;
+}
+
+// x がループの頭の phi なら、定数を作る場所をループの前に（LICM はもう済んでいる）。わからなければ pos
+static IrInst *ir_before_loop(IrInst *x, IrInst *pos) {
+  IrBlock *h = x->bb;
+  if (x->op != IR_PHI || h->npreds != 2)
+    return pos;
+  for (int i = 0; i < 2; i++) {
+    IrBlock *p = h->preds[i], *q = h->preds[1 - i];
+    if (p->idom && q->idom && p->nsucc == 1 && p->last && p->last->op == IR_BR && !ir_dominates(h, p) && ir_dominates(p, h) &&
+        ir_dominates(h, q))
+      return p->last;
+  }
+  return pos;
+}
+
+static bool ir_select_chain1(IrInst *w) {
+  IrInst *z, *x;
+  uint64_t t, k;
+  if (!ir_sel_const_op(w, IR_OR, &z, &t) || z->op != IR_SHR || z->bshift || z->b->op != IR_CONST)
+    return false;
+  int64_t n = z->b->imm;
+  IrInst *y = ir_resolve(z->a);
+  if (n <= 0 || n >= 32 || !ir_sel_const_op(y, IR_XOR, &x, &k) || !ir_fits(x, 32, false) ||
+      !ir_fits(z, __builtin_ctzll(t), false))     // z と T のビットが重ならない（| は ^ と同じ）
+    return false;
+  IrInst *c = ir_resolve(w->a), *c1 = ir_resolve(y->a);
+  bool same = c->op == IR_CMP && c1->op == IR_CMP && !c->fp && !c1->fp && !c->c && !c1->c && c->cond == c1->cond && c->a == c1->a &&
+              (c->b == c1->b || (c->b->op == IR_CONST && c1->b->op == IR_CONST && c->b->imm == c1->b->imm));
+  if (!same && (c != c1 || c->fp))
+    return false;
+  IrInst *bit = c->op != IR_CMP ? c : c->cond == CC_NE && c->b->op == IR_CONST && c->b->imm == 0 ? c->a : NULL;
+  int64_t mask = (int64_t)(k >> n ^ t);
+  IrInst *m;
+  if (bit && ir_fits(bit, 1, false)) {
+    if (bit->op == IR_AND && bit->b->op == IR_CONST && bit->b->imm == 1 && !bit->bshift && !bit->bnot)
+      bit = bit->a;
+    m = ir_new(IR_AND);
+    m->a = ir_op_const(IR_SAR, ir_op_const(IR_SHL, bit, 63, w), 63, w);
+    m->b = ir_const_before(ir_before_loop(x, w), mask);
+    ir_insert_before(w, m);
+  } else {
+    IrInst *k0 = ir_const_before(w, mask), *zero = ir_const_before(w, 0);
+    m = ir_new(IR_SELECT);
+    m->a = w->a;
+    m->b = k0;
+    m->c = zero;
+    m->size = w->size;
+    m->sign = w->sign;
+    ir_insert_before(w, m);
+  }
+  IrInst *r = ir_new(IR_XOR);
+  r->a = m;
+  r->b = ir_op_const(IR_SHR, x, n, w);
+  ir_insert_before(w, r);
+  w->repl = r;
+  ir_repl_pending = true;
+  return true;
+}
+
+static void ir_select_chain(void) {
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next)
+      ir_select_chain1(in);
+  if (ir_repl_pending)
+    ir_fixup();
+}
+
 bool ir_if_convert(void) {
   if (!ir_if_convert1())
     return false;
@@ -345,6 +445,7 @@ bool ir_if_convert(void) {
       break;
   }
   ir_select_conds();
+  ir_select_chain();
   return true;
 }
 

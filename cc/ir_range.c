@@ -14,11 +14,44 @@ static bool ir_known_fits(int b, bool s, int bits, bool sign) {
 // 結果を覚えないので、1 回の問い合わせで調べる数に上限を設ける（false は常に安全な答え）
 TLS static int ir_fits_steps;
 
+// ループの変数に定数を足した v = P + c（c > 0）の上限（2026-12-29。for (uint8_t i = 0; i < 8; i++) の i + 1 など。0〜255 に
+// 切り詰めなくてよい）: P が 0 以上の定数から始まり、回ってくるのは v（か、それを切り詰めたもの）が C より小さいときだけなら、
+// P は C - 1 まで。わからなければ -1
+static int64_t ir_counter_max(IrInst *v) {
+  enum { LIM = 1 << 20 };
+  IrInst *p = v->a, *k = v->b;
+  if (v->op != IR_ADD || v->fp || v->bshift || !k || k->op != IR_CONST || k->imm <= 0 || k->imm > LIM ||
+      p->op != IR_PHI || p->fp || p->nargs != 2 || p->bb->npreds != 2)
+    return -1;
+  for (int i = 0; i < 2; i++) {
+    IrInst *x = ir_resolve(p->args[i]), *s = ir_resolve(p->args[1 - i]);
+    IrInst *br = p->bb->preds[i]->last;
+    if (s->op != IR_CONST || s->imm < 0 || s->imm > LIM || (x != v && !(x->op == IR_EXT && !x->sign && ir_resolve(x->a) == v)) ||
+        !br || br->op != IR_CBR || br->bb->succ[0] != p->bb || br->bb->succ[1] == p->bb)
+      continue;
+    IrInst *c = ir_resolve(br->a);
+    if (c->op != IR_CMP || c->fp || c->c || ir_resolve(c->a) != x)
+      continue;
+    IrInst *lim = ir_resolve(c->b);
+    if (lim->op != IR_CONST || lim->imm < 1 || lim->imm > LIM)
+      continue;
+    int64_t top = c->cond == CC_LT || c->cond == CC_LO ? lim->imm - 1 : c->cond == CC_LE || c->cond == CC_LS ? lim->imm : -1;
+    if (top >= 0)
+      return (top > s->imm ? top : s->imm) + k->imm;
+  }
+  return -1;
+}
+
 static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
   if (bits >= 64)
     return true;
   if (depth > 16 || ++ir_fits_steps > 256)
     return false;
+  if (v->op == IR_ADD && bits < 32) {
+    int64_t top = ir_counter_max(v);
+    if (top >= 0)
+      return top < 1LL << (sign ? bits - 1 : bits);
+  }
   if (v->nsw)
     return ir_known_fits(32, true, bits, sign);
   if (v->wform)

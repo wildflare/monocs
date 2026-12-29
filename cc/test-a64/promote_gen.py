@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ループの中で変わらない番地への *p op= x（ir_licm.c の ir_promote）と、比べの値の & | ^・? 1 : 0・条件つきの更新
-# （ir_simplify.c・ir_ifcvt.c の ir_select_conds）の試験を生成する。重なる番地・狭い型・float・ループの後で使う値も。
+# （ir_simplify.c・ir_ifcvt.c の ir_select_conds）、添字の掛け算・数え上げ・CRC の試験を生成する。重なる番地・狭い型・float・ループの後で使う値も。
 # GCC と slimcc の出力が同じことを確かめる（run.sh の 8F）
 #   python3 promote_gen.py [乱数の種] [関数の数] > t.c
 import random
@@ -94,12 +94,59 @@ static long t{k}(void) {{
 }}
 """
 
+# 符号なし 32 ビットの添字の掛け算（ir_strength.c の 4.）・狭い型の数え上げ（ir_range.c）・CRC（ir_ifcvt.c の ir_select_chain）
+def index(r, k):
+    K = r.choice(["N", "N", "w", "7", "(N + 1)", "0xfffffff5u", "3u"])
+    base = r.choice(["i", "i * N", "0", "(unsigned)sh", "i + 0xfffffff0u"])
+    s0, st = r.choice([(0, 1), (1, 1), (0, 2), (3, 5), ("i", 1), ("0xfffffffau", 1), ("(unsigned)sh", 3)])
+    e = r.choice([f"n * {K} + {base}", f"(n + {r.randint(1, 9)}) * {K} + {base}", f"{K} * n", f"(n - 2) * {K} - {base}"])
+    use = r.choice(["x += a[(E) & 63];", "x += a[(E) & 63] * a[(i * N + n) & 63];", "x = x * 3 + (E);", "a[(E) & 63] += (int)n; x ^= (E) >> 3;",
+                    "if ((E) & 4) x += (E);", "x += (long)(E) << 1; if (x & 1) continue; x += (E) * 5;"]).replace("E", e)
+    after = r.choice(["", f"x += a[({K} * i) & 63];"])
+    c, o = r.choice([("unsigned char", 0), ("unsigned short", 0), ("signed char", 0), ("short", 0)])[0], r.choice(["<", "<=", "!="])
+    lim, stp = r.choice([(8, 1), (255, 1), (254, 1), (127, 1), (250, 7), (100, 3), (1, 1)])
+    if o == "!=" or (o == "<=" and lim >= 127) or (c == "signed char" and lim > 100):
+        o, stp = "<", 1 if lim > 120 else stp
+        lim = min(lim, 120) if c == "signed char" else lim
+    if c == "unsigned char" and lim == 250:
+        stp = 5
+    w1, wt = r.choice([("unsigned short", 16), ("unsigned char", 8), ("unsigned", 32)])
+    top = 1 << (wt - 1)
+    poly = r.randrange(1, 1 << wt)
+    n1 = r.choice([1, 1, 1, 2])
+    crc = r.choice([f"b = (d ^ crc) & 1; d >>= 1; if (b == 1) {{ crc ^= {poly}u; ca = 1; }} else ca = 0; crc >>= {n1}; if (ca) crc |= {top}u; else crc &= {top - 1}u;",
+                    f"b = crc & 1; if (b) crc ^= {poly}u; crc >>= {n1}; if (b) crc |= {top}u;",
+                    f"b = (crc & {r.choice([2, 4, top])}u) != 0; crc = b ? crc ^ {poly}u : crc; crc = crc >> {n1}; crc = b ? crc | {top}u : crc;",
+                    f"b = d > {r.randint(1, 99)}; d = d * 5 + 1; if (b) crc ^= {poly}u; crc >>= {n1}; if (b) crc |= {r.choice([top, top | 1, top >> 1])}u;"])
+    return f"""static unsigned long f{k}(unsigned N, int *a, unsigned w, short sh, unsigned char d) {{
+  unsigned long x = 0; {w1} crc = ({w1})(w * 77u); unsigned b = 0, ca = 0;
+  for (unsigned i = 0; i < 3; i++) {{
+    unsigned cnt = 0;
+    for (unsigned n = {s0}; cnt < N; n += {st}, cnt++) {{ {use} }}
+    {after}
+    for ({c} q = {r.choice([0, 1, 5])}; q {o} {lim}; q += {stp}) x += q * i;
+    for (unsigned char q = 0; q < {r.choice([8, 16, 3])}; q++) {{ {crc} }}
+    x = x * 31 + crc + ca + b;
+  }}
+  return x;
+}}
+static long t{k}(void) {{
+  int a[64]; unsigned long h = 0;
+  for (int i = 0; i < 64; i++) a[i] = i * 13 % 37;
+  for (unsigned N = 0; N < 12; N += N < 3 ? 1 : 4)
+    for (unsigned w = 1; w < 4000000000u - 1500000001u; w = w * 3 + 1500000001u % 97)
+      h = h * 31 + f{k}(N, a, w, (short)(w - 9), (unsigned char)w);
+  for (int i = 0; i < 64; i++) h = h * 31 + (unsigned)a[i];
+  return (long)h;
+}}
+"""
+
 def main():
     r = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 120
     print("#include <stdio.h>\nstatic int gi[8]; static double gd[8];")
     for k in range(n):
-        print((promote if k % 2 else bits)(r, k))
+        print([bits, promote, index][k % 3](r, k))
     print("typedef long F(void);\nstatic F *fs[] = {" + ", ".join(f"t{k}" for k in range(n)) + "};")
     print('int main(void) {\n  for (unsigned k = 0; k < sizeof fs / sizeof *fs; k++) printf("%u %ld\\n", k, fs[k]());\n}')
 
