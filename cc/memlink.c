@@ -218,7 +218,8 @@ static SlimccImage *alloc_image(MemLink *l, SlimccAlloc *alloc, SlimccFree *free
   }
   if (ok)
     return img;
-  fprintf(stderr, "link error: out of memory (%" PRIi64 " bytes)\n", l->size);
+  if (!area_alloc)  // 確保の関数をもらったときは、渡した側が知らせる（場所を空けて、やり直すことがある）
+    fprintf(stderr, "link error: out of memory (%" PRIi64 " bytes)\n", l->size);
   link_free_image_memory(img);
   free(img);
   return NULL;

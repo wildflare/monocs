@@ -102,7 +102,7 @@ static char *read_whole(const char *path, size_t *len)
     return buf;
 }
 
-SlimccImage *load_executable(const char *path, bool service)
+static SlimccImage *load_once(const char *path, bool service, bool *again)
 {
     size_t size = 0;
     char *buf = read_whole(path, &size);
@@ -144,7 +144,7 @@ SlimccImage *load_executable(const char *path, bool service)
                 atomic_store(&job.failed, true);
         ok = !atomic_load(&job.failed);
         if (ok)
-            img = run_link_objs(objs, (int)cnt, service, EXEC_KEEP);
+            img = run_link_objs(objs, (int)cnt, service, EXEC_KEEP, again);
     }
     if (!ok)
         fprintf(stderr, "%s: broken executable\n", path);
@@ -154,6 +154,13 @@ SlimccImage *load_executable(const char *path, bool service)
     free(len);
     free(buf);
     return img;
+}
+
+SlimccImage *load_executable(const char *path, bool service)
+{
+    bool again = false;
+    SlimccImage *img = load_once(path, service, &again);
+    return again && run_link_again() ? load_once(path, service, nullptr) : img;
 }
 
 // cc -o OUT FILE.c...（gcc と同じ書き方）: いくつかの .c を、flags（-D・-U・-I・-std=・-l名前 など）でコンパイルして
@@ -185,7 +192,7 @@ bool slimcc_make_executable_files(const char *const *files, int nfiles, const ch
     run_free_libs(&ls);
     if (!objs)
         return false;
-    SlimccImage *img = run_link_objs(objs, n, false, EXEC_KEEP);
+    SlimccImage *img = run_link_objs(objs, n, false, EXEC_KEEP, nullptr);
     // サービス（svc start）は main の代わりに service_poll を持つ
     bool entry = img && (slimcc_symbol(img, "main") || slimcc_symbol(img, "service_poll"));
     if (img && !entry)

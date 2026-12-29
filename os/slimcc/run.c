@@ -123,7 +123,7 @@ static int run_program(const char *path, int argc, char **argv)
 // ソース（.c・フォルダ）か src の文字列をコンパイルして、OS の関数とつなぐ。前につないだ結果があれば、それを使う。
 // 失敗したら NULL。使い終わったら img_release。
 // debug（run -d。os/arch/aarch64/debug.c）はコードに BRK を書くので、つないだ結果を覚えない
-static SlimccImage *source_image(const char *path, const char *src, const char *const *flags, bool debug)
+static SlimccImage *source_image_once(const char *path, const char *src, const char *const *flags, bool debug, bool *again)
 {
     AppMark start;
     app_mark(&start);
@@ -145,7 +145,7 @@ static SlimccImage *source_image(const char *path, const char *src, const char *
             atomic_store(&run_prog.done, n);
             progress_write("linking");
         }
-        img = objs ? run_link_objs(objs, n, false, EXEC_KEEP) : nullptr;
+        img = objs ? run_link_objs(objs, n, false, EXEC_KEEP, again) : nullptr;
         if (shown)
             fputs("\r\033[K", stderr);
         uint64_t t2 = timer_now_us();
@@ -161,6 +161,13 @@ static SlimccImage *source_image(const char *path, const char *src, const char *
     app_slow_log("start", path, &start);
     slow_phases[0] = '\0';
     return img;
+}
+
+static SlimccImage *source_image(const char *path, const char *src, const char *const *flags, bool debug)
+{
+    bool again = false;
+    SlimccImage *img = source_image_once(path, src, flags, debug, &again);
+    return again && run_link_again() ? source_image_once(path, src, flags, debug, nullptr) : img;
 }
 
 // run: ソースをその場でコンパイルして動かす（ファイルは作らない。2 回目からはコンパイルのキャッシュ

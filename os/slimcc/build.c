@@ -44,12 +44,16 @@ static void *resolve(const char *name, void *ctx)
 // 変数だけは、カーネル用のヒープから（アプリの変数の塊に入れない）
 static int code_owner;
 static bool data_in_heap;
+static size_t no_room;      // 取れなかった場所の大きさ（run_link_objs）
 
 static void *alloc_area(size_t size, SlimccArea area)
 {
-    if (area == SLIMCC_DATA && data_in_heap)
-        return aligned_alloc(CODE_ALIGN, (size + CODE_ALIGN - 1) / CODE_ALIGN * CODE_ALIGN);
-    return exec_alloc(size, area == SLIMCC_CODE ? EXEC_CODE : area == SLIMCC_CONST ? EXEC_CONST : EXEC_DATA, code_owner);
+    void *p = area == SLIMCC_DATA && data_in_heap
+                  ? aligned_alloc(CODE_ALIGN, (size + CODE_ALIGN - 1) / CODE_ALIGN * CODE_ALIGN)
+                  : exec_alloc(size, area == SLIMCC_CODE ? EXEC_CODE : area == SLIMCC_CONST ? EXEC_CONST : EXEC_DATA, code_owner);
+    if (!p)
+        no_room = size;
+    return p;
 }
 
 static void free_area(void *p, size_t size, SlimccArea area)
@@ -344,8 +348,16 @@ void *slimcc_keep_alloc(size_t size)
     return p;
 }
 
-SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
+static void say_no_room(void)
 {
+    fprintf(stderr, "link error: out of memory (%zu bytes)\n", no_room);
+}
+
+// again があれば、場所が取れなかったときに何も出さずに *again を true にする。呼んだ側は部品（objs など）を返してから
+// run_link_again を呼び、true なら読み込みから 1 回やり直す
+SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner, bool *again)
+{
+    no_room = 0;
     code_owner = owner;
     data_in_heap = service;
     slimcc_link_areas(alloc_area, free_area);
@@ -353,7 +365,24 @@ SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner)
     exec_write_begin();
     SlimccImage *img = slimcc_link_many(objs, n, resolve, nullptr, nullptr, nullptr);
     exec_write_end();
+    if (!img && no_room) {
+        if (again)
+            *again = true;
+        else
+            say_no_room();
+    }
     return img;
+}
+
+// 部品を返した後の空きなら、足りるか。大きなコンパイルの後は、キャッシュを捨てても、つないでいる部品そのものが高い番地に
+// 残ってヒープを縮められず、大きな配列を持つプログラムの場所が取れないことがある（2026-12-30）。足りなければ、知らせて false
+bool run_link_again(void)
+{
+    malloc_trim_kernel();
+    if (no_room < malloc_room())
+        return true;
+    say_no_room();
+    return false;
 }
 
 // プログラムを読み込んで、OS の関数とつなぐ（実行はしない。サービス、os/kernel/svc.c）: 実行ファイルならそれを、
@@ -368,7 +397,7 @@ SlimccImage *slimcc_load_program(const char *path, bool service)
     SlimccObj **objs = run_compile_program(path, nullptr, nullptr, true, &n);
     if (!objs)
         return nullptr;
-    SlimccImage *img = run_link_objs(objs, n, service, EXEC_KEEP);
+    SlimccImage *img = run_link_objs(objs, n, service, EXEC_KEEP, nullptr);
     run_free_objs(objs, n);
     return img;
 }

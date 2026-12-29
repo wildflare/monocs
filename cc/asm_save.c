@@ -146,6 +146,7 @@ static bool get_u8(AsmRd *f, uint8_t *v) {
 }
 
 #define ASM_LOAD_MAX (64 << 20)   // 1 つの数・文字列・中身の上限（壊れた入力で大きく確保しない）
+#define ASM_LOAD_BSS_MAX (1LL << 32) // 中身のない配列（.bss）は、読むときに場所を取らないので、大きくてよい
 
 static bool get_str(AsmRd *f, char **out) {
   uint32_t n;
@@ -227,7 +228,8 @@ static bool load_section(AsmLoader *l, AsmSection *s) {
   uint64_t flags, align, size;
   uint8_t has;
   if (!get_str(f, &s->name) || !s->name || !get_u32(f, &s->type) || !get_u64(f, &flags) ||
-      !get_u64(f, &align) || !get_u64(f, &size) || !get_u8(f, &has) || size > ASM_LOAD_MAX)
+      !get_u64(f, &align) || !get_u64(f, &size) || !get_u8(f, &has) ||
+      size > (has ? ASM_LOAD_MAX : ASM_LOAD_BSS_MAX))
     return false;
   s->flags = flags;
   s->align = align;

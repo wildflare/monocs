@@ -23,7 +23,7 @@ void *slimcc_app_load(const char *path, const char *text, const char *const *fla
     malloc_kernel_begin();
     SlimccObj **objs = run_compile_program(path, text, flags, false, &n);
     malloc_kernel_end();
-    SlimccImage *img = objs ? run_link_objs(objs, n, false, svc_owner()) : nullptr;
+    SlimccImage *img = objs ? run_link_objs(objs, n, false, svc_owner(), nullptr) : nullptr;
     malloc_kernel_begin();
     if (objs)
         run_free_objs(objs, n);

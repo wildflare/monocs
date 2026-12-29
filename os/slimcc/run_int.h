@@ -98,7 +98,8 @@ void progress_end(void);
 SlimccObj **run_compile_many(Sources *s, bool cached);
 void run_free_objs(SlimccObj **objs, int n);
 SlimccObj **run_compile_program(const char *path, const char *src, const char *const *flags, bool cached, int *n);
-SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner);  // owner: 機械語の持ち主（exec_alloc）
+SlimccImage *run_link_objs(SlimccObj **objs, int n, bool service, int owner, bool *again);  // owner: 機械語の持ち主（exec_alloc）
+bool run_link_again(void);
 
 // ---- exefile.c ----
 SlimccImage *load_executable(const char *path, bool service);
