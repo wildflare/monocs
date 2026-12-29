@@ -168,6 +168,12 @@ static IrInst *ir_simplify_const(IrInst *in) {
       return a;
     if (c == 0)
       return b;
+    // 広げた値の下のビットだけ: 広げる前から取る。もう幅に収まっている値の & は要らない（2026-12-29）
+    if (c > 0 && a->op == IR_EXT && a->size < 8 && (uint64_t)c < 1ULL << (a->size * 8 - a->sign)) {
+      in->a = a = a->a;
+    }
+    if (c > 0 && !((uint64_t)c & ((uint64_t)c + 1)) && ir_fits(a, 64 - __builtin_clzll((uint64_t)c), false))
+      return a;
     return NULL;
   default:
     return NULL;
@@ -206,9 +212,67 @@ static IrInst *ir_simplify_test(IrInst *in, IrInst *x) {
 }
 
 // 二項演算と比較
+// 定数との比べ c を、x の下の境界（*lo）か上の境界に分ける（どちらも含む）。符号つきなら *sign
+static bool cmp_bound(IrInst *c, int64_t *k, bool *lo, bool *sign) {
+  if (c->op != IR_CMP || c->c || c->a->fp || c->b->op != IR_CONST)
+    return false;
+  *k = c->b->imm;
+  *sign = c->cond == CC_LT || c->cond == CC_LE || c->cond == CC_GT || c->cond == CC_GE;
+  *lo = c->cond == CC_GT || c->cond == CC_GE || c->cond == CC_HI || c->cond == CC_HS;
+  switch (c->cond) {
+  case CC_LE: case CC_GE: case CC_LS: case CC_HS: return true;
+  case CC_LT: return (*k)-- != INT64_MIN;
+  case CC_GT: return (*k)++ != INT64_MAX;
+  case CC_LO: return (*k)-- != 0;
+  case CC_HI: return (*k)++ != -1;
+  }
+  return false;
+}
+
+// (x >= A) & (x <= B)、(x < A) | (x > B) を、x - A と B - A の 1 回の比べに（&&・|| は構文から作るときに。ir_expr.c の
+// ir_range_check）。値は 64 ビットに広げてあるので、引き算も比べも 64 ビットでよい（2026-12-29）
+static bool ir_match_range(IrInst *in) {
+  int64_t k1, k2;
+  bool lo1, lo2, s1, s2;
+  if ((in->op != IR_AND && in->op != IR_OR) || in->a->op != IR_CMP || in->b->op != IR_CMP || in->a->a != in->b->a ||
+      !cmp_bound(in->a, &k1, &lo1, &s1) || !cmp_bound(in->b, &k2, &lo2, &s2) || lo1 == lo2 || s1 != s2)
+    return false;
+  int64_t lo = lo1 ? k1 : k2, hi = lo1 ? k2 : k1;
+  if (in->op == IR_OR) {    // x <= hi || x >= lo の外は [hi + 1, lo - 1]
+    int64_t a = (int64_t)((uint64_t)hi + 1), b = (int64_t)((uint64_t)lo - 1);
+    if (s1 ? hi >= lo : (uint64_t)hi >= (uint64_t)lo)
+      return false;
+    lo = a;
+    hi = b;
+  }
+  if (s1 ? lo > hi : (uint64_t)lo > (uint64_t)hi)
+    return false;
+  IrInst *d = ir_new(IR_SUB);
+  d->a = in->a->a;
+  d->b = ir_const_before(in, lo);
+  ir_insert_before(in, d);
+  in->cond = in->op == IR_AND ? CC_LS : CC_HI;
+  in->op = IR_CMP;
+  in->a = d;
+  in->b = ir_const_before(in, (int64_t)((uint64_t)hi - (uint64_t)lo));
+  return true;
+}
+
 static IrInst *ir_simplify_bin(IrInst *in) {
-  if (ir_match_ror(in))
+  if (ir_match_ror(in) || ir_match_range(in))
     return NULL;
+  // (a & k) ^ (b & k) は (a ^ b) & k（| も。2026-12-29）
+  if ((in->op == IR_XOR || in->op == IR_OR) && in->a->op == IR_AND && in->b->op == IR_AND && in->a->b->op == IR_CONST &&
+      in->b->b->op == IR_CONST && in->a->b->imm == in->b->b->imm && in->a->b->imm > 0) {
+    IrInst *x = ir_new(in->op);
+    x->a = in->a->a;
+    x->b = in->b->a;
+    ir_insert_before(in, x);
+    in->op = IR_AND;
+    in->b = in->a->b;
+    in->a = x;
+    in->wform = in->nsw = false;    // k は正なので、上のビットは 0
+  }
   IrInst *a = in->a, *b = in->b;
   if (a->op == IR_CONST && b->op != IR_CONST && (ir_commutative(in->op) || in->op == IR_CMP)) {
     in->a = b;
@@ -233,6 +297,15 @@ static IrInst *ir_simplify_bin(IrInst *in) {
   }
   if (in->op == IR_CMP && b->imm == 0 && (in->cond == CC_EQ || in->cond == CC_NE))
     in->a = ir_simplify_test(in, a);
+  if (in->op == IR_CMP && (b->imm == 0 || b->imm == 1) && (in->cond == CC_NE || in->cond == CC_EQ) && !in->a->fp &&
+      ir_fits(in->a, 1, false)) {
+    if ((in->cond == CC_NE) == (b->imm == 0))
+      return in->a;     // 0 か 1 の値の != 0・== 1
+    if (b->imm == 1) {  // != 1 は == 0
+      in->cond = CC_EQ;
+      in->b = ir_const_before(in, 0);
+    }
+  }
   return ir_simplify_const(in);
 }
 

@@ -1470,4 +1470,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
 - ssh の ChaCha20 を NEON で（2026-12-28。ユーザーの希望）: `perf record -s` で、Quake の間、サービスのコアの仕事の約 53% が暗号とわかったことから。services/sshd/chacha4_neon.h が 4 ブロック（256 バイト）を同時に計算する（AArch64 だけ。ほかは C の版）。slimcc のアセンブラにない sri・rev32・tbl・zip は `.inst` で書いたので、カーネルは入れ替えなくてよい。実機: ChaCha20 1 バイト 13.1 → 5.6 サイクル、タグまで 16.4 → 8.9。試験 tools/ssh/chachapoly_test.py・tools/ssh/test.sh。sshd を入れ替えるときは、別のポートで試してから、USB の telnet で `svc stop sshd; svc start /usr/sbin/sshd`。
 - 端末の絵を Sixel に直す計算を速く（2026-12-28。ユーザーの希望。lib/raylib/termsixel.c。Quake・DOOM・raylib）: 点を 1 つずつ色ごとのつながりに登録していたのを、色ごとに 1 列 1 バイトの表（plane）にして、8 列ずつ 64 ビットで調べる。出すものは、試した絵では 1 バイトも変わらない。実機の 1 枚（1 コア）: Quake 13.1 → 5.5ms、DOOM 9.3 → 4.0ms、252 色の細かい絵 116 → 45ms、4 倍に広げた模様の絵だけ 12.2 → 14.1ms。使った色は帯ごとに集める（前は、ゲームのコアが全部の点を読んでいた）。Quake のデモ（絵を出しながら）は毎秒 89 → 112.5 コマで、上限はゲームの計算（コア 0 が 99%）になった。
   - あわせて、コンパイラの `__builtin_clz`・`ctz` を命令に（docs/slimcc-codegen.md の 52）。
+- Linux との速さの比べ（2026-12-29。ユーザーの希望）: `tools/bench/linux.py` が、同じ Zero 2 W の Linux と、同じソースで並べて測る（tools/bench/README.md に結果）。反応の速さ（起きる時刻・起動・ssh）は Monocs、SD カードと整数の計算は Linux が上だった。そこから 2 つ直した:
+  - **小さなファイル**: 200 個を作る・読む・消すのが Linux の 12 倍遅かった。SD カードではなく計算の無駄。(1) ファイルが変わるたびに、コンパイルのキャッシュが覚えた数千のパスを全部比べていた → そのパスだけを表で引く（cache_dep.c の cache_file_changed。フォルダの名前を変えたときだけ、下のパスも調べる cache_tree_changed）。(2) 消すたびに、まだ書いていないセクタの表を全部詰め直していた → 消す分だけ抜く（writeback.c の wb_remove）。(3) 書いたばかりでまだメモリにあるものを、SD カードからも読んでいた（diskio.c の disk_read）。
+  - **CoreMark**: docs/slimcc-codegen.md の 53。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

@@ -288,6 +288,48 @@ static bool ir_ifcvt_nested1(IrBlock *b) {
   return true;
 }
 
+// 作った csel の条件（2026-12-29）: 0 か 1 の値 v を見るだけの比べ（v != 0・v == 0・v == 1）は、v そのものの条件に。v が
+// 定数 1・0 を選ぶ csel なら、その条件に（if (x) c = 1; else c = 0; … if (c) … の形）
+static void ir_select_conds(void) {
+  for (int b = 0; b < ir_nblocks; b++)
+    for (IrInst *in = ir_blocks[b]->reachable ? ir_blocks[b]->first : NULL; in; in = in->next) {
+      if (in->op != IR_SELECT || in->repl)
+        continue;
+      for (int n = 0; n < 4; n++) {
+        IrInst *c = in->a = ir_resolve(in->a);
+        bool flip = false;
+        if (c->op == IR_CMP && !c->fp && !c->c && c->b->op == IR_CONST && (c->cond == CC_EQ || c->cond == CC_NE) &&
+            (c->b->imm == 0 || (c->b->imm == 1 && ir_fits(c->a, 1, false))) &&
+            (c->a->op == IR_CMP || c->a->op == IR_SELECT) && !c->a->fp) {
+          flip = (c->cond == CC_EQ) == (c->b->imm == 0);
+          c = c->a;
+        }
+        if (c->op == IR_SELECT && !c->fp && c->b->op == IR_CONST && c->c->op == IR_CONST && !c->b->imm != !c->c->imm) {
+          flip ^= !c->b->imm;
+          c = c->a;
+        }
+        if (c == in->a)
+          break;
+        in->a = c;
+        if (flip) {
+          IrInst *t = in->b;
+          in->b = in->c;
+          in->c = t;
+        }
+      }
+      // 離れた所の比べの結果を使うなら、値にして（cset）から 0 と比べるより、もう一度比べる
+      IrInst *c = in->a;
+      if (c->op == IR_CMP && !c->fp && !c->c && c != in->prev && c->b->op == IR_CONST) {
+        IrInst *k = ir_new(IR_CMP);
+        k->a = c->a;
+        k->b = c->b;
+        k->cond = c->cond;
+        ir_insert_before(in, k);
+        in->a = k;
+      }
+    }
+}
+
 bool ir_if_convert(void) {
   if (!ir_if_convert1())
     return false;
@@ -302,6 +344,7 @@ bool ir_if_convert(void) {
     if (!changed)
       break;
   }
+  ir_select_conds();
   return true;
 }
 

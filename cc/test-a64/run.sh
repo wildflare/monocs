@@ -489,6 +489,25 @@ done
 n=$(ls "$TMP"/index_gen*/ok 2>/dev/null | wc -l)
 if [ "$n" = 8 ]; then ok "index_gen: 8 種"; else ng "index_gen: $n / 8 種"; fi
 
+echo "8E. 状態を持つ switch のループ（test-a64/fsm_gen.py。次の状態へ直接飛ぶ）: GCC と同じ結果"
+for s in 1 2 3 4 5 6 7 8; do
+    mixgen fsm_gen $s "-fwrapv -ffp-contract=off" &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+n=$(ls "$TMP"/fsm_gen*/ok 2>/dev/null | wc -l)
+if [ "$n" = 8 ]; then ok "fsm_gen: 8 種"; else ng "fsm_gen: $n / 8 種"; fi
+# 飛ぶようになっているか（表引きの分岐が残らない）
+n=$($CC -S -o - test-a64/fsm.c | grep -c '	br x')
+if [ "$n" = 0 ]; then ok "fsm.c: 表引きが残らない"; else ng "fsm.c: 表引きが $n 個残る"; fi
+
+echo "8F. 変わらない番地への *p += x・比べの値の簡約（test-a64/promote_gen.py）: GCC と同じ結果"
+for s in 1 2 3 4 5 6 7 8; do
+    mixgen promote_gen $s "-ffp-contract=off" &
+    [ $((s % 4)) -eq 0 ] && wait
+done
+n=$(ls "$TMP"/promote_gen*/ok 2>/dev/null | wc -l)
+if [ "$n" = 8 ]; then ok "promote_gen: 8 種"; else ng "promote_gen: $n / 8 種"; fi
+
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
     n=$($CC $o -S -o - test-a64/volatile_pair.c | awk '/^"/ { f = $1 } /\tstr / { a[f]++ } /\tstp .*\[x[0-9]/ { p[f]++ }

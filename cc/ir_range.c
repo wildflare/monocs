@@ -87,10 +87,10 @@ static bool ir_fits_r(IrInst *v, int bits, bool sign, int depth) {
   case IR_PHI: {
     // 調べている途中の phi に戻ってきたら、満たすと仮定する（輪の外の定義が満たせば、帰納法で輪の中も満たす）。
     // 調べ終わったら印を消す（別の幅・符号で、または仮定なしで調べ直すことがあるので、結果を残さない）
-    // 仮定は同じ幅・符号の問い合わせにだけ使う
+    // 仮定は同じ符号で、同じかもっと広い幅の問い合わせにだけ使う
     int key = bits * 2 + sign;
     if (v->visit == ir_visit_stamp)
-      return v->fits_key == key;
+      return (v->fits_key & 1) == sign && bits >= v->fits_key >> 1;
     v->visit = ir_visit_stamp;
     v->fits_key = key;
     bool ok = true;

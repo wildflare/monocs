@@ -73,7 +73,7 @@
 | vfs_open.c・vfs_file.c | 開く・閉じる、読む・書く・切り詰める、ほかの fd で書いたものを見せる |
 | vfs_path.c・vfs_attr.c | stat・削除・名前の変更・フォルダ、日時・属性・空きの量 |
 | vfs_sync.c | fsync・sync、fsck.fat の独り占め |
-| fcache.c | ファイルのキャッシュ、ないパスの覚え |
+| fcache.c | ファイルのキャッシュ、ないパスの覚え。書き換えを、コンパイルのキャッシュ（os/slimcc/cache_dep.c）にも知らせる |
 | diskio.c・writeback.c | 先読みとセクタのキャッシュ、書き込みのまとめ（電源が切れても壊れない順番） |
 | blockcache.c | 大きなファイルの、読んだ所のキャッシュ（32MB まで） |
 

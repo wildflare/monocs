@@ -247,8 +247,21 @@ IrInst *ir_expr(Node *node) {
     IrInst *rc = ir_range_check(node);
     return rc ? rc : ir_cond_value(node);
   }
-  case ND_COND:
+  case ND_COND: {
+    // c ? 1 : 0 は c の真偽の値、c ? 0 : 1 はその否定（分岐を作らない。2026-12-29）
+    int64_t t, f;
+    if (ir_scalar_ty(node->ty) && !ir_fp_ty(node->ty) && node->ty->kind != TY_PTR && node->ctrl.then && node->ctrl.els &&
+        is_const_expr(node->ctrl.then, &t) && is_const_expr(node->ctrl.els, &f) && (t == 0 || t == 1) && f == 1 - t &&
+        ir_value_ty(node->ctrl.cond->ty)) {
+      IrInst *v = ir_cast(ir_expr(node->ctrl.cond), node->ctrl.cond->ty, ty_bool);
+      if (t)
+        return v;
+      v = ir_bin(IR_CMP, v, ir_const(0));
+      v->cond = CC_EQ;
+      return v;
+    }
     return ir_expr_cond(node);
+  }
   case ND_FUNCALL:
     return ir_funcall(node);
   case ND_VA_ARG:

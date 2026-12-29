@@ -114,7 +114,7 @@ static int ir_find_loops(IrLoopInfo *loops) {
       if (!L) {
         L = &loops[nloops++];
         L->head = h;
-        L->in = ir_alloc(ir_nblocks + ir_nrpo + 1); // プリヘッダーを作ると番号が増える
+        L->in = ir_alloc(ir_nblocks + ir_nrpo * 2 + 1); // プリヘッダー・出口のブロックを作ると番号が増える
         L->in[h->id] = true;
         L->size = 1;
       }
@@ -259,6 +259,133 @@ static bool ir_hoist(IrInst *in, IrBlock *pre, IrHoisted *hs) {
   return true;
 }
 
+// ループ L（1 ブロック）を出た所のブロック。前任がほかにもあれば、辺の間に作る
+static IrBlock *ir_loop_exit(IrLoopInfo *L, IrLoopInfo *loops, int nloops) {
+  IrBlock *h = L->head;
+  int k = h->succ[0] == h ? 1 : 0;
+  IrBlock *e = h->succ[k];
+  if (e->npreds == 1)
+    return e;
+  IrBlock *p = ir_new_block();
+  p->reachable = p->sealed = true;
+  ir_append(p, ir_new(IR_BR));
+  p->succ[0] = e;
+  p->nsucc = 1;
+  ir_add_pred(p, h);
+  h->succ[k] = p;
+  for (int q = 0; q < e->npreds; q++)
+    if (e->preds[q] == h)
+      e->preds[q] = p;
+  p->idom = h;
+  if (e->idom == h)
+    e->idom = p;
+  for (int j = 0; j < nloops; j++)
+    if (loops[j].in[h->id] && loops[j].in[e->id])
+      loops[j].in[p->id] = true;
+  IrBlock **order = ir_alloc(sizeof(IrBlock *) * (ir_nrpo + 1));
+  int n = 0;
+  for (int i = 0; i < ir_nrpo; i++) {
+    order[n++] = ir_rpo[i];
+    if (ir_rpo[i] == h)
+      order[n++] = p;
+  }
+  ir_rpo = order;
+  ir_nrpo = n;
+  return p;
+}
+
+// ループの中で変わらない番地への *p += x を、レジスタで足して、出た所で 1 回だけ書く（2026-12-29。行列の掛け算の c[i][j] += …
+// など）。1 ブロックのループだけ: 入れば必ず 1 回は読んで書くので、しないはずの読み書きは増えない
+#define IR_PROMOTE_MAX 4
+
+static void ir_promote(IrLoopInfo *L, IrBlock *pre, IrLoopInfo *loops, int nloops) {
+  IrBlock *h = L->head;
+  if (L->size != 1 || !h->last || h->last->op != IR_CBR || h->nsucc != 2 || h->succ[0] == h->succ[1] || h->npreds != 2)
+    return;
+  IrLoopMem mem;
+  ir_scan_loop_mem(L, &mem);
+  if (!mem.loads_ok)
+    return;
+  int latch = h->preds[0] == h ? 0 : 1, done = 0;
+  for (int i = 0; i < mem.nst && done < IR_PROMOTE_MAX; i++) {
+    IrInst *st = mem.stores[i], *ld = NULL;
+    if (st->vol || st->acq || st->fp_base || (st->b->fp && st->b->fsz == VEC_FSZ) || !ir_licm_outside(st->a, L->in) ||
+        !ir_licm_outside(st->c, L->in))
+      continue;
+    bool ok = true, after = false;
+    for (IrInst *in = h->first; in && ok; in = in->next) {
+      if (in == st) {
+        after = true;
+      } else if (in->op == IR_LOAD) {
+        if (!after && !ld && in->a == st->a && in->c == st->c && in->shift == st->shift && in->w32 == st->w32 &&
+            in->imm == st->imm && in->size == st->size && in->fp == st->b->fp && !in->fp_base && !in->vol && !in->acq)
+          ld = in;
+        else
+          ok = !ir_may_alias(st, in);
+      } else if (in->op == IR_STORE) {
+        ok = !ir_may_clobber(in, st);
+      } else if (in->op == IR_VLD) {
+        ok = false;
+      }
+    }
+    if (!ok || !ld)
+      continue;
+    // 書いた値を読み直したときの値（狭い型なら広げ直す）
+    IrInst *v = st->b;
+    if (!v->fp && st->size < 8 && !ir_fits(v, st->size * 8, ld->sign)) {
+      IrInst *x = ir_new(IR_EXT);
+      x->a = v;
+      x->size = ld->size;
+      x->sign = ld->sign;
+      ir_insert_before(st, x);
+      v = x;
+    }
+    IrInst *phi = ir_new(IR_PHI);
+    phi->fp = ld->fp;
+    phi->fsz = ld->fsz;
+    ir_remove(ld);
+    ir_insert_before(pre->last, ld);
+    // ld を使う所は phi に（phi 自身の入口の値は ld のまま）
+    for (IrInst *in = h->first; in; in = in->next) {
+      if (in->a == ld)
+        in->a = phi;
+      if (in->b == ld)
+        in->b = phi;
+      if (in->c == ld)
+        in->c = phi;
+      for (int k = 0; k < in->nargs; k++)
+        if (in->args[k] == ld)
+          in->args[k] = phi;
+    }
+    for (int k = 0; k < ir_nrpo; k++)   // ループの外（出た所で、最後の回に読んだ値を使う）
+      if (ir_rpo[k] != h)
+        for (IrInst *in = ir_rpo[k]->first; in; in = in->next) {
+          if (in->a == ld)
+            in->a = phi;
+          if (in->b == ld)
+            in->b = phi;
+          if (in->c == ld)
+            in->c = phi;
+          for (int q = 0; q < in->nargs; q++)
+            if (in->args[q] == ld)
+              in->args[q] = phi;
+        }
+    if (v == ld)
+      v = phi;
+    ir_add_arg(phi, latch ? ld : v);
+    ir_add_arg(phi, latch ? v : ld);
+    ir_prepend(h, phi);
+    IrBlock *e = ir_loop_exit(L, loops, nloops);
+    ir_remove(st);
+    st->b = v;
+    IrInst *pos = e->first;
+    while (pos->op == IR_PHI)
+      pos = pos->next;
+    ir_insert_before(pos, st);
+    done++;
+  }
+}
+
 // ループの中で変わらない計算を外へ（IR_LICM_MAX 個まで）
 static void ir_hoist_loop(IrLoopInfo *L, IrBlock *pre) {
   IrLoopMem mem;
@@ -301,6 +428,7 @@ void ir_licm(void) {
     if (!pre || ir_loop_has_call(L))
       continue;
     ir_hoist_loop(L, pre);
+    ir_promote(L, pre, loops, nloops);
     ir_strength_reduce(L, pre);
   }
   if (ir_repl_pending)

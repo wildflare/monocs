@@ -23,7 +23,7 @@
 //            ir_arith.c（変換と演算）、ir_call.c（呼び出し・インライン展開）、ir_libc.c（小さな memcpy・memset・memcmp）、ir_expr.c（式・条件）、ir_stmt.c（文）、
 //            ir_vec*.c（ループのベクトル化）、ir_switch.c、ir_loop.c（ループの反転・展開）、ir_idiom.c（memset・memcpy に）、ir_unroll_full.c（小さなループを全部開く）、ir_asm.c（インラインアセンブリ）
 // 最適化:    ir_cleanup.c（片付け）、ir_simplify.c（簡約）、ir_range.c（値の範囲・平方根）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
-//            ir_loadelim.c・ir_loadpre.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_strength.c、ir_licm.c、
+//            ir_loadelim.c・ir_loadpre.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_fsm.c（状態機械の switch を飛ばす）、ir_strength.c、ir_licm.c、
 //            ir_hoist.c・ir_presched.c（小数の計算の並べ替え）
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_layout.c（ブロックの並び）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c・ir_emit_int.c・ir_emit_vec.c・ir_emit_call.c（命令ごと）、
@@ -322,6 +322,9 @@ void ir_drop_frame(void);
 
 // ir_rotate.c
 bool ir_rotate_mem_loops(void);
+
+// ir_fsm.c
+bool ir_thread_states(void);
 
 // ir_literal.c
 bool ir_sink_literals(void);
