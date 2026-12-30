@@ -15,6 +15,8 @@ void net_status(void)
            (unsigned long long)net_rx_nomem, (unsigned long long)net_tx_frames, (unsigned long long)net_tx_fail);
     if (net_v6_filtered)
         printf("net: dropped %llu IPv6 packets from outside the LAN\n", (unsigned long long)net_v6_filtered);
+    if (net_tcp_probes)
+        printf("net: tcp probed %llu times for a lost last segment\n", (unsigned long long)net_tcp_probes);
     if (net_tcp_rexmits)
         printf("net: tcp resent %llu segments lost in a row\n", (unsigned long long)net_tcp_rexmits);
     if (net_wifi_attached)
