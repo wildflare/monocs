@@ -58,6 +58,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
 | `sh tools/test/basic/run.sh [hw]` | BASIC（`bin/basic`）: 文・関数・エラーの出力、インタプリタと C に直したものの一致、絵。説明書の例は `basic/doc_test.py` | Linux、`hw` で実機 |
 | `sh tools/test/nx/run.sh [KERNEL\|hw]` | データの実行禁止と、機械語・定数の書き込み禁止。どこで例外になるかが Linux と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/nestsh/run.sh` | 引数なしの `sh`（プログラムの中で開くシェル）: `exit`・Ctrl-D で戻る、Ctrl-C、終了の値、履歴 | QEMU（先に `make sdimage`） |
 | `sh tools/test/ctrlc/run.sh` | アプリの終わりと重なった Ctrl-C が、消えずにシェルの行を止めるか | QEMU（先に `make sdimage`） |
 | `NOS_HOST=… python3 tools/test/reconnect/run.py` | つなぎ直したとき、切れる前に打ちかけていた行が動かないか（ssh・telnet） | 実機 |
 | `sh tools/test/sysret/run.sh` | `system()` の戻り値（WIFEXITED・WIFSIGNALED）を Linux と比べる | QEMU（先に `make sdimage`） |

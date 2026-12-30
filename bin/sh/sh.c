@@ -174,6 +174,8 @@ static int cmd_history(int argc, char **argv)
 static int last_status;     // $?（最後に動かしたパイプライン・コマンドの置き換えの終了の値）
 static bool ret_pending;        // return が呼ばれた
 static int ret_status;
+static bool interactive;        // 端末で打ち込んでいるシェル（sh -c・スクリプトでない）
+static bool outermost;          // カーネルが動かし続けるシェル（argv[0] が -sh）。exit では終わらない
 static bool exit_pending;       // 入れ子のシェルの中で exit が呼ばれた（その入れ子を終える）
 static int exit_status;
 static int nest;                // system()・sh・$(...)・ssh の exec の入れ子の深さ
@@ -188,11 +190,10 @@ static int take_exit(int status)
     return exit_status;
 }
 
-static bool interactive;        // 端末で打ち込んでいる、いちばん外のシェル（sh -c・スクリプトでない）
 
 static int cmd_exit(int argc, char **argv)
 {
-    if (!interactive || nest > 0 || subshell_depth > 0) {
+    if (!interactive || !outermost || nest > 0 || subshell_depth > 0) {
         // 入れ子のシェル（ssh の exec の行、system()、sh FILE・sh -c、$(...)、( … )）の中: そのシェルを終わらせ、
         // その終了の値にする（ssh host 'exit 3'・system("exit 3")・sh -c 'exit 3' は 3。bash と同じ。2026-11-27 に
         // system()・sh・$(...)・( … ) も。前は「system console」と出して 0 だった）
@@ -237,7 +238,7 @@ static const KCmd commands[] = {
     { "env",      cmd_env,      H_SHELL, "env [-i] [-u N] [N=V]... [CMD]", "環境変数の一覧・変えて動かす", nullptr },
     { "unset",    cmd_unset,    H_SHELL, "unset [-f] NAME...", "変数（-f は関数）を消す", nullptr },
     { "set",      cmd_set,      H_SHELL, "set [-- ARG...]", "変数の一覧・位置の引数を変える", nullptr },
-    { "sh",       cmd_sh,       H_SHELL, "sh FILE [ARG...] | sh -c CMD", "別のシェルとして動かす", nullptr },
+    { "sh",       cmd_sh,       H_SHELL, "sh [FILE [ARG...] | -c CMD]", "別のシェルとして動かす", "引数がなければ、対話のシェルを開く（exit で戻る）" },
     { "source",   cmd_source,   H_SHELL, "source FILE [ARG...]", "今のシェルで動かす（. も同じ）", nullptr },
     { ".",        cmd_source,   H_NONE, nullptr, nullptr, nullptr },
     { "eval",     cmd_eval,     H_SHELL, "eval [ARG...]", "引数をつないで、1 つの文として動かす", nullptr },
@@ -3664,13 +3665,32 @@ typedef struct {
 
 // 繰り返しと中断: break・continue の残りの段数、動いている繰り返しの深さ、Ctrl-C
 static int loop_depth, brk_count, cont_count;
-static unsigned intr_mark;      // この行を始めたときの、アプリのないときの Ctrl-C の数（monocs_interrupt_count）
+static unsigned intr_mark;      // この行を始めたときの、アプリのないときの Ctrl-C の数（intr_count）
+static volatile sig_atomic_t inner_intr;    // 入れ子の対話のシェルに届いた Ctrl-C の数
+
+// アプリのないときの Ctrl-C の数。いちばん外のシェルでは OS が数える。fd などの中で開いたシェルは、ふつうのアプリと
+// 同じく SIGINT で届く（sigprocmask は、待つ所のない繰り返しでも受け取るため）
+static unsigned intr_count(void)
+{
+    if (interactive && !outermost) {
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_BLOCK, &none, nullptr);
+    }
+    return monocs_interrupt_count() + (unsigned)inner_intr;
+}
+
+static void on_sigint(int sig)
+{
+    (void)sig;
+    inner_intr++;
+}
 
 // 行を途中でやめるか: break・continue の途中、アプリのないときの Ctrl-C（組み込みのコマンドだけの繰り返しも
 // 止められるように）、Ctrl-C で止められたアプリ（130・131。bash と同じく、行の残りも動かさない）
 static bool stop_now(void)
 {
-    return brk_count || cont_count || ret_pending || exit_pending || monocs_interrupt_count() != intr_mark || last_status == 130 ||
+    return brk_count || cont_count || ret_pending || exit_pending || intr_count() != intr_mark || last_status == 130 ||
            last_status == 131;
 }
 
@@ -4214,13 +4234,15 @@ static int cmd_sh(int argc, char **argv)
 {
     char *text = nullptr;
     int first = 2;
+    if (argc == 1 || !strcmp(argv[1], "-i") || !strcmp(argv[1], "-l"))
+        return monocs_run("/usr/bin/sh", argc, argv);   // 新しいシェル（変数・cd は、終わったら戻る）
     if (argc >= 3 && !strcmp(argv[1], "-c")) {
         text = strdup(argv[2]);
         first = 4;      // sh -c CMD ARG0 ARG1...（$1 は ARG1）
     } else if (argc >= 2 && argv[1][0] != '-') {
         text = read_script(argv[0], argv[1]);
     } else {
-        fprintf(stderr, "usage: sh FILE [ARG...] / sh -c COMMAND [ARG0 ARG...]\n");
+        fprintf(stderr, "usage: sh [FILE [ARG...]] / sh -c COMMAND [ARG0 ARG...]\n");
         return 2;
     }
     if (!text)
@@ -4355,9 +4377,9 @@ static int run_text(const char *text)
     int depth = loop_depth, brk = brk_count, cont = cont_count;
     unsigned mark = intr_mark;
     loop_depth = brk_count = cont_count = 0;
-    intr_mark = monocs_interrupt_count();
+    intr_mark = intr_count();
     int status = run_here(text);
-    if (monocs_interrupt_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
+    if (intr_count() != intr_mark) {     // アプリのないところで Ctrl-C（bash と同じく 130）
         fflush(stdout);
         fprintf(stderr, "^C\n");   // 画面に（リダイレクトしたファイルに混ぜない）
         status = last_status = 130;
@@ -4631,8 +4653,9 @@ static void run_profile(void)
     fclose(profile);
 }
 
-// 対話: プロンプトを出して 1 行ずつ読んで動かす（終わらない。telnet・ssh の exit はカーネルが接続を閉じる）
-[[noreturn]] static void interactive_loop(void)
+// 対話: プロンプトを出して 1 行ずつ読んで動かす。いちばん外のシェルは終わらない（telnet・ssh の exit はカーネルが接続を
+// 閉じる）。ほかのプログラムの中で開いたシェル（sh、fd の「!」から sh など）は、exit か行頭の Ctrl-D で終わる
+static int interactive_loop(void)
 {
     char line[LINE_MAX_LEN];
     static char text[TEXT_MAX];     // 続きの行（if・for の中、閉じていない引用符、行の終わりの \）をつないだもの
@@ -4645,6 +4668,10 @@ static void run_profile(void)
 
         static const LineCompleter completer = {command_name};
         int n = line_edit(prompt, line, sizeof(line), &completer, true);
+        if (n == LINE_EDIT_EOF && !outermost) {
+            printf("exit\n");
+            return last_status;
+        }
         if (n == LINE_EDIT_EOF && monocs_console_logout())
             printf("logout\n");     // 行頭の Ctrl-D: telnet・ssh なら exit と同じ（bash と同じ）。シリアルでは何もしない
         if (n < 0)
@@ -4676,6 +4703,8 @@ static void run_profile(void)
         }
         if (text[0])
             monocs_shell_set_status(run_line(text));
+        if (exit_pending)
+            return take_exit(0);
     }
 }
 
@@ -4749,7 +4778,10 @@ int main(int argc, char **argv)
         return status;
     }
     interactive = true;
+    outermost = argv[0] && argv[0][0] == '-';
+    if (!outermost)
+        signal(SIGINT, on_sigint);
     if (login)
         run_profile();
-    interactive_loop();
+    return exit_pending ? take_exit(0) : interactive_loop();
 }

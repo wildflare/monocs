@@ -360,6 +360,7 @@ static void set_line(Edit *e, const char *s)
 static char *history[HISTORY_MAX];
 static int nhistory;
 static bool history_loaded;
+static struct stat history_stat;    // 最後に読んだ・書いたときのファイル（ほかのシェルが足したら、読み直す）
 
 static void history_push(const char *line)
 {
@@ -380,9 +381,16 @@ static void history_push(const char *line)
 
 static void history_load(void)
 {
-    if (history_loaded)
+    struct stat st;
+    if (stat(HISTORY_FILE, &st) != 0)
+        st = (struct stat){0};
+    if (history_loaded && st.st_size == history_stat.st_size && st.st_mtime == history_stat.st_mtime)
         return;
     history_loaded = true;
+    history_stat = st;
+    for (int i = 0; i < nhistory; i++)
+        free(history[i]);
+    nhistory = 0;
     FILE *f = fopen(HISTORY_FILE, "r");
     if (!f)
         return;
@@ -404,7 +412,7 @@ static void history_save(void)
         fprintf(f, "%s\n", history[i]);
     bool bad = ferror(f);
     if (fclose(f) == 0 && !bad)
-        rename(HISTORY_FILE ".tmp", HISTORY_FILE);
+        rename(HISTORY_FILE ".tmp", HISTORY_FILE), stat(HISTORY_FILE, &history_stat);
     else
         remove(HISTORY_FILE ".tmp");
 }
