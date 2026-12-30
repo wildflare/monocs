@@ -58,4 +58,29 @@ On a Pi 5, add `dtparam=uart0=on` to `/boot/firmware/config.txt` and run `picoco
 
 ## config.txt
 
-It is in the root of the SD card. Do not remove `arm_64bit=1`, `os_prefix=boot/` and `kernel=kernel8.img`. `force_turbo=1` keeps the CPU at 1 GHz.
+It is in the root of the SD card. The Raspberry Pi firmware reads it at every boot.
+
+| Line | Meaning |
+|---|---|
+| `arm_64bit=1` | Boot in 64-bit mode (do not remove) |
+| `os_prefix=boot/` | Read the kernel and related files from `/boot` (do not remove) |
+| `kernel=kernel8.img` | The kernel to boot (do not remove) |
+| `force_turbo=1` | Keep the CPU at 1 GHz |
+| `enable_uart=1` | Use the UART |
+| `dtoverlay=disable-bt` | Take the UART (PL011) from Bluetooth and put it on pins 8 and 10 |
+| `init_uart_clock=48000000` | The UART's source clock (needed for 3 Mbps) |
+| `uart_2ndstage=1` | Send the firmware's log to the UART too |
+
+## tryboot.txt
+
+It is written like config.txt, and is read instead of it only for the one boot after `reboot tryboot`. The next reboot goes back to config.txt.
+
+To try a setting once (for example, the CPU at 900 MHz):
+
+```sh
+cp /config.txt /tryboot.txt
+echo 'arm_freq=900' >> /tryboot.txt
+reboot tryboot
+```
+
+`nos.py kernel` (over ssh) also uses it to try a new kernel. It rewrites the file every time, so anything you wrote there is lost. If ssh reaches the new kernel, it becomes the regular one; if not, the previous kernel comes back in about 2 minutes. A kernel that stops at the very start of boot does not go back by itself (whether a power cycle brings the previous one back has not been checked; if it does not, restore `boot/kernel8.img` and `config.txt` on a PC).
