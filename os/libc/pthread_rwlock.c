@@ -130,7 +130,9 @@ int pthread_spin_lock(pthread_spinlock_t *s)
     while (!atomic_compare_exchange_weak_explicit((atomic_int *)(void *)s, &expected, 1, memory_order_acquire,
                                                   memory_order_relaxed)) {
         expected = 0;
-        cpu_relax_wait(&w);
+        do                      // 待つ間は読むだけ（os/kernel/spin.h）
+            cpu_relax_wait(&w);
+        while (atomic_load_explicit((atomic_int *)(void *)s, memory_order_relaxed));
     }
     return 0;
 }

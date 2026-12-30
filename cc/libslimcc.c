@@ -51,7 +51,8 @@ TLS static bool caching;
 
 static void exist_lock_take(void) {
   while (atomic_flag_test_and_set_explicit(&exist_lock, memory_order_acquire))
-    ;
+    while (*(volatile unsigned char *)&exist_lock)  // 待つ間は読むだけ（書き込みを試し続けると、放すのが遅れる）
+      ;
 }
 
 static void exist_lock_give(void) {

@@ -100,7 +100,8 @@ static WaitSite *find_site(const WaitSite *s)
         h = (h ^ s->os[0]) * 0x9E3779B97F4A7C15ull;
     WaitSite *found = nullptr;
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        cpu_relax();
+        while (*(volatile unsigned char *)&table_lock)      // 待つ間は読むだけ（spin.h）
+            cpu_relax();
     for (unsigned k = 0, i = (unsigned)(h >> 40) & (SITES - 1); k < SITES; k++, i = (i + 1) & (SITES - 1)) {
         if (!site_used[i]) {
             sites[i] = *s;
@@ -127,7 +128,8 @@ static void close_wait(int core)
     if (!s)
         return;
     while (atomic_flag_test_and_set_explicit(&table_lock, memory_order_acquire))
-        cpu_relax();
+        while (*(volatile unsigned char *)&table_lock)      // 待つ間は読むだけ（spin.h）
+            cpu_relax();
     s->count++;
     s->total += open_wait[core].start_total;
     if (open_wait[core].start_total > s->max)

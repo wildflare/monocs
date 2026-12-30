@@ -60,7 +60,8 @@ static void remove_backslash_newline(char *start, SlashDelta *dlt);
 
 static void cache_lock(void) {
   while (atomic_flag_test_and_set_explicit(&file_cache_lock, memory_order_acquire))
-    ;
+    while (*(volatile unsigned char *)&file_cache_lock)  // 待つ間は読むだけ（書き込みを試し続けると、放すのが遅れる）
+      ;
 }
 
 static void cache_unlock(void) {
