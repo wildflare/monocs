@@ -16,8 +16,8 @@ uint64_t net_tcp_probes;            // 終わりの 1 個が落ちたとみて�
 uint64_t net_tcp_rexmits;           // 続けて落ちた分をすぐ送り直した数（usb コマンドの表示）
 
 enum { X_FLAGS, X_RECOVER, X_SENT_TO, X_STALLED, X_ACKED, X_NEXT, X_QUIET, X_PROBES,
-       X_RTSEQ, X_RTAT, X_SRTT, X_COUNT };     // tcp_ext_arg の番号
-enum { F_RECOVERING = 1, F_PARTIAL = 2 };
+       X_RTSEQ, X_RTAT, X_SRTT, X_BURST, X_COUNT };     // tcp_ext_arg の番号
+enum { F_RECOVERING = 1, F_PARTIAL = 2, F_PROBED = 4 };
 _Static_assert(X_COUNT <= LWIP_TCP_PCB_NUM_EXT_ARGS);
 
 static uint32_t x_get(struct tcp_pcb *pcb, int id) { return (uint32_t)(uintptr_t)tcp_ext_arg_get(pcb, (u8_t)id); }
@@ -31,10 +31,17 @@ err_t tcp_loss_on_sent(void *arg, struct tcp_pcb *pcb, u16_t len)
         x_set(pcb, X_FLAGS, f & ~(uint32_t)F_PARTIAL);
         // 送り直しの間だという印（lwIP が ACK で外した）を戻す: 前に送った分への重なった ACK で、同じものをまた
         // 送り直して窓を縮めないように
-        if (pcb->unacked && tcp_rexmit(pcb) == ERR_OK) {
+        // 早めの送り直し（tail_probe）で始まったときは、続きもまとめて落ちていることが多い。1 個ずつだと、相手が ACK を
+        // 遅らせる分（1 個ごとに約 40ms）待つので、2・4・8 個…と増やす
+        uint32_t n = 1;
+        if (f & F_PROBED)
+            x_set(pcb, X_BURST, n = LWIP_MIN(x_get(pcb, X_BURST) * 2, 16));
+        while (n-- && pcb->unacked && TCP_SEQ_LT(lwip_ntohl(pcb->unacked->tcphdr->seqno), x_get(pcb, X_RECOVER)) &&
+               tcp_rexmit(pcb) == ERR_OK) {
             tcp_set_flags(pcb, TF_INFR);
             net_tcp_rexmits++;
         }
+        pcb->nrtx = LWIP_MIN(pcb->nrtx, 1);     // 何個送っても、送り直しは 1 回（時間切れの待ちを延ばさない）
     }
     return ERR_OK;
 }
@@ -54,7 +61,8 @@ enum { LINEAR_TIMEOUTS = 6, RTO_CAP = 1000 / TCP_SLOW_INTERVAL, PATIENCE = 120 *
 // 知らないので、時間切れ（0.2〜1.5 秒）まで両方が黙っていた。「頼む → 返事」を繰り返す HTTP で目立つ（postty の画面が
 // 止まった）。ACK も新しく送るものもないまま、往復の 2 倍 + 60ms（相手が ACK を遅らせる分）たったら、いちばん古いものを
 // 送り直す。3 回まで、待ちは倍々。その後は、もとの時間切れに任せる。窓は縮めない（むだでも、小さな 1 個だけ）。
-// 初めの 1 個だけが届き、続きも落ちていれば、続けて落ちたときの道（F_PARTIAL）で残りも送り直す
+// 初めの 1 個だけが届き、続きも落ちていれば、続けて落ちたときの道（F_PARTIAL）で残りも送り直す。
+// 続けて落ちた分を送り直している間（TF_INFR）も止めない: 送り直した 1 個がまた落ちると、ほかに気づく道がない
 enum { PROBE_MS = 60, PROBES = 3 };
 
 // 往復の時間（ミリ秒の 8 倍。0 = まだ測っていない）。lwIP のもの（sa）は 100ms の刻みで、数 ms の往復でも約 100ms に
@@ -85,15 +93,16 @@ static void tail_probe(struct tcp_pcb *pcb)
         x_set(pcb, X_QUIET, now);
         return;
     }
-    uint32_t n = x_get(pcb, X_PROBES), srtt = x_get(pcb, X_SRTT) / 8;
-    if (!srtt || n >= PROBES || (pcb->flags & (TF_RTO | TF_INFR)) || now - x_get(pcb, X_QUIET) < (2 * srtt + PROBE_MS) << n)
+    uint32_t n = x_get(pcb, X_PROBES), srtt = x_get(pcb, X_SRTT) ? x_get(pcb, X_SRTT) / 8 : 100;    // まだ測っていなければ、仮に 100ms
+    if (n >= PROBES || (pcb->flags & TF_RTO) || now - x_get(pcb, X_QUIET) < (2 * srtt + PROBE_MS) << n)
         return;
     x_set(pcb, X_QUIET, now);
     if (tcp_rexmit(pcb) != ERR_OK)
         return;                         // まだドライバの待ち行列にある（送り出せていない）
     x_set(pcb, X_PROBES, n + 1);
     x_set(pcb, X_RECOVER, pcb->snd_nxt);
-    x_set(pcb, X_FLAGS, F_RECOVERING);
+    x_set(pcb, X_FLAGS, F_RECOVERING | F_PROBED);
+    x_set(pcb, X_BURST, 1);
     net_tcp_probes++;
     tcp_output(pcb);
 }
@@ -136,7 +145,7 @@ int tcp_api_hook_in(struct tcp_pcb *pcb, const struct tcp_hdr *hdr)
         x_set(pcb, X_RECOVER, x_get(pcb, X_SENT_TO));
     }
     if ((f & F_RECOVERING) && (TCPH_FLAGS(hdr) & TCP_ACK) && TCP_SEQ_BETWEEN(hdr->ackno, pcb->lastack + 1, pcb->snd_nxt))
-        f = TCP_SEQ_LT(hdr->ackno, x_get(pcb, X_RECOVER)) ? F_RECOVERING | F_PARTIAL : 0;
+        f = TCP_SEQ_LT(hdr->ackno, x_get(pcb, X_RECOVER)) ? f | F_PARTIAL : 0;
     if (f != old)
         x_set(pcb, X_FLAGS, f);
     x_set(pcb, X_SENT_TO, pcb->snd_nxt);
