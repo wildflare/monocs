@@ -523,7 +523,7 @@ def ssh_kernel(host, img, timeout):
     if rc != 0:
         raise RuntimeError('kernel: cannot read /config.txt')
     lines = [l for l in conf.decode().split('\n') if not l.startswith('kernel=') and not l.startswith('cmdline=')]
-    lines += ['', '# nos.py kernel の試しの起動（reboot tryboot の 1 回だけ読まれる。os/kernel/tryboot.c）',
+    lines += ['', '# Trial boot by nos.py kernel (read once, after "reboot tryboot")',
               'kernel=kernel8.trial.img', 'cmdline=tryboot-cmdline.txt', '']
     ssh_push(host, img, d + 'kernel8.trial.img')
     sym = os.path.splitext(img)[0] + '.sym'
