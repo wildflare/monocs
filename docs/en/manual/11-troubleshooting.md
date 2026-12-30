@@ -47,6 +47,7 @@ You see the cause, and the function and source line where it stopped. `run -g` a
 | "Take it over?" | Another connection is using the shell. `y` takes it over |
 | An ssh command does not return | End the application running on the console |
 | Only HTTPS fails | Check the time with `date` |
+| Over Wi-Fi, the picture of a game freezes for a moment now and then | Make the picture or the window smaller. Use USB for large pictures |
 
 ## The prompt says `rescue>`
 

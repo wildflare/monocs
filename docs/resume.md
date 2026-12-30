@@ -9,13 +9,15 @@
 - **公開しているもの**: GitHub の main と Release 0.1.15。その後のコミットは手元の main にある（push は、ユーザーが言ったときにまとめて）。
   何が公開されていないかは `git log --oneline origin/main..main`
   - Release 0.1.15 に残っている不具合（main では直した。次の Release に入れる）: 大きなコンパイルの後に、約 100MB 以上の配列を持つプログラムが
-    out of memory で始まらないことがある。64MB を超える配列を持つものは、`cc -o` で作ると broken executable になる
+    out of memory で始まらないことがある。64MB を超える配列を持つものは、`cc -o` で作ると broken executable になる。
+    `reboot` がまれに効かない。画面の出力があふれたときに実機全体が 2 秒止まることがある。Wi-Fi で落ちたパケットの送り直しが遅く、
+    postty などの画面が 0.2〜1.5 秒止まることがある
 - **動いているもの**: 実機は標準の slimcc 版のカーネル。版は `uname -r`（`0.1.15+N.gコミット`）、手元の版は `git describe --tags`
 - **コードの形**: カーネル（os/）もコンパイラ（cc/）もハードウェアのライブラリ（lib/）も、役割ごとに 1 ファイル 500 行くらいまでに
   分けてある。どこに何があるかは `docs/os-files.md`（カーネル・ドライバ）と `docs/slimcc-codegen.md` の 0.1（コンパイラ）。
   コンパイラを直すときは、まず `docs/slimcc-book.md`
 - **やることの一覧**: `docs/todo.md`。始める前にユーザーと相談する
-- **途中のもの**: なし（Wi-Fi の途切れは、Monocs の外が原因と見ている。todo.md の 4）
+- **途中のもの**: なし（Wi-Fi の残りの途切れは、Monocs の外が原因と見ている。todo.md の 4）
 - **再開の手順**:
   1. `git status`・`git log -5` で手元の様子を見る
   2. `make` と `sh tools/test/verify.sh quick` が通ることを確かめる（手元の環境が生きているか）

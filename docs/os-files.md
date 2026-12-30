@@ -85,7 +85,7 @@
 | net.c・net_wifi.c | lwIP と USB・Wi-Fi の口のつなぎ |
 | net_lock.c | lwIP のロックと折り返し（127.0.0.1） |
 | net_ip6・dns・mdns・info.c | IPv6 と外からの守り、DNS のサーバー、NAME.local、一覧 |
-| tcp_api.c・tcp_info.c・tcp_loss.c | TCP の API、様子を調べる、続けて落ちたパケットの送り直し |
+| tcp_api.c・tcp_info.c・tcp_loss.c | TCP の API、様子を調べる、落ちたパケットの早めの送り直し（続けて落ちた分・ひとまとまりの終わり） |
 | udp_api・icmp_api・dns_api.c | UDP、ping、名前を引く |
 | capture.c・wbtrace.c | tcpdump のためのパケットの写し、SD カードの書き出しの記録 |
 
