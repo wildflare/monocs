@@ -146,6 +146,7 @@ static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は�
     } else if (last == 'n') {
         if (term.waiting) {
             term.lag = term_now_ms() - term.sent[0];
+            term_trace('A', term.lag);
             term.waiting--;
             memmove(term.sent, term.sent + 1, term.waiting * sizeof *term.sent);
         }
@@ -236,6 +237,7 @@ static void read_in(void)
                     push((TermEvent){.type = TERM_QUIT});
                 break;
             }
+            term_trace('I', n);
             in_len += n;
             in_time = term_now_ms();
         }

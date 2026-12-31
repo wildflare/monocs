@@ -35,6 +35,42 @@ int64_t term_now_ms(void)
     return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
 
+// ---- 1 枚ごとの時刻（環境変数 TERM_TRACE=ファイル を付けたときだけ。端末やつなぎ方を比べる用）----
+// 終わるときに「印 マイクロ秒 値」の行で書く: S 絵を送り始めた（待っている絵の数）、A 答えが来た（送ってからのミリ秒）、I キー・マウスが届いた（バイト数）
+
+static struct { int64_t us; int v; char kind; } *trace;
+static int trace_n;
+enum { TRACE_MAX = 200000 };
+
+void term_trace(char kind, int v)
+{
+    if (!trace || trace_n >= TRACE_MAX)
+        return;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    trace[trace_n].us = t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+    trace[trace_n].v = v;
+    trace[trace_n++].kind = kind;
+}
+
+static void trace_open(void)
+{
+    if (getenv("TERM_TRACE") && !trace)
+        trace = malloc(TRACE_MAX * sizeof *trace);
+}
+
+static void trace_close(void)
+{
+    FILE *f = trace ? fopen(getenv("TERM_TRACE"), "w") : NULL;
+    for (int i = 0; f && i < trace_n; i++)
+        fprintf(f, "%c %lld %d\n", trace[i].kind, (long long)(trace[i].us - trace[0].us), trace[i].v);
+    if (f)
+        fclose(f);
+    free(trace);
+    trace = NULL;
+    trace_n = 0;
+}
+
 // ---- 送るもの ----
 
 static Text out;
@@ -674,6 +710,7 @@ static void show(const uint32_t *rgba, const uint64_t *rows, int shift)      // 
         out.len = 0;
         return;
     }
+    term_trace('S', term.waiting);
     if (term.tty)
         term.asked = term.sent[term.waiting++] = term_now_ms();
     if (job.n)
@@ -809,6 +846,7 @@ bool term_open(void)
         term.row_is = term.row_is < 0 ? 0 : term.row_is;
         term.tall = (term.row_is - 1) * term.cell_h > 150;      // 引き伸ばせば 240 点、無視すれば 60 点
     }
+    trace_open();
     term_put("\033[?1003h\033[?1006h");
     if (term.pixel_mouse)
         term_put("\033[?1016h");
@@ -838,4 +876,5 @@ void term_close(void)
         term_wait(end - term_now_ms());
     term.waiting = 0;
     tcsetattr(0, TCSAFLUSH, &saved);
+    trace_close();
 }

@@ -47,6 +47,7 @@ void band_add(Band *b, const uint8_t *q, int w, int y);
 void encode_band(Text *t, const Band *band, int w, const uint8_t *map, uint8_t *plane, const int *pos, uint64_t used[4]);
 
 int64_t term_now_ms(void);
+void term_trace(char kind, int v);      // TERM_TRACE の記録（termscreen.c）
 void term_put(const char *s);           // 送るものに足す
 void term_send(void);                   // たまったものを送る
 void term_read_size(void);
