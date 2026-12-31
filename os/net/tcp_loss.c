@@ -13,11 +13,12 @@
 #include "lwip/sys.h"
 
 uint64_t net_tcp_probes;            // 終わりの 1 個が落ちたとみて、早めに送り直した数
+uint64_t net_tcp_again;             // 送り直した 1 個がまた落ちたとみて、もう一度送り直した数
 uint64_t net_tcp_rexmits;           // 続けて落ちた分をすぐ送り直した数（usb コマンドの表示）
 
 enum { X_FLAGS, X_RECOVER, X_SENT_TO, X_STALLED, X_ACKED, X_NEXT, X_QUIET, X_PROBES,
        X_RTSEQ, X_RTAT, X_SRTT, X_BURST, X_COUNT };     // tcp_ext_arg の番号
-enum { F_RECOVERING = 1, F_PARTIAL = 2 };
+enum { F_RECOVERING = 1, F_PARTIAL = 2, F_HOLE = 4 };       // F_HOLE: 今の抜けを送り直した時刻を X_QUIET に覚えた
 _Static_assert(X_COUNT <= LWIP_TCP_PCB_NUM_EXT_ARGS);
 
 static uint32_t x_get(struct tcp_pcb *pcb, int id) { return (uint32_t)(uintptr_t)tcp_ext_arg_get(pcb, (u8_t)id); }
@@ -64,7 +65,13 @@ enum { LINEAR_TIMEOUTS = 6, RTO_CAP = 1000 / TCP_SLOW_INTERVAL, PATIENCE = 120 *
 // 初めの 1 個だけが届き、続きも落ちていれば、続けて落ちたときの道（F_PARTIAL）で残りも送り直す。
 // 続けて落ちた分を送り直している間（TF_INFR）も、時間切れの後の送り直しの間（TF_RTO）も止めない: 送り直した 1 個が
 // また落ちると、ほかに気づく道がない
-enum { PROBE_MS = 60, PROBES = 6 };
+//
+// 送り直した 1 個がまた落ちたとき（2026-12-31。RFC 8985 の RACK と同じ考え）。相手は、抜けの後ろが届くたびに同じ ACK を
+// 返すので（dupacks）、抜けの後ろが届いていることはわかる。その間も新しいデータを送り続けるので、「新しく送るものも
+// ない」を待つと、窓を使い切るまで（約 50ms）と上の待ちで、0.11〜0.16 秒止まっていた（Pi 5 で取ったパケットで、postty の
+// 画面の途切れの大きな部分）。抜けの後ろが届いているとわかっている間は、新しく送っても数え直さず、往復の 1.25 倍 + 20ms
+// で送り直す。それも 2 回まで（電波が途切れているときに、6 回を早く使い切らないように）
+enum { PROBE_MS = 60, PROBES = 6, AGAIN_MS = 20, AGAINS = 2 };
 
 // 往復の時間（ミリ秒の 8 倍。0 = まだ測っていない）。lwIP のもの（sa）は 100ms の刻みで、数 ms の往復でも約 100ms に
 // なるので使えない。lwIP が測っている 1 個（rttest・rtseq）を借りる: 10ms ごとのタイマーが見つけた時刻から、ACK まで。
@@ -86,21 +93,33 @@ static void tail_probe(struct tcp_pcb *pcb)
         x_set(pcb, X_RTSEQ, pcb->rtseq);
         x_set(pcb, X_RTAT, LWIP_MAX(now, 1));
     }
-    if (acked != pcb->lastack || x_get(pcb, X_NEXT) != pcb->snd_nxt || !pcb->unacked) {
+    uint32_t n = x_get(pcb, X_PROBES), srtt = x_get(pcb, X_SRTT) ? x_get(pcb, X_SRTT) / 8 : 100;    // まだ測っていなければ、仮に 100ms
+    bool hole = (pcb->flags & TF_INFR) && pcb->dupacks && n < AGAINS;
+    if (hole && !(x_get(pcb, X_FLAGS) & F_HOLE)) {      // 送り直したのを見つけた。ここから数える
+        x_set(pcb, X_FLAGS, x_get(pcb, X_FLAGS) | F_HOLE);
+        x_set(pcb, X_QUIET, now);
+    }
+    if (acked != pcb->lastack || (x_get(pcb, X_NEXT) != pcb->snd_nxt && !hole) || !pcb->unacked) {
         if (acked != pcb->lastack || !pcb->unacked)
             x_set(pcb, X_PROBES, 0);
+        if (acked != pcb->lastack)
+            x_set(pcb, X_FLAGS, x_get(pcb, X_FLAGS) & ~(uint32_t)F_HOLE);
         x_set(pcb, X_ACKED, pcb->lastack);
         x_set(pcb, X_NEXT, pcb->snd_nxt);
         x_set(pcb, X_QUIET, now);
         return;
     }
-    uint32_t n = x_get(pcb, X_PROBES), srtt = x_get(pcb, X_SRTT) ? x_get(pcb, X_SRTT) / 8 : 100;    // まだ測っていなければ、仮に 100ms
-    if (n >= PROBES || now - x_get(pcb, X_QUIET) < 2 * srtt + PROBE_MS)
+    if (n >= PROBES || now - x_get(pcb, X_QUIET) < (hole ? srtt * 5 / 4 + AGAIN_MS : 2 * srtt + PROBE_MS))
         return;
     x_set(pcb, X_QUIET, now);
     if (tcp_rexmit(pcb) != ERR_OK)
         return;                         // まだドライバの待ち行列にある（送り出せていない）
     x_set(pcb, X_PROBES, n + 1);
+    if (hole) {                         // 続けて落ちた分の道（どこまで・何個ずつ）は、始めたときのまま
+        net_tcp_again++;
+        tcp_output(pcb);
+        return;
+    }
     x_set(pcb, X_RECOVER, pcb->snd_nxt);
     x_set(pcb, X_FLAGS, F_RECOVERING);
     x_set(pcb, X_BURST, 1);

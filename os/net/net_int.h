@@ -44,4 +44,5 @@ extern bool net_mdns_on;
 extern char net_host_name[64];
 void net_mdns_add(struct netif *n);
 extern uint64_t net_tcp_probes;         // 終わりの 1 個を早めに送り直した数（tcp_loss.c）
+extern uint64_t net_tcp_again;          // 送り直した 1 個を、もう一度送り直した数（tcp_loss.c）
 extern uint64_t net_tcp_rexmits;        // 続けて落ちた分をすぐ送り直した数（tcp_loss.c）
