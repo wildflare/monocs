@@ -18,7 +18,8 @@ static uint32_t seed;
 static uint32_t rnd(uint32_t n) { seed = seed * 1103515245u + 12345u; return (seed >> 8) % n; }
 
 bool sd_init(void) { return true; }
-bool sd_read(uint32_t s, uint32_t n, void *b) { if (s + n > SECTORS) return false; bg_before_read(); memcpy(b, card[s], n * 512); card_reads += n; maybe_step(); return true; }
+static int past_end;                    // カードの終わりを越えて読もうとした数（実機では 1 回 2 秒止まる）
+bool sd_read(uint32_t s, uint32_t n, void *b) { if (s + n > SECTORS) return past_end++, false; bg_before_read(); memcpy(b, card[s], n * 512); card_reads += n; maybe_step(); return true; }
 bool sd_write(uint32_t s, uint32_t n, const void *b) { if (s + n > SECTORS) return false; memcpy(card[s], b, n * 512); return true; }
 uint64_t timer_now_us(void) { maybe_step(); return now; }
 void *vfs_block_alloc(size_t n) { return rnd(20) ? malloc(n) : NULL; }
@@ -56,6 +57,22 @@ static bool folders(void)
     return card_reads == before || (printf("a written folder sector was read again\n"), false);
 }
 
+// 最後のクラスタまで順に読んでも、先読みがカードの終わりを越えないか
+static bool tail(void)
+{
+    static uint8_t b[3 * 512];
+    vol.csize = 64, vol.n_fatent = 2 + 100, vol.database = SECTORS - 100 * 64;
+    diskio_discard();
+    past_end = 0;
+    bool ok = true;
+    for (uint32_t s = SECTORS - 300; s < SECTORS; s += 3)
+        ok = ok && disk_read(0, b, s, 3) == RES_OK && !memcmp(b, card[s], sizeof b);
+    vol.csize = 0, vol.n_fatent = 0, vol.database = 0;
+    if (!ok || past_end)
+        printf("NG: tail: %d reads past the end of the card\n", past_end);
+    return ok && !past_end;
+}
+
 int main(int argc, char **argv)
 {
     static uint8_t b[300 * 512];
@@ -71,7 +88,7 @@ int main(int argc, char **argv)
     disk_initialize(0);
     vol = (FATFS){.fatbase = 32, .fsize = 100, .n_fats = 2, .database = 232, .csize = 8, .n_fatent = (SECTORS - 232) / 8 + 2};
     diskio_set_volume(&vol);
-    if (!folders())
+    if (!folders() || !tail())
         return 1;
     uint32_t next = 0;
     for (long op = 0; op < ops; op++) {

@@ -185,6 +185,11 @@ static DRESULT read_media2(BYTE *buff, LBA_t sector, UINT count, bool sequential
     }
     UINT n = ra_window < count ? count : ra_window;
     ra_window = ra_window * 2 > RA_MAX ? RA_MAX : ra_window * 2;
+    // 区画の終わりを越えて先読みしない: カードが断り、4 回のやり直しで 2 秒止まる（2026-12-31。新しい中身は前から順に
+    // 空きへ書いていくので、使い続けたカードで、ファイルが最後のクラスタまで来て起きた）
+    LBA_t end = diskio_vol ? diskio_vol->database + (LBA_t)(diskio_vol->n_fatent - 2) * diskio_vol->csize : 0;
+    if (sector < end && n > end - sector)
+        n = end - sector < count ? count : (UINT)(end - sector);
     if (!sd_read(sector, n, ra_buf)) {
         ra_count = 0;
         from_card = true;
