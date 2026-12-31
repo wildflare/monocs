@@ -40,6 +40,8 @@ Release を見て出す。
   git が管理しているファイル、`/root/apps/fd`）も入る。fd の e は PATH の mi を呼ぶ。
   2026-12-26 から、もとは公開用のフォルダ（`~/dev/tools/miniedit-public`・`filedeck-public`。GitHub のものと同じ）。作る前に、
   元のフォルダの直しが公開用にも入っているかを確かめる。
+  フォルダが手元になければ GitHub（wildflare/miniedit・filedeck・postty）から取ってきて、`MI_SRC=… FD_SRC=… POSTTY_SRC=…
+  make sdimage-release` で渡す。
 - 置き場所は `/root/apps/nano`（ソースのまま。GPLv3、COPYING も入れる）。初めて打ったときに nano 自身をコンパイルする
   （実機で約 13 秒、QEMU で約 40 秒）。
 - ブラウザの端末 postty（2026-12-26 から。ユーザーの希望）: `/root/postty` と `/root/apps/,files.c`。apps.sh の `POSTTY_SRC`（既定は
