@@ -60,7 +60,7 @@ enum { LINEAR_TIMEOUTS = 6, RTO_CAP = 1000 / TCP_SLOW_INTERVAL, PATIENCE = 120 *
 // 途中が落ちれば、後に続くものへの ACK が重なるので、約 10ms で送り直せる。終わりが落ちると、相手は落ちたことを
 // 知らないので、時間切れ（0.2〜1.5 秒）まで両方が黙っていた。「頼む → 返事」を繰り返す HTTP で目立つ（postty の画面が
 // 止まった）。ACK も新しく送るものもないまま、往復の 2 倍 + 60ms（相手が ACK を遅らせる分）たったら、いちばん古いものを
-// 送り直す。6 回まで、同じ間隔で（電波が 0.2〜0.5 秒途切れることがあり、倍々に延ばすと、戻った後も黙っている）。その後は、
+// 送り直す。7 回まで、同じ間隔で（電波が 0.2〜0.5 秒途切れることがあり、倍々に延ばすと、戻った後も黙っている）。その後は、
 // もとの時間切れに任せる。窓は縮めない（むだでも、小さな 1 個だけ）。
 // 初めの 1 個だけが届き、続きも落ちていれば、続けて落ちたときの道（F_PARTIAL）で残りも送り直す。
 // 続けて落ちた分を送り直している間（TF_INFR）も、時間切れの後の送り直しの間（TF_RTO）も止めない: 送り直した 1 個が
@@ -75,7 +75,13 @@ enum { LINEAR_TIMEOUTS = 6, RTO_CAP = 1000 / TCP_SLOW_INTERVAL, PATIENCE = 120 *
 // ひとまとまりの終わり近くが落ちて、後ろに 1〜2 個しか届かないと、同じ ACK が 3 回に足りず、すぐの送り直しが始まらない
 // （RFC 5827 の Early Retransmit と同じ所）。同じ ACK が 1 回でも来ていれば、相手は ACK を遅らせていないので、新しく
 // 送るものがなくなってからの待ちを、同じく往復の 1.25 倍 + 20ms にする（実機の Wi-Fi で、残った遅い例のほとんど）
-enum { PROBE_MS = 60, PROBES = 6, AGAIN_MS = 20, AGAINS = 2 };
+//
+// 初めの 2 回は、さらに早く（2026-12-31。実機の側で取った記録では、Windows のブラウザへの 90ms 以上の途切れ 250 回のうち
+// 241 回が、何の ACK もないまま約 100ms 待ち、1 個だけの送り直しへの ACK がまた約 50ms 遅れる形だった）: 2 個以上送って
+// あれば、相手は ACK を遅らせないので往復の 2 倍 + 10ms（RFC 8985 も、2 個以上なら遅れの分を足さない）。1 個だけなら
+// + 25ms（ただ ACK を遅らせている相手にも送ることがあるが、小さな 1 個で、相手はすぐ ACK を返す）。送り直しは 2 個
+// まとめて: 1 個だけだと、相手が ACK を遅らせる
+enum { PROBE_MS = 60, PROBES = 7, AGAIN_MS = 20, AGAINS = 2, MANY_MS = 10, ONE_MS = 25 };
 
 // 往復の時間（ミリ秒の 8 倍。0 = まだ測っていない）。lwIP のもの（sa）は 100ms の刻みで、数 ms の往復でも約 100ms に
 // なるので使えない。lwIP が測っている 1 個（rttest・rtseq）を借りる: 10ms ごとのタイマーが見つけた時刻から、ACK まで。
@@ -113,11 +119,15 @@ static void tail_probe(struct tcp_pcb *pcb)
         x_set(pcb, X_QUIET, now);
         return;
     }
-    if (n >= PROBES || now - x_get(pcb, X_QUIET) < (known ? srtt * 5 / 4 + AGAIN_MS : 2 * srtt + PROBE_MS))
+    bool many = pcb->snd_nxt - pcb->lastack > pcb->mss;
+    uint32_t wait = known ? srtt * 5 / 4 + AGAIN_MS : 2 * srtt + (n >= AGAINS ? PROBE_MS : many ? MANY_MS : ONE_MS);
+    if (n >= PROBES || now - x_get(pcb, X_QUIET) < wait)
         return;
     x_set(pcb, X_QUIET, now);
     if (tcp_rexmit(pcb) != ERR_OK)
         return;                         // まだドライバの待ち行列にある（送り出せていない）
+    if (!known && pcb->unacked && tcp_rexmit(pcb) == ERR_OK)
+        pcb->nrtx--;                    // 2 個で、送り直しは 1 回
     x_set(pcb, X_PROBES, n + 1);
     if (hole) {                         // 続けて落ちた分の道（どこまで・何個ずつ）は、始めたときのまま
         net_tcp_again++;
