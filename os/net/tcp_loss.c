@@ -71,6 +71,10 @@ enum { LINEAR_TIMEOUTS = 6, RTO_CAP = 1000 / TCP_SLOW_INTERVAL, PATIENCE = 120 *
 // ない」を待つと、窓を使い切るまで（約 50ms）と上の待ちで、0.11〜0.16 秒止まっていた（Pi 5 で取ったパケットで、postty の
 // 画面の途切れの大きな部分）。抜けの後ろが届いているとわかっている間は、新しく送っても数え直さず、往復の 1.25 倍 + 20ms
 // で送り直す。それも 2 回まで（電波が途切れているときに、6 回を早く使い切らないように）
+//
+// ひとまとまりの終わり近くが落ちて、後ろに 1〜2 個しか届かないと、同じ ACK が 3 回に足りず、すぐの送り直しが始まらない
+// （RFC 5827 の Early Retransmit と同じ所）。同じ ACK が 1 回でも来ていれば、相手は ACK を遅らせていないので、新しく
+// 送るものがなくなってからの待ちを、同じく往復の 1.25 倍 + 20ms にする（実機の Wi-Fi で、残った遅い例のほとんど）
 enum { PROBE_MS = 60, PROBES = 6, AGAIN_MS = 20, AGAINS = 2 };
 
 // 往復の時間（ミリ秒の 8 倍。0 = まだ測っていない）。lwIP のもの（sa）は 100ms の刻みで、数 ms の往復でも約 100ms に
@@ -94,7 +98,7 @@ static void tail_probe(struct tcp_pcb *pcb)
         x_set(pcb, X_RTAT, LWIP_MAX(now, 1));
     }
     uint32_t n = x_get(pcb, X_PROBES), srtt = x_get(pcb, X_SRTT) ? x_get(pcb, X_SRTT) / 8 : 100;    // まだ測っていなければ、仮に 100ms
-    bool hole = (pcb->flags & TF_INFR) && pcb->dupacks && n < AGAINS;
+    bool known = pcb->dupacks && n < AGAINS, hole = known && (pcb->flags & TF_INFR);
     if (hole && !(x_get(pcb, X_FLAGS) & F_HOLE)) {      // 送り直したのを見つけた。ここから数える
         x_set(pcb, X_FLAGS, x_get(pcb, X_FLAGS) | F_HOLE);
         x_set(pcb, X_QUIET, now);
@@ -109,7 +113,7 @@ static void tail_probe(struct tcp_pcb *pcb)
         x_set(pcb, X_QUIET, now);
         return;
     }
-    if (n >= PROBES || now - x_get(pcb, X_QUIET) < (hole ? srtt * 5 / 4 + AGAIN_MS : 2 * srtt + PROBE_MS))
+    if (n >= PROBES || now - x_get(pcb, X_QUIET) < (known ? srtt * 5 / 4 + AGAIN_MS : 2 * srtt + PROBE_MS))
         return;
     x_set(pcb, X_QUIET, now);
     if (tcp_rexmit(pcb) != ERR_OK)
