@@ -84,7 +84,7 @@ void gt_show(const uint8_t *pix, int w, int h, const uint32_t pal[256], const ch
     sized = true;
     if (!term_ready())
         term_wait(0);                   // 絵の答えを読む（ゲームがしばらくキーを読みに来ないとき）
-    if (!term_ready())
+    if (!term_ready() || !term_even())
         return;
     term_show_indexed(pix, w, h, pal, bw > w ? bw : w, bh > h ? bh : h);
     gt_shown++;

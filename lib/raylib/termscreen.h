@@ -18,6 +18,7 @@ typedef struct {
 bool term_open(void);                       // 画面を絵のために切り替える。端末でなければ false
 void term_close(void);                      // 元に戻す（何度呼んでもよい。プログラムの終わりにも自動で）
 void term_size(int *w, int *h);             // 縮めずに出せる、いちばん大きな絵
+bool term_even(void);                       // 一定の間隔で送るなら、もう次を送ってよい（ゲーム用。term_ready と一緒に使う）
 bool term_ready(void);                      // 前の絵を端末が描き終えた
 // 絵を出す（変わった所だけ送る。大きすぎれば縮める）。rgba は下の行から。rows は、前に出してから描かれた所の印
 // （rgba の行ごとに、1 ビットが横 1 << shift 点）で、ここにない所は前と同じとみなす

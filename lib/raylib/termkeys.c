@@ -145,7 +145,13 @@ static void push_csi(const char *s, char last)      // ESC [ の後ろ（s は�
         push_win32(a);
     } else if (last == 'n') {
         if (term.waiting) {
-            term.lag = term_now_ms() - term.sent[0];
+            int64_t now = term_now_ms();
+            int64_t from = term.answered > term.sent[0] ? term.answered : term.sent[0];     // 前の絵が済んでから、この絵にかかった分
+            term.each += ((now - from < 150 ? now - from : 150) - term.each) / 8;
+            term.answered = now;
+            term.lag = now - term.sent[0];
+            term.least = term.least && term.least < term.lag ? term.least + (term.lag - term.least) * 0.02 : term.lag;
+            term.queued += (term.lag - term.least - term.queued) / 8;
             term_trace('A', term.lag);
             term.waiting--;
             memmove(term.sent, term.sent + 1, term.waiting * sizeof *term.sent);

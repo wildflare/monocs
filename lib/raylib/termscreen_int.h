@@ -15,6 +15,9 @@ typedef struct {
     int waiting;                        // 送って、端末がまだ「描き終えた」と答えていない絵の数
     int64_t sent[WAITING_MAX];          // その絵を送った時刻（古い順）
     int lag;                            // 前の絵を送ってから、答えが来るまで（ミリ秒）
+    double each;                        // 1 枚を送って描くのにかかる時間（ミリ秒。均したもの）
+    double least, queued;               // 答えまでの、たまっていないときの長さ（少しずつ忘れる）と、それより延びている分（均したもの）
+    int64_t answered;                   // 最後に答えが来た時刻
     int64_t asked;                      // 最後に聞いたか、答えが来た時刻
     bool pixel_mouse;                   // マウスの位置が点で届く
     bool key_up;                        // キーを放したことも届く（win32-input-mode。termkeys.c）

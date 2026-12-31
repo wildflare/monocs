@@ -689,6 +689,22 @@ bool term_ready(void)
     return term.waiting < (term.lag > 100 ? WAITING_MAX - 1 : WAITING_MAX);
 }
 
+// 空きができるたびに送ると、回線の揺れがそのまま絵の間隔になり、枚数は多くてもガタついて見える（ブラウザの端末で、間隔の
+// ばらつきが ssh の 2 倍）。1 枚にかかる時間に合わせて間をあける。1 枚だけ待っていれば少し早め、2 枚なら遅めにして、
+// たまる絵をほぼ 1 枚に保つ（操作への遅れも減る）。答えが遅くても絵がたまっていなければ、往復が長いだけなので、つめて送る
+// （そうしないと、自分があけた間を「かかる時間」と見て、遅くなったまま戻らない）。環境変数 TERM_PACE=0 で止める（比べる用）
+bool term_even(void)
+{
+    static int off = -1;
+    if (off < 0)
+        off = getenv("TERM_PACE") && !atoi(getenv("TERM_PACE"));
+    if (off || !term.waiting)
+        return true;
+    double since = term_now_ms() - term.sent[term.waiting - 1];
+    double gap = term.each * (term.waiting == 1 ? 0.85 : 1.25) * (term.queued > term.each * 0.25 + 2 ? 1 : 0.3);
+    return since >= gap - 3;      // ゲームのコマは約 14 ミリ秒ごとなので、少し早くてもよい
+}
+
 static void show(const uint32_t *rgba, const uint64_t *rows, int shift)      // rgba が NULL なら ix の絵
 {
     int tw = (term.pic_w + term.tile_w - 1) / term.tile_w, th = (term.pic_h + term.tile_h - 1) / term.tile_h;
