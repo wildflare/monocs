@@ -61,13 +61,14 @@ static bool folders(void)
 static bool tail(void)
 {
     static uint8_t b[3 * 512];
+    FATFS old = vol;
     vol.csize = 64, vol.n_fatent = 2 + 100, vol.database = SECTORS - 100 * 64;
     diskio_discard();
     past_end = 0;
     bool ok = true;
     for (uint32_t s = SECTORS - 300; s < SECTORS; s += 3)
         ok = ok && disk_read(0, b, s, 3) == RES_OK && !memcmp(b, card[s], sizeof b);
-    vol.csize = 0, vol.n_fatent = 0, vol.database = 0;
+    vol = old;
     if (!ok || past_end)
         printf("NG: tail: %d reads past the end of the card\n", past_end);
     return ok && !past_end;
