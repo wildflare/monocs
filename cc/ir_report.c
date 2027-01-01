@@ -66,6 +66,11 @@ void ir_report_skip(Token *tok, int what) {
     add(tok, what, NULL);
 }
 
+// 付いてくるヘッダー・ライブラリのファイルか（/usr の下でも、見本やコマンドは知らせる）
+static bool is_system_file(const char *name) {
+  return !strncmp(name, "/usr/include/", 13) || !strncmp(name, "/usr/lib/", 9) || !strncmp(name, "/usr/local/include/", 19);
+}
+
 // what は OI_OPTIMIZED か OI_MISSED と、対象 1 つ
 void ir_report(Token *tok, int what, const char *fmt, ...) {
   if (!(opt_info & what & (OI_OPTIMIZED | OI_MISSED)) || !(opt_info & what & (OI_VEC | OI_LOOP | OI_INLINE)) || !tok)
@@ -73,8 +78,8 @@ void ir_report(Token *tok, int what, const char *fmt, ...) {
   Token *at = tok;
   while (at->origin)      // マクロの中なら、使った所
     at = at->origin;
-  if (at->file->is_placeholder || !strncmp(at->file->name, "/usr/", 5))
-    return;               // 付いてくるヘッダーの中の関数
+  if (at->file->is_placeholder || is_system_file(at->file->name))
+    return;
   const char *line = at->loc;
   while (line > at->file->contents && line[-1] != '\n')
     line--;

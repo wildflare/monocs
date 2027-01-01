@@ -31,6 +31,8 @@ loops.c:8:44: missed: couldn't vectorize loop: adding up 's' in another order wo
 loops.c:10:40: missed: couldn't vectorize loop: 's' is a 64-bit total (only 32-bit ones are vectorized)
 loops.c:29:76: optimized: inlined 'sq' into 'main'
 loops.c:29:122: optimized: inlined 'fact' into 'main'
+/usr/share/samples/primes.c:20:9: missed: couldn't vectorize loop: it is not a counted loop (for (i = a; i < n; i++))
+0
 same.c: the same with and without optimization (exit status 3)
 same 0
 alias.c: DIFFERENT with and without optimization

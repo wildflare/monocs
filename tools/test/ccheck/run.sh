@@ -35,6 +35,8 @@ cfix brace.c; echo "brace $?"
 run -n loops.c; run -fopt-info loops.c > /dev/null; echo "info $?"
 run -fopt-info-vec-missed loops.c 2>&1 > /dev/null | head -n 2
 cc -c -fopt-info-inline -o /tmp/l.o loops.c
+run -n -fopt-info-all /usr/share/samples/primes.c
+run -n -fopt-info-all -lgpio /usr/share/samples/gpio_blink.c 2>&1 | grep -cE '^/usr/(lib|include)/'
 for f in same alias fma; do optcheck $f.c; echo "$f $?"; done
 echo 5 | optcheck stdin.c a "b c"; echo "stdin $?"
 optcheck none.c > /dev/null 2>&1; echo "none $?"

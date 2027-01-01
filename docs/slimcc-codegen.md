@@ -1584,6 +1584,7 @@ FTLC（github.com/rysana-os/ftlc 0.5.11。C で書かれた速いコンパイラ
   Pi 5 では vm 1.07 → 0.63 秒・Lua 2.90 → 2.76 秒。A53 は予想の効きが小さい。大きさは Lua +5KB・SQLite +12KB（どちらも 0.6%）。
 - **最適化の理由を出す**（cc/ir_report.c。`-fopt-info`。FTLC の `--facts` から）: ベクトル化できなかった理由は、断った後で式をもう一度
   たどって探す。ふだんは印を 1 回見るだけで、出すコードは変わらない（cc-test の 15 で .o を比べる）。
+  知らせないのは `/usr/include`・`/usr/lib` のファイルだけ（はじめは `/usr` の下を全部黙らせていて、見本の primes.c などで何も出なかった。0.1.17 まで）。
 - **直し方を出す**（cc/tok_diag.c。`-fdiagnostics-parseable-fixits`。GCC と同じ形）と、それを読んで直す `bin/cfix.c`（FTLC の `--fix`）、最適化
   ありとなしを比べる `bin/optcheck.c`（`--diff-opt`）。
 - 試験: cc-test の 8I（interp_gen.py は 1 本あたり 40 か所以上この形を通る。dispatch.c は br の数）。
