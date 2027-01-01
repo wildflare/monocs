@@ -1,0 +1,12 @@
+cc 0
+busy 0
+same .o
+many 0
+busy many 0
+same program
+run 0
+bad 1
+cc after ^C 0
+same .o after ^C
+same program after ^C
+same as Linux

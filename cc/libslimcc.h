@@ -54,10 +54,12 @@ __attribute__((weak)) void slimcc_progress(void);
 
 // 1 つのファイルを、いくつかのコアで手分けしてコンパイルする（弱いシンボル。2027-01-01。cc/gen_jobs.c。定義しなければ 1 コアで。
 // 出すコードはどちらでも同じ）。start は、空いているコアで fn(arg) を始め、始めた数（max まで。0 でもよい）を返す。wait は、
-// 始めたものが全部終わるまで待つ。pause は、ほかのコアの仕事を待つ間に繰り返し呼ばれる（短く休む。なくてもよい）
+// 始めたものが全部終わるまで待つ。pause は、ほかのコアの関数ができるのを待つ間に繰り返し呼ばれる（短く休む。仲間のコアが落ちて、もう
+// できないなら偽）。wake は、関数が 1 つできるたびに呼ばれる（pause で眠っているコアを起こす）。pause・wake はなくてもよい
 __attribute__((weak)) int slimcc_par_start(void (*fn)(void *), void *arg, int max);
 __attribute__((weak)) void slimcc_par_wait(void);
-__attribute__((weak)) void slimcc_par_pause(void);
+__attribute__((weak)) bool slimcc_par_pause(void);
+__attribute__((weak)) void slimcc_par_wake(void);
 
 // つないだ結果のうち、slimcc_free_image まで残るものの確保（free で返せるもの）。なければ malloc
 __attribute__((weak)) void *slimcc_keep_alloc(size_t size);

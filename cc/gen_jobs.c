@@ -97,6 +97,7 @@ static int unit_last(GenJob *js, int i) {
   return i;
 }
 
+static void gen_wake(void);
 TLS static GenJob *cur_unit;    // 作っているまとまりの終わり（構文木を持つもの）
 
 // js[first..last] を作る（もう作ったものは除く）。作る間に足す節は、その関数の構文木の続きに
@@ -108,12 +109,15 @@ static void gen_unit(GenJob *js, int first, int last) {
     if (js[i].fn->gen_done)
       continue;
     emit_text(js[i].fn);
-    if (i < last)
+    if (i < last) {
       js[i].fn->gen_done = true;
+      gen_wake();
+    }
   }
   cur_unit = NULL;
   arena_off(&ast_arena);
   js[last].fn->gen_done = true;     // 構文木を片付けた（残す印を付けた）後で
+  gen_wake();
 }
 
 static void gen_serial(GenJob *js, int n) {
@@ -137,6 +141,9 @@ bool gen_ready(Obj *fn) {
 }
 
 void gen_par_check(void) {
+}
+
+static void gen_wake(void) {
 }
 
 void job_flush(void) {
@@ -185,6 +192,7 @@ typedef struct {
   FuncObj *emitted;
   char big_fn[128];
   size_t big_bytes;
+  bool finished;
 } Helper;
 
 typedef struct {
@@ -204,6 +212,12 @@ TLS static Batch *batch;        // 手分けしている間だけ
 TLS static jmp_buf batch_jb;
 TLS static HelperState helper_state[PAR_HELPERS];
 
+// 関数ができた（か、やめた）ことを、待っているコアに知らせる
+static void gen_wake(void) {
+  if (batch && slimcc_par_wake)
+    slimcc_par_wake();
+}
+
 // 手分けしている間なら、このコアはやめる（戻らない）。誤りを表示する前・変数を増やす前に呼ぶ
 void gen_par_check(void) {
   if (batch)
@@ -220,8 +234,8 @@ bool gen_ready(Obj *fn) {
       internal_error();
     if (batch->stop)
       gen_par_check();
-    if (slimcc_par_pause)
-      slimcc_par_pause();
+    if (slimcc_par_pause && !slimcc_par_pause())
+      gen_par_check();      // 仲間のコアが落ちた
   }
   return true;
 }
@@ -231,6 +245,7 @@ static void gen_loop(Batch *b, Helper *h) {
   batch = b;
   if (setjmp(batch_jb)) {
     b->stop = true;
+    gen_wake();
     if (emit_abort())
       b->hard = true;
     if (cur_unit) {
@@ -249,11 +264,32 @@ static void gen_loop(Batch *b, Helper *h) {
   ast_arena.cur = NULL;
 }
 
+// 手伝いを終える前に、頼んだコアのものから手を離す（片付けで捨てないように）
+static void let_go(void) {
+  slimcc_frag_share(NULL);
+  symbols = (HashMap){0};
+  display_files = (StringArray){0};
+  batch = NULL;
+  cur_unit = NULL;
+  ast_arena_keep = false;
+  ast_arena.cur = NULL;
+}
+
+TLS static bool helping;
+
+// 前の手伝いの途中で落ちていたら（libslimcc.c の drop_broken から）
+void job_drop_helper(void) {
+  if (helping)
+    let_go();
+  helping = false;
+}
+
 static void gen_helper(void *arg) {
   Batch *b = arg;
   int k = b->nhelpers++;
   Helper *h = &b->h[k];
   slimcc_helper_begin(&b->state[k].zone);
+  helping = true;
 #define X(v) v = b->shared.v;
   GEN_SHARED
 #undef X
@@ -267,11 +303,11 @@ static void gen_helper(void *arg) {
   snprintf(h->big_fn, sizeof(h->big_fn), "%s", name);
   h->emitted = emitted_take();
   b->state[k].pools = pools_take();
-  slimcc_frag_share(NULL);
   cc1_arena.cur = NULL;
-  symbols = (HashMap){0};       // 頼んだコアのもの。片付けで捨てないように
-  display_files = (StringArray){0};
+  let_go();
+  helping = false;
   slimcc_helper_end(&b->state[k].zone);
+  h->finished = true;
 }
 
 // 始める順を決める
@@ -346,15 +382,23 @@ static bool gen_parallel(void) {
   b->frags = slimcc_frag_tab();
   b->state = helper_state;
   gen_order(b);
-  if (!slimcc_par_start(gen_helper, b, MIN(PAR_HELPERS, b->n - 1)))
+  int started = slimcc_par_start(gen_helper, b, MIN(PAR_HELPERS, b->n - 1));
+  if (!started)
     return false;
   gen_loop(b, NULL);
   slimcc_par_wait();
   for (int i = 0; i < b->nhelpers; i++) {
     Helper *h = &b->h[i];
+    if (!h->finished) {
+      memset(&b->state[i], 0, sizeof(HelperState));     // 落ちたコアが持ったまま（そのコアが次に使うときに返す）
+      continue;
+    }
+    started--;
     emitted_give(h->emitted);
     ir_mem_merge(h->big_fn, h->big_bytes);
   }
+  if (started)
+    b->hard = true;     // 手伝うコアが落ちた: 作ったものが失われたので、初めから 1 コアで
   if (b->hard || b->stop)
     job_finish();       // 作り直す分のメモリを、手伝いの残りからも使えるように
   if (b->hard) {

@@ -37,8 +37,9 @@ void slimcc_par_wait(void) {
     pthread_join(par_th[i], NULL);
 }
 
-void slimcc_par_pause(void) {
+bool slimcc_par_pause(void) {
   sched_yield();
+  return true;
 }
 
 void slimcc_progress(void) {

@@ -16,6 +16,7 @@
 #include "libslimcc.h"
 #include "run.h"
 #include "report.h"
+#include "par.h"
 
 #define MAX_ARGS 64
 
@@ -254,6 +255,8 @@ int slimcc_cmd_app(int argc, char **argv)
     malloc_kernel_begin();
     // 覚えはコアごとに使い始める。コア 0 は slimcc_app_cache(false) かアプリの終わりまで使い続ける（それまで捨てない）
     bool share = cc_cache_on;
+    if (cpu_id() == 0)
+        par_reset();    // 途中で止められたコンパイルの印が残っていても、コアを借りにいかない
     if (share)
         slimcc_cache_files(true);
     int r = slimcc_cmd(argc, argv);

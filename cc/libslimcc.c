@@ -403,8 +403,14 @@ static void drop_state(void) {
   zone_end();
 }
 
+TLS static bool compile_busy;
+
+static void drop_broken(void);
+
 // ほかのコアのコンパイルを手伝う前と後（gen_jobs.c）。確保は *z のゾーンに（前に手伝ったときの続き）
 void slimcc_helper_begin(ZoneChunks *z) {
+  drop_broken();
+  compile_busy = true;
   reset_all();
   zone_begin();
   zone_give(z);
@@ -417,6 +423,7 @@ void slimcc_helper_end(ZoneChunks *z) {
   alloc_reset();
   in_compile = false;
   zone_take(z);
+  compile_busy = false;
 }
 
 // コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
@@ -517,7 +524,17 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
 // 確保（-I の表など、次のコンパイルまで使うもの）がゾーンに入り、終わりに捨てられて壊れる。
 // どこで止められても元に戻るとは限らない（状態が多い）ので、Monocs はコンパイルの途中では Ctrl-C などで
 // 止めない（os/slimcc/cmd.c の slimcc_cmd_app）。止められたコンパイルが確保したものの一部は解放されない
-TLS static bool compile_busy;
+static void drop_broken(void) {
+  if (!compile_busy)
+    return;
+  job_drop_helper();
+  in_compile = false;
+  set_memory_file(NULL, NULL);
+  reset_all();
+  alloc_reset();
+  zone_end();
+  opt_E = opt_cc1_asm_pp = false;
+}
 
 // メモリが足りなくなったら、関数を 1 つずつ作る形でもう一度だけコンパイルする（ふだんは構文木をためてから作る。codegen.c の
 // GEN_BATCH。2027-01-01）。ためていなかったなら、やり直しても同じなので、誤りにする
@@ -531,14 +548,7 @@ bool slimcc_retry_small(void) {
 
 static AsmObj *compile(const char *path, const char *source, const SlimccOptions *opt, bool object,
                        SrcKind kind) {
-  if (compile_busy) {
-    in_compile = false;
-    set_memory_file(NULL, NULL);
-    reset_all();
-    alloc_reset();
-    zone_end();
-    opt_E = opt_cc1_asm_pp = false;
-  }
+  drop_broken();
   compile_busy = true;
   small = want_small = false;
   job_start(false);

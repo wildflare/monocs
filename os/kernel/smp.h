@@ -16,6 +16,8 @@ int smp_cores(void);
 
 // コア core（1〜3）で fn(arg) を始める。コアが使えないか、仕事中か、サービス用に取っておいたコアなら false
 bool smp_run(int core, smp_fn fn, void *arg);
+// core が何もしておらず、終わりを待たれてもいないか（アプリが始めて、まだ smp_wait していないコアは偽。os/slimcc/par.c）
+bool smp_is_idle(int core);
 // スレッド（os/libc/pthread.c）として fn(arg) を始める。中の例外は、アプリ全体を止める（Linux と同じ）
 bool smp_run_thread(int core, smp_fn fn, void *arg);
 // このコアの仕事を、ここで終わらせる（スレッドの中の exit。止められた扱い）。コア 1〜3 から

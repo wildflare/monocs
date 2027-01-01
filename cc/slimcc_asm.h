@@ -20,6 +20,7 @@ void job_end_decl(void);
 bool job_pending(void);
 void job_flush(void);
 void job_finish(void);
+void job_drop_helper(void);     // 手伝いの途中で落ちたコアが、次に使う前に
 void gen_par_check(void);
 
 //
