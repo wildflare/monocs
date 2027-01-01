@@ -184,6 +184,9 @@ void image_cache_drop(void)
 bool img_key(const char *path, const char *const *flags, char *key, size_t ksz, char *root, size_t rsz)
 {
     char abs[512];
+    for (int i = 0; flags && flags[i]; i++)
+        if (slimcc_parse_opt_info(flags[i]))
+            return false;       // -fopt-info（build.c の run_compile_program）
     if (!path || !realpath(path, abs))
         return false;
     struct stat st;

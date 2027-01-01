@@ -25,6 +25,8 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 | `run [-w\|-n\|-g\|-d] FILE.c\|DIR [引数]` | その場で動かす |
 | `cc -o PROG FILE.c…` | 実行ファイルを作る（`ld` はカーネルを作る専用） |
 | `cc --report FILE.c` | 使う OS の機能を、動かさずに調べる |
+| `cfix [-n] FILE.c` | 直し方のわかる誤り（`;` の忘れ、名前の打ちまちがい、`#include` の忘れなど）を直す |
+| `optcheck FILE.c\|DIR [引数]` | 最適化ありとなしで動かして、結果が同じかを比べる |
 | `make [目標]` | Makefile で作る |
 | `cache [clear [名前]]` | コンパイルのキャッシュ |
 | `svc [start FILE\|stop 名前]` | サービス |

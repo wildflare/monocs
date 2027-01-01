@@ -72,6 +72,15 @@ bool parse_f_opt(ArgState *st) {
   if (match_bool(arg, tab, COUNT(tab)))
     return true;
 
+  if (slimcc_parse_opt_info(st->argv[st->i])) {
+    opt_info = slimcc_parse_opt_info(st->argv[st->i]);
+    return true;
+  }
+  if (!strcmp(arg, "diagnostics-parseable-fixits")) {
+    opt_fixits = on;
+    return true;
+  }
+
   // 受けるだけのもの
   static const char *const ignored[] = {"strict-overflow", "omit-frame-pointer", "schedule-insns"};
   if (match_name(arg, ignored, COUNT(ignored)))

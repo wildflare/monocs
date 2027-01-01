@@ -25,12 +25,21 @@ typedef struct {
   bool no_strict_aliasing;          // -fno-strict-aliasing（型による別名の判定をしない。cc/ir_*.c）
   bool no_unroll;                   // -fno-unroll-loops（ループを展開しない。cc/ir_*.c）
   bool no_vectorize;                // -fno-tree-vectorize（ループをベクトルの命令にしない。cc/ir_vec.c）
+  bool no_fp_contract;              // -ffp-contract=off（a*b + c を 1 つの命令にまとめない。まとめると丸めが 1 回になる）
   bool debug_vars;                  // run -g: 最適化しない今までのコード生成で、変数の表（.slimcc_vars）を出す（2026-12-03）
   bool line_info;                   // 命令にソースの行を付け、行の表を作る（slimcc_line_at。落ちたときの表示。2026-12-03）
   bool near_externs;                // 定義していない変数も、GOT を通さず adrp で直接（つなぐ相手がすべて ±4GB の中にあるとき。Monocs の
                                     // アプリ。届かなければ、つなぐときに誤りになる。2026-12-27）
+  int opt_info;                     // -fopt-info の値（slimcc_parse_opt_info。0 なら何も知らせない。cc/ir_report.c）
+  bool fixits;                      // -fdiagnostics-parseable-fixits（誤りの直し方を、プログラムが読める形でも出す）
   const char *const *forced_includes; // -include FILE（ソースの頭で #include "FILE" したのと同じ。NULL で終わる。NULL 可）
 } SlimccOptions;
+
+// run・cc・slimcc-jit に共通の -f… のオプションを opt に。知らないものなら false
+bool slimcc_set_foption(SlimccOptions *opt, const char *a);
+
+// "-fopt-info"・"-fopt-info-vec-missed" などを SlimccOptions の opt_info の値に。読めなければ 0
+int slimcc_parse_opt_info(const char *arg);
 
 // コンパイルがメモリを多く使った（ゾーン（1 回のコンパイルの確保）の合計が SLIMCC_MEM_REPORT バイト以上）ときに呼ぶ
 // 関数。使う側（Monocs のカーネル。os/slimcc/run.c が dmesg に書く）が定義すれば呼ばれる（弱いシンボル。2026-11-20）。

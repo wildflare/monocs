@@ -274,6 +274,9 @@ SlimccObj **run_compile_program(const char *path, const char *src, const char *c
 {
     Flags f;
     init_flags(&f);
+    for (int i = 0; flags && flags[i]; i++)
+        if (slimcc_parse_opt_info(flags[i]))
+            cached = false;     // -fopt-info: 知らせるために、必ずコンパイルする（結果も残さない）
     struct stat st;
     SlimccObj **objs = nullptr;
     *n = 0;

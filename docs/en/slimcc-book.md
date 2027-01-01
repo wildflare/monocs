@@ -102,10 +102,13 @@ Use these to narrow down a bug. They alone tell you half of which pass is at fau
 |---|---|
 | `-fno-slimcc-ir` | The whole IR (only the old generator is used) |
 | `-fno-schedule-insns2` | Scheduling (including the one before allocation, and moving work ahead of an if) |
-| `-fno-unroll-loops` | Loop unrolling, including full unrolling |
+| `-fno-unroll-loops` | Loop unrolling, including full unrolling, and the copies of switch dispatch |
 | `-fno-tree-vectorize` | Vectorization (and merging of byte loads and stores) |
 | `-fno-strict-aliasing` | Deciding "these do not overlap" from the types |
 | `-fno-slimcc-direct` | The fragment path (goes through text instead) |
+
+With `-fopt-info-all` the compiler prints, line by line, which loops were vectorized or unrolled and which functions were inlined, and why the others
+were not (ir_report.c).
 
 ---
 
@@ -247,6 +250,10 @@ The shape is chosen from the case values (ir_switch.c; tried from the top):
 
 **State machines** (ir_fsm.c): in `for (…) switch (state)`, where the next state is known we jump straight to the next case without going through the
 switch. This was 60% of the gap in CoreMark (one call of the function, 174k → 55–74k cycles).
+
+**Interpreter loops** (ir_dispatch.c): in `for (;;) switch (*pc++)`, each branch back to the jump table is replaced by a copy of the code that fetches
+the next value and jumps through the table. On the device a small interpreter loop is 11% faster and SQLite 3.3%. Only the output is copied, after
+register allocation, so the flow of values does not change (record 56).
 
 ### 3.6 Loops
 

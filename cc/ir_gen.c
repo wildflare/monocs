@@ -106,8 +106,12 @@ static void ir_optimize(void) {
 // 関数を新しいコード生成で出力する。扱えなければ何も出力せずに false
 bool ir_gen_fn(Obj *fn) {
   ir_cur_fn = fn->name;
-  if (!opt_ir || opt_g || fn->is_naked || fn->ty->is_variadic || fn->dealloc_vla)
+  fn->ir_done = true;
+  if (!opt_ir || opt_g || fn->is_naked || fn->ty->is_variadic || fn->dealloc_vla) {
+    if (opt_info && opt_ir && !opt_g && !fn->is_naked)
+      ir_report_plain(fn, fn->dealloc_vla ? "it uses a variable-length array" : "it takes a variable number of arguments");
     return false;
+  }
   ir_nblocks = 0;
   ir_nvals = 0;
   ir_ndup = 0;
@@ -135,8 +139,10 @@ bool ir_gen_fn(Obj *fn) {
   ir_ninlined = ir_capinlined = 0;
   memset(ir_reg_used, 0, sizeof(ir_reg_used));
 
+  ir_report_reset();
   if (setjmp(ir_bail)) {
     ir_rec_abort();
+    ir_report_plain(fn, "it uses something only the plain code generator handles (long double, setjmp, ...)");
     if (getenv("SLIMCC_IR_WHY"))
       fprintf(stderr, "ir: %s: line %d\n", fn->name, ir_bail_line);
     ir_free_all();
@@ -422,6 +428,8 @@ static bool ir_gen_fn_body(Obj *fn) {
     if (ir_inlined[i]->static_lvars)
       gen_symbol(ir_inlined[i]);
   ir_emit_fn(fn);
+  if (opt_info)
+    ir_report_flush();
   ir_free_all();
   return true;
 }

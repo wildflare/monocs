@@ -277,6 +277,39 @@ static AsmObj *assemble_source(const char *path, const char *source) {
   return obj;
 }
 
+bool slimcc_set_foption(SlimccOptions *opt, const char *a) {
+  // -fNAME・-fno-NAME（GCC と同じ名前）。no が真のものは、切ったときに真になる
+  const struct {
+    const char *name;
+    bool *var, no;
+  } tab[] = {
+    {"openmp", &opt->openmp, false},                     // #pragma omp（omp*.c）
+    {"function-sections", &opt->function_sections, false},
+    {"schedule-insns2", &opt->no_schedule, true},        // 命令の並べ替え（sched_*.c）
+    {"unroll-loops", &opt->no_unroll, true},             // ループの展開（ir_*.c）
+    {"tree-vectorize", &opt->no_vectorize, true},        // ループのベクトル化（ir_vec*.c）
+    {"strict-aliasing", &opt->no_strict_aliasing, true}, // 型による別名の判定（ir_*.c）
+    {"diagnostics-parseable-fixits", &opt->fixits, false},
+  };
+  if (strncmp(a, "-f", 2))
+    return false;
+  bool on = strncmp(a + 2, "no-", 3) != 0;
+  const char *name = a + (on ? 2 : 5);
+  for (size_t i = 0; i < sizeof tab / sizeof *tab; i++)
+    if (!strcmp(name, tab[i].name)) {
+      *tab[i].var = on != tab[i].no;
+      return true;
+    }
+  if (!strncmp(a, "-ffp-contract=", 14)) {
+    opt->no_fp_contract = !strcmp(a + 14, "off");
+    return true;
+  }
+  int info = slimcc_parse_opt_info(a);
+  if (info)
+    opt->opt_info = info;
+  return info != 0;
+}
+
 // opt の内容を、オプションの変数に
 static void apply_options(const SlimccOptions *opt) {
   // -D（コマンドラインの順に、define_cli_macros が定義する）
@@ -292,6 +325,9 @@ static void apply_options(const SlimccOptions *opt) {
   opt_sched = !(opt && opt->no_schedule);
   opt_unroll = !(opt && opt->no_unroll);
   opt_vectorize = !(opt && opt->no_vectorize);
+  opt_fp_contract = opt && opt->no_fp_contract ? 0 : -1;
+  opt_info = opt ? opt->opt_info : 0;
+  opt_fixits = opt && opt->fixits;
   opt_line_info = opt && (opt->line_info || opt->debug_vars);
   opt_debug_vars = opt && opt->debug_vars;
   opt_strict_aliasing = !(opt && opt->no_strict_aliasing);

@@ -59,6 +59,7 @@ TLS int ir_nloops, ir_caploops;
 
 // 計算型の goto（IR_INDBR）
 TLS bool ir_has_labelval;    // &&label か goto *p がある
+TLS bool *ir_dispatch_to;   // ブロックの番号 → そこへの分岐を、振り分けの写しに替える（ir_dispatch.c）
 TLS IrBlock *ir_dispatch;    // goto *p を集める振り分けのブロック
 TLS Node **ir_lbl_lists;     // ブロックの local_labels（番号を付ける）
 TLS int ir_nlbl_lists, ir_caplbl_lists;

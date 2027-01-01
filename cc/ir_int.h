@@ -27,7 +27,7 @@
 //            ir_hoist.c・ir_presched.c（小数の計算の並べ替え）
 // 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_coalesce.c（写しでつながる値をまとめる）、ir_layout.c（ブロックの並び）、ir_a64.c（レジスタの組と規約）
 // 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c・ir_emit_int.c・ir_emit_vec.c・ir_emit_call.c（命令ごと）、
-//            ir_fuse.c（まとめる印）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
+//            ir_fuse.c（まとめる印）、ir_dispatch.c（表引きの switch に戻る分岐を写しに）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
 //
 // レジスタ（値のレジスタの番号）
 //   x9〜x15    値（関数の呼び出しをまたがないもの）
@@ -150,6 +150,14 @@ extern TLS IrInst *ir_null_val;  // ND_NULL_EXPR の値（複合代入の左辺�
 extern TLS IrInst *ir_rtn_ptr;  // 大きな構造体を返す関数: 呼び出し元が x8 で渡した領域
 extern TLS bool ir_has_asm;
 extern TLS IrInline ir_inlines[IR_INLINE_DEPTH];
+
+// ir_report.c（-fopt-info。出すコードには影響しない）
+void ir_report_reset(void);
+void ir_report_flush(void);
+void ir_report_plain(Obj *fn, const char *why);
+void ir_report_skip(Token *tok, int what);
+__attribute__((format(printf, 3, 4))) void ir_report(Token *tok, int what, const char *fmt, ...);
+void ir_report_noinline(Node *node, int limit);
 extern TLS int ir_ninlines;
 extern TLS Obj **ir_inlined;  // この関数に展開した関数（出力から参照する）
 extern TLS int ir_ninlined, ir_capinlined;
@@ -323,6 +331,12 @@ void ir_drop_frame(void);
 
 // ir_rotate.c
 bool ir_rotate_mem_loops(void);
+
+// ir_dispatch.c（表引きの switch に戻る分岐を、振り分けの写しに）
+extern TLS bool *ir_dispatch_to;
+void ir_mark_dispatch(bool *ref);
+bool ir_emit_dispatch(IrBlock *to);
+void ir_emit_swtab(IrInst *in, IrBlock *bb, bool copy);     // ir_emit_inst.c
 
 // ir_fsm.c
 bool ir_thread_states(void);

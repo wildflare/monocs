@@ -335,26 +335,40 @@ bool ir_vectorize(Node *node) {
   Obj *var;
   int64_t step;
   if (!cond || !inc || !node->ctrl.then || !ir_loop_step(inc, &var, &step) || step < 1 || step > 16 ||
-      (var->ty->size != 4 && var->ty->size != 8) || var->ty->kind == TY_BITINT || ir_is_term(ir_cur->last))
+      (var->ty->size != 4 && var->ty->size != 8) || var->ty->kind == TY_BITINT || ir_is_term(ir_cur->last)) {
+    if (opt_info && !ir_is_term(ir_cur->last))
+      ir_report_novec(node, NULL, VF_FORM);
     return false;
+  }
   VecPlan *P = ir_alloc(sizeof(VecPlan));
   P->var = var;
   P->outer = node;
   P->step = step;
   VecCond vc;
   // 条件の E は、本体が書き換える変数を集めた後（ir_vec_plan）に調べる
-  if (!ir_vec_plan(P, node->ctrl.then) || !ir_vec_cond(P, cond, &vc) || !ir_vec_static_ok(P) || !ir_vec_nest_static_ok(P))
+  VecFail fail = VF_PLAN;
+  if (!ir_vec_plan(P, node->ctrl.then) || (fail = VF_COND, !ir_vec_cond(P, cond, &vc)) ||
+      (fail = VF_OVERLAP, !ir_vec_static_ok(P)) || !ir_vec_nest_static_ok(P)) {
+    if (opt_info)
+      ir_report_novec(node, P, fail);
     return false;
+  }
   int64_t block = P->block;
   // 本体の中の変数の、終わった後の値は、スカラーのループの最後の 1 回が決める（1 回は残す）
   int64_t least = block + P->tail;
   IrInst *v0 = ir_read_var(var, ir_cur);
   int64_t e;
-  if (v0->op == IR_CONST && is_const_expr(vc.bound, &e) && e - v0->imm + vc.incl <= (least - 1) * step)
+  if (v0->op == IR_CONST && is_const_expr(vc.bound, &e) && e - v0->imm + vc.incl <= (least - 1) * step) {
+    if (opt_info)
+      ir_report_novec(node, P, VF_FEW);
     return false;     // 回数が少ないとわかっている
+  }
 
   if (!opt_vectorize)
     return true;      // ベクトル化しないときも、浮動小数点の積和は同じところでまとめる（答えが変わらないように）
+  ir_report(node->tok, OI_OPTIMIZED | OI_VEC, "loop vectorized using %d byte vectors", VEC_BYTES);
+  if (P->inner)
+    ir_report_skip(P->inner->tok, OI_VEC);
   int mark = ir_nvals;
   IrBlock *scalar = ir_new_block();
   IrInst *vv, *n = ir_vec_count(P, &vc, least, scalar, &vv);

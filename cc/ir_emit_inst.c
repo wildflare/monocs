@@ -210,15 +210,20 @@ static void ir_emit_tlsaddr(IrInst *in) {
   ir_finish_dstA(in);
 }
 
-static void ir_emit_swtab(IrInst *in, IrBlock *bb) {
+// copy なら、表は元のものを使い、分岐だけを出す（ir_dispatch.c）
+void ir_emit_swtab(IrInst *in, IrBlock *bb, bool copy) {
   // 表引きの switch（2026-11-27）: 表は行き先のラベルと表の頭の差（4 バイト）。adr・ldrsw・add・br
   char tb[STRBUF_SZ], lb[STRBUF_SZ];
-  snprintf(tb, STRBUF_SZ, ".L.swt.%" PRIi64, count());
+  if (!in->imm)
+    in->imm = count();
+  snprintf(tb, STRBUF_SZ, ".L.swt.%" PRIi64, in->imm);
   AOp ix = ir_srcA(in->a, aX(17));
   E2("adr", aX(16), aText(tb));
   E2("ldrsw", aX(17), aMemIdx(aX(16), ix, 2));
   E3("add", aX(16), aX(16), aX(17));
   E1("br", aX(16));
+  if (copy)
+    return;
   Printfsn("%s:", tb);
   for (int i = 0; i < in->nswtab; i++) {
     ir_label(lb, ir_thread(bb->succ[in->swtab[i]]));
@@ -535,7 +540,7 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
         first = first->next;
       if (first->op == IR_INDBR)    // goto *p に飛ぶだけなら、その場で br（2026-12-29。行き先の予想も、命令ごとに分かれて当たりやすい）
         E1("br", ir_base_srcA(first->a, aX(16)));
-      else
+      else if (!ir_emit_dispatch(to))
         E1("b", ir_labelA(to));
     }
     return;
@@ -543,7 +548,7 @@ void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb) {
     E1("br", ir_base_srcA(in->a, aX(16)));
     return;
   case IR_SWTAB:
-    ir_emit_swtab(in, bb);
+    ir_emit_swtab(in, bb, false);
     return;
   case IR_LABELADDR:
     Printftn("adr %s, .L.jmp.%" PRIi64, ao_name(ir_dstA(in)), in->imm);

@@ -179,8 +179,12 @@ IrInst *ir_funcall(Node *node) {
     builtin = ir_libc_inline(node);
   if (builtin)
     return builtin;
-  if (ir_can_inline(node))
+  if (ir_can_inline(node)) {
+    ir_report(node->tok, OI_OPTIMIZED | OI_INLINE, "inlined '%s' into '%s'", node->call.expr->m.var->name, ir_fn->name);
     return ir_inline_call(node);
+  }
+  if (opt_info && is_direct_fncall(node->call.expr))
+    ir_report_noinline(node, ir_inline_limit(node->call.expr->m.var, node));
   int gp = 0, fp = 0;
   int stk = calling_convention(node->call.args, &gp, &fp);
   IrInst *in = ir_new(IR_CALL);

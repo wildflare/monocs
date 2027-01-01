@@ -150,10 +150,14 @@ static void ir_for(Node *node) {
 static void ir_for1(Node *node) {
   if (node->ctrl.for_init)
     ir_stmt(node->ctrl.for_init);
-  if (opt_unroll && ir_unroll_full(node))
+  if (opt_unroll && ir_unroll_full(node)) {
+    ir_report(node->tok, OI_OPTIMIZED | OI_LOOP, "loop completely unrolled");
     return;
-  if (ir_loop_idiom(node))
+  }
+  if (ir_loop_idiom(node)) {
+    ir_report(node->tok, OI_OPTIMIZED | OI_LOOP, "loop replaced by memset or memcpy");
     return;
+  }
   if (ir_vectorize(node))     // できるだけまとめて進めておく。残りを下のループで
     ir_contract_early = true; // 残りも、ベクトルと同じところで積和にする（要素によって丸めが違わないように）
   IrUnroll un;

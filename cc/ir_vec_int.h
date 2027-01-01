@@ -198,6 +198,10 @@ bool ir_vec_nest_static_ok(VecPlan *P);
 void ir_vec_check_trips(VecPlan *P, IrBlock *no);
 void ir_vec_check_nest(VecPlan *P, IrInst **base, IrInst *n, IrBlock *no);
 
+// ir_report.c: ベクトル化できなかった段階（理由は、式をたどり直して探す）
+typedef enum { VF_FORM, VF_PLAN, VF_COND, VF_OVERLAP, VF_FEW } VecFail;
+void ir_report_novec(Node *node, VecPlan *P, VecFail fail);
+
 // ir_vec.c
 bool ir_vec_cond(VecPlan *P, Node *cond, VecCond *c);
 IrInst *ir_vec_offset(IrInst *p, int64_t off);

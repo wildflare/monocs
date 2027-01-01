@@ -1,0 +1,4 @@
+missing_semi_same.c:2:32: error: expected ';' before '}'
+    2 | int twice(int v) { return v * 2 }
+      |                                ^
+      |                                ;

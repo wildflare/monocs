@@ -1,0 +1,53 @@
+bad.c:3:34: added ';'
+bad.c:7:18: added ';'
+bad.c:9:9: changed 'cuont' to 'count'
+bad.c:9:18: changed 'comptue' to 'compute'
+bad.c:1:1: added the line #include <stdio.h>
+bad.c:11:32: changed 'ypso' to 'ypos'
+bad.c:11:36: added ')'
+bad.c: 7 repairs possible; nothing was written (-n)
+n 0
+not written
+bad.c:3:34: added ';'
+bad.c:7:18: added ';'
+bad.c:9:9: changed 'cuont' to 'count'
+bad.c:9:18: changed 'comptue' to 'compute'
+bad.c:1:1: added the line #include <stdio.h>
+bad.c:11:32: changed 'ypso' to 'ypos'
+bad.c:11:36: added ')'
+bad.c: it compiles now (7 repairs; the old file is bad.c.orig)
+fix 0
+kept
+#include <stdio.h>
+// わざと 7 つまちがえたもの
+struct point { int xpos, ypos; };
+int compute(int v) { return v * 2; }
+int main(void)
+{
+    struct point p = {1, 2};
+    int count = 0;
+    for (int i = 0; i < 3; i++)
+        count += compute(i);
+    printf("%d %d\n", count, p.ypos);
+    return 0;
+}
+bad.c: nothing to repair
+again 0
+brace.c:7:2: error: expected '}' at end of input
+cfix: brace.c: not repaired
+brace 1
+not written
+0
+same.c: the same with and without optimization (exit status 3)
+same 0
+alias.c: DIFFERENT with and without optimization
+  line 2, without: 1073741824
+  line 2, with   : 1
+  the same again with -fno-strict-aliasing: the program probably reads memory through a pointer of another type (use memcpy)
+alias 1
+fma.c: DIFFERENT with and without optimization
+  line 1, without: 0
+  line 1, with   : 5.55e-17
+  the same again with -ffp-contract=off: a*b + c is rounded once instead of twice; the last digits may differ, and that is allowed
+fma 1
+0

@@ -189,8 +189,8 @@ NORETURN void error_no_member(Token *tok, Type *ty) {
   NameGuess g = {0};
   guess_member(&g, ty, tok);
   if (g.name)
-    error_tok(tok, "'%s' has no member named '%.*s'; did you mean '%.*s'?", name, tok->len, tok->loc,
-              g.len, g.name);
+    error_tok_replace(tok, g.name, g.len, "'%s' has no member named '%.*s'; did you mean '%.*s'?", name, tok->len,
+                      tok->loc, g.len, g.name);
   error_tok(tok, "'%s' has no member named '%.*s'", name, tok->len, tok->loc);
 }
 

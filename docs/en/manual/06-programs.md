@@ -46,6 +46,17 @@ In a program folder, `compile_flags.txt` holds the options, one per line, and `.
 - When a program ends, the OS closes its files and frees its memory.
 - If you forget `-l`, a hint such as "add -lgpio" appears below the error.
 
+## Repairing mistakes, and finding out why code is fast or slow
+
+```sh
+cfix hello.c                     # adds a missing ; or ), corrects misspelled names, adds missing #include lines
+run -n -fopt-info-all hello.c    # which loops were made fast, and why the others were not
+optcheck hello.c                 # is the result the same with and without optimization?
+```
+
+- `cfix` lists each repair and keeps the old file as `hello.c.orig`. With `-n` it only says what it would do.
+- If `optcheck` finds a difference, the cause is usually a mistake in the program (an uninitialized variable, going past the end of an array). The program is run several times.
+
 ## Libraries
 
 | Name | Contents |

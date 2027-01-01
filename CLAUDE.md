@@ -1290,4 +1290,9 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **絵の間隔のむら**: 途切れをなくしても「ssh のほうが滑らか」だった。1 枚ごとの時刻を取ると、postty は 26 枚/秒で ssh の 14 枚/秒より多いのに、間隔のばらつきが 49%（ssh は 29%）だった。空きができるたびに送っていたため。gameterm（Quake・DOOM）が一定の間隔で送る（lib/raylib/termscreen.c の term_even）。同じ PC で、絵の中の時間と画面での進みのずれが 56 → 23%、答えまでの遅れが 76 → 48ms、枚数は 1 割ほど減る。ユーザーが、どちらかを知らずに見て、こちらが滑らかと答えた。
   - 教訓: **枚数（fps）と、いちばん長い途切れだけでは、滑らかさはわからない**。測るのは `TERM_TRACE=ファイル quake`（絵を送った・答えが来た・操作が届いた時刻。ssh でも postty でも同じ）と、postty の `?perf`。遠い回線では、自分があけた間を「1 枚にかかる時間」と見て遅くなったまま戻らない形になりやすい（DOOM の試験の `LAG=60` で見つけた）。
   - SD カードの先読みが区画の終わりを越えて 2 秒止まる不具合も、この調べで見つけて直した（os/fs/diskio.c。カードの傷みではない）。
+- FTLC から取り入れたもの（2027-01-01。ユーザーの希望。比べた結果は docs/slimcc-codegen.md の 56）: FTLC（github.com/rysana-os/ftlc）は小さいものは速いが、Lua・SQLite のコンパイルは slimcc のほうが速い。
+  - `-fopt-info[-missed|-all]`（cc/ir_report.c）: ループ・埋め込みが速い形になったか、ならなかった理由。**最適化を足したら、ここにも出す**。`run`・`cc` の `-f…` は slimcc_set_foption（cc/libslimcc.c）の 1 か所で受ける。
+  - `cfix`（bin/cfix.c）: コンパイラの直し方（`-fdiagnostics-parseable-fixits`、cc/tok_diag.c）で誤りを直す。`optcheck`（bin/optcheck.c）: 最適化ありとなしで結果を比べる。試験 tools/test/ccheck/run.sh（Linux と QEMU）。
+  - 解釈ループの振り分けの写し（cc/ir_dispatch.c）: 実機で vm 11%・SQLite 3.3%。
+  - `/dev/tmp` のファイルは、system() の子が作ると子の終わりに消える。親が先に作っておく。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

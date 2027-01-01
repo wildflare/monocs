@@ -30,8 +30,9 @@ void error_ice(const char *file, int32_t line) {
 //         |              ^~~
 //         |              ;          （直し方の案があるとき）
 // COL は表示の幅で数えた 1 からの桁。下線はトークンの長さ（同じ行の中）。
-static const char *diag_fixit;  // 次に出す診断に付ける「ここにこれを足す」（error_expected）
-static const char *diag_trailer;    // 次に出す診断の後に付ける行（note: … など。error_tok_trailer）
+static TLS const char *diag_fixit;  // 次に出す診断に付ける「ここにこれを足す」（error_expected）・「これに替える」（error_tok_replace）
+static TLS int diag_fixit_len;      // 替える文字の数（0 なら足す）
+static TLS const char *diag_trailer;    // 次に出す診断の後に付ける行（note: … など。error_tok_trailer）
 
 // 行の頭から loc までと同じ幅の空白（タブはタブのまま。表示の行とずれないように）
 static void put_pad(const char *line, const char *loc) {
@@ -43,6 +44,21 @@ static void put_pad(const char *line, const char *loc) {
     }
   }
   fprintf(stderr, "%*s", display_width(seg, loc - seg), "");
+}
+
+// -fdiagnostics-parseable-fixits（GCC と同じ形。列は 1 からのバイト）: FILE の [L:C, L:C + len) を text に替える。
+// bin/cfix が読む
+static void put_fixit(const char *filename, int line, int col, int len, const char *text) {
+  fprintf(stderr, "fix-it:\"%s\":{%d:%d-%d:%d}:\"", filename, line, col, line, col + len);
+  for (const char *p = text; *p; p++) {
+    if (*p == '\n')
+      fputs("\\n", stderr);
+    else if (*p == '"' || *p == '\\')
+      fprintf(stderr, "\\%c", *p);
+    else
+      fputc(*p, stderr);
+  }
+  fputs("\"\n", stderr);
 }
 
 static void verror_at(const char *sev, const char *filename, const char *input, int line_no,
@@ -75,7 +91,10 @@ static void verror_at(const char *sev, const char *filename, const char *input, 
     fprintf(stderr, "      | ");
     put_pad(line, loc);
     fprintf(stderr, "%s\n", diag_fixit);
+    if (opt_fixits)
+      put_fixit(filename, line_no, (int)(loc - line) + 1, diag_fixit_len, diag_fixit);
     diag_fixit = NULL;
+    diag_fixit_len = 0;
   }
   if (diag_trailer) {
     fprintf(stderr, "%s\n", diag_trailer);
@@ -127,6 +146,53 @@ void error_tok(Token *tok, const char *fmt, ...) {
   va_start(ap, fmt);
   vdiag_tok(tok, "error", fmt, ap);
   va_end(ap);
+  cleanup_exit(1);
+}
+
+// 名前 tok の打ちまちがい: 「did you mean」の文と、name（長さ len）に替える案を付けて止まる（2027-01-01）
+void error_tok_replace(Token *tok, const char *name, int len, const char *fmt, ...) {
+  static TLS char text[128];
+  if (!tok->origin && !tok->file->is_placeholder && len < (int)sizeof text) {
+    memcpy(text, name, len);
+    text[len] = '\0';
+    diag_fixit = text;
+    diag_fixit_len = tok->len;
+  }
+  va_list ap;
+  va_start(ap, fmt);
+  vdiag_tok(tok, "error", fmt, ap);
+  va_end(ap);
+  cleanup_exit(1);
+}
+
+// 足りない #include <header> の誤り。足す所は、#if の中でない最後の #include の次の行（なければファイルの頭）
+void error_tok_include(Token *tok, const char *header, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vdiag_tok(tok, "error", fmt, ap);
+  va_end(ap);
+  if (opt_fixits && !tok->origin && !tok->file->is_placeholder) {
+    int at = 1, depth = 0, line = 1;
+    for (const char *p = tok->file->contents; p < tok->loc; line++) {
+      const char *q = p + strspn(p, " \t");
+      if (*q == '#') {
+        q += 1 + strspn(q + 1, " \t");
+        if (!strncmp(q, "if", 2))
+          depth++;
+        else if (!strncmp(q, "endif", 5))
+          depth--;
+        else if (!strncmp(q, "include", 7) && !depth)
+          at = line + 1;
+      }
+      p += strcspn(p, "\n");
+      if (!*p)
+        break;
+      p++;
+    }
+    char text[96];
+    snprintf(text, sizeof text, "#include <%s>\n", header);
+    put_fixit(tok->file->name, at, 1, 0, text);
+  }
   cleanup_exit(1);
 }
 
@@ -220,9 +286,19 @@ static const char *prev_code_end(const char *input, const char *loc) {
 // 「what が来るはず」の誤り（2026-12-03）。tok が行の頭（か、ファイルの終わり）で fixit があれば、足りないのは
 // 前の行の終わりなので、そこを指して「ここに fixit を足す」と出す（GCC と同じ。「;」を忘れると、前は次の行の頭を
 // 指していた）
+// 同じ行の中でも、閉じる字句の前なら足りないのはその手前（「return v * 2 }」の ;、「f(a;」の )。2027-01-01。ほかの字句の
+// 前では、別のまちがいかもしれないので、字句そのものを指すだけ）
+static bool missing_before(Token *tok, const char *fixit) {
+  if (!fixit)
+    return false;
+  if (tok->at_bol)
+    return true;
+  return *fixit == ';' ? equal(tok, "}") : (*fixit == ')' || *fixit == ']') && (equal(tok, ";") || equal(tok, "{"));
+}
+
 void error_expected(Token *tok, const char *what, const char *fixit) {
   bool eof = tok->kind == TK_EOF;
-  if (((tok->at_bol && fixit) || eof) && !tok->origin && !tok->file->is_placeholder) {
+  if ((missing_before(tok, fixit) || eof) && !tok->origin && !tok->file->is_placeholder) {
     const char *input = tok->file->contents;
     const char *p = prev_code_end(input, tok->loc);
     if (p) {

@@ -1,0 +1,25 @@
+loops.c:6:59: missed: 'fact' not inlined: it calls itself
+loops.c:8:44: missed: couldn't vectorize loop: adding up 's' in another order would change the floating-point result
+loops.c:9:38: optimized: loop vectorized using 16 byte vectors
+loops.c:10:40: missed: couldn't vectorize loop: 's' is a 64-bit total (only 32-bit ones are vectorized)
+loops.c:11:35: missed: couldn't vectorize loop: the address does not move by a fixed step (as in a[b[i]])
+loops.c:12:26: missed: couldn't vectorize loop: it calls a function ('ni')
+loops.c:12:68: missed: 'ni' not inlined: it is marked noinline
+loops.c:13:26: missed: couldn't vectorize loop: it divides integers (only unsigned values by a power of 2 are vectorized)
+loops.c:14:27: missed: couldn't vectorize loop: it counts down
+loops.c:15:27: missed: couldn't vectorize loop: it can leave the loop early (return)
+loops.c:16:26: missed: couldn't vectorize loop: it writes memory only when a condition holds (line 17)
+loops.c:18:25: optimized: loop replaced by memset or memcpy
+loops.c:19:27: missed: couldn't vectorize loop: an iteration uses a value that a nearby earlier one wrote
+loops.c:20:27: missed: couldn't vectorize loop: it goes through memory in steps of 400 bytes, and uses only 4 of them
+loops.c:21:27: missed: couldn't vectorize loop: it works on 64-bit integers
+loops.c:22:37: missed: couldn't vectorize loop: it is not a counted loop (for (i = a; i < n; i++))
+loops.c:23:21: optimized: loop completely unrolled
+loops.c:25:31: optimized: loop vectorized using 16 byte vectors
+loops.c:26:33: missed: function 'ld' is not optimized: it uses something only the plain code generator handles (long double, setjmp, ...)
+loops.c:27:33: missed: couldn't vectorize loop: 'g' lives in memory (its address is taken, or it is global, static or volatile)
+loops.c:28:29: missed: couldn't vectorize loop: it divides (only division by a constant power of 2 is vectorized)
+loops.c:29:34: missed: couldn't vectorize loop: it calls a function ('sq')
+loops.c:29:76: optimized: inlined 'sq' into 'main'
+loops.c:29:113: missed: 'later' not inlined: it is defined later in the file (move it above 'main')
+loops.c:29:122: optimized: inlined 'fact' into 'main'

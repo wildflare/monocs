@@ -25,6 +25,8 @@ Commands that share a name with a Linux command work almost the same way. `help 
 | `run [-w\|-n\|-g\|-d] FILE.c\|DIR [ARGS]` | Run on the spot |
 | `cc -o PROG FILE.c…` | Make an executable (`ld` is only for building the kernel) |
 | `cc --report FILE.c` | Show which OS features a program uses, without running it |
+| `cfix [-n] FILE.c` | Repair mistakes with an obvious fix (a missing `;`, a misspelled name, a missing `#include`, …) |
+| `optcheck FILE.c\|DIR [ARGS]` | Run with and without optimization and compare the results |
 | `make [TARGET]` | Build with a Makefile |
 | `cache [clear [NAME]]` | The compile cache |
 | `svc [start FILE\|stop NAME]` | Services |

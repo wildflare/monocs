@@ -54,6 +54,11 @@ extern TLS bool opt_ir; // 中間表現（SSA）を使うコード生成（ir_*.
 extern TLS bool opt_strict_aliasing; // 型による別名の判定（ir_*.c）。既定で真、-fno-strict-aliasing で偽
 extern TLS bool opt_unroll; // ループの展開（ir_*.c）。既定で真、-fno-unroll-loops で偽
 extern TLS bool opt_vectorize; // ループのベクトル化（ir_vec.c）。既定で真、-fno-tree-vectorize で偽
+// -fopt-info（ir_report.c）: 何を知らせるか
+enum { OI_OPTIMIZED = 1, OI_MISSED = 2, OI_VEC = 4, OI_LOOP = 8, OI_INLINE = 16 };
+extern TLS int opt_info;
+int slimcc_parse_opt_info(const char *arg);
+extern TLS bool opt_fixits; // -fdiagnostics-parseable-fixits: 誤りの直し方を、プログラムが読める形でも出す（tok_diag.c）
 extern TLS bool opt_sched; // 命令の並べ替え（sched_*.c）。既定で真、-fno-schedule-insns2 で偽
 extern TLS bool opt_short_enums;
 extern TLS bool opt_gnu_keywords;

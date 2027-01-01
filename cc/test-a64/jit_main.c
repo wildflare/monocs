@@ -112,6 +112,7 @@ int main(int argc, char **argv) {
   const char *defs[64];
   int ninc = 0, ndef = 0, repeat = 1;
   bool lines = false, dv = false;
+  SlimccOptions opt = {0};
   bool compile_only = false;
   const char *output = NULL;
   const char *std = NULL;
@@ -149,6 +150,8 @@ int main(int argc, char **argv) {
       odir = argv[++i];
     else if (!strcmp(argv[i], "-repeat") && i + 1 < argc)
       repeat = atoi(argv[++i]);
+    else if (slimcc_set_foption(&opt, argv[i]))
+      ;
     else if (!strcmp(argv[i], "-dv"))
       dv = true;      // run -g と同じ（最適化せず、変数の表を出す）
     else if (!strcmp(argv[i], "-lines"))
@@ -162,7 +165,11 @@ int main(int argc, char **argv) {
   }
   incs[ninc] = NULL;
   defs[ndef] = NULL;
-  SlimccOptions opt = {.include_paths = incs, .defines = defs, .std = std, .line_info = lines, .debug_vars = dv};
+  opt.include_paths = incs;
+  opt.defines = defs;
+  opt.std = std;
+  opt.line_info = lines;
+  opt.debug_vars = dv;
   const char *path = argv[i];
   if (output)
     return slimcc_compile_file(path, output, &opt);

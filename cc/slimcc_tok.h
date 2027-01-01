@@ -217,6 +217,8 @@ void notice_tok(Token *tok, const char *fmt, ...) FMTCHK(2, 3);
 void verror_at_tok(Token *tok, const char *fmt, va_list ap);
 NORETURN void error_expected(Token *tok, const char *what, const char *fixit);
 NORETURN void error_tok_trailer(Token *tok, const char *trailer, const char *fmt, ...) FMTCHK(3, 4);
+NORETURN void error_tok_replace(Token *tok, const char *name, int len, const char *fmt, ...) FMTCHK(4, 5);
+NORETURN void error_tok_include(Token *tok, const char *header, const char *fmt, ...) FMTCHK(3, 4);
 bool equal_rest(Token *tok, const char *op);
 // 字句の綴りが op か。1 文字目が違えば関数を呼ばない（ほとんどはここで外れる）。長さ 0 の字句は op が空のときだけ
 static inline bool equal(Token *tok, const char *op) {

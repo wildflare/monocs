@@ -17,6 +17,7 @@ TLS bool opt_line_info;
 TLS bool opt_debug_vars;
 TLS bool opt_func_sections;
 TLS bool opt_openmp;   // -fopenmp（cc/omp*.c）
+TLS bool opt_fixits;  // -fdiagnostics-parseable-fixits（tok_diag.c）
 TLS int opt_fp_contract = -1;   // -ffp-contract: 1 = on、0 = off、-1 = 既定（GNU の規格なら on、ISO なら off。GCC と同じ）
 TLS bool opt_data_sections;
 TLS bool opt_werror;

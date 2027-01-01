@@ -152,17 +152,18 @@ Node *primary(Token **rest, Token *tok) {
 
       const char *h = header_of(tok);
       if (h)
-        error_tok(tok, "implicit declaration of function '%.*s'; did you forget '#include <%s>'?",
-                  tok->len, tok->loc, h);
+        error_tok_include(tok, h, "implicit declaration of function '%.*s'; did you forget '#include <%s>'?",
+                          tok->len, tok->loc, h);
       NameGuess g = guess_var(tok, true);
       if (g.name)
-        error_tok(tok, "implicit declaration of function '%.*s'; did you mean '%.*s'?", tok->len,
-                  tok->loc, g.len, g.name);
+        error_tok_replace(tok, g.name, g.len, "implicit declaration of function '%.*s'; did you mean '%.*s'?",
+                          tok->len, tok->loc, g.len, g.name);
       error_tok(tok, "implicit declaration of function '%.*s'", tok->len, tok->loc);
     }
     NameGuess g = guess_var(tok, false);
     if (g.name)
-      error_tok(tok, "'%.*s' undeclared; did you mean '%.*s'?", tok->len, tok->loc, g.len, g.name);
+      error_tok_replace(tok, g.name, g.len, "'%.*s' undeclared; did you mean '%.*s'?", tok->len, tok->loc, g.len,
+                        g.name);
     error_tok(tok, "'%.*s' undeclared", tok->len, tok->loc);
   }
 

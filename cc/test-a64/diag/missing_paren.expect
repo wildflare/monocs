@@ -1,0 +1,4 @@
+missing_paren.c:3:15: error: expected ',' or ')' before ';'
+    3 |     return f(x;
+      |               ^
+      |               )

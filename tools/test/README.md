@@ -51,6 +51,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/svcguard.sh` | 止まる・落ちるサービスを、そのサービスだけ止めて、ほかのサービスは動き続けるか（`os/kernel/svc_run.c` の見張り。OS のロックを待つ・持つ間は止めない） | QEMU（先に `make sdimage`） |
 | `sh tools/test/fault/run.sh` | 落ちたときの表示: 画面には原因と行だけ、レジスタの値は dmesg に。ほかのコアの仕事・サービスが落ちても、アプリの落ちた場所と取り違えない | QEMU（先に `make sdimage`） |
 | `sh tools/test/runn/run.sh` | `run -n`（コンパイルだけ）: 動かないこと、オプション、終了の値、結果が `run` と同じキャッシュに残ること | QEMU（先に `make sdimage`） |
+| `sh tools/test/ccheck/run.sh` | `cfix`（誤りを直す）・`optcheck`（最適化ありとなしの比べ）・`-fopt-info` が、決まった出力と同じか。Linux（GCC・slimcc）と Monocs。`UPDATE=1` で作り直す（中身は目で見て確かめる） | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/cstd/run.sh` | C の規格・POSIX の関数の抜けを埋めたもの（`<math.h>` の残り、`<fenv.h>`、`pthread_cleanup_push`、`pathconf`、ワイド文字の printf など）が Linux と同じか。丸めの向きと pthread のキーが次のアプリに残らないか | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/test/jq/run.sh` | jq: 公式の試験 879 個と、コマンドとしての使い方が Linux の jq と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |

@@ -117,6 +117,7 @@ static bool *ir_branch_targets(void) {
       }
     }
   }
+  ir_mark_dispatch(ref);
   return ref;
 }
 

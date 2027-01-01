@@ -534,6 +534,8 @@ for s in 1 2 3 4 5 6 7 8; do
 done
 n=$(ls "$TMP"/interp_gen*/ok 2>/dev/null | wc -l)
 if [ "$n" = 8 ]; then ok "interp_gen: 8 種"; else ng "interp_gen: $n / 8 種"; fi
+n=$($CC -S -o - test-a64/dispatch.c | grep -c '	br x')
+if [ "$n" -ge 7 ]; then ok "dispatch.c: case の終わりごとに振り分け（br が $n 個）"; else ng "dispatch.c: br が $n 個だけ"; fi
 
 echo "8p. volatile の書き込みを 1 命令にまとめない（周辺機器のレジスタ）"
 for o in "" -fno-schedule-insns2; do
@@ -758,7 +760,9 @@ for f in test-a64/diag/*.c; do
         echo "$out" | diff "${f%.c}.expect" - | head -8 | sed 's/^/      /'
     fi
 done
-[ $bad -eq 0 ] && ok "$n ファイル" || ng "$bad / $n ファイルが違う"
+(cd test-a64/optinfo && ../../slimcc -fopt-info-all -c -o "$TMP/oi1.o" loops.c 2>&1 | diff loops.expect - > "$TMP/oi") || { bad=$((bad + 1)); head -8 "$TMP/oi"; }
+./slimcc -c -o "$TMP/oi2.o" test-a64/optinfo/loops.c && cmp -s "$TMP/oi1.o" "$TMP/oi2.o" || { bad=$((bad + 1)); echo "    -fopt-info で .o が変わる"; }
+[ $bad -eq 0 ] && ok "$n ファイルと -fopt-info" || ng "$bad / $n ファイルが違う"
 
 echo "16. メモリリーク（libslimcc で何度もコンパイルして、使っているヒープが増えないか。誤りのあるソースも）"
 make -s -f Makefile CFLAGS="-O2" slimcc-leak > /dev/null 2>&1 || ng "slimcc-leak を作れない"
