@@ -15,6 +15,15 @@
 # GCC=1: 比べる用の GCC 版のカーネル（build/kernel8.img）も作り、4 のセルフホストと 5 の libctest を GCC 版でも
 #   流す（libctest.expect を GCC 版の出力と比べ直す）。2026-12-15 から、ふだんは標準の slimcc 版だけ
 #   （docs/simplify.md の B6）。リリースの前と、GCC 版で確かめたいときに使う
+# 1 つでもうまくいかなければ、最後に NG と出して、終了の値は 1
+if [ -z "${VERIFY_INNER:-}" ]; then
+    L=$(mktemp); trap 'rm -f "$L"' EXIT
+    VERIFY_INNER=1 sh "$0" "$@" 2>&1 | tee "$L"
+    if grep -vE '^(gcc|slimcc): same ' "$L" | grep -qE 'FAIL|  NG|DIFF|CHANGED|exit=[1-9]|failed|differ( |$)|TIMEOUT|undefined|\berror\b' || ! grep -q 'gen2: IDENTICAL' "$L"; then
+        echo "verify: NG"; exit 1
+    fi
+    echo "verify: ok"; exit 0
+fi
 set -u
 cd "$(dirname "$0")/../.."
 Q=${1:-}

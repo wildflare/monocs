@@ -170,6 +170,8 @@ static int qg_assemble_scheduled(char **text, uint32_t **words, char *err, size_
     sc = fd;
   }
   int n = sc ? qpu_asm(sc, words, err, errlen) : -1;
+  if (sc && n < 0 && !strcmp(err, "out of memory"))
+    slimcc_out_of_memory();
   if (n >= 0) {
     free(*text);
     *text = sc;
@@ -313,6 +315,8 @@ QpuLoop qg_compile(Token *body, Token *end, Token *vtok, Token *xtok, const char
     fprintf(stderr, "---- QPU (%s:%d)\n%s----\n", vtok->file->name, vtok->line_no, text);
   if (n < 0)
     n = qpu_asm(text, &words, err, sizeof err);
+    if (n < 0 && !strcmp(err, "out of memory"))
+      slimcc_out_of_memory();
   free(text);
   if (n < 0) {
     // ここに来るのはこの変換の誤り。CPU で動かす

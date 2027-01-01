@@ -127,8 +127,11 @@ static bool qs_pair_text(const QsLine *a, const QsLine *m, char *out, size_t n) 
   uint32_t *w;
   char err[160];
   int r = qpu_asm(out, &w, err, sizeof err);
-  if (r < 0)
+  if (r < 0) {
+    if (!strcmp(err, "out of memory"))
+      slimcc_out_of_memory();   // 組み立てられないのではない。黙って詰め方を変えない
     return false;
+  }
   free(w);
   return r == 1;
 }

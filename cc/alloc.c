@@ -228,3 +228,11 @@ void *arena_malloc(Arena *a, size_t sz) {
 void *arena_calloc(Arena *a, size_t sz) {
   return allocate(a, sz, true);
 }
+
+#ifndef SLIMCC_LIBRARY
+// コマンド版: メモリが足りなければ終わる（libslimcc では zone.c）
+void slimcc_out_of_memory(void) {
+  fprintf(stderr, "out of memory\n");
+  exit(1);
+}
+#endif
