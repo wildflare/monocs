@@ -5,9 +5,7 @@
 // 読み終えて、まだ作っていない関数（2027-01-01。docs/slimcc-compile-speed.md の 13）。構文木が GEN_BATCH を超えるか、ファイルを
 // 読み終えたら、まとめて作る。前は 1 つ読むたびに作っていた。まとめるのは、いくつかのコアで分けるため: 作る間は読み進めないので、
 // どのコアがいつ作っても、見える宣言は同じ。区切る所も構文木の量だけで決まり、出すコードは動かすたびに変わらない
-#ifndef GEN_BATCH
 #define GEN_BATCH (16 << 20)
-#endif
 
 typedef struct {
   Obj *fn;
@@ -17,6 +15,8 @@ typedef struct {
 TLS static GenJob *jobs;
 TLS static int njobs, capjobs;
 TLS static size_t jobs_size;
+TLS static bool one_by_one;     // 前と同じく、1 つ読むたびに作る（メモリが足りなかったときのやり直し。libslimcc.c）
+TLS bool job_grouped;           // 2 つ以上をためた（1 つずつにすれば、使うメモリが減る）
 
 // emit_text が作った関数ごとの出力。構文解析の途中（job_flush）に作られるので、
 // エラーで中断したときは codegen_reset で解放する（ライブラリとして何度もコンパイルするため）
@@ -121,6 +121,11 @@ static void emit_text(Obj *fn) {
   in_emit_text = false;
 }
 
+void job_start(bool one) {
+  one_by_one = one;
+  job_grouped = false;
+}
+
 // 読み終えた関数を、作る一覧に足す
 void job_push(Obj *fn) {
   if (njobs == capjobs) {
@@ -128,6 +133,7 @@ void job_push(Obj *fn) {
     jobs = realloc(jobs, capjobs * sizeof(*jobs));
   }
   jobs[njobs++] = (GenJob){.fn = fn};
+  job_grouped |= njobs > 1;
 }
 
 // 宣言を 1 つ読み終えた: その中に関数があれば、構文木（ast_arena）を作るまで残す。なければ捨てる
@@ -139,7 +145,7 @@ void job_end_decl(void) {
   jobs[njobs - 1].arena = ast_arena;
   jobs_size += arena_size(&ast_arena);
   ast_arena.cur = NULL;
-  if (jobs_size > GEN_BATCH)
+  if (one_by_one || jobs_size > GEN_BATCH)
     job_flush();
 }
 

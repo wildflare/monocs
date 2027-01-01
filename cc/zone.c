@@ -73,6 +73,8 @@ void slimcc_out_of_memory(void) {
   if (!slimcc_in_compile())
     return;
   active = false;
+  if (slimcc_retry_small())
+    cleanup_exit(1);
   error("out of memory (%zu KB used by this compilation)", total / 1024);
 }
 

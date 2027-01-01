@@ -502,6 +502,16 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
 // 止めない（os/slimcc/cmd.c の slimcc_cmd_app）。止められたコンパイルが確保したものの一部は解放されない
 TLS static bool compile_busy;
 
+// メモリが足りなくなったら、関数を 1 つずつ作る形でもう一度だけコンパイルする（ふだんは構文木をためてから作る。codegen.c の
+// GEN_BATCH。2027-01-01）。ためていなかったなら、やり直しても同じなので、誤りにする
+TLS static bool small, want_small;
+
+bool slimcc_retry_small(void) {
+  if (small || !job_grouped)
+    return false;
+  return want_small = true;
+}
+
 static AsmObj *compile(const char *path, const char *source, const SlimccOptions *opt, bool object,
                        SrcKind kind) {
   if (compile_busy) {
@@ -513,7 +523,14 @@ static AsmObj *compile(const char *path, const char *source, const SlimccOptions
     opt_E = opt_cc1_asm_pp = false;
   }
   compile_busy = true;
+  small = want_small = false;
+  job_start(false);
   AsmObj *obj = compile_body(path, source, opt, object, kind);
+  if (!obj && want_small) {
+    small = true;
+    job_start(true);
+    obj = compile_body(path, source, opt, object, kind);
+  }
   compile_busy = false;
   return obj;
 }

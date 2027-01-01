@@ -12,6 +12,8 @@ void prepare_inline_asm(Node *node);
 int64_t align_to(int64_t n, int64_t align);
 bool va_arg_need_copy(Type *ty);
 bool bitint_rtn_need_copy(size_t width);
+void job_start(bool one);
+extern TLS bool job_grouped;
 void job_push(Obj *fn);
 void job_end_decl(void);
 bool job_pending(void);

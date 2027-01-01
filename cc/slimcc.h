@@ -304,6 +304,7 @@ void zone_begin(void);
 void zone_end(void);
 size_t zone_total(void);
 void slimcc_out_of_memory(void);
+bool slimcc_retry_small(void);          // libslimcc.c
 bool slimcc_in_compile(void);           // libslimcc.c
 void *zone_malloc(size_t n);
 void *zone_calloc(size_t n, size_t sz);
