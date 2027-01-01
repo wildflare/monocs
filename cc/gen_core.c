@@ -165,8 +165,10 @@ void push_ref(Obj *var) {
 
 const char *gen_symbol(Obj *var) {
   if (codegen_fn && codegen_fn != var) {
-    if (var->is_static_lvar)
-      var->is_live = true;
+    if (var->is_static_lvar) {
+      if (!var->is_live)    // 展開した関数のものは、その関数を出したときに印が付いている（構文木に書かない）
+        var->is_live = true;
+    }
     else if (!var->is_definition ||
              var->is_static ||
              (var->is_always_inline && opt_fake_always_inline))

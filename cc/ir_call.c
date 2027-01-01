@@ -185,10 +185,8 @@ IrInst *ir_funcall(Node *node) {
   }
   if (opt_info && is_direct_fncall(node->call.expr))
     ir_report_noinline(node, ir_inline_limit(node->call.expr->m.var, node));
-  int gp = 0, fp = 0;
-  int stk = calling_convention(node->call.args, &gp, &fp);
   IrInst *in = ir_new(IR_CALL);
-  in->stkargs = align_to(stk, 16);
+  in->stkargs = align_to(ir_call_stk(node), 16);
   int nargs = 0;
   for (Obj *a = node->call.args; a; a = a->param_next)
     nargs++;

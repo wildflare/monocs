@@ -126,6 +126,7 @@ void parse_reset(void) {
   empty_name = NULL;
   anon_gvar_id = 0;
   static_lvar_id = 0;
+  lvar_cnt = 0;
   jump_ctx = NULL;
   free(pack_stk.data);
   pack_stk.data = NULL;

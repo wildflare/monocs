@@ -23,9 +23,7 @@ struct Obj {
   bool is_compound_lit;
   bool is_string_lit;
   int alt_align;
-  // ir_ssa.c の ir_slot の覚え: ir_gen が今の関数の番号（ir_slot_gen）と同じなら、場所は ir_ofs（2026-11-27）
-  int64_t ir_gen;
-  int ir_ofs;
+  int id;           // 局所変数の番号（ファイルの中で 1 から。ir_ssa.c の ir_slot の表を引く。中間表現が作ったものは 0）
 
   // Local variable
   Node *loop;       // 本体の中で宣言されたループ（いちばん内側。なければ NULL。ir_vec_plan.c）
@@ -319,6 +317,7 @@ struct Node {
     Obj *rtn_buf;
     Obj *args;
     Obj *alloca_args;
+    int stk;        // 引数の置き場所（calling_convention）を決めてあれば、スタックで渡す量 + 1（ir_ssa.c の ir_scan_addr）
   } call;
 
   // Atomic compare-and-swap

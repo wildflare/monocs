@@ -19,6 +19,7 @@ Scope *scope = &file_scope;
 TLS HashMap symbols;
 TLS Obj *empty_name; // __func__ を関数の外で使ったときの空文字列
 TLS int64_t anon_gvar_id;   // .L.gv.N の番号
+TLS int lvar_cnt;           // 局所変数の番号（Obj の id）
 TLS int64_t static_lvar_id; // .L.pv.N などの番号
 TLS FuncContext *fnctx;
 TLS HashMap file_strlits; // 関数の外の文字列リテラル（string_literal_var）
@@ -279,6 +280,7 @@ static Obj *alloc_var(char *name, Type *ty) {
 
 Obj *new_param(char *name, Type *ty) {
   Obj *var = alloc_var(name, ty);
+  var->id = ++lvar_cnt;
   var->kind = OBJ_LOCAL;
   var->next = scope->locals;
   scope->locals = var;

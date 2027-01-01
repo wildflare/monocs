@@ -794,5 +794,17 @@ else
     grep -v "^0 of" "$TMP/oom" | head -8 | sed 's/^/      /'
 fi
 
+echo "18. 作る側が、展開する関数の構文木に書き込まない（slimcc-guard: 書けばその場で落ちる。docs/slimcc-compile-speed.md の 12）"
+make -s -j4 -f Makefile CFLAGS="-O1" slimcc-guard > /dev/null 2>&1 || ng "slimcc-guard を作れない"
+mkdir -p "$TMP/guard"
+for s in 1 2 3; do
+    python3 test-a64/interp_gen.py $s > "$TMP/guard/i$s.c"
+    python3 test-a64/fsm_gen.py $s > "$TMP/guard/f$s.c"
+done
+n=$(ls *.c test/*.c test-a64/gccmatch/*.c test-a64/bench/*.c ../tools/slimcc/bench/*.c "$TMP"/guard/*.c | xargs -P4 -I@ sh -c '
+    ./slimcc-guard -w -Itest -c -o /dev/null "$1" > /dev/null 2>&1 && echo ok && exit
+    ./slimcc -w -Itest -c -o /dev/null "$1" > /dev/null 2>&1 && echo "落ちた: $1"' sh @ | sort | uniq -c)
+if echo "$n" | grep -q '落ちた' || ! echo "$n" | grep -q ok; then ng "構文木に書いた"; echo "$n" | head -8; else ok "$n"; fi
+
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

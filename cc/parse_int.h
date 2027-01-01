@@ -204,6 +204,7 @@ extern TLS Scope file_scope;
 extern TLS HashMap symbols;
 extern TLS Obj *empty_name;  // __func__ を関数の外で使ったときの空文字列
 extern TLS int64_t anon_gvar_id;  // .L.gv.N の番号
+extern TLS int lvar_cnt;           // 局所変数の番号（Obj の id）
 extern TLS int64_t static_lvar_id;  // .L.pv.N などの番号
 extern TLS FuncContext *fnctx;
 extern TLS HashMap file_strlits;  // 関数の外の文字列リテラル（string_literal_var）
@@ -485,6 +486,7 @@ static inline Obj *alloc_ast_var(Type *ty) {
 
 static inline Obj *new_lvar2(Type *ty, Scope *sc) {
   Obj *var = alloc_ast_var(ty);
+  var->id = ++lvar_cnt;
   var->kind = OBJ_LOCAL;
   var->next = sc->locals;
   var->loop = jump_ctx ? jump_ctx->node : NULL;

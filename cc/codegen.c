@@ -194,6 +194,7 @@ void codegen_reset(void) {
   ir_rec_abort();
   ir_free_all();
   ir_pool_forget();
+  ir_slot_reset();
   if (in_emit_text) {
     fclose(output_file);
     in_emit_text = false;

@@ -59,6 +59,15 @@ slimcc-abort: $(LIB_OBJS) test-a64/abort_main.c
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -Wl,--wrap=zone_malloc,--wrap=zone_calloc,--wrap=zone_realloc,--wrap=slimcc_vformat,--wrap=gen_expr,--wrap=gen_addr,--wrap=malloc,--wrap=calloc,--wrap=realloc \
 	    -o $@ test-a64/abort_main.c $(LIB_OBJS) -ldl
 
+# 作る側（ir_*.c）が、展開する関数の構文木に書かないかの試験（alloc.c の SLIMCC_GUARD_AST。test-a64/run.sh の 18）
+OBJS_GUARD=$(OBJS:.o=.guard.o)
+
+%.guard.o: %.c $(HDRS)
+	$(CC) $(CFLAGS) -DSLIMCC_GUARD_AST -c -o $@ $<
+
+slimcc-guard: $(OBJS_GUARD)
+	$(CC) $(CFLAGS) -o $@ $(OBJS_GUARD) $(LDFLAGS)
+
 # Monocs のプラットフォーム（platform/monocs.c）で動かす slimcc-jit（picolibc のヘッダーとの組み合わせの確認用）
 LIB_OBJS_MONOCS=$(filter-out platform.lib.o,$(LIB_OBJS)) platform/monocs.lib.o
 

@@ -17,6 +17,33 @@ TLS bool free_alloc = EAGER_FREE;
 
 TLS static Pool *pool_freelist;
 
+#ifdef SLIMCC_GUARD_AST
+// 試験用（make slimcc-guard。cc-test の 18）: 展開のために残す関数の構文木を、作り終えたところで書き込み禁止にする。ほかの関数を
+// 作る間に書けば、その場で落ちる（docs/slimcc-compile-speed.md の 12）。塊ごとに 1 ページ以上を使うので遅い
+#include <sys/mman.h>
+#include <unistd.h>
+static void *guard_alloc(size_t n) {
+  size_t pg = sysconf(_SC_PAGESIZE);
+  n = (n + pg - 1) / pg * pg;
+  char *p = mmap(NULL, pg + n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED)
+    error("out of memory");
+  *(size_t *)p = n;
+  return p + pg;
+}
+static void guard_lock(Pool *p) {
+  size_t pg = sysconf(_SC_PAGESIZE);
+  for (Pool *next; p; p = next) {
+    next = p->next;
+    mprotect(p, *(size_t *)((char *)p - pg), PROT_READ);
+  }
+}
+# undef malloc
+# define malloc(n) guard_alloc(n)
+# undef free
+# define free(p) ((void)(p))
+#endif
+
 #if !EAGER_FREE
 bool check_mem_usage(void) {
 #if defined(SLIMCC_LIBRARY)
@@ -153,6 +180,9 @@ TLS bool ast_arena_keep;
 void arena_off(Arena *arena) {
   if (arena == &ast_arena && ast_arena_keep) {
     ast_arena_keep = false;
+#ifdef SLIMCC_GUARD_AST
+    guard_lock(arena->head);
+#endif
     arena->cur = NULL;
     return;
   }

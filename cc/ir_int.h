@@ -189,6 +189,7 @@ void ir_branch(IrInst *cond, IrBlock *t, IrBlock *f);
 IrInst *ir_ext(IrInst *a, int size, bool sign);
 
 // ir_ssa.c
+void ir_slot_reset(void);
 extern TLS int64_t ir_slot_gen;
 extern TLS bool ir_has_div;    // この関数に割り算・余りがある（ir_div_const）
 extern TLS int ir_div_extra;   // ir_div_const で増えた命令の数
@@ -199,6 +200,7 @@ void ir_seal(IrBlock *bb);
 IrInst *ir_normalize(IrInst *v, Type *ty);
 void ir_slot_at(Obj *var, int ofs);
 int ir_slot(Obj *var);
+int ir_call_stk(Node *node);
 void ir_scan_addr(Node *node, IrSet *pinned);
 void ir_collect_vars(Scope *sc, IrSet *pinned);
 

@@ -107,34 +107,69 @@ IrInst *ir_normalize(IrInst *v, Type *ty) {
 //
 
 // 変数の場所を決まったオフセットにする（スタックで渡された引数: x29 + 16 からの正のオフセット。2026-11-21）
-// 関数の番号（ir_gen_fn ごとに増やす）。変数が覚えた場所（Obj の ir_gen・ir_ofs）は、番号が同じときだけ使う
-// （2026-11-27。前は ir_slot が変数ごとに全部の場所を順に比べていた）
+// 関数の番号（ir_gen_fn ごとに増やす）。変数の番号（Obj の id）で引く表に覚えた場所は、番号が同じときだけ使う
+// （2026-11-27。前は ir_slot が変数ごとに全部の場所を順に比べていた。2027-01-01 に Obj の中から表に移した: 展開する関数の
+// 構文木を、ほかの関数を作る間は読むだけにする。docs/slimcc-compile-speed.md の 12）
 TLS int64_t ir_slot_gen;
+typedef struct { int64_t gen; int ofs; } SlotMemo;
+TLS static SlotMemo *slot_memo;
+TLS static int cap_slot_memo;
+
+void ir_slot_reset(void) {
+  free(slot_memo);
+  slot_memo = NULL;
+  cap_slot_memo = 0;
+}
+
+// 覚えた場所。まだなければ NULL
+static const int *ir_slot_known(Obj *var) {
+  if (var->id)
+    return var->id < cap_slot_memo && slot_memo[var->id].gen == ir_slot_gen ? &slot_memo[var->id].ofs : NULL;
+  for (int i = 0; i < ir_nslots; i++)     // 中間表現が作った変数（少ない）
+    if (ir_slots[i].var == var)
+      return &ir_slots[i].ofs;
+  return NULL;
+}
+
+static void ir_slot_add(Obj *var, int ofs) {
+  bool known = ir_slot_known(var);        // 同じ変数を 2 回足したら、最初の場所を返す
+  ir_slots = ir_grow(ir_slots, &ir_capslots, ir_nslots + 1, sizeof(IrSlot));
+  ir_slots[ir_nslots++] = (IrSlot){var, ofs};
+  if (known || !var->id)
+    return;
+  if (var->id >= cap_slot_memo) {
+    int cap = MAX(var->id + 64, cap_slot_memo * 2);
+    slot_memo = realloc(slot_memo, cap * sizeof(SlotMemo));
+    memset(slot_memo + cap_slot_memo, 0, (cap - cap_slot_memo) * sizeof(SlotMemo));
+    cap_slot_memo = cap;
+  }
+  slot_memo[var->id] = (SlotMemo){ir_slot_gen, ofs};
+}
 TLS bool ir_has_fsqrt;   // この関数で IR_FSQRT を作った（ir_mark_sqrt）
 
 void ir_slot_at(Obj *var, int ofs) {
-  ir_slots = ir_grow(ir_slots, &ir_capslots, ir_nslots + 1, sizeof(IrSlot));
-  ir_slots[ir_nslots++] = (IrSlot){var, ofs};
-  if (var->ir_gen != ir_slot_gen) {   // 前と同じく、最初に足した場所を返す
-    var->ir_gen = ir_slot_gen;
-    var->ir_ofs = ofs;
-  }
+  ir_slot_add(var, ofs);
 }
 
 int ir_slot(Obj *var) {
-  if (var->ir_gen == ir_slot_gen)
-    return var->ir_ofs;
+  const int *known = ir_slot_known(var);
+  if (known)
+    return *known;
   if (var->ty->kind == TY_VLA || var->ty->size < 0)
     ir_unsupported();
   int align = MAX(var->ty->align, var->alt_align);
   if (align > 16)
     ir_unsupported();
   ir_frame = align_to(ir_frame + MAX(var->ty->size, 1), MAX(align, 1));
-  ir_slots = ir_grow(ir_slots, &ir_capslots, ir_nslots + 1, sizeof(IrSlot));
-  ir_slots[ir_nslots++] = (IrSlot){var, -ir_frame};
-  var->ir_gen = ir_slot_gen;
-  var->ir_ofs = -ir_frame;
+  ir_slot_add(var, -ir_frame);
   return -ir_frame;
+}
+
+// 呼び出しの引数の置き場所を決める（1 回だけ）。スタックで渡す量を返す
+int ir_call_stk(Node *node) {
+  if (!node->call.stk)
+    node->call.stk = calling_convention(node->call.args, &(int){0}, &(int){0}) + 1;
+  return node->call.stk - 1;
 }
 
 static void ir_scan_list(Node *n, IrSet *pinned) {
@@ -197,6 +232,7 @@ void ir_scan_addr(Node *node, IrSet *pinned) {
   case ND_FUNCALL:
     if (node->call.alloca_args)
       ir_unsupported();
+    ir_call_stk(node);      // 展開した先では読むだけになるよう、その関数を作るときに決めておく
     if (node->call.rtn_buf)
       ir_set_add(pinned, node->call.rtn_buf);
     ir_scan_addr(node->call.expr, pinned);
