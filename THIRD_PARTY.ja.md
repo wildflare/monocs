@@ -38,6 +38,7 @@ Release のイメージ（`make sdimage-release`。`docs/release.md`）には、
 | FreeBSD の grep（grep。「2.6.0-FreeBSD」、freebsd-src の usr.bin/grep、a74c77cc） | `third_party/grep`（元のまま。動かすための部品は `tools/grep`） | BSD 2 条項 | `third_party/grep/LICENSE` |
 | XZ Utils（xz・unxz・xzcat と liblzma。5.8.5） | `third_party/xz`（元のまま。config.h とファイルの一覧は `lib/lzma`・`lib/xzcli`） | liblzma は 0BSD。xz のコマンドは 0BSD と、一部が GPLv2+・LGPLv2.1+ | `third_party/xz/COPYING`・`COPYING.0BSD`・`COPYING.GPLv2` |
 | Zstandard（zstd・unzstd・zstdcat と libzstd。1.6.0） | `third_party/zstd`（元のまま） | BSD 3 条項か GPLv2（どちらかを選べる） | `third_party/zstd/LICENSE`・`COPYING` |
+| Telescope（Gemini・Gopher のブラウザ。0.11。イメージには入れない） | `third_party/telescope`（元のまま。`tools/port/telescope.sh` が写すときに `third_party/patches/telescope/` のパッチを当てる） | ISC など（各ファイルの頭に） | `third_party/telescope/LICENSE` |
 | Wi-Fi のファームウェア（CYW43436s） | `third_party/firmware` | Synaptics・Cypress のバイナリの再配布の許諾（変更・逆アセンブルは禁止） | `third_party/firmware/brcm/LICENCE.cypress`・`LICENCE.synaptics`、`third_party/firmware/README.md` |
 | Raspberry Pi のファームウェア・デバイスツリー | SD カードのルートと `/boot`（イメージを作る Pi 5 の `/boot/firmware` から写す。リポジトリには入れない） | Broadcom の再配布の許諾 | `/boot/LICENCE.broadcom` |
 | GNU nano（エディタ。9.3。Release のイメージだけ） | SD カードの `/root/apps/nano`（ソースのまま。`tools/port/nano.sh`。リポジトリには入れない） | GPLv3 | `/root/apps/nano/COPYING` |

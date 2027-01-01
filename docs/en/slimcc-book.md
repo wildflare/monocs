@@ -14,7 +14,7 @@ are in Japanese only.
   - `docs/slimcc-history.md` (the history from the beginning, moved out of CLAUDE.md).
 - Unless noted, numbers are from the real board (Raspberry Pi Zero 2 W, Cortex-A53, 1000 MHz). They were measured on the day each
   improvement went in, so today's values can differ.
-- Checked against the source at `ca035bc`, 2026-12-29.
+- Checked against the source at `ca035bc`, 2026-12-29. Later changes (up to `5280bc0`, 2027-01-01) were updated only where something changed.
 
 Contents:
 
@@ -460,6 +460,7 @@ This chapter is here so that we do not repeat ourselves. "Why it did not work" i
 | Placing hot functions together | 1% at best | Sorting by use is 1.4% slower (functions used together drift apart) |
 | Shrinking a token from 80 to 64 bytes | About 2% expected | Estimated by making it fatter and measuring. Not worth the work |
 | Counting newlines, or hashing, 8 bytes at a time | No change or slower | Tokens and names are mostly shorter than 8 bytes |
+| Sharing one file among 3 cores | 30% faster, but only for one big file (sqlite3.c 6.4 → 4.4 s). Built, then removed | Programs with many files were already shared out file by file. Not worth about 1,000 lines of complexity and the extra memory (compile-time records 11–13) |
 
 From these results we passed on the big plan of rebuilding the IR as arrays and indices. What **did go in and help**: **ordering the fields of the
 instruction struct by how often they are read, and aligning it to cache lines** (-4 to -8%); **not looking at the same character twice** in the lexer
@@ -510,7 +511,10 @@ With most of these there was no error, only a wrong answer. "Published" means it
   test suite are especially useful.
 - **Limits inside the compiler break as well**: a 13,709-character string, a function with 10,540 blocks, a 270,000-line file.
 - **A failed allocation always ends as an "out of memory" error** (`slimcc_out_of_memory` in `cc/zone.c`). When growing a table that lives until the next
-  compilation, change its size only after the allocation has succeeded. Item 17 of cc-test checks this (every allocation from some point on fails).
+  compilation, change its size only after the allocation has succeeded. Item 17 of cc-test checks this (every allocation from some point on fails, or just one fails).
+- **Output written to memory can be cut short too.** Use `text_open` and `text_close` in `gen_core.c` (without the check, incomplete machine code is returned as a success).
+- **Freeing in the zone does nothing.** Take large things that are dropped after each function from outside the zone (`heap_calloc`, `heap_free`). Doing so for
+  the large IR tables brought the peak memory for sqlite3.c from 272 to 218 MB (Pi 5).
 
 ### 7.3 How to chase a bug
 

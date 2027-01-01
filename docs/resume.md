@@ -93,7 +93,7 @@ python3 tools/uart/nos.py poweroff                    # 書き出して止める
 # nos.py は、実機が使われている（アプリが動いている・telnet・ssh でつながっている）と、打ち込まずに止まる。
 # 続けるなら --force（試験のスクリプトは NOS_FORCE=1）。様子は curl http://192.168.7.2/.status
 
-sh tools/test/verify.sh quick          # QEMU の検証（cc-test、ld-test、セルフホストの一致。約 5 分。標準のカーネルだけ。GCC=1 で GCC 版も）
+sh tools/test/verify.sh quick          # QEMU の検証（cc-test、ld-test、セルフホストの一致。約 9 分。最後の行が verify: ok なら通過。標準のカーネルだけ。GCC=1 で GCC 版も）
 sh tools/test/hwcheck.sh               # 実機の検証（標準の slimcc 版を送って確かめる。GCC 版も確かめるときはカーネルを並べる）
 sh tools/ssh/test.sh                   # SSH のサーバー（Linux で動かして本物の ssh でつなぐ）
 sh tools/inflate/test.sh               # 展開（gzip・zlib と比べる）
@@ -134,11 +134,11 @@ reboot
 ## 5. 変更したら確かめること
 
 1. `make`（と、比べるなら `make kernel-gcc`）が警告なしで通る
-2. `sh tools/test/verify.sh quick` で `cc-test exit=0`・`すべて成功`・`IDENTICAL` が 3 つ（コンパイラ・C ライブラリを変えたら `quick` なしで）
+2. `sh tools/test/verify.sh quick` の最後の行が `verify: ok`（2027-01-01 から。`verify: NG` なら、コミットも実機の入れ替えもしない。コンパイラ・C ライブラリを変えたら `quick` なしで）
 3. `sh tools/test/hwcheck.sh`（実機。標準のカーネル。2026-12-15 から、GCC 版はリリースの前など必要なときだけ: `GCC=1 sh tools/test/verify.sh`、`sh tools/test/hwcheck.sh build/kernel8.img build/kslim/kernel8.img`）
 4. **速さ**: コンパイル・起動・実行の道筋に手を入れたら、前後で実機の速さを比べる
    - 測る前に `clock` の measured が 1000 MHz であることを見る（`config.txt` の `force_turbo=1` で保っている）
-   - 目安（3 コア）: 標準の slimcc 版のカーネルの上で（2026-11-16）カーネルのビルド 8 秒、C ライブラリ 43 秒、`primes.c` 44 ms、`primes_mc.c` 495 ms。GCC 版の上では（2026-11-14）カーネル 5.5〜5.9 秒、C ライブラリ 31〜36 秒、`ls /usr/bin` の往復 0.47 秒
+   - 目安（3 コア）: 標準の slimcc 版のカーネルの上で（2026-11-16）カーネルのビルド 8 秒、C ライブラリ 43 秒、`primes.c` 44 ms、`primes_mc.c` 495 ms。2027-01-01（0.1.16+12）はカーネル 13 秒、C ライブラリ 27 秒。`primes_mc.c` は 2026-12-25 から 484 ms。GCC 版の上では（2026-11-14）カーネル 5.5〜5.9 秒、C ライブラリ 31〜36 秒、`ls /usr/bin` の往復 0.47 秒
    - SD カードの書き込みは同じ量でも 2〜3 倍揺れるので、何回か・交互に測る
 5. Linux との互換の関数（os/libc/ の posix.c・signal.c・socket.c など）を変えたら、`linuxapi.sh`（QEMU）と `netapi.sh`・`sockets/run.py`（実機）で Linux の出力と比べる
 6. 動作を確かめたら、ステップ単位でコミットする（メッセージは日本語、最後に `Co-Authored-By:` の行）
@@ -196,5 +196,8 @@ SD カード: `/boot`（カーネル）、`/usr/bin`、`/root/apps`（自分の�
 | 2026-12-13〜18 | 本物の curl、シェルを /usr/bin/sh に、ハードウェアに頼る部分を 1 か所に、英語の文書、iconv・mDNS・xz・zstd |
 | 2026-12-22〜23 | IPv6・HTTP/2、カーネルとコンパイラの整理、出すコードを GCC -O2 と同じくらいに、ベクトル化、BASIC |
 | 2026-12-24〜26 | リセットの後に起動しない件の直し、tcpdump、続けて落ちたパケットの送り直し、カーネルとコンパイラの 2 回目の整理（500 行を超えるファイルを分けた）、mdv、0.1.7、raylib、0.1.8 |
+| 2026-12-26〜28 | データの実行禁止と読み出し専用のコード、jq・MicroPython、DOOM・Quake を物差しにした速さの直し、ssh の ChaCha20、`tools/bench/run.py`・`perf wait`、0.1.9〜0.1.13 |
+| 2026-12-29〜31 | CoreMark・Lua・SQLite を物差しにしたコンパイラの直し、slimcc の本、パイプをメモリの中に、SD カードへの書き出しをサービスのコアで、通信の途切れの直し、0.1.14・0.1.15 |
+| 2027-01-01 | 0.1.16、FTLC から取り入れたもの（`-fopt-info`・`cfix`・`optcheck`）、1 つのファイルの手分け（作って、やめた）、コンパイルのメモリを減らす |
 
 細かい経緯と測った数字は `CLAUDE.md` にある。

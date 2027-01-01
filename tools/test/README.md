@@ -7,9 +7,9 @@
 | コマンド | 内容 | 時間の目安 |
 |---|---|---|
 | `sh tools/test/verify.sh` | QEMU だけで検証一式（cc-test、picolibc、ld-test、セルフホストの一致、2 世代目、libctest（`tools/picolibc/libctest.expect` と比べる）、ベンチマーク）。標準の slimcc 版のカーネルだけ。`GCC=1` で GCC 版のカーネルでも流す（2026-12-15 から。docs/simplify.md の B6） | 約 20 分 |
-| `sh tools/test/verify.sh quick` | 上からライブラリのビルドと libctest・ベンチマークを除いたもの（カーネルだけを変えたとき） | 約 5 分 |
+| `sh tools/test/verify.sh quick` | 上からライブラリのビルドと libctest・ベンチマークを除いたもの（カーネルだけを変えたとき） | 約 9 分 |
 | `sh tools/test/hwcheck.sh [KERNEL...]` | 実機に送って確かめる（既定は標準のカーネルだけ）（シェル、telnet、HTTP、USB イーサネット、アプリの TCP、4 コア、セルフホストのビルド、mi、USB シリアルの読み手が途中で止まった後に戻るか（`device/flood.c`）、Linux との互換（下の `compat_dev.sh`）） | 1 つ約 4 分 |
-| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（14 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
+| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（23 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
 
 実機にカーネルを送る `nos.py kernel` と `hwcheck.sh` は、Claude Code の許可のルールを `.claude/settings.local.json`（コミットしない）に足してある（2026-11-14、ユーザーの許可）。
 | `sh tools/apps/push.sh [-c] DIR [NAME]` | Pi 5 のプログラムのフォルダ（Linux 用のソースと Makefile のまま）を実機の /root/apps/名前 に送る（名前は Makefile のプログラムの名前） | 数秒 |
@@ -39,7 +39,8 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | コマンド | 内容 | 動かす場所 |
 |---|---|---|
 | `sh tools/test/linuxapi.sh` | `linuxapi.c`: getopt・環境変数・文字列・書式・正規表現・glob・ワイド文字・ロケールと `%ls`・シグナル・popen・ファイルの関数・mmap・時計・`<endian.h>` など。`linuxapi_nest.c`: system() の子の変更が親に残らない | QEMU（先に `make sdimage`） |
-| `sh tools/test/shell.sh` | `shell/lines.sh` の 132 行（case・関数・local・return・shift・set --・`( )`・`{ }`・`{a,b}`・`~`・`${V/a/b}`・`${V:0:5}`・ヒアドキュメント・`sh script.sh`（タブで字下げした関数・`<<-` などのスクリプトのファイル）も。変数の展開・`$?`・値の分け直し・代入・シェルの変数と export・`$(...)`・`${…}` の形・`$((式))`・if・for・while・until・break・continue・test・`[`・複数の行・ファイル名の展開・注釈）を bash と比べる（1 行ずつ打つので、続きの行を読むところも試す）。timeout（終わらないアプリ、system() の中、外の timeout が入れ子をまとめて止める）、例外・Ctrl-C の `$?`（139・130）、timeout のシグナル（TERM を関数で受ける・無視して -k・-s KILL・--preserve-status）、組み込みのコマンドだけの while を Ctrl-C で止める、dmesg（起動の表示・サービス・例外・時刻の形） | QEMU（先に `make sdimage`） |
+| `sh tools/test/board_check.sh` | 基板・CPU に頼らないフォルダ（os/kernel など）に、周辺機器の番地・アセンブリが入っていないか（verify.sh の最初にも流れる） | Linux |
+| `sh tools/test/shell.sh` | `shell/lines.sh` の 222 行（case・関数・local・return・shift・set --・`( )`・`{ }`・`{a,b}`・`~`・`${V/a/b}`・`${V:0:5}`・ヒアドキュメント・`sh script.sh`（タブで字下げした関数・`<<-` などのスクリプトのファイル）も。変数の展開・`$?`・値の分け直し・代入・シェルの変数と export・`$(...)`・`${…}` の形・`$((式))`・if・for・while・until・break・continue・test・`[`・複数の行・ファイル名の展開・注釈）を bash と比べる（1 行ずつ打つので、続きの行を読むところも試す）。timeout（終わらないアプリ、system() の中、外の timeout が入れ子をまとめて止める）、例外・Ctrl-C の `$?`（139・130）、timeout のシグナル（TERM を関数で受ける・無視して -k・-s KILL・--preserve-status）、組み込みのコマンドだけの while を Ctrl-C で止める、dmesg（起動の表示・サービス・例外・時刻の形） | QEMU（先に `make sdimage`） |
 | `sh tools/test/openmp.sh` | `openmp/omptest.c`（parallel・for・reduction・schedule・private・firstprivate・critical・atomic・single・master・barrier・nowait・num_threads・if・入れ子・omp_lock）を GCC の -fopenmp と比べる。Linux の slimcc（+ os/libc/omp.c）でスレッド 1・2・3・既定、QEMU の Monocs | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/gpio.sh` | `gpio/gpiotest.c`（/usr/lib/gpio の機能・出力・値・まとめての読み書き・使えないピンを断る）と `pinctrl` の get・set・lev・funcs・-p。プルとエッジは実機で `nos.py push tools/test/gpio/gpiotest.c /tmp/gpiotest.c; nos.py cmd 'run -lgpio /tmp/gpiotest.c hw'`（GPIO5・6 を使う。何もつないでいないこと） | QEMU（先に `make sdimage`） |
 | `sh tools/test/i2c.sh` | `i2c/i2ctest.c`（/usr/lib/i2c）と i2cdetect・i2cget・i2cset を、QEMU のバス 1 に EEPROM（at24c、0x50）と温度センサー（tmp105、0x48）をつないで試す（`QEMU_EXTRA` で qterm.py に -device を渡す）。QEMU はリピーテッドスタートを真似ない（止めて始め直す）ので、`i2c_write_read` の本当の確認は実機で。実機の何もつないでいないバス 1 は `run -li2c -lgpio /tmp/i2ctest.c empty`（応答がないこと・SCL の速さを GPIO3 の値で測る） | QEMU（先に `make sdimage`） |
@@ -109,7 +110,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/netapi.sh` | `netapi.c`: ソケット・getaddrinfo・inet_*・select・poll・alarm のうち、相手のいらないもの | 実機（QEMU は USB の機器がなくネットワークが動かない） |
 | `python3 tools/test/sockets/run.py [WEB_HOST]` | Pi 5 を相手に: TCP の 1MB のエコー、待たない connect、断られる、UDP と時間切れ、DNS と HTTP、select のサーバーに 3 つ同時 | 実機と Pi 5 |
 
-`verify.sh` の結果で、`IDENTICAL` がすべて出て、`cc-test exit=0` と `すべて成功` なら通過。
+`verify.sh` は、最後の行が `verify: ok` なら通過。`verify: NG`（終了の値 1）なら、その前の行に失敗した所がある。
 `cc-test` が `test/macro.c の .o が一致しない` で失敗することがある（`__TIME__` を使うので、2 回のコンパイルの
 間に秒が変わると違う）。もう一度流して通れば問題ない。
 コード生成を変えたときは `picolibc: CHANGED` になってよい（`libctest: IDENTICAL` で確かめる）。

@@ -1295,4 +1295,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - `cfix`（bin/cfix.c）: コンパイラの直し方（`-fdiagnostics-parseable-fixits`、cc/tok_diag.c）で誤りを直す。`optcheck`（bin/optcheck.c）: 最適化ありとなしで結果を比べる。試験 tools/test/ccheck/run.sh（Linux と QEMU）。
   - 解釈ループの振り分けの写し（cc/ir_dispatch.c）: 実機で vm 11%・SQLite 3.3%。
   - `/dev/tmp` のファイルは、system() の子が作ると子の終わりに消える。親が先に作っておく。
+  - **1 つのファイルを 3 コアで手分けしてコンパイルする形は、作って実機で動かしたが、やめた**（同じ日。ユーザーと合意）: sqlite3.c は 6.4 → 4.4 秒になったが、効くのは大きな 1 ファイルだけで、約 1,000 行の複雑さとメモリに見合わなかった。作ったものは git の 82f8544〜bc15855、数字と理由は docs/slimcc-compile-speed.md の 11〜13。
+  - そのとき見つけて残した直し: 中間表現の 4KB 以上の確保を、関数ごとに本当に返す（cc/ir_core.c の ir_alloc_raw。**ゾーンの free は何もしないので、大きくてすぐ捨てるものは heap_* で取る**）。メモリの中に出力を書く所は text_open・text_close（cc/gen_core.c）で、書ききれなかったことを確かめる。実機の最大のメモリは 315 → 285MB、コンパイルの速さは同じ（Pi 5 では約 1 割速い）。
+  - `verify.sh` は、最後の行に `verify: ok` か `verify: NG` を出す（NG なら終了の値 1）。**コミット・実機の入れ替えの前に、この行を見る**（cc-test の失敗を見落として、実機に入れたことがある）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。
