@@ -305,6 +305,13 @@ void sched_nopreempt_end(void)
         rq[core].nopreempt--;
 }
 
+// 今のスレッドを、ここで止めてよいか（OS のロック・短いスピンロックの中でない）
+bool sched_can_interrupt(void)
+{
+    int core = cpu_id();
+    return lock_depth(core) == 0 && rq[core].nopreempt == 0;
+}
+
 void sched_handle_irq(int core, bool timer, bool kicked)
 {
     if (timer || kicked)

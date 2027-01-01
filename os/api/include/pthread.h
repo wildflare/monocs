@@ -8,7 +8,8 @@
 //   - main から戻ったとき（exit）、まだ動いているスレッドは止める（Linux と同じ）
 //   - シグナル（Ctrl-C など）は main のスレッド（コア 0）に届く
 //   - スレッドの中では system()・popen・curses・monocs_core_start は使えない（コア 0 のもの）
-//   - 型の中身は glibc と違う（ソースの互換だけ）。pthread_cancel はない（ENOSYS）
+//   - 型の中身は glibc と違う（ソースの互換だけ）。pthread_cancel は、眠る・読む・待つ関数と pthread_testcancel で
+//     効く（PTHREAD_CANCEL_ASYNCHRONOUS なら、main のほかのスレッドは計算の途中でも）
 #pragma once
 
 #include <sys/features.h>

@@ -430,6 +430,21 @@ pid_t tcgetsid(int fd)
     return is_term(fd) ? getpid() : -1;
 }
 
+pid_t tcgetpgrp(int fd)
+{
+    return is_term(fd) ? getpid() : -1;
+}
+
+int tcsetpgrp(int fd, pid_t pgrp)
+{
+    if (!is_term(fd))
+        return -1;
+    if (pgrp == getpid())
+        return 0;
+    errno = EPERM;
+    return -1;
+}
+
 speed_t cfgetispeed(const struct termios *t)
 {
     return t->c_ispeed;

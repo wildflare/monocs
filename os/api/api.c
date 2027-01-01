@@ -1,6 +1,7 @@
 // OS API の関数表。一覧は api.def
 
 // POSIX・BSD の関数（strdup など）の宣言も見えるようにする
+#define _MONOCS_API_TABLE     // math.h に C23 の数学関数を宣言させない（API_EXT で宣言する。GCC 版は元の math.h を読むので）
 #define _DEFAULT_SOURCE 1
 
 #include <assert.h>
@@ -104,6 +105,7 @@ void sysstat_get(MonocsSysStat *st);
 #include "../kernel/klog.h"
 #include "include/pthread.h"
 #include "include/semaphore.h"
+#include "include/threads.h"
 #include "include/omp.h"
 #include "../libc/omp_os.h"
 #include "../net/tcp_api.h"

@@ -31,6 +31,8 @@ int app_owner(void);
 
 // atexit（アプリごと。32 個まで。0 で成功）と、登録された関数を呼んでから終わる exit（OS API 表の atexit・exit）
 int app_atexit(void (*fn)(void));
+int app_at_quick_exit(void (*fn)(void));
+[[noreturn]] void app_quick_exit(int status);   // at_quick_exit の関数だけを呼んで _Exit（FILE は書き出さない）
 [[noreturn]] void app_exit_with_handlers(int status);
 
 // アプリを終わらせて app_call から戻る（実行中でなければ false を返す）

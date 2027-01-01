@@ -34,6 +34,8 @@ int contap_idle_ms(void);               // 写しからの最後の入力（な�
 // ---- termtrack.c ----
 // コンソールに出す文字（uart_write が送信のロックの中で呼ぶ）: アプリが端末に送ったモードを覚える（開く・引き継ぐときに送り直す）
 void contap_track(const char *s, size_t n);
+uint32_t contap_output_count(void);     // 端末に送った回数（出力が止まっているかを見る。term.c の term_poll）
+bool contap_output_idle(void);          // エスケープの途中ではないか
 size_t term_modes_replay(char *b, size_t size);     // 覚えているモードを新しい端末に送る文字列に（256 バイトあれば入る）
 // 写しから届いた入力からマウスのボタンを覚える・押されたままなら「離した」をアプリに渡す
 void term_mouse_track(const uint8_t *p, int n);

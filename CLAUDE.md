@@ -1298,4 +1298,11 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **1 つのファイルを 3 コアで手分けしてコンパイルする形は、作って実機で動かしたが、やめた**（同じ日。ユーザーと合意）: sqlite3.c は 6.4 → 4.4 秒になったが、効くのは大きな 1 ファイルだけで、約 1,000 行の複雑さとメモリに見合わなかった。作ったものは git の 82f8544〜bc15855、数字と理由は docs/slimcc-compile-speed.md の 11〜13。
   - そのとき見つけて残した直し: 中間表現の 4KB 以上の確保を、関数ごとに本当に返す（cc/ir_core.c の ir_alloc_raw。**ゾーンの free は何もしないので、大きくてすぐ捨てるものは heap_* で取る**）。メモリの中に出力を書く所は text_open・text_close（cc/gen_core.c）で、書ききれなかったことを確かめる。実機の最大のメモリは 315 → 285MB、コンパイルの速さは同じ（Pi 5 では約 1 割速い）。
   - `verify.sh` は、最後の行に `verify: ok` か `verify: NG` を出す（NG なら終了の値 1）。**コミット・実機の入れ替えの前に、この行を見る**（cc-test の失敗を見落として、実機に入れたことがある）。
+- 小さな機能の不足をまとめて埋めた（2027-01-01。ユーザーの依頼）:
+  - **C の規格**: `<threads.h>`（os/libc/threads.c。pthread の上の薄い層）、`quick_exit`（アプリごと。app.c）、C23 の数学関数（os/libc/math23.c。math23_type.h を 3 つの型で読む）。`fadd`・`fmul` などは、プログラムが自分で作る名前とぶつかるので、`-std=c23` か `_GNU_SOURCE` のときだけ見せる。カーネルは約 40KB 大きくなった。確かめは tools/libc/test_math23.sh（mpmath。Pi 5 に python3-mpmath を入れた）。
+  - **pthread_cancel**（os/libc/pthread.c）: 待つ関数の入口と、目が覚めるたびに `pthr_cancel_point()`。**新しく「待つ」関数を作ったらこれを呼ぶ**（ふだんは印を 1 つ見るだけ）。OS のロックを持っている間は何もしない。条件変数は mutex を取り直してから（`pthr_cancel_due`）。ASYNCHRONOUS は割り込みの終わりに戻り先を変える（`pthr_cancel_irq`。コア 1〜3 だけ）。
+  - `setsid`・`getpgrp`・`tcgetpgrp` など（アプリはいつも組とセッションの頭）、`__VERSION__`。`shutdown` は待っている recv・accept を起こす。
+  - **シリアルの端末の大きさ**（os/kernel/term.c の term_poll）: SIGWINCH の関数があるアプリが待っている間だけ、`ESC [ 18 t` で 1 秒ごとに聞く。答えは入力の途中から抜く（os/board/rpi3/uart_rx.c の size_match。途中の分は読む側に見せない）。
+  - **telnet から telnet を引き継ぐ**: telnetd の状態を接続ごと（Session。3 つまで）にした。
+  - 試験: tools/test/c23・sersize・telnet。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

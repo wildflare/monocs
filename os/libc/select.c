@@ -22,6 +22,7 @@
 #include "signal_os.h"
 #include "termios_os.h"
 #include "timer.h"
+#include "pthread_os.h"
 #include "../fs/vfs.h"
 
 typedef struct {
@@ -74,6 +75,7 @@ typedef struct {
 
 static Deadline deadline_us(int64_t us)
 {
+    pthr_cancel_point();
     signal_check();         // 待たない poll・select だけを繰り返すプログラムにも渡す
     Deadline d = {.zero = us == 0, .sigs = signal_delivered()};
     if (us > 0)
@@ -87,6 +89,7 @@ static int wait_step(Deadline *d)
     if (d->zero || (d->end && timer_now_us() >= d->end))
         return 1;
     cpu_wait();
+    pthr_cancel_point();
     return signal_delivered() != d->sigs ? -1 : 0;
 }
 

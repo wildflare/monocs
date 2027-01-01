@@ -19,6 +19,7 @@
 #include "socket_os.h"
 #include "pipe_os.h"
 #include "heap.h"
+#include "pthread_os.h"
 #include "timeconv.h"
 #include "../fs/vfs.h"
 #include "../kernel/svc.h"
@@ -358,6 +359,7 @@ int epoll_pwait(int epfd, struct epoll_event *events, int max, int timeout, cons
         return epoll_fail(EINVAL);
     if (!events)
         return epoll_fail(EFAULT);
+    pthr_cancel_point();
     signal_check();         // 待たない epoll_wait だけを繰り返すプログラムにもシグナルを渡す
     sigset_t old;
     if (ss)
@@ -378,6 +380,7 @@ int epoll_pwait(int epfd, struct epoll_event *events, int max, int timeout, cons
         if (r > 0 || timeout == 0 || (timeout > 0 && timer_count() >= end))
             break;
         cpu_wait();
+        pthr_cancel_point();
         if (signal_delivered() != sigs) {
             r = epoll_fail(EINTR);
             break;

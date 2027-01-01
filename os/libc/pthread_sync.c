@@ -4,6 +4,7 @@
 #include <errno.h>
 #include "../kernel/spin.h"
 #include "pthread_int.h"
+#include "pthread_os.h"
 
 // ---- mutex ----
 
@@ -166,6 +167,8 @@ static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespe
     int r = 0;
     for (;;) {
         unsigned mark = pthr_wake_mark();
+        if (pthr_cancel_due())
+            break;      // mutex を取り直してから終わる（POSIX）
         if (atomic_load_explicit((atomic_uint *)(void *)&c->seq, memory_order_acquire) != seq)
             break;
         if (pthr_past(abstime, c->clock)) {
@@ -181,6 +184,7 @@ static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespe
         pthr_wait_change(mark);
     }
     m->count = count;
+    pthr_cancel_point();
     return r;
 }
 

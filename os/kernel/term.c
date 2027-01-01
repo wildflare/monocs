@@ -16,6 +16,7 @@
 #include "contap.h"
 #include "rexec.h"
 #include "svc.h"
+#include "../libc/signal_os.h"
 
 #define REPLY_TIMEOUT_US    300000  // 答えを待つ時間
 #define EXTRA_WAIT_US       50000   // 2 つ目の答えを読み捨てる時間
@@ -93,7 +94,69 @@ static bool read_cpr(uint64_t deadline, int *rows, int *cols)
     return false;
 }
 
-static int known_cols;  // 最後にわかった桁数（0 はまだ）
+static int known_rows, known_cols;  // 最後にわかった大きさ（0 はまだ）
+static bool no_answer;              // 最後に問い合わせたとき、答えがなかった（端末がつながっていない）
+
+// ---- 大きさの変更に気づく（2027-01-01） ----
+// USB シリアル・UART の端末は、窓の大きさを変えても知らせてこない。SIGWINCH を受ける（= 画面いっぱいに描く）アプリが
+// 待っている間だけ、1 秒ごとに大きさを聞き（xterm の CSI 18 t。答えは CSI 8 ; 行 ; 桁 t。カーソルは動かない）、変わって
+// いたら SIGWINCH を届ける。聞くのは、画面への出力が 0.1 秒止まっているときだけ（送っている途中の絵やエスケープの間に
+// 割り込まない。描き続けるゲームなどでは聞かない）。3 回続けて答えがなければ、次に大きさがわかるまで聞かない
+#define POLL_US         1000000
+#define QUIET_US        100000
+static uint64_t poll_at, quiet_since;
+static uint32_t quiet_count;
+static volatile int poll_missed;
+static volatile uint64_t answered_at;   // 答えが届いた時刻（新しければ term_size はこれを使う）
+
+// 聞く（答えは割り込みの中で term_size_answer に届く）
+static void ask(uint64_t now)
+{
+    poll_at = now + POLL_US;
+    poll_missed++;
+    uart_expect_size(poll_at);
+    put("\x1b[18t");
+}
+
+// 聞いて、答えを少しだけ待つ
+static void ask_and_wait(void)
+{
+    uint64_t before = answered_at, now = timer_now_us();
+    ask(now);
+    while (answered_at == before && timer_now_us() - now < 100000)
+        cpu_idle();
+}
+
+void term_poll(void)
+{
+    uint64_t now = timer_now_us();
+    uint32_t count = contap_output_count();
+    if (count != quiet_count) {
+        quiet_count = count;
+        quiet_since = now;
+        return;
+    }
+    if (now < poll_at || now - quiet_since < QUIET_US || poll_missed >= 3 || !known_rows || no_answer)
+        return;
+    poll_at = now + POLL_US;
+    if (contap_active() || rexec_running() || !contap_output_idle())
+        return;
+    ask(now);
+    quiet_count = contap_output_count();
+}
+
+void term_size_answer(int rows, int cols)
+{
+    if (rows <= 0 || cols <= 0)
+        return;
+    poll_missed = 0;
+    answered_at = timer_now_us();
+    if (rows == known_rows && cols == known_cols)
+        return;
+    known_rows = rows;
+    known_cols = cols;
+    signal_post_winch();
+}
 
 int term_cols(void)
 {
@@ -107,6 +170,8 @@ int term_cols(void)
     if (!known_cols) {
         term_size(&rows, &cols);
         known_cols = cols > 0 ? cols : 80;
+    } else if (!no_answer && poll_missed < 3 && timer_now_us() >= poll_at) {
+        ask_and_wait();     // 窓の大きさを変えているかもしれない
     }
     return known_cols;
 }
@@ -122,6 +187,11 @@ bool term_size(int *rows, int *cols)
     // telnet でつながっていれば、知らされた大きさ（NAWS。ウィンドウの大きさを変えるたびに届く）
     if (contap_size(rows, cols))
         return true;
+    if (answered_at && timer_now_us() - answered_at < POLL_US / 2) {    // term_poll の答えが届いたばかり
+        *rows = known_rows;
+        *cols = known_cols;
+        return true;
+    }
     *rows = 24;
     *cols = 80;
     nkept = 0;
@@ -133,7 +203,11 @@ bool term_size(int *rows, int *cols)
     }
     put("\x1b" "8");
     uart_rx_unread(kept, (size_t)nkept);    // 待つ間に届いたキーを、次に読まれるように戻す
-    if (ok)
+    no_answer = !ok;
+    if (ok) {
+        known_rows = *rows;
         known_cols = *cols;
+        poll_missed = 0;
+    }
     return ok;
 }

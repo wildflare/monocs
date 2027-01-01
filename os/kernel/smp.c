@@ -26,6 +26,7 @@
 #include "apptls.h"
 #include "svc.h"
 #include "sched.h"
+#include "../libc/pthread_os.h"
 #include "timer.h"
 #include "uart.h"
 
@@ -297,6 +298,9 @@ void smp_handle_irq(uint64_t *elr)
         else
             sched_handle_irq(core, true, false);
     }
+    // ここでは、交代した後のスレッドの番になっている（elr もそのスレッドのもの）
+    if (src & (BOARD_IRQ_IPI | BOARD_IRQ_TIMER))
+        pthr_cancel_irq(elr);
 }
 
 void smp_exit_job(void)

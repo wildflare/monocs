@@ -15,6 +15,10 @@
 #include "../kernel/smp.h"
 #include "../kernel/sched.h"
 #include "../kernel/spin.h"
+#include "../kernel/lock.h"
+#include "../arch/aarch64/exception.h"
+#include "board.h"
+#include "timer.h"
 #include "../kernel/svc.h"
 #include "cpu.h"
 #include "../kernel/memory.h"
@@ -28,6 +32,8 @@ static Thr thr[MAX_THREADS];
 static void *main_keys[PTHREAD_KEYS_MAX];       // main のスレッドの pthread_setspecific
 static atomic_flag table_lock;
 static pthread_t next_id = 1;                   // main は 1
+static Cancel main_cancel;
+atomic_bool pthr_cancel_used;
 static struct _pthread_cleanup_buffer *main_cleanup;    // main のスレッドの pthread_cleanup_push
 struct pthr_key {
     volatile bool used;
@@ -93,6 +99,7 @@ static void trampoline(void *arg)
     cpu_set_fp_state(t->fp);
     if (setjmp(t->exit_jb) == 0)
         t->ret = t->start(t->arg);
+    t->cancel.state = PTHREAD_CANCEL_DISABLE;   // 終わりの片付けは途中でやめない
     run_destructors(t);
     pthr_table_take();
     if (t->detached)
@@ -186,6 +193,7 @@ int pthread_join(pthread_t id, void **retval)
     }
     pthr_table_give();
     for (;;) {
+        pthr_cancel_point();
         unsigned mark = pthr_wake_mark();
         if (t->state != T_RUNNING)
             break;
@@ -241,6 +249,7 @@ void _pthread_cleanup_pop(struct _pthread_cleanup_buffer *b, int execute)
 void pthread_exit(void *retval)
 {
     Thr *t = self_thr();
+    (t ? &t->cancel : &main_cancel)->state = PTHREAD_CANCEL_DISABLE;
     for (struct _pthread_cleanup_buffer *b; (b = *cleanup_list());)
         _pthread_cleanup_pop(b, 1);
     if (t) {
@@ -272,27 +281,112 @@ int pthread_equal(pthread_t a, pthread_t b)
     return a == b;
 }
 
-int pthread_cancel(pthread_t)
+// ---- 取り消し（pthread_cancel。2027-01-01） ----
+// 頼まれたスレッドは、次の「取り消しを受け付ける所」（眠る・読む・待つ関数と pthread_testcancel。pthr_cancel_point）で、
+// pthread_exit(PTHREAD_CANCELED) と同じに終わる。mutex を待つ間は受け付けない（POSIX）。ASYNCHRONOUS にしたコア 1〜3 の
+// スレッドは、計算の途中でも割り込みで止める（OS のロックを持っていれば、外してから）
+
+static Cancel *cancel_self(void)
 {
-    return ENOSYS;
+    Thr *t = self_thr();
+    return t ? &t->cancel : cpu_id() == 0 ? &main_cancel : nullptr;     // サービス・monocs_core_start は対象でない
 }
 
-int pthread_setcancelstate(int, int *old)
+bool pthr_cancel_due(void)
 {
-    if (old)
-        *old = PTHREAD_CANCEL_ENABLE;
+    if (!atomic_load_explicit(&pthr_cancel_used, memory_order_relaxed))
+        return false;
+    Cancel *c = cancel_self();
+    return c && atomic_load(&c->pending) && c->state == PTHREAD_CANCEL_ENABLE && lock_depth(cpu_id()) == 0;
+}
+
+void pthr_cancel_act(void)
+{
+    if (pthr_cancel_due())
+        pthread_exit(PTHREAD_CANCELED);
+}
+
+[[noreturn]] static void cancel_now(void)
+{
+    pthread_exit(PTHREAD_CANCELED);
+}
+
+void pthr_cancel_irq(uint64_t *elr)
+{
+    if (!atomic_load_explicit(&pthr_cancel_used, memory_order_relaxed))
+        return;
+    Thr *t = self_thr();
+    if (!t || t->state != T_RUNNING || !atomic_load(&t->cancel.pending) || t->cancel.state != PTHREAD_CANCEL_ENABLE ||
+        t->cancel.type != PTHREAD_CANCEL_ASYNCHRONOUS)
+        return;
+    if (!sched_can_interrupt()) {       // ロックの中: 1ms 後に見直す
+        cpu_timer_set(cpu_counter() + cpu_counter_hz() / 1000);
+        return;
+    }
+    t->cancel.state = PTHREAD_CANCEL_DISABLE;
+    *elr = (uint64_t)cancel_now;
+}
+
+int pthread_cancel(pthread_t id)
+{
+    pthr_table_take();
+    Thr *t = id == MAIN_ID ? nullptr : pthr_find(id);
+    if (!t && id != MAIN_ID) {
+        pthr_table_give();
+        return ESRCH;
+    }
+    atomic_store(t ? &t->cancel.pending : &main_cancel.pending, true);
+    atomic_store(&pthr_cancel_used, true);
+    int core = t ? t->core : 0;
+    pthr_table_give();
+    if (t == self_thr()) {
+        pthread_setcanceltype((t ? &t->cancel : &main_cancel)->type, nullptr);      // 自分: ASYNCHRONOUS ならここで終わる
+        return 0;
+    }
+    pthr_wake();
+    if (core == 0)
+        cpu_wake_waiters();
+    else
+        board_ipi_send(core, CANCEL_MBOX_BIT);
     return 0;
 }
 
-int pthread_setcanceltype(int, int *old)
+// 受け付けるようにした・ASYNCHRONOUS にしたとき、もう頼まれていればすぐ終わる
+static void async_check(const Cancel *c)
 {
+    if (c->type == PTHREAD_CANCEL_ASYNCHRONOUS)
+        pthr_cancel_point();
+}
+
+int pthread_setcancelstate(int state, int *old)
+{
+    if (state != PTHREAD_CANCEL_ENABLE && state != PTHREAD_CANCEL_DISABLE)
+        return EINVAL;
+    Cancel none = {0}, *c = cancel_self();
+    c = c ? c : &none;
     if (old)
-        *old = PTHREAD_CANCEL_DEFERRED;
+        *old = c->state;
+    c->state = state;
+    async_check(c);
+    return 0;
+}
+
+int pthread_setcanceltype(int type, int *old)
+{
+    if (type != PTHREAD_CANCEL_DEFERRED && type != PTHREAD_CANCEL_ASYNCHRONOUS)
+        return EINVAL;
+    Cancel none = {0}, *c = cancel_self();
+    c = c ? c : &none;
+    if (old)
+        *old = c->type;
+    c->type = type;
+    async_check(c);
     return 0;
 }
 
 void pthread_testcancel(void)
 {
+    pthr_cancel_point();
 }
 
 int pthread_setname_np(pthread_t id, const char *name)
@@ -455,7 +549,9 @@ int sched_yield(void)
 
 void pthread_app_begin(PthreadApp *outer)
 {
-    *outer = (PthreadApp){pthr_main_policy, pthr_main_prio, main_cleanup};
+    *outer = (PthreadApp){pthr_main_policy, pthr_main_prio, main_cleanup, main_cancel.state, main_cancel.type,
+                          atomic_load(&main_cancel.pending)};
+    main_cancel = (Cancel){0};
     pthr_main_policy = SCHED_OTHER;
     pthr_main_prio = 0;
     main_cleanup = nullptr;
@@ -477,4 +573,9 @@ void pthread_app_end(const PthreadApp *outer, int level)
     pthr_main_policy = outer->policy;
     pthr_main_prio = outer->prio;
     main_cleanup = outer->cleanup;
+    main_cancel.state = outer->cancel_state;
+    main_cancel.type = outer->cancel_type;
+    atomic_store(&main_cancel.pending, outer->cancel_pending);
+    if (level <= 2)     // いちばん外側のアプリ（シェルが 1）: 調べるのをやめる
+        atomic_store(&pthr_cancel_used, false);
 }

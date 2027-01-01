@@ -7,6 +7,7 @@
 #include "mmio.h"
 #include "sysreg.h"
 #include "timer.h"
+#include "../../kernel/term.h"
 #include "../../kernel/spin.h"
 #include "../../libc/signal_os.h"
 #include "../../libc/termios_os.h"
@@ -92,9 +93,11 @@ static atomic_uint shell_interrupts;
 // 止めるキーがアプリに効いたら、まだ読まれていない入力を捨てる（Linux の端末の ISIG と同じ。NOFLSH はない）。
 // 大きな貼り付けの途中でアプリを止めたとき、残りがシェルのコマンドとして流れ込まないように。rx_lock の中で
 static volatile uint32_t rx_flushes;
+static volatile int part_state;         // 大きさの答え（下の size_match）。0 なし、1〜4 は "ESC [ 8 ;" のうち届いた数、5 は行、6 は桁の前、7 は桁の途中
 static void rx_flush_locked(void)
 {
     rx_tail = rx_head;
+    part_state = 0;
     rx_flushes++;
 }
 
@@ -143,6 +146,60 @@ int uart_control_key(char c)
     return UART_KEY_PLAIN;
 }
 
+// 端末の大きさの答え（ESC [ 8 ; 行 ; 桁 t。os/kernel/term.c の term_poll が聞く）を入力から抜く。打たれたキーと混ざって
+// 届くので、受信バッファに入れながら形を見て、そろったらその分を取り消す。途中の分は、読む側に見せない（rx_end）。
+// 続きが 50ms 来なければ、ふつうの入力（ESC のキーなど）
+#define SIZE_PART_US    50000
+static volatile uint64_t size_until;    // この時刻まで見る（0: 見ない）
+static uint64_t part_until;
+static uint32_t part_start;             // 途中の分の始まり（rx_buf の位置）
+static int size_rows, size_cols;
+
+void uart_expect_size(uint64_t until)
+{
+    size_until = until;
+}
+
+// c は rx_buf の at に入れた
+static void size_match(char c, uint32_t at)
+{
+    static const char head[] = "\x1b[8;";
+    if (part_state && timer_now_us() > part_until)
+        part_state = 0;
+    if (c == '\x1b') {
+        part_start = at;
+        part_until = timer_now_us() + SIZE_PART_US;
+        part_state = part_until < size_until + SIZE_PART_US ? 1 : 0;
+        return;
+    }
+    if (part_state == 0)
+        return;
+    if (part_state < 4) {
+        part_state = c == head[part_state] ? part_state + 1 : 0;
+        size_rows = size_cols = 0;
+    } else if (c >= '0' && c <= '9') {
+        int *v = part_state <= 5 ? &size_rows : &size_cols;
+        *v = *v * 10 + (c - '0');
+        part_state = *v > 9999 ? 0 : part_state <= 5 ? 5 : 7;
+    } else if (c == ';' && part_state == 5) {
+        part_state = 6;
+    } else {
+        if (c == 't' && part_state == 7) {
+            rx_head = part_start;
+            term_size_answer(size_rows, size_cols);
+        }
+        part_state = 0;
+    }
+}
+
+// 読む側に見せる終わり（rx_lock の中で）
+static uint32_t rx_end(void)
+{
+    if (part_state && timer_now_us() > part_until)
+        part_state = 0;
+    return part_state ? part_start : rx_head;
+}
+
 // 届いた 1 文字を受信バッファに入れる（rx_lock の中で）。止める・再開するキーは、ここで効かせて入れない。
 // いっぱいで入らなければ false（アプリに効いた中断のキーは、いっぱいでも受け取る: たまった分を捨てるので空く）
 static bool rx_put_locked(char c)
@@ -159,8 +216,11 @@ static bool rx_put_locked(char c)
     uint32_t next = (rx_head + 1) % RX_BUF_SIZE;
     if (next == rx_tail)
         return false;
-    rx_buf[rx_head] = c;
+    uint32_t at = rx_head;
+    rx_buf[at] = c;
     rx_head = next;
+    if (size_until)
+        size_match(c, at);
     return true;
 }
 
@@ -227,7 +287,13 @@ void uart_poll_rx(void)
 
 bool uart_has_input(void)
 {
-    return rx_head != rx_tail || !(mmio_read32(UART0_FR) & FR_RXFE);
+    if (!part_state)
+        return rx_head != rx_tail || !(mmio_read32(UART0_FR) & FR_RXFE);
+    uint64_t daif = spin_lock_irq(&rx_lock);    // 大きさの答えの途中かもしれないものがある
+    rx_drain();
+    bool have = rx_end() != rx_tail;
+    spin_unlock_irq(&rx_lock, daif);
+    return have;
 }
 
 void uart_wait_input(void)
@@ -246,7 +312,7 @@ char uart_getc(void)
     for (;;) {
         uint64_t daif = spin_lock_irq(&rx_lock);
         rx_drain();
-        if (rx_head != rx_tail) {
+        if (rx_end() != rx_tail) {
             char c = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % RX_BUF_SIZE;
             spin_unlock_irq(&rx_lock, daif);
@@ -266,7 +332,8 @@ size_t uart_read(void *buf, size_t n, uint64_t timeout_us)
         size_t before = got;
         uint64_t daif = spin_lock_irq(&rx_lock);
         rx_drain();
-        while (got < n && rx_head != rx_tail) {
+        uint32_t stop = rx_end();
+        while (got < n && stop != rx_tail) {
             p[got++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % RX_BUF_SIZE;
         }

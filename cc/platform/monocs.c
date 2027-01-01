@@ -320,6 +320,7 @@ void platform_init_cc1(void) {
   define_macro("__GNUC__", "4");
   define_macro("__GNUC_MINOR__", "2");
   define_macro("__GNUC_PATCHLEVEL__", "1");
+  define_macro("__VERSION__", "\"4.2.1 Compatible slimcc\"");    // コンパイラの名前を出すプログラム（clang と同じ形）
   // __GNUC__ があると使われる __extension__ は、意味を持たないので消す（platform/freebsd.c と同じ）
   define_macro("__extension__", "");
   init_ty_lp64();

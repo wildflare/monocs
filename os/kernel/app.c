@@ -8,6 +8,7 @@
 // （Linux で、system() の間の Ctrl-C が子のプログラムに届くのと同じ）。
 
 #include <setjmp.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,8 @@ struct app_ctx {
     int exit_status;
     void (*atexit_fns[ATEXIT_MAX])(void);
     int atexit_count;
+    void (*quick_fns[ATEXIT_MAX])(void);    // at_quick_exit
+    atomic_int quick_count;
     enum app_result abort_reason;       // 例外・Ctrl-C で止めるときの理由
     struct app_ctx *outer;              // ひとつ外側のアプリ（system() を呼んだもの）
     char name[48];                      // argv[0] の最後の部分（top）
@@ -96,6 +99,29 @@ int app_atexit(void (*fn)(void))
     return 0;
 }
 
+int app_at_quick_exit(void (*fn)(void))
+{
+    struct app_ctx *c = cur;
+    if (!c)
+        return -1;
+    int n = atomic_load(&c->quick_count);
+    do {
+        if (n == ATEXIT_MAX)
+            return -1;
+    } while (!atomic_compare_exchange_weak(&c->quick_count, &n, n + 1));
+    c->quick_fns[n] = fn;
+    return 0;
+}
+
+// quick_exit（C11）: 呼んだスレッドで at_quick_exit の関数を新しい順に呼び、_Exit で終わる。atexit は呼ばない
+void app_quick_exit(int status)
+{
+    struct app_ctx *c = cur;
+    for (int n; c && (n = atomic_fetch_sub(&c->quick_count, 1)) > 0;)
+        c->quick_fns[n - 1]();
+    _Exit(status);
+}
+
 // main から戻った・exit のとき: 登録された関数を呼び、開いたままの FILE を書き出す（C の規格。Linux と同じ）
 // 標準出力（ファイル・パイプ）に書けなかったのに 0 で終わろうとしたら、GNU のコマンド（close_stdout）と同じく知らせて
 // 1 にする。Linux では確かめないプログラムは黙って 0 で終わるが、保存したつもりのものが消えるので、ここで全部に効かせる
@@ -154,6 +180,7 @@ enum app_result app_call(app_main_t entry, int argc, char **argv, int *status)
     struct app_ctx c;
     c.exit_status = 0;
     c.atexit_count = 0;
+    c.quick_count = 0;
     c.outer = cur;
     c.shell = next_is_shell;
     next_is_shell = false;

@@ -8,6 +8,7 @@
 #include "../api/include/sys/timerfd.h"
 #include "epoll_int.h"
 #include "signal_os.h"
+#include "pthread_os.h"
 #include "timeconv.h"
 #include "cpu.h"
 
@@ -133,6 +134,7 @@ ssize_t epoll_fd_read(int fd, void *buf, size_t len)
         if (nb)
             return epoll_fail(EAGAIN);
         cpu_wait();
+        pthr_cancel_point();
         if (signal_delivered_norestart() != sigs)
             return epoll_fail(EINTR);
     }

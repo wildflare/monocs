@@ -88,8 +88,21 @@ static void track_char(char c)
     }
 }
 
+static uint32_t out_count;
+
+uint32_t contap_output_count(void)
+{
+    return out_count;
+}
+
+bool contap_output_idle(void)
+{
+    return tr_state == 0;
+}
+
 void contap_track(const char *s, size_t n)
 {
+    out_count++;
     for (const char *e = s + n; s < e; s++) {
         if (tr_state == 0 && n == 1 && *s != 0x1b)
             return;

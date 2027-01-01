@@ -9,7 +9,7 @@
 | `sh tools/test/verify.sh` | QEMU だけで検証一式（cc-test、picolibc、ld-test、セルフホストの一致、2 世代目、libctest（`tools/picolibc/libctest.expect` と比べる）、ベンチマーク）。標準の slimcc 版のカーネルだけ。`GCC=1` で GCC 版のカーネルでも流す（2026-12-15 から。docs/simplify.md の B6） | 約 20 分 |
 | `sh tools/test/verify.sh quick` | 上からライブラリのビルドと libctest・ベンチマークを除いたもの（カーネルだけを変えたとき） | 約 9 分 |
 | `sh tools/test/hwcheck.sh [KERNEL...]` | 実機に送って確かめる（既定は標準のカーネルだけ）（シェル、telnet、HTTP、USB イーサネット、アプリの TCP、4 コア、セルフホストのビルド、mi、USB シリアルの読み手が途中で止まった後に戻るか（`device/flood.c`）、Linux との互換（下の `compat_dev.sh`）） | 1 つ約 4 分 |
-| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（23 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
+| `sh tools/test/compat_dev.sh [WEB_HOST]` | 実機で Linux との互換をまとめて（24 項目）: linuxapi（と入れ子）、netapi.sh、sockets/run.py、SIGWINCH（telnet で大きさを変える。`device/winch.c`。Wi-Fi のときは飛ばす）、pthread（コアより多いスレッドも）、OpenMP と target の GPU、同時に開ける fd、名前で選ぶ GPIO・I2C・PWM、libevent、epoll・timerfd・SO_REUSEPORT、dup・dup2、ループバック、アプリの `_Thread_local`、`_Complex`。hwcheck がカーネルごとに呼ぶ。Wi-Fi だけ（NOS_HOST）でも動く | 約 5 分 |
 
 実機にカーネルを送る `nos.py kernel` と `hwcheck.sh` は、Claude Code の許可のルールを `.claude/settings.local.json`（コミットしない）に足してある（2026-11-14、ユーザーの許可）。
 | `sh tools/apps/push.sh [-c] DIR [NAME]` | Pi 5 のプログラムのフォルダ（Linux 用のソースと Makefile のまま）を実機の /root/apps/名前 に送る（名前は Makefile のプログラムの名前） | 数秒 |
@@ -54,8 +54,12 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/runn/run.sh` | `run -n`（コンパイルだけ）: 動かないこと、オプション、終了の値、結果が `run` と同じキャッシュに残ること | QEMU（先に `make sdimage`） |
 | `sh tools/test/ccheck/run.sh` | `cfix`（誤りを直す）・`optcheck`（最適化ありとなしの比べ）・`-fopt-info` が、決まった出力と同じか。Linux（GCC・slimcc）と Monocs。`UPDATE=1` で作り直す（中身は目で見て確かめる） | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/cstd/run.sh` | C の規格・POSIX の関数の抜けを埋めたもの（`<math.h>` の残り、`<fenv.h>`、`pthread_cleanup_push`、`pathconf`、ワイド文字の printf など）が Linux と同じか。丸めの向きと pthread のキーが次のアプリに残らないか | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/c23/run.sh` | `<threads.h>`・`quick_exit`・C23 の数学関数・`pthread_cancel`・待っている recv・accept が `shutdown` で起きるか（Linux と比べる）。malloc の途中の取り消しでロックが残らないか（`async.c`） | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/libc/test_math23.sh` | C23 の数学関数の正しさ（glibc と、128 ビット以上の計算。mpmath が要る） | Linux、約 20 秒 |
+| `sh tools/test/sersize/run.sh` | シリアルの端末の大きさの変更が SIGWINCH と `ls` の幅に伝わるか。キーが混ざらないか | QEMU（先に `make sdimage`） |
+| `sh tools/test/telnet/run.sh` | telnet の画面を別の telnet が引き継ぐ | QEMU（先に `make sdimage`） |
 | `sh tools/test/jq/run.sh` | jq: 公式の試験 879 個と、コマンドとしての使い方が Linux の jq と同じか | QEMU（先に `make sdimage`）、`hw` で実機 |
-| `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
+| `sh tools/test/micropython/run.sh` | MicroPython の公式の試験 1,107 個が Linux 版と同じか（先に `LINUX=1 sh tools/port/micropython.sh`）。`extmod/machine_timer.py` は 10ms の精度を見るので、QEMU では時間の揺れでよく落ちる（2027-01-02 に前のカーネルと比べて同じ割合。実機の結果を見る） | QEMU（先に `make sdimage`。約 6 分）、`hw` で実機 |
 | `sh tools/test/micropython/machine.sh` | MicroPython の machine（ピン・I2C・SPI・タイマー。実機では irq・PWM・UART・NeoPixel の波も） | QEMU、`hw` で実機（何もつながない） |
 | `python3 tools/bench/run.py` | 速さをまとめて測り、前の版と比べる（`tools/bench/README.md`） | 実機 |
 | `sh tools/test/basic/run.sh [hw]` | BASIC（`bin/basic`）: 文・関数・エラーの出力、インタプリタと C に直したものの一致、絵。説明書の例は `basic/doc_test.py` | Linux、`hw` で実機 |

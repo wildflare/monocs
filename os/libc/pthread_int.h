@@ -4,7 +4,14 @@
 #pragma once
 
 #include <setjmp.h>
+#include <stdatomic.h>
 #include "../api/include/pthread.h"
+
+// pthread_cancel の様子
+typedef struct {
+    atomic_bool pending;    // 取り消しを頼まれた
+    int state, type;        // PTHREAD_CANCEL_ENABLE・DISABLE、DEFERRED・ASYNCHRONOUS
+} Cancel;
 
 typedef struct {
     volatile int state;
@@ -20,6 +27,7 @@ typedef struct {
     char name[16];
     uint64_t fp;        // 作ったスレッドの浮動小数点の状態（丸めの向き。POSIX: 受け継ぐ）
     struct _pthread_cleanup_buffer *cleanup;    // pthread_cleanup_push したもの（新しい順）
+    Cancel cancel;
     int policy, prio;   // pthread_setschedparam で覚えたもの（効き目はない。下の「優先度」）
 } Thr;
 
@@ -30,6 +38,7 @@ void pthr_table_give(void);
 Thr *pthr_find(pthread_t id);
 Thr *self_thr(void);
 int pthr_self_tag(void);
+bool pthr_cancel_due(void);     // 取り消しを頼まれていて、受け付けるか（待つのをやめて片付けるために）
 
 // ---- pthread_wait.c ----
 void pthr_wake(void);

@@ -16,6 +16,7 @@
 #include "writeback.h"
 #include "../kernel/svc.h"
 #include "vfs_int.h"
+#include "../libc/pthread_os.h"
 
 // ファイルの表と FatFs（作業用の領域、カレントディレクトリなど）を守るロック。
 // 公開する関数は、このロックを取ってから *_unlocked を呼ぶ（ファイルの末尾）。
@@ -176,6 +177,7 @@ void null_stat(struct stat *st)
 
 int open(const char *path, int flags, ...)
 {
+    pthr_cancel_point();
     if (memfile_path(path))
         return memfile_open(path, flags);
     if (vfs_dev_kind(path) || is_dev_tty(path)) {
@@ -253,6 +255,7 @@ int close(int fd)
 
 ssize_t read(int fd, void *buf, size_t count)
 {
+    pthr_cancel_point();
     fd = vfs_fd_slot(fd);   // dup した番号は中身の枠に（0〜2 はコンソールの既定の向け先）
     if (fd >= 0 && fd < FD_CONSOLE_COUNT)
         return read_unlocked(fd, buf, count); // キー入力を待つ間もロックを持たない
@@ -291,6 +294,7 @@ ssize_t read(int fd, void *buf, size_t count)
 
 ssize_t write(int fd, const void *buf, size_t count)
 {
+    pthr_cancel_point();
     fd = vfs_fd_slot(fd);
     if (fd >= FD_CONSOLE_COUNT)
         console_flush_for(fd);  // dup2(fd, 1) で stdout がまとめていた分を先に

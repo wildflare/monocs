@@ -29,6 +29,7 @@
 #include "../fs/vfs.h"
 #include "signal_os.h"
 #include "timer.h"
+#include "pthread_os.h"
 #include "../kernel/svc.h"
 #include "../net/tcp_api.h"
 #include "../net/udp_api.h"
@@ -96,6 +97,7 @@ int sock_wait_ms(const Sock *s, int flags, bool sending)
 
 Wait sock_wait_begin(int timeout_ms)
 {
+    pthr_cancel_point();
     return (Wait){timer_now_us(), timeout_ms, signal_delivered_norestart()};
 }
 
@@ -107,6 +109,7 @@ int sock_wait_more(Wait *w)
     if (w->timeout_ms > 0 && timer_now_us() - w->start >= (uint64_t)w->timeout_ms * 1000)
         return EAGAIN;
     cpu_wait();     // 次の割り込み（受信・タイマー）まで眠る（コア 1〜3 は約 0.85ms か sev まで）。シグナルの関数もここで呼ばれる（signal_point）
+    pthr_cancel_point();
     if (signal_delivered_norestart() != w->sigs)
         return EINTR;
     return 0;
@@ -175,20 +178,27 @@ int socket(int domain, int type, int protocol)
     return fd;
 }
 
+// SO_REUSEPORT で、ほかのソケットと分け合っている待ち受けか（最後のソケットがやめるときに閉じる）
+static bool listener_shared(const Sock *s)
+{
+    bool shared = false;
+    if (s->state != S_LISTEN || s->h < 0)
+        return false;
+    lock_table();
+    for (int i = 0; i < SOCKET_MAX; i++)
+        if (socks[i].used && &socks[i] != s && socks[i].type == SOCK_STREAM && socks[i].state == S_LISTEN &&
+            socks[i].h == s->h)
+            shared = true;
+    unlock_table();
+    return shared;
+}
+
 int socket_close(int fd)
 {
     Sock *s = sock_get(fd);
     if (!s)
         return -1;
-    bool shared = false;    // SO_REUSEPORT で分け合っている待ち受けは、最後のソケットが閉じるときに閉じる
-    if (s->state == S_LISTEN && s->h >= 0) {
-        lock_table();
-        for (int i = 0; i < SOCKET_MAX; i++)
-            if (socks[i].used && &socks[i] != s && socks[i].type == SOCK_STREAM && socks[i].state == S_LISTEN &&
-                socks[i].h == s->h)
-                shared = true;
-        unlock_table();
-    }
+    bool shared = listener_shared(s);
     if (s->h >= 0 && !shared) {
         if (s->type == SOCK_STREAM)
             tcp_api_close(s->h);
@@ -319,6 +329,8 @@ int accept4(int fd, struct sockaddr *restrict addr, socklen_t *restrict len, int
     epoll_note_io(fd);
     Wait w = sock_wait_begin(sock_wait_ms(s, 0, false));
     for (;;) {
+        if (s->state != S_LISTEN)
+            return sock_fail(EINVAL);   // 待つ間に shutdown された
         int h = tcp_api_accept(s->h, 0);
         if (h >= 0) {
             int nfd = alloc_sock(s->family, SOCK_STREAM);
@@ -441,10 +453,26 @@ int shutdown(int fd, int how)
         return -1;
     if (how < SHUT_RD || how > SHUT_RDWR)
         return sock_fail(EINVAL);
+    if (s->type == SOCK_STREAM && s->state == S_LISTEN) {   // 待ち受けをやめる（待っている accept は EINVAL で戻る。Linux と同じ）
+        if (how == SHUT_WR)
+            return 0;
+        int h = s->h;
+        bool shared = listener_shared(s);
+        s->state = S_NEW;
+        s->h = -1;
+        if (!shared)
+            tcp_api_close(h);
+        cpu_wake_waiters();
+        return 0;
+    }
     if (s->type == SOCK_STREAM && s->state != S_CONNECTED)
         return sock_fail(ENOTCONN);
-    if (how != SHUT_WR)
+    if (how != SHUT_WR) {
         s->shut_rd = true;
+        cpu_wake_waiters();     // 受け取りを待っているスレッドを起こす
+    }
+    if (s->type == SOCK_DGRAM && !s->has_peer)
+        return sock_fail(ENOTCONN);     // 相手を決めていない UDP: 印は付くが、答えは ENOTCONN（Linux と同じ）
     if (how != SHUT_RD && s->type == SOCK_STREAM && tcp_api_shutdown_write(s->h) != 0)
         return sock_fail(ENOTCONN);
     return 0;

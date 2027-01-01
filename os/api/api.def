@@ -24,7 +24,7 @@ API(strtol) API(strtoul) API(strtoll) API(strtoull) API(strtoimax) API(strtoumax
 API(abs) API(labs) API(llabs) API(div) API(ldiv) API(lldiv)
 API(qsort) API(bsearch) API(rand) API(srand)
 API_EXT(tsearch) API_EXT(tfind) API_EXT(tdelete) API_EXT(twalk) API_EXT(tdestroy)
-API_AS(system, shell_system) API_AS(exit, app_exit_with_handlers) API(_Exit) API(abort) API_AS(atexit, app_atexit) API(getenv)
+API_AS(system, shell_system) API_AS(exit, app_exit_with_handlers) API(_Exit) API(abort) API_AS(atexit, app_atexit) API_AS(quick_exit, app_quick_exit) API_AS(at_quick_exit, app_at_quick_exit) API(getenv)
 
 // string.h
 API(memcpy) API(memmove) API(memset) API(memcmp) API(memchr)
@@ -70,7 +70,31 @@ API(j0) API(j1) API(jn) API(y0) API(y1) API(yn) API(finite) API(isinf) API(isnan
 API_EXT(exp10f) API(dremf) API(gammaf) API(lgammaf_r) API(scalbf) API(significandf) API_EXT(sincosf)
 API(j0f) API(j1f) API(jnf) API(y0f) API(y1f) API(ynf) API(finitef) API(isinff) API(isnanf)
 API_EXT(exp10l) API_EXT(sincosl) API(lgammal_r)
-// C の規格の残りの小さな関数（2026-12-27。まだないのは threads.h と quick_exit）
+// C23 で増えた数学関数（2027-01-01。os/libc/math23.c）
+API_EXT(acospi) API_EXT(acospif) API_EXT(acospil) API_EXT(asinpi) API_EXT(asinpif) API_EXT(asinpil) API_EXT(atanpi)
+API_EXT(atanpif) API_EXT(atanpil) API_EXT(atan2pi) API_EXT(atan2pif) API_EXT(atan2pil) API_EXT(cospi) API_EXT(cospif)
+API_EXT(cospil) API_EXT(sinpi) API_EXT(sinpif) API_EXT(sinpil) API_EXT(tanpi) API_EXT(tanpif) API_EXT(tanpil)
+API_EXT(exp2m1) API_EXT(exp2m1f) API_EXT(exp2m1l) API_EXT(exp10m1) API_EXT(exp10m1f) API_EXT(exp10m1l) API_EXT(log2p1)
+API_EXT(log2p1f) API_EXT(log2p1l) API_EXT(log10p1) API_EXT(log10p1f) API_EXT(log10p1l) API_EXT(logp1) API_EXT(logp1f)
+API_EXT(logp1l) API_EXT(rsqrt) API_EXT(rsqrtf) API_EXT(rsqrtl) API_EXT(powr) API_EXT(powrf) API_EXT(powrl)
+API_EXT(pown) API_EXT(pownf) API_EXT(pownl) API_EXT(rootn) API_EXT(rootnf) API_EXT(rootnl) API_EXT(compoundn)
+API_EXT(compoundnf) API_EXT(compoundnl) API_EXT(roundeven) API_EXT(roundevenf) API_EXT(roundevenl) API_EXT(nextup)
+API_EXT(nextupf) API_EXT(nextupl) API_EXT(nextdown) API_EXT(nextdownf) API_EXT(nextdownl) API_EXT(fmaximum)
+API_EXT(fmaximumf) API_EXT(fmaximuml) API_EXT(fminimum) API_EXT(fminimumf) API_EXT(fminimuml) API_EXT(fmaximum_num)
+API_EXT(fmaximum_numf) API_EXT(fmaximum_numl) API_EXT(fminimum_num) API_EXT(fminimum_numf) API_EXT(fminimum_numl)
+API_EXT(fmaximum_mag) API_EXT(fmaximum_magf) API_EXT(fmaximum_magl) API_EXT(fminimum_mag) API_EXT(fminimum_magf)
+API_EXT(fminimum_magl) API_EXT(fmaximum_mag_num) API_EXT(fmaximum_mag_numf) API_EXT(fmaximum_mag_numl)
+API_EXT(fminimum_mag_num) API_EXT(fminimum_mag_numf) API_EXT(fminimum_mag_numl) API_EXT(fromfp) API_EXT(fromfpf)
+API_EXT(fromfpl) API_EXT(fromfpx) API_EXT(fromfpxf) API_EXT(fromfpxl) API_EXT(ufromfp) API_EXT(ufromfpf)
+API_EXT(ufromfpl) API_EXT(ufromfpx) API_EXT(ufromfpxf) API_EXT(ufromfpxl) API_EXT(llogb) API_EXT(llogbf)
+API_EXT(llogbl) API_EXT(canonicalize) API_EXT(canonicalizef) API_EXT(canonicalizel) API_EXT(totalorder)
+API_EXT(totalorderf) API_EXT(totalorderl) API_EXT(totalordermag) API_EXT(totalordermagf) API_EXT(totalordermagl)
+API(getpayload) API(getpayloadf) API(getpayloadl) API_EXT(setpayload) API_EXT(setpayloadf)
+API_EXT(setpayloadl) API_EXT(setpayloadsig) API_EXT(setpayloadsigf) API_EXT(setpayloadsigl) API_EXT(fadd) API_EXT(fsub)
+API_EXT(fmul) API_EXT(fdiv) API_EXT(fsqrt) API_EXT(ffma) API_EXT(faddl) API_EXT(fsubl) API_EXT(fmull) API_EXT(fdivl)
+API_EXT(fsqrtl) API_EXT(ffmal) API_EXT(daddl) API_EXT(dsubl) API_EXT(dmull) API_EXT(ddivl) API_EXT(dsqrtl)
+API_EXT(dfmal)
+// C の規格の残りの小さな関数（2026-12-27。threads.h・quick_exit は 2027-01-01）
 API(imaxabs) API(imaxdiv) API(memccpy) API(memset_explicit) API(timespec_getres)
 API(mbrtoc16) API(c16rtomb) API(mbrtoc8) API(c8rtomb)
 API(fwprintf) API(vfwprintf) API(wprintf) API(vwprintf) API(fwscanf) API(vfwscanf) API(wscanf) API(vwscanf) API(vswscanf) API(fwide)
@@ -178,7 +202,7 @@ API_EXT(timerfd_create) API_EXT(timerfd_settime) API_EXT(timerfd_gettime) API(ar
 API_EXT(openlog) API_EXT(closelog) API_EXT(setlogmask) API_EXT(syslog) API_EXT(vsyslog)
 
 // termios.h、sys/ioctl.h（os/libc/termios.c。端末の設定。Linux と同じく、既定は 1 行ずつ・エコーあり）
-API(tcgetattr) API(tcsetattr) API(tcdrain) API(tcflush) API(tcflow) API(tcsendbreak) API(tcgetsid)
+API(tcgetattr) API(tcsetattr) API(tcdrain) API(tcflush) API(tcflow) API(tcsendbreak) API(tcgetsid) API(tcgetpgrp) API(tcsetpgrp) API(setsid) API(getsid) API(getpgid) API(getpgrp) API(setpgid)
 API(tcgetwinsize) API(tcsetwinsize) API(cfgetispeed) API(cfgetospeed) API(cfsetispeed) API(cfsetospeed)
 API(ioctl)
 
@@ -210,6 +234,10 @@ API(pthread_rwlock_init) API(pthread_rwlock_destroy) API(pthread_rwlock_rdlock) 
 API(pthread_rwlock_wrlock) API(pthread_rwlock_trywrlock) API(pthread_rwlock_unlock)
 API(pthread_barrier_init) API(pthread_barrier_destroy) API(pthread_barrier_wait)
 API(pthread_spin_init) API(pthread_spin_destroy) API(pthread_spin_lock) API(pthread_spin_trylock) API(pthread_spin_unlock)
+API(thrd_create) API(thrd_equal) API(thrd_current) API(thrd_sleep) API(thrd_exit) API(thrd_detach) API(thrd_join) API(thrd_yield)
+API(mtx_init) API(mtx_lock) API(mtx_timedlock) API(mtx_trylock) API(mtx_unlock) API(mtx_destroy)
+API(cnd_init) API(cnd_signal) API(cnd_broadcast) API(cnd_wait) API(cnd_timedwait) API(cnd_destroy)
+API(tss_create) API(tss_get) API(tss_set) API(tss_delete) API(call_once)
 API(sem_init) API(sem_destroy) API(sem_wait) API(sem_trywait) API(sem_timedwait) API(sem_post) API(sem_getvalue)
 API(sched_yield) API_EXT(sched_get_priority_max) API_EXT(sched_get_priority_min) API_EXT(sched_setscheduler) API_EXT(sched_getscheduler) API_EXT(sched_setparam) API_EXT(sched_getparam) API(pthread_setschedparam) API(pthread_getschedparam) API_EXT(mlock) API_EXT(munlock) API_EXT(mlockall) API_EXT(munlockall) API(sysconf)
 // OpenMP（os/libc/omp.c。-fopenmp でコンパイルしたコードが呼ぶ __monocs_omp_* と、omp.h の関数）

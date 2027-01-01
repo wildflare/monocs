@@ -60,7 +60,7 @@ static ssize_t tcp_recv(Sock *s, void *buf, size_t len, int flags)
     sock_update_connecting(s);
     if (s->state != S_CONNECTED)
         return sock_fail(s->state == S_CONNECTING ? EAGAIN : ENOTCONN);
-    if (s->shut_rd || len == 0)
+    if (len == 0)
         return 0;
     if (len > 0x7fffffff)
         len = 0x7fffffff;
@@ -80,6 +80,8 @@ static ssize_t tcp_recv(Sock *s, void *buf, size_t len, int flags)
             return (ssize_t)got;    // 相手が閉じた
         if (n == -2)
             return got ? (ssize_t)got : sock_fail(ECONNRESET);
+        if (s->shut_rd)     // 自分で shutdown した（ほかのスレッドが、待っている間にも）。届いていた分は上で渡した
+            return (ssize_t)got;
         int e = sock_wait_more(&w);
         if (e)
             return got ? (ssize_t)got : sock_fail(e);
@@ -172,6 +174,8 @@ static ssize_t dgram_recv(Sock *s, void *buf, size_t len, int flags, struct sock
         }
         if (n == -2)
             return sock_fail(EBADF);
+        if (s->shut_rd && w.timeout_ms != 0)
+            return 0;
         int e = sock_wait_more(&w);
         if (e)
             return sock_fail(e);

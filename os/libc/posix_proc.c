@@ -82,6 +82,32 @@ mode_t umask(mode_t mask)
     return old;
 }
 
+// プロセスの組とセッション（2027-01-01）: プロセスは 1 つなので、シェルから始めた Linux のプログラムと同じく、自分が組と
+// セッションの頭。setsid は、もう頭なので EPERM（Linux と同じ。デーモンになるのは fork した子で、Monocs に fork はない）
+static pid_t own_only(pid_t pid)
+{
+    if (pid == 0 || pid == getpid())
+        return getpid();
+    errno = ESRCH;
+    return -1;
+}
+
+pid_t setsid(void) { errno = EPERM; return -1; }
+
+pid_t getsid(pid_t pid) { return own_only(pid); }
+
+pid_t getpgid(pid_t pid) { return own_only(pid); }
+
+pid_t getpgrp(void) { return getpid(); }
+
+int setpgid(pid_t pid, pid_t pgid)
+{
+    if (own_only(pid) < 0)
+        return -1;
+    errno = EPERM;          // セッションの頭の組は変えられない（Linux と同じ）
+    return -1;
+}
+
 // ---- ユーザー ----
 // ユーザーは root 1 人（番号 0、ホームは /root）。Linux で root として動かしたときと同じ答え
 // setuid・setgid: root（0）にだけ変えられる（ほかのユーザーはいない。Linux の root の setuid(0) と同じく成功）

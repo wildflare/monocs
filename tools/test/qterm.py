@@ -1,8 +1,9 @@
 # QEMU の Monocs を端末の代わりに動かす（テスト用）
 #   qterm.py KERNEL IMAGE ROWS COLS STEP...
 #   環境変数 QEMU_EXTRA: QEMU に足す引数（空白で区切る。I2C の機器をつなぐ -device など）
-#   STEP: "wait:秒" | "keys:文字列（\\x1b などのエスケープ可）" | "screen" | "until:文字列:秒"
-# 端末の大きさの問い合わせ（ESC [ 6 n）に ROWS・COLS で答え、出力を vt.py で再現する
+#   環境変数 NO18: 大きさの問い合わせのうち ESC [ 18 t には答えない
+#   STEP: "resize:行:桁" | "wait:秒" | "keys:文字列（\\x1b などのエスケープ可）" | "screen" | "until:文字列:秒"
+# 端末の大きさの問い合わせ（ESC [ 6 n と ESC [ 18 t）に ROWS・COLS で答え、出力を vt.py で再現する
 import os, sys, subprocess, time, select, fcntl
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vt import VT
@@ -28,9 +29,13 @@ def pump(t):
         if not d:
             return
         before = raw.count(b'\x1b[6n')
+        before18 = raw.count(b'\x1b[18t')
         raw.extend(d)
         for _ in range(raw.count(b'\x1b[6n') - before):   # 問い合わせが読み込みの途中で分かれても答える
             q.stdin.write(f'\x1b[{rows};{cols}R'.encode())
+            q.stdin.flush()
+        for _ in range(0 if os.environ.get('NO18') else raw.count(b'\x1b[18t') - before18):
+            q.stdin.write(f'\x1b[8;{rows};{cols}t'.encode())
             q.stdin.flush()
 
 last_keys = [0, 0.0]   # 最後に keys を送り始めたときの raw の位置と時刻（until はそこから探す）
@@ -48,6 +53,8 @@ for st in steps:
     kind, _, arg = st.partition(':')
     if kind == 'wait':
         pump(float(arg))
+    elif kind == 'resize':
+        rows, cols = map(int, arg.split(':'))
     elif kind == 'keys':
         send(arg)
     elif kind == 'until':

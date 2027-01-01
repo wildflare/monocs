@@ -58,7 +58,7 @@
 | app.c・apptls.c | アプリの実行と戻り（終わり・例外・Ctrl-C・入れ子）、アプリの `_Thread_local` |
 | smp.c・sched.c・lock.c・spin.h | コア 1〜3 の仕事、コアより多いスレッドの交代、ロック |
 | svc.c・svc_run.c | サービス: 始める・止める・一覧、コア 3 で回す側と見張り |
-| contap.c・termtrack.c・term.c・rexec.c・ttydev.c | telnet・ssh へのコンソールの写し、端末のモードとマウスの覚え、画面の大きさ、ssh のコマンド、端末の相手（コンソールか `ssh -t`） |
+| contap.c・termtrack.c・term.c・rexec.c・ttydev.c | telnet・ssh へのコンソールの写し、端末のモードとマウスの覚え、画面の大きさ（シリアルの端末にときどき聞く）、ssh のコマンド、端末の相手（コンソールか `ssh -t`） |
 | kcmd.c・kcmd_run・sys・boot・app・date.c | カーネルのコマンドの表と中身、sh を支える関数 |
 | waitprof.c | `perf wait`: 待っていた時間を場所ごとに集めて出す |
 | klog.c・klog_file.c・watchdog.c・tryboot.c | 記録（dmesg）、ウォッチドッグと固まりの調べ、試しの起動 |
@@ -97,7 +97,8 @@
 | malloc.c・malloc_app.c・memstream.c・fclose.c | 確保と解放（TLSF）、アプリ用のヒープの始めと終わり・統計、open_memstream、書けなかったことを返す fclose |
 | posix.c・posix_file・proc・time.c・env.c・popen.c・applocale.c | POSIX の補い: アプリごとの状態と getopt、ファイル、プロセス、時刻、環境変数、popen、ロケール |
 | signal.c・termios.c・termcap.c | シグナル、端末の設定と行の入力、termcap |
-| pthread.c・pthread_wait・sync・rwlock・sched.c・semaphore.c | スレッド、セマフォ |
+| pthread.c・pthread_wait・sync・rwlock・sched.c・semaphore.c・threads.c | スレッド（取り消しは pthread.c）、セマフォ、C11 の `<threads.h>` |
+| math23.c・math23_type.h | C23 で増えた数学関数（math23_type.h を float・double・long double で 3 回読む） |
 | omp.c・omp_target.c | OpenMP、GPU に渡すループ |
 | socket.c・sockio・sockopt・sockpoll・sockaddr.c | ソケット: 作る・つなぐ、送る・受ける、オプション、select などへの答え、アドレス |
 | pipe.c・pipesock.c・unixsock.c | pipe、socketpair、名前を付けた AF_UNIX |

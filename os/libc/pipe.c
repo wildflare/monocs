@@ -28,6 +28,7 @@
 #include "epoll_os.h"
 #include "signal_os.h"
 #include "timer.h"
+#include "pthread_os.h"
 #include "../kernel/svc.h"
 #include "../kernel/lock.h"
 #include "heap.h"
@@ -212,6 +213,7 @@ int pipe_close(int fd)
 int pipe_wait_more(uint32_t sigs)
 {
     cpu_wait();
+    pthr_cancel_point();
     if (signal_delivered_norestart() != sigs)
         return EINTR;
     return 0;

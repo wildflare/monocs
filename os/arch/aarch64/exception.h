@@ -28,6 +28,7 @@ void exception_init(void);
 // メールボックス 0 のビット（1 は仕事の中断。os/kernel/smp.c）
 #define SVC_STUCK_MBOX_BIT 4    // サービスの関数が長く戻らない（os/kernel/svc.c の svc_tick）
 #define PMU_MBOX_BIT 16         // perf -s: サービスのコアで数え始める・止める（os/arch/aarch64/pmu.c）
+#define CANCEL_MBOX_BIT 32      // pthread_cancel（os/libc/pthread.c の pthr_cancel_irq）
 #define SCHED_MBOX_BIT 8        // スレッドが足された（os/kernel/sched.c。交代のタイマーを入れる）
 
 // コア 0 が最後の割り込みのときにいた番地と x30（シェルが止まったときの調べ）

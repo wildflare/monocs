@@ -47,6 +47,7 @@ void sched_yield_now(void);
 // 交代させない区間（pthread の表のロックなど、短いスピンロックを持つ間）
 void sched_nopreempt_begin(void);
 void sched_nopreempt_end(void);
+bool sched_can_interrupt(void);
 
 // smp.c から: コアのタイマー割り込み（時間で交代）・知らせ（スレッドが足された）
 void sched_handle_irq(int core, bool timer, bool kick);

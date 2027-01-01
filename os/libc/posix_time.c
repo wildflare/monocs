@@ -10,6 +10,8 @@
 #include "../kernel/sched.h"
 #include "cpu.h"
 #include "posix_int.h"
+#include "pthread_int.h"
+#include "pthread_os.h"
 
 // ---- struct tm の tm_gmtoff・tm_zone（2026-11-20） ----
 // アプリの struct tm は glibc と同じく tm_gmtoff・tm_zone を持つ（cc/slimcc_headers/include/time.h）。picolibc の
@@ -162,6 +164,8 @@ static int sleep_other_core(uint64_t end)
             t0 = timer_count();
             continue;
         }
+        if (pthr_cancel_due())
+            break;
         cpu_wait_event_fresh();
         uint64_t t1 = timer_count();
         cpu_idle_account(t1 - t0);      // 起きるたびに足す（眠ったまま止められても、それまでの分は top・time に出る）
@@ -169,6 +173,7 @@ static int sleep_other_core(uint64_t end)
     }
     if (!had)
         cpu_event_stream(false);
+    pthr_cancel_point();
     cpu_sleep_until(end);
     return 0;
 }
@@ -177,6 +182,7 @@ static int sleep_until_count(uint64_t end)
 {
     // 短い眠りだけを繰り返すプログラムにもシグナルを渡す（2026-12-27。前は 1 ティックより長く眠るときだけだった）
     signal_check();
+    pthr_cancel_point();
     uint32_t sigs = signal_delivered();
     uint64_t tick = timer_freq() / TIMER_HZ;
     if (cpu_id() != 0)
@@ -191,6 +197,7 @@ static int sleep_until_count(uint64_t end)
             return 0;
         }
         cpu_idle();
+        pthr_cancel_point();
         if (signal_delivered() != sigs)
             return EINTR;
     }

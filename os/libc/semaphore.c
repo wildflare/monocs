@@ -5,6 +5,7 @@
 #include "../api/include/semaphore.h"
 #include "../kernel/spin.h"
 #include "pthread_int.h"
+#include "pthread_os.h"
 #include "signal_os.h"
 
 static atomic_uint *cell(sem_t *s)
@@ -50,6 +51,7 @@ static int wait_until(sem_t *s, const struct timespec *abstime)
 {
     uint32_t sig = signal_delivered_norestart();
     for (;;) {
+        pthr_cancel_point();
         unsigned mark = pthr_wake_mark();
         if (take(s))
             return 0;

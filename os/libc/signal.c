@@ -28,6 +28,7 @@
 #include "signal_os.h"
 #include "../kernel/app.h"
 #include "../kernel/lock.h"
+#include "../kernel/term.h"
 #include "cpu.h"
 #include "uart.h"
 #include "timer.h"
@@ -129,6 +130,9 @@ static void deliver(int sig)
 
 void signal_point(void)
 {
+    void (*winch)(int) = acts[SIGWINCH].sa_handler;
+    if (winch != SIG_DFL && winch != SIG_IGN && cpu_id() == 0 && in_app() && lock_depth(0) == 0)
+        term_poll();
     if ((!atomic_load_explicit(&pending, memory_order_relaxed) && !alarm_at) || !in_app() || lock_depth(0) != 0)
         return;
     if (alarm_at && timer_now_us() >= alarm_at) {   // alarm の時刻が来た（SIG_DFL ならアプリを終わらせる）
