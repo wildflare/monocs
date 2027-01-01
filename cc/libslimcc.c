@@ -403,6 +403,22 @@ static void drop_state(void) {
   zone_end();
 }
 
+// ほかのコアのコンパイルを手伝う前と後（gen_jobs.c）。確保は *z のゾーンに（前に手伝ったときの続き）
+void slimcc_helper_begin(ZoneChunks *z) {
+  reset_all();
+  zone_begin();
+  zone_give(z);
+  ir_mem_reset();
+  in_compile = true;
+}
+
+void slimcc_helper_end(ZoneChunks *z) {
+  reset_all();
+  alloc_reset();
+  in_compile = false;
+  zone_take(z);
+}
+
 // コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
 // そうでなければメモリ上の実行用（near_externs でなければ、定義していない変数は GOT 経由。memlink.c が GOT を作る。
 // 外部の変数がどれだけ離れていても届くようにするため。__PIE__ などのマクロは定義しない）
@@ -474,6 +490,7 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   keep_line_files();
 
   // 前処理・構文解析・コード生成の状態を捨ててから、内蔵アセンブラにかける
+  job_finish();
   size_t zone_bytes = zone_total();
   drop_state();
   if (slimcc_mem_report && zone_bytes >= SLIMCC_MEM_REPORT) {

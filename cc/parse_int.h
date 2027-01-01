@@ -224,6 +224,7 @@ void push_var_name2(const char *key, int keylen, Token *tok, Obj *var);
 void push_var_name(Token *name, Obj *var);
 void push_gvar_name(Token *name, Obj *var);
 Obj *new_param(char *name, Type *ty);
+void note_call(Node *fn);
 Obj *new_gvar(char *name, Type *ty);
 Obj *new_static_lvar(Type *ty);
 Obj *new_anon_gvar(Type *ty);
@@ -485,6 +486,7 @@ static inline Obj *alloc_ast_var(Type *ty) {
 }
 
 static inline Obj *new_lvar2(Type *ty, Scope *sc) {
+  gen_par_check();
   Obj *var = alloc_ast_var(ty);
   var->id = ++lvar_cnt;
   var->kind = OBJ_LOCAL;

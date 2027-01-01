@@ -48,6 +48,23 @@ void zone_end(void) {
   total = 0;
 }
 
+// 確保したものを取り出して、ゾーンを止める（手伝うコア。gen_jobs.c）
+void zone_take(ZoneChunks *z) {
+  *z = (ZoneChunks){chunks, total};
+  active = false;
+  chunks = last_hit = NULL;
+  total = 0;
+}
+
+// 取り出したものを、このコアのゾーンに入れる
+void zone_give(ZoneChunks *z) {
+  Chunk **p = &chunks;
+  while (*p)
+    p = &(*p)->next;
+  *p = z->chunks;
+  total += z->total;
+}
+
 size_t zone_total(void) {
   return total;
 }
@@ -70,6 +87,7 @@ static bool in_zone(const void *p) {
 // （中間表現から渡すかけら・内蔵アセンブラ）も同じ（2026-12-29）。ゾーンを止めてから error を呼ぶ（error が使う確保は
 // 通常のヒープから。足りなければそれまで）。コンパイルの途中でなければ（読み込み・つなぐとき）戻り、NULL を返す
 void slimcc_out_of_memory(void) {
+  gen_par_check();
   if (!slimcc_in_compile())
     return;
   active = false;
@@ -119,6 +137,12 @@ void *heap_malloc(size_t n) {
     slimcc_out_of_memory();
   return p;
 }
+
+#ifdef SLIMCC_LIBRARY
+void *heap_try_malloc(size_t n) {
+  return malloc(n);
+}
+#endif
 
 void *heap_calloc(size_t n, size_t sz) {
   void *p = calloc(n, sz);

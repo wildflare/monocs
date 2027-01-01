@@ -15,7 +15,9 @@
 // -repeat N: 同じファイルを N 回コンパイルし、毎回 ELF の出力が同じであることを確かめる
 //            （ライブラリの状態が正しく初期化されているかの確認）。メモリ使用量も表示する
 
+#define _GNU_SOURCE
 #include "../slimcc.h"
+#include "par_threads.h"
 #include "../libslimcc.h"
 #include <dlfcn.h>
 #include <sys/mman.h>

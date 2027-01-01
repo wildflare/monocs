@@ -36,7 +36,8 @@ void ir_rec_abort(void) {
   if (!ir_rec_out)
     return;
   ir_rec_on = false;
-  fclose(output_file);
+  if (output_file)
+    fclose(output_file);
   free(ir_side_buf);
   ir_side_buf = NULL;
   output_file = ir_rec_out;
@@ -56,16 +57,18 @@ void ir_emit_fn(Obj *fn) {
   ir_rpart_len = ir_rpart_cap = 0;
   ir_side_buf = NULL;
   ir_side_len = 0;
-  output_file = open_memstream(&ir_side_buf, &ir_side_len);
+  output_file = NULL;       // 開けなければ、ir_rec_abort は閉じない
+  output_file = text_open(&ir_side_buf, &ir_side_len);
   ir_rec_on = true;
   ir_emit_fn2(fn);
   ir_rec_on = false;
   ir_rec_take_side();
-  fclose(output_file);
-  free(ir_side_buf);
-  ir_side_buf = NULL;
+  FILE *side = output_file;
   output_file = out;
   ir_rec_out = NULL;
+  text_close(side);
+  free(ir_side_buf);
+  ir_side_buf = NULL;
   ir_pair_stores();
   ir_relax_tbz();
   ir_rec_write(out);

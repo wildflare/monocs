@@ -1044,6 +1044,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - 書き換える静的な変数には `TLS` を付ける（3 コアで同時にコンパイルする）。
     - `os/board/rpi3/linker.ld` を変えたら、slimld の配置の表（`cc/ld_layout.c`）も。確かめは `make ld-test`。
     - `cc/rt/` にファイルを足したら、RT_SRCS と `tools/selfhost/mksrc.sh` に（ほかの cc/ のファイルは wildcard で拾われる）。
+    - オプションなど、読む側が書いて作る側が見る変数を足したら、`cc/gen_jobs.c` の GEN_SHARED に（1 つのファイルを手分けして作るコアに写す。漏れは cc-test の 19 が見つける）。
     - コンパイラの出力に効くファイルを cc/ の外に足したら、Makefile の COMPILER_ID_SRCS に（漏れると、キャッシュの古い結果を使い続ける）。
     - `_BitInt` の型ができる書き方を足したら、`cc/preprocess.c` の needs_bitint_builtins と cc-test の 8h に。
     - `cc/slimcc_headers` を変えたら verify.sh。システムのヘッダーは依存に入らないので、読んでいる .c を touch してから比べる。

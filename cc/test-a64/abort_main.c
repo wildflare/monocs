@@ -2,9 +2,12 @@
 //   slimcc-abort [-g] [-n 回数] A.c B.c   （A.c のコンパイルを、いろいろな所で longjmp で抜けてから、B.c が最初と同じ結果か）
 //   slimcc-abort -oom …         longjmp の代わりに、そこから先のヒープの確保をすべて失敗させる（落ちずに out of memory の
 //                               誤りになるか。欠けた結果を成功として返さないか。2026-12-29）
+//   slimcc-abort -oom1 …        1 回だけ失敗させる。SLIMCC_THREADS=N（手分け）なら、残りを作り直して正しい結果になることが多い
+//                               （その回数を出す。2027-01-01）
 // 抜ける所は、メモリの確保・アセンブリの出力・式のコード生成（ld の --wrap で数える）。コンパイル全体に均等に散らす。
 #define _GNU_SOURCE
 #include "../libslimcc.h"
+#include "par_threads.h"
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -13,9 +16,11 @@
 
 extern _Thread_local char *argv0;
 static jmp_buf out;
-static long count, stop_at;     // 0 なら抜けない
+static _Atomic long count;
+static long stop_at;            // 0 なら抜けない
 static bool debug_vars;
-static bool oom, dry;           // -oom。dry の間は確保がすべて失敗する
+static bool oom, once;          // -oom・-oom1
+static _Atomic bool dry;        // この間は確保がすべて失敗する
 
 static void tick(void)
 {
@@ -45,7 +50,13 @@ void __wrap_gen_addr(void *node) { tick(); __real_gen_addr(node); }
 void *__real_malloc(size_t n);
 void *__real_calloc(size_t n, size_t sz);
 void *__real_realloc(void *p, size_t n);
-static bool fails(void) { if (oom && ++count == stop_at) dry = true; return dry; }
+static bool fails(void)
+{
+    if (!oom || ++count != stop_at)
+        return dry;
+    dry = !once;
+    return true;
+}
 void *__wrap_malloc(size_t n) { return fails() ? NULL : __real_malloc(n); }
 void *__wrap_calloc(size_t n, size_t sz) { return fails() ? NULL : __real_calloc(n, sz); }
 void *__wrap_realloc(void *p, size_t n) { return fails() ? NULL : __real_realloc(p, n); }
@@ -59,21 +70,27 @@ static char *compile(const char *path, size_t *len)     // 結果の中身（sli
         return NULL;
     char *buf;
     FILE *f = open_memstream(&buf, len);
-    slimcc_obj_save(obj, f);
-    fclose(f);
+    bool ok = slimcc_obj_save(obj, f) && !ferror(f);
+    ok &= !fclose(f);
     slimcc_free_obj(obj);
+    if (!ok) {
+        free(buf);
+        return NULL;
+    }
     return buf;
 }
 
 int main(int argc, char **argv)
 {
     argv0 = argv[0];
-    static int n = 400, i, nbad;             // static: longjmp の後も値が残る
+    static int n = 400, i, nbad, nok;             // static: longjmp の後も値が残る
     for (; argc > 3; argc--, argv++) {
         if (!strcmp(argv[1], "-g")) {       // 今までのコード生成だけで（下見の途中でも抜ける）
             debug_vars = true;
         } else if (!strcmp(argv[1], "-oom")) {
             oom = true;
+        } else if (!strcmp(argv[1], "-oom1")) {
+            oom = once = true;
         } else if (!strcmp(argv[1], "-n")) {
             n = atoi(argv[2]);
             argc--, argv++;
@@ -102,6 +119,7 @@ int main(int argc, char **argv)
         stop_at = 0;
         if (oom && got && (len != full_len || memcmp(got, full, len)) && nbad++ < 5)
             printf("no memory at %ld of %ld: a wrong object\n", at, total);
+        nok += oom && got;
         if (oom)
             free(got);
         got = compile(argv[2], &len);
@@ -112,6 +130,8 @@ int main(int argc, char **argv)
         }
         free(got);
     }
+    if (once)
+        printf("recovered %d\n", nok);
     printf("%d of %d bad\n", nbad, n);
     return nbad != 0;
 }

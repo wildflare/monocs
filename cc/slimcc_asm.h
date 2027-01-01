@@ -15,9 +15,12 @@ bool bitint_rtn_need_copy(size_t width);
 void job_start(bool one);
 extern TLS bool job_grouped;
 void job_push(Obj *fn);
+void job_note_call(Obj *caller, Node *callee, bool in_loop);
 void job_end_decl(void);
 bool job_pending(void);
 void job_flush(void);
+void job_finish(void);
+void gen_par_check(void);
 
 //
 // asm_*.c（内蔵アセンブラ。コード生成が出力する GNU as 形式のアセンブリを機械語にする）

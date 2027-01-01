@@ -340,7 +340,10 @@ Token *tokenize_file(const char *path, Token *tok, Token **end) {
     if (buflen == 0 || buf[buflen - 1] != '\n')
       fputc('\n', out);
     fputc('\0', out);
-    fclose(out);
+    bool lost = ferror(out);
+    lost |= fclose(out) != 0;
+    if (lost)
+      error("out of memory");
   }
 
   // Wipe BOM markers

@@ -230,6 +230,7 @@ bool consume(Token **rest, Token *tok, const char *str);
 bool consume_tk(Token **rest, Token *tok, TokenKind kind);
 Token *tokenize_file(const char *path, Token *tok, Token **end);
 Token *tokenize_main_file(const char *path);
+void ir_mem_merge(const char *fn, size_t bytes);
 void ir_mem_reset(void);    // 中間表現で関数ごとに使った量の記録（cc/ir_*.c。slimcc_set_mem_hook）
 void ir_mem_biggest(const char **fn, size_t *bytes);  // 本文の .c（ファイルの覚えに入れない。1 回しか読まないため）
 File *new_file(const char *name, const char *contents);

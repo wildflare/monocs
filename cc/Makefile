@@ -47,17 +47,29 @@ LIB_OBJS=$(LIB_SRCS:.c=.lib.o)
 %.lib.o: %.c $(HDRS)
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -c -o $@ $<
 
-slimcc-jit: $(LIB_OBJS) test-a64/jit_main.c test/host/common.c
+slimcc-jit: $(LIB_OBJS) test-a64/jit_main.c test-a64/par_threads.h test/host/common.c
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/jit_main.c test/host/common.c $(LIB_OBJS) -ldl -lgcc
 
+# 2 つ以上の関数があれば、いつも手分けする slimcc-jit（gen_jobs.c の試験。test-a64/run.sh の 19。SLIMCC_THREADS=N と使う）
+LIB_OBJS_PAR=$(filter-out gen_jobs.lib.o,$(LIB_OBJS)) gen_jobs.par.o
+
+gen_jobs.par.o: gen_jobs.c $(HDRS)
+	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -DPAR_MIN=1 -c -o $@ gen_jobs.c
+
+slimcc-jit-par: $(LIB_OBJS_PAR) test-a64/jit_main.c test/host/common.c
+	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/jit_main.c test/host/common.c $(LIB_OBJS_PAR) -ldl -lgcc
+
+slimcc-jit-par-monocs: $(filter-out platform.lib.o,$(LIB_OBJS_PAR)) platform/monocs.lib.o test-a64/jit_main.c test/host/common.c
+	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -DSLIMCC_JIT_MONOCS -rdynamic -o $@ $(filter-out %.h,$^) -ldl -lgcc
+
 # メモリリークの試験（test-a64/leak_main.c）
-slimcc-leak: $(LIB_OBJS) test-a64/leak_main.c
-	$(CC) $(CFLAGS) -fno-builtin -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/leak_main.c $(LIB_OBJS) -ldl
+slimcc-leak: $(LIB_OBJS_PAR) test-a64/leak_main.c test-a64/par_threads.h
+	$(CC) $(CFLAGS) -fno-builtin -DSLIMCC_LIBRARY -rdynamic -o $@ test-a64/leak_main.c $(LIB_OBJS_PAR) -ldl
 
 # 途中で落ちた後の次のコンパイルの試験（test-a64/abort_main.c）
-slimcc-abort: $(LIB_OBJS) test-a64/abort_main.c
+slimcc-abort: $(LIB_OBJS_PAR) test-a64/abort_main.c test-a64/par_threads.h
 	$(CC) $(CFLAGS) -DSLIMCC_LIBRARY -rdynamic -Wl,--wrap=zone_malloc,--wrap=zone_calloc,--wrap=zone_realloc,--wrap=slimcc_vformat,--wrap=gen_expr,--wrap=gen_addr,--wrap=malloc,--wrap=calloc,--wrap=realloc \
-	    -o $@ test-a64/abort_main.c $(LIB_OBJS) -ldl
+	    -o $@ test-a64/abort_main.c $(LIB_OBJS_PAR) -ldl
 
 # 作る側（ir_*.c）が、展開する関数の構文木に書かないかの試験（alloc.c の SLIMCC_GUARD_AST。test-a64/run.sh の 18）
 OBJS_GUARD=$(OBJS:.o=.guard.o)

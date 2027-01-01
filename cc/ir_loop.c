@@ -64,7 +64,7 @@ static int ir_full_call_size(Node *n) {
     return 30;
   if (ir_math_kind(fn) >= 0)
     return 2;
-  if (!fn->is_static || !fn->ir_leaf || fn->ir_size <= 0)
+  if (!fn->is_static || !gen_ready(fn) || !fn->ir_leaf || fn->ir_size <= 0)
     return 30;
   return fn->ir_size <= 12 ? fn->ir_size : 1000;    // 大きな関数の展開は最初の 1 か所だけ（ir_once）なので、並べない
 }

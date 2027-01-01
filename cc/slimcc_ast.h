@@ -81,11 +81,18 @@ struct Obj {
   FuncObj *output; // backend defined output object
   // 中間表現のコード生成（ir_*.c）: 生成できた関数の大きさ（命令の数）と、インライン展開してよいか
   bool ir_inlinable;
-  bool ir_done;       // コード生成を始めた（ファイルの中で、もう出てきた関数。ir_report.c）
   bool ir_leaf;       // 呼び出しはない（ループはあってもよい）
-  bool ir_once;       // 1 回だけの大きめの展開（IR_INLINE_SIZE_ONCE）を、もうした
+  bool ir_once;       // 1 回だけの大きめの展開（IR_INLINE_SIZE_ONCE）を、もうした（once_caller を作る間だけ読み書きする）
   bool ir_simple;     // 中間表現に関数の呼び出しもループもない（ir_inline_limit）
   int ir_size;
+  // 読む側が決める（どのコアがいつ作っても、出すコードが同じになるように。docs/slimcc-compile-speed.md の 14）
+  _Atomic bool gen_done;  // 作り終えた（ほかのコアが、上の ir_* と本体を見てよい）
+  bool gen_big;       // 構文木が大きく、展開するはずがない（作り終わるのを待たずに決める）
+  int gen_seq;        // 読み終えた順の番号（1 から。0 は本体がないか、まだ読んでいない）
+  Obj *once_caller;   // 定義より後ろで、ループの中から初めて直接呼んだ関数（1 回だけの大きめの展開は、この中でだけ）
+  Obj **callees;      // 直接呼ぶ関数（重なりうる）
+  int ncallees, capcallees;
+  Obj *last_caller;   // 最後に callees に入れた関数（同じものを何度も入れないため）
 };
 
 struct Relocation {

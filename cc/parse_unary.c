@@ -283,6 +283,7 @@ static Node *funcall(Token **rest, Token *tok, Node *fn) {
 
   Node *node = new_node(ND_FUNCALL, tok);
   node->call.expr = fn;
+  note_call(fn);
   node->ty = ty->return_ty;
   node->call.args = head.param_next;
   node->is_nonlval = true;

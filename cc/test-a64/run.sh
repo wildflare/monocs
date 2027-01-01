@@ -806,5 +806,29 @@ n=$(ls *.c test/*.c test-a64/gccmatch/*.c test-a64/bench/*.c ../tools/slimcc/ben
     ./slimcc -w -Itest -c -o /dev/null "$1" > /dev/null 2>&1 && echo "落ちた: $1"' sh @ | sort | uniq -c)
 if echo "$n" | grep -q '落ちた' || ! echo "$n" | grep -q ok; then ng "構文木に書いた"; echo "$n" | head -8; else ok "$n"; fi
 
+echo "19. 1 つのファイルを手分けして作る（gen_jobs.c。でたらめな待ちで順番をずらしても、1 本のときと同じ .o か。docs/slimcc-compile-speed.md の 14）"
+make -s -j4 -f Makefile CFLAGS="-O2" slimcc-jit-par > /dev/null 2>&1 || ng "slimcc-jit-par を作れない"
+n=$(ls *.c test/*.c test-a64/gccmatch/*.c test-a64/bench/*.c ../tools/slimcc/bench/*.c "$TMP"/guard/*.c | xargs -P4 -I@ sh -c '
+    o="$2/par.$$"
+    SLIMCC_THREADS=1 ./slimcc-jit-par -std=gnu2y -Itest -o "$o.1" "$1" > "$o.e1" 2>&1; r1=$?
+    SLIMCC_THREADS=4 SLIMCC_JITTER=$$ ./slimcc-jit-par -std=gnu2y -Itest -o "$o.2" "$1" > "$o.e2" 2>&1; r2=$?
+    if [ $r1 != $r2 ] || ! cmp -s "$o.e1" "$o.e2"; then echo "違う（$r1・$r2）: $1"
+    elif [ $r1 != 0 ]; then echo "エラーも同じ"
+    elif cmp -s "$o.1" "$o.2"; then echo ok
+    else echo "違う: $1"; fi
+    rm -f "$o".*' sh @ "$TMP" | sort | uniq -c)
+if echo "$n" | grep -q '違う' || ! echo "$n" | grep -q ok; then ng "手分けすると変わる"; echo "$n" | head -8; else ok "$n"; fi
+# 1 回だけメモリの確保に失敗: 残りを作り直して、正しい結果か、誤りになる
+if for f in $O/omptest.c test/function.c test/vla.c test/asm.c; do
+       echo "-oom -n 30 $f $O/omptest.c"; echo "-oom1 -n 30 $f $O/omptest.c"
+   done | SLIMCC_THREADS=4 xargs -P4 -L1 ./slimcc-abort > "$TMP/oom" 2>/dev/null; then
+    ok "手分けの間のメモリ不足 $(awk '/ bad$/ { n += $3 } /^recovered/ { r += $2 } END { print n " 回（うち " r " 回は正しい結果まで）" }' "$TMP/oom")"
+else
+    ng "手分けの間のメモリ不足の後がおかしい"
+    grep -v "^0 of" "$TMP/oom" | head -8 | sed 's/^/      /'
+fi
+if ls test-a64/gccmatch/*.c test/*.c | SLIMCC_THREADS=4 xargs -P4 -n6 ./slimcc-leak > "$TMP/leak"; then ok "もれなし"; else ng "もれがある"; head -8 "$TMP/leak"; fi
+if n=$(python3 test-a64/par_vars.py); then ok "作る側が見るコアごとの変数 $n"; else ng "$n"; fi
+
 [ $status -eq 0 ] && echo "すべて成功" || echo "失敗あり"
 exit $status

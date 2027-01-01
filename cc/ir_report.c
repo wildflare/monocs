@@ -406,7 +406,9 @@ void ir_report_noinline(Node *node, int limit) {
     ir_report(node->tok, what, "'%s' not inlined: it calls itself", name);
   else if (fn->is_noinline)
     ir_report(node->tok, what, "'%s' not inlined: it is marked noinline", name);
-  else if (!fn->ir_done)
+  else if (fn->gen_big)
+    ir_report(node->tok, what, "'%s' not inlined: too large", name);
+  else if (!gen_ready(fn))
     ir_report(node->tok, what, "'%s' not inlined: it is defined later in the file (move it above '%s')", name, ir_fn->name);
   else if (!fn->ir_inlinable)
     ir_report(node->tok, what, "'%s' not inlined: it uses something that cannot be copied into the caller", name);

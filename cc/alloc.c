@@ -62,6 +62,20 @@ void alloc_reset(void) {
   ast_arena = cc1_arena = pp_arena = (Arena){0};
 }
 
+// 使い回しの塊を渡す・受け取る（手伝うコアから。gen_jobs.c）
+Pool *pools_take(void) {
+  Pool *p = pool_freelist;
+  pool_freelist = NULL;
+  return p;
+}
+
+void pools_give(Pool *p) {
+  Pool **q = &pool_freelist;
+  while (*q)
+    q = &(*q)->next;
+  *q = p;
+}
+
 static Pool *new_pool(void) {
   Pool *p;
   if (pool_freelist) {

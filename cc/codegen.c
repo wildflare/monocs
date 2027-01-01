@@ -2,44 +2,37 @@
 
 #include "ir_int.h"
 
-// 読み終えて、まだ作っていない関数（2027-01-01。docs/slimcc-compile-speed.md の 13）。構文木が GEN_BATCH を超えるか、ファイルを
-// 読み終えたら、まとめて作る。前は 1 つ読むたびに作っていた。まとめるのは、いくつかのコアで分けるため: 作る間は読み進めないので、
-// どのコアがいつ作っても、見える宣言は同じ。区切る所も構文木の量だけで決まり、出すコードは動かすたびに変わらない
-#define GEN_BATCH (16 << 20)
-
-typedef struct {
-  Obj *fn;
-  Arena arena;      // 構文木（cur が NULL なら、後ろの関数のものと一緒: OpenMP で切り出した関数）
-} GenJob;
-
-TLS static GenJob *jobs;
-TLS static int njobs, capjobs;
-TLS static size_t jobs_size;
-TLS static bool one_by_one;     // 前と同じく、1 つ読むたびに作る（メモリが足りなかったときのやり直し。libslimcc.c）
-TLS bool job_grouped;           // 2 つ以上をためた（1 つずつにすれば、使うメモリが減る）
-
 // emit_text が作った関数ごとの出力。構文解析の途中（job_flush）に作られるので、
 // エラーで中断したときは codegen_reset で解放する（ライブラリとして何度もコンパイルするため）
-TLS static FuncObj **emitted;
-TLS static int emitted_len, emitted_cap;
+TLS static FuncObj *emitted;
 TLS static bool in_emit_text;
+TLS static bool in_static_data;     // 関数の static の変数を出している
 
 #ifdef SLIMCC_LIBRARY
 __attribute__((weak)) void slimcc_progress(void);   // 進み具合（cc/libslimcc.h。使う側が定義していなければ NULL）
 #endif
 
-static void emit_text(Obj *fn) {
-  if (emitted_len == emitted_cap) {
-    emitted_cap = emitted_cap ? emitted_cap * 2 : 64;
-    emitted = realloc(emitted, emitted_cap * sizeof(*emitted));
-  }
+// ラベルの番号は関数ごとに分ける（関数の番号 << LABEL_BITS から）
+#define LABEL_BITS 24
+
+static void emit_close(void) {
+  FILE *f = output_file;
+  output_file = NULL;
+  in_emit_text = false;
+  text_close(f);
+}
+
+void emit_text(Obj *fn) {
+  gen_begin(fn);
+  label_count = (int64_t)fn->gen_seq << LABEL_BITS;
   if (!debug_file_used) {
     debug_file_used = calloc(1, display_files.len * sizeof(bool));
     debug_file_id = malloc(display_files.len * sizeof(int));
   }
   fn->output = calloc(1, sizeof(FuncObj));
-  emitted[emitted_len++] = fn->output;
-  output_file = open_memstream(&fn->output->buf, &fn->output->buflen);
+  fn->output->next = emitted;
+  emitted = fn->output;
+  output_file = text_open(&fn->output->buf, &fn->output->buflen);
   in_emit_text = true;
 
   const char *fn_name = asm_name(fn);
@@ -71,9 +64,7 @@ static void emit_text(Obj *fn) {
 
     Printftn(".size \"%s\", .-\"%s\"", fn_name, fn_name);
 
-    fclose(output_file);
-    output_file = NULL;
-    in_emit_text = false;
+    emit_close();
     return;
   }
 
@@ -94,6 +85,7 @@ static void emit_text(Obj *fn) {
   Printftn(".size \"%s\", .-\"%s\"", fn_name, fn_name);
 
   {
+    in_static_data = true;
     Obj head = {.next = fn->static_lvars};
     bool has_change;
     do {
@@ -109,6 +101,7 @@ static void emit_text(Obj *fn) {
       }
       cur->next = NULL;
     } while (has_change);
+    in_static_data = false;
   }
 
   if (ext_refs->buckets)
@@ -116,59 +109,41 @@ static void emit_text(Obj *fn) {
   ext_refs = NULL;
   codegen_fn = NULL;
 
-  fclose(output_file);
+  emit_close();
+}
+
+// 作っている途中でやめる（手分けした間。gen_jobs.c）。作り直せない所（static の変数を出し始めた後）なら真
+bool emit_abort(void) {
+  capture_abort();
+  ir_rec_abort();
+  ir_free_all();
+  if (in_emit_text) {
+    fclose(output_file);
+    in_emit_text = false;
+  }
   output_file = NULL;
-  in_emit_text = false;
+  codegen_fn = NULL;
+  reg_analysis = false;     // 下見（出力を捨てる回）の途中で落ちたとき。残ると、次からの出力が欠ける
+  tmp_stack.depth = 0;
+  bool hard = in_static_data;
+  in_static_data = false;
+  return hard;
 }
 
-void job_start(bool one) {
-  one_by_one = one;
-  job_grouped = false;
+// 手伝うコアが作ったものを、頼んだコアへ渡す
+FuncObj *emitted_take(void) {
+  FuncObj *p = emitted;
+  emitted = NULL;
+  return p;
 }
 
-// 読み終えた関数を、作る一覧に足す
-void job_push(Obj *fn) {
-  if (njobs == capjobs) {
-    capjobs = capjobs ? capjobs * 2 : 64;
-    jobs = realloc(jobs, capjobs * sizeof(*jobs));
+void emitted_give(FuncObj *p) {
+  while (p) {
+    FuncObj *next = p->next;
+    p->next = emitted;
+    emitted = p;
+    p = next;
   }
-  jobs[njobs++] = (GenJob){.fn = fn};
-  job_grouped |= njobs > 1;
-}
-
-// 宣言を 1 つ読み終えた: その中に関数があれば、構文木（ast_arena）を作るまで残す。なければ捨てる
-void job_end_decl(void) {
-  if (!njobs || jobs[njobs - 1].arena.cur) {
-    arena_off(&ast_arena);
-    return;
-  }
-  jobs[njobs - 1].arena = ast_arena;
-  jobs_size += arena_size(&ast_arena);
-  ast_arena.cur = NULL;
-  if (one_by_one || jobs_size > GEN_BATCH)
-    job_flush();
-}
-
-bool job_pending(void) {
-  return njobs;
-}
-
-// 一覧の関数を、読んだ順に作る
-void job_flush(void) {
-  for (int i = 0; i < njobs; i++) {
-    int k = i;
-    while (!jobs[k].arena.cur)
-      k++;
-    ast_arena = jobs[k].arena;    // 作る間に足す節は、その関数の構文木の続きに
-    emit_text(jobs[i].fn);
-    if (k == i)
-      arena_off(&ast_arena);
-    else
-      jobs[k].arena = ast_arena;
-  }
-  ast_arena.cur = NULL;
-  njobs = 0;
-  jobs_size = 0;
 }
 
 // 関数呼び出しの引数の置き場所を決める（gen_funcall と同じ規則で）。
@@ -257,24 +232,13 @@ static void mark_live(Obj *var) {
 void codegen_reset(void) {
   // 中間表現の確保（関数 1 つ分）。関数の途中でエラー・中断で抜けると残り、ir_bump がゾーンの捨てた塊を指したままになる。
   // 使い回しの塊もゾーンのものなので忘れる（Linux 用のドライバでは解放せずに残る。1 回のコンパイルで終わるため）
-  ir_rec_abort();
-  ir_free_all();
+  emit_abort();
   ir_pool_forget();
   ir_slot_reset();
-  if (in_emit_text) {
-    fclose(output_file);
-    in_emit_text = false;
-  }
-  output_file = NULL;
-  for (int i = 0; i < emitted_len; i++)
-    free(emitted[i]->buf);
-  free(emitted);
-  free(jobs);
-  jobs = NULL;
-  njobs = capjobs = 0;
-  jobs_size = 0;
+  for (FuncObj *p = emitted; p; p = p->next)
+    free(p->buf);
   emitted = NULL;
-  emitted_len = emitted_cap = 0;
+  job_reset();
   free(bitint_fn_map.buckets);
   bitint_fn_map = (HashMap){0};
   free(debug_file_used);
@@ -285,14 +249,13 @@ void codegen_reset(void) {
   debug_files = (StringArray){0};
   free(tmp_stack.data);
   tmp_stack.data = NULL;
-  tmp_stack.capacity = tmp_stack.depth = 0;
-  codegen_fn = NULL;
-  reg_analysis = false;     // 下見（出力を捨てる回）の途中で落ちたとき。残ると、次からの出力が欠ける
+  tmp_stack.capacity = 0;
   label_count = 1;
 }
 
 int codegen(Obj *prog, FILE *out) {
   output_file = out;
+  label_count = (int64_t)(job_count() + 1) << LABEL_BITS;
 
   if (opt_g)
     for (int i = 0; i < debug_files.len; i++)

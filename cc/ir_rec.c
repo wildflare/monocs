@@ -1,6 +1,7 @@
 // 中間表現: 命令の記録（IrRec。内蔵アセンブラがかけらとして読む）、tbz の届く範囲の書き直し
 
 #include "ir_int.h"
+#include <stdatomic.h>
 
 //
 // 出力
@@ -89,8 +90,51 @@ void ir_rec_take_side(void) {
 // （文字列を作って読み直さない）。同じプロセスで .o まで作るときだけ（opt_direct。libslimcc と、
 // Linux 用のドライバの -c）。-S などでは今までどおり文字列を書く
 TLS bool opt_direct;
-TLS static SlimccFrag *frags;
-TLS static int nfrags, capfrags;
+// かけらの表。手分けして作る間（gen_jobs.c）は、頼んだコアの表に皆で足す（番号の順は動かすたびに変わるが、番号は組み立てるまでの
+// 名前なので、出すコードには出ない）
+struct SlimccFragTab {
+  SlimccFrag *v;
+  int n, cap;
+  atomic_flag lock;
+};
+TLS static SlimccFragTab own_frags;
+TLS static SlimccFragTab *shared_frags;
+
+SlimccFragTab *slimcc_frag_tab(void) {
+  return &own_frags;
+}
+
+void slimcc_frag_share(SlimccFragTab *t) {
+  shared_frags = t;
+}
+
+static int frag_add(SlimccFrag f) {
+  SlimccFragTab *t = shared_frags ? shared_frags : &own_frags;
+  while (atomic_flag_test_and_set_explicit(&t->lock, memory_order_acquire))
+    ;
+  if (t->n == t->cap) {
+    int cap = t->cap ? t->cap * 2 : 64;
+    SlimccFrag *v = heap_try_malloc(sizeof(SlimccFrag) * cap);     // 失敗したときに、鍵を持ったまま抜けないように
+    if (!v) {
+      atomic_flag_clear_explicit(&t->lock, memory_order_release);
+      heap_free(f.recs);
+#ifdef SLIMCC_LIBRARY
+      slimcc_out_of_memory();
+#endif
+      error("out of memory");
+    }
+    if (t->n)
+      memcpy(v, t->v, sizeof(SlimccFrag) * t->n);
+    heap_free(t->v);
+    t->v = v;
+    t->cap = cap;
+  }
+  int id = t->n++;
+  t->v[id] = f;
+  atomic_flag_clear_explicit(&t->lock, memory_order_release);
+  return id;
+}
+
 TLS static const IrRec **frag_order;    // ir_rec_write が集める、並べ替えた後の順
 TLS static int nfrag_order, capfrag_order;
 
@@ -108,21 +152,21 @@ static void frag_collect(const IrRec *r) {
 // かけらの記録の数の合計（内蔵アセンブラが記号の表の大きさを見込む）
 int slimcc_frag_nrecs(void) {
   int n = 0;
-  for (int i = 0; i < nfrags; i++)
-    n += frags[i].n;
+  for (int i = 0; i < own_frags.n; i++)
+    n += own_frags.v[i].n;
   return n;
 }
 
 const SlimccFrag *slimcc_frag_get(int id) {
-  return id >= 0 && id < nfrags ? &frags[id] : NULL;
+  return id >= 0 && id < own_frags.n ? &own_frags.v[id] : NULL;
 }
 
 void slimcc_frag_free_all(void) {
-  for (int i = 0; i < nfrags; i++)
-    heap_free(frags[i].recs);
-  heap_free(frags);
-  frags = NULL;
-  nfrags = capfrags = 0;
+  for (int i = 0; i < own_frags.n; i++)
+    heap_free(own_frags.v[i].recs);
+  heap_free(own_frags.v);
+  own_frags.v = NULL;
+  own_frags.n = own_frags.cap = 0;
 }
 
 // frag_order の記録を 1 つのかけらに写す（文字列も同じ塊に）
@@ -158,17 +202,7 @@ static int frag_make(void) {
       }
     }
   }
-  if (nfrags == capfrags) {
-    int cap = capfrags ? capfrags * 2 : 64;
-    SlimccFrag *nf = heap_malloc(sizeof(SlimccFrag) * cap);
-    capfrags = cap;             // 失敗すると戻らないので、取れてから
-    if (nfrags)
-      memcpy(nf, frags, sizeof(SlimccFrag) * nfrags);
-    heap_free(frags);
-    frags = nf;
-  }
-  frags[nfrags] = (SlimccFrag){recs, nfrag_order};
-  return nfrags++;
+  return frag_add((SlimccFrag){recs, nfrag_order});
 }
 
 // 分岐の行き先（b だけ。ほかは NULL）。名前の長さを *len に

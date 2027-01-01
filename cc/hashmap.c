@@ -21,7 +21,7 @@ static HashEntry *insert_h(HashMap *map, const char *key, int keylen, uint64_t h
 
 // Make room for new entries in a given hashmap by removing
 // tombstones and possibly extending the bucket size.
-static void rehash(HashMap *map) {
+static bool rehash(HashMap *map) {
   // Compute the size of the new hashmap.
   int32_t nkeys = 0;
   for (int32_t i = 0; i < map->capacity; i++)
@@ -38,6 +38,8 @@ static void rehash(HashMap *map) {
   // Create a new hashmap and copy all key-values.
   HashMap map2 = {0};
   map2.buckets = calloc(cap, sizeof(HashEntry));
+  if (!map2.buckets)
+    return false;
   map2.capacity = cap;
 
   for (int i = 0; i < map->capacity; i++) {
@@ -49,6 +51,7 @@ static void rehash(HashMap *map) {
   assert(map2.used == nkeys);
   free(map->buckets);
   *map = map2;
+  return true;
 }
 
 // 最初から cap（2 のべき乗）個の枠を用意する（大きくなるとわかっている表の、作り直しを省く）
@@ -104,12 +107,16 @@ static HashEntry *get_entry_h(HashMap *map, const char *key, int keylen, uint64_
   return ent->key ? ent : NULL;
 }
 
+// メモリが足りなければ NULL（コンパイルの途中なら、その前に誤りで抜けるので戻らない）
 HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, uint64_t hash) {
   if (!map->buckets) {
     map->buckets = calloc(INIT_SIZE, sizeof(HashEntry));
+    if (!map->buckets)
+      return NULL;
     map->capacity = INIT_SIZE;
   } else if (SHOULD_REHASH((int64_t)map->used, map->capacity)) {
-    rehash(map);
+    if (!rehash(map))
+      return NULL;
   }
 
   return insert_h(map, key, keylen, hash);
@@ -143,6 +150,14 @@ void *hashmap_get2(HashMap *map, const char *key, int keylen) {
 void *hashmap_get2h(HashMap *map, const char *key, int keylen, uint64_t hash) {
   HashEntry *ent = get_entry_h(map, key, keylen, hash);
   return ent ? ent->val : NULL;
+}
+
+// メモリが足りなければ偽（コンパイルの外で使う。asm_save.c）
+bool hashmap_try_put(HashMap *map, const char *key, void *val) {
+  HashEntry *ent = hashmap_get_or_insert(map, key, strlen(key));
+  if (ent)
+    ent->val = val;
+  return ent;
 }
 
 void hashmap_put(HashMap *map, const char *key, void *val) {

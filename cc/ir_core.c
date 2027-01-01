@@ -124,14 +124,28 @@ TLS int ir_capkeep;
 TLS const IrRec **frag_order_keep;
 TLS int capfrag_keep;
 
+void ir_pool_save(IrPool *p) {
+  *p = (IrPool){ir_pool, ir_pool_size, ir_npool, ir_cappool, ir_chunk_size, ir_recs_keep, ir_capkeep, frag_order_keep, capfrag_keep};
+}
+
+// 覚えておいた塊を使う（手伝うコア。gen_jobs.c）
+void ir_pool_load(const IrPool *p) {
+  ir_pool = p->pool;
+  ir_pool_size = p->size;
+  ir_npool = p->n;
+  ir_cappool = p->cap;
+  ir_chunk_size = p->chunk;
+  ir_recs_keep = p->recs;
+  ir_capkeep = p->caprecs;
+  frag_order_keep = p->order;
+  capfrag_keep = p->caporder;
+  ir_pool_next = 0;
+}
+
 void ir_pool_forget(void) {
-  ir_recs_keep = NULL;
-  ir_capkeep = 0;
-  frag_order_keep = NULL;
-  capfrag_keep = 0;
-  ir_pool = NULL;
-  ir_pool_size = NULL;
-  ir_npool = ir_cappool = ir_pool_next = 0;
+  size_t chunk = ir_chunk_size;
+  ir_pool_load(&(IrPool){0});
+  ir_chunk_size = chunk;
 }
 
 // 関数ごとに中間表現で確保した量（ir_alloc_nz の合計。関数の終わり ir_free_all で、いちばん多い関数を覚える。
@@ -144,6 +158,13 @@ TLS static char ir_big_fn[128];
 void ir_mem_reset(void) {
   ir_fn_bytes = ir_big_bytes = 0;
   ir_big_fn[0] = '\0';
+}
+
+void ir_mem_merge(const char *fn, size_t bytes) {
+  if (bytes <= ir_big_bytes)
+    return;
+  ir_big_bytes = bytes;
+  snprintf(ir_big_fn, sizeof ir_big_fn, "%s", fn);
 }
 
 void ir_mem_biggest(const char **fn, size_t *bytes) {

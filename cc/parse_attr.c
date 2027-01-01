@@ -370,6 +370,7 @@ void cleanup_attr(Token *name, Token *tok, VarAttr *attr, Obj *var) {
     Node *n = new_node(ND_FUNCALL, tok);
     n->call.expr = new_var_node(fn, tok);
     n->call.expr->ty = fn->ty;
+    note_call(n->call.expr);
     n->ty = ty_void;
 
     Node *arg = new_unary(ND_ADDR, new_var_node(var, tok), tok);

@@ -175,6 +175,19 @@ extern TLS int ir_line_cur, ir_file_cur;
 bool ir_set_has(IrSet *s, void *p);
 void ir_set_add(IrSet *s, void *p);
 void ir_pool_forget(void);
+// 中間表現の塊（手伝うコアのものを、次のまとまりまで覚えておく。gen_jobs.c）
+typedef struct {
+  char **pool;
+  size_t *size;
+  int n, cap;
+  size_t chunk;
+  IrRec *recs;
+  int caprecs;
+  const IrRec **order;
+  int caporder;
+} IrPool;
+void ir_pool_save(IrPool *p);
+void ir_pool_load(const IrPool *p);
 void *ir_alloc_nz(size_t sz);
 void *ir_grow(void *p, int *cap, int need, size_t elem);
 void ir_free_all(void);

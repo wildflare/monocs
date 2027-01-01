@@ -41,16 +41,23 @@ static bool save_drop_sym(AsmSymbol *s, HashMap *referenced) {
 
 bool asm_obj_save(AsmObj *o, FILE *f) {
   HashMap sects = {0}, syms = {0}, referenced = {0};
+  bool ok = true;
   for (int i = 0; i < o->nsect; i++)
-    hashmap_put(&sects, o->sects[i]->name, (void *)(intptr_t)(i + 1));
+    ok &= hashmap_try_put(&sects, o->sects[i]->name, (void *)(intptr_t)(i + 1));
   for (int i = 0; i < o->nsect; i++)
     for (int j = 0; j < o->sects[i]->nrel; j++)
       if (!o->sects[i]->rels[j].is_section)
-        hashmap_put(&referenced, o->sects[i]->rels[j].sym, (void *)1);
+        ok &= hashmap_try_put(&referenced, o->sects[i]->rels[j].sym, (void *)1);
   int nkeep = 0;
   for (int i = 0; i < o->nsym; i++)
     if (!save_drop_sym(o->syms[i], &referenced))
-      hashmap_put(&syms, o->syms[i]->name, (void *)(intptr_t)(++nkeep));
+      ok &= hashmap_try_put(&syms, o->syms[i]->name, (void *)(intptr_t)(++nkeep));
+  if (!ok) {      // メモリが足りない
+    free(sects.buckets);
+    free(syms.buckets);
+    free(referenced.buckets);
+    return false;
+  }
   fwrite("SLMO", 1, 4, f);
   put_u32(f, ASM_SAVE_VERSION);
   put_u32(f, o->nsect);

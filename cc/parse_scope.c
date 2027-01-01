@@ -267,6 +267,14 @@ void push_gvar_name(Token *name, Obj *var) {
     error_tok(name, "invalid redefinition of '%.*s'", name->len, name->loc);
 }
 
+// 今の関数の中に、fn（関数を指す式）の呼び出しがあった
+void note_call(Node *fn) {
+  bool in_loop = false;
+  for (JumpContext *c = jump_ctx; c; c = c->next)
+    in_loop |= c->node && c->node->kind != ND_SWITCH;
+  job_note_call(fnctx ? fnctx->fn : NULL, fn, in_loop);
+}
+
 Obj *new_lvar(Type *ty) {
   return new_lvar2(ty, scope);
 }
@@ -279,6 +287,7 @@ static Obj *alloc_var(char *name, Type *ty) {
 }
 
 Obj *new_param(char *name, Type *ty) {
+  gen_par_check();
   Obj *var = alloc_var(name, ty);
   var->id = ++lvar_cnt;
   var->kind = OBJ_LOCAL;
@@ -288,6 +297,7 @@ Obj *new_param(char *name, Type *ty) {
 }
 
 Obj *new_gvar(char *name, Type *ty) {
+  gen_par_check();
   return globals = globals->next = alloc_var(name, ty);
 }
 

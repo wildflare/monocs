@@ -77,8 +77,9 @@ and so on). To find a function: `grep -n "^[a-zA-Z].*function_name(" cc/*.c`.
 
 ### 1.3 Design points worth knowing
 
-- **Functions are emitted as they are read.** As soon as a function has been read, it is turned into the makings of machine code and its syntax
-  tree is thrown away. This is fast and uses little memory, but **nothing is known about what has not been read yet**: whether a static function
+- **Functions are collected and emitted in batches of 16 MB of syntax tree** (`gen_jobs.c`). No reading happens while a batch is generated, and a
+  function only looks at functions read before it, so sharing a batch among several cores does not change a single byte of the output. This is
+  fast and uses little memory, but **nothing that has not been read yet is used**: whether a static function
   has only one call site, or where a global variable defined later will be placed. Much of what still separates us from GCC comes from this
   (chapter 9).
 - **There are two code generators.** Normally the IR (`ir_gen_fn`) is used. Only functions it cannot handle go to the old generator, which works
@@ -92,7 +93,9 @@ and so on). To find a function: `grep -n "^[a-zA-Z].*function_name(" cc/*.c`.
   and `tools/slimcc/cmp_o.sh` checks that **the two paths give the same result**.
 - **It pretends to be GCC.** For Monocs, `__GNUC__` claims 4.2.1 (picolibc's headers need it). `__atomic_*` and some `__builtin_*` are
   provided as macros (`cc/platform/monocs.c`).
-- **State is per core.** On Monocs three cores compile at the same time, so writable static variables are marked `TLS`.
+- **State is per core.** On Monocs three cores compile at the same time, so writable static variables are marked `TLS`. A variable written by the
+  reading side and seen by the generating side (an option, for example) must also be added to GEN_SHARED in `gen_jobs.c`; step 19 of cc-test
+  finds the ones you forget.
 
 ### 1.4 Switches
 

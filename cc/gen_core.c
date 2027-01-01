@@ -107,19 +107,55 @@ void insrtln(const char *fmt, long loc, ...) {
 }
 
 // 出力を一時的に文字列に取り込む（予約した行に書き込む命令列を、通常の関数で作るため）
+// メモリの中の文字列に書くストリーム。メモリが足りず書ききれなかったら誤りにする（確かめないと、欠けた機械語になる。2027-01-01）
+static void text_lost(void) {
+#ifdef SLIMCC_LIBRARY
+  slimcc_out_of_memory();
+#endif
+  error("out of memory");
+}
+
+FILE *text_open(char **buf, size_t *len) {
+  FILE *f = open_memstream(buf, len);
+  if (!f)
+    text_lost();
+  return f;
+}
+
+// 先に f を忘れて（output_file を戻して）から呼ぶ。誤りなら戻らない
+void text_close(FILE *f) {
+  bool lost = ferror(f);
+  lost |= fclose(f) != 0;
+  if (lost)
+    text_lost();
+}
+
 TLS static FILE *capture_saved;
 TLS static char *capture_buf;
 TLS static size_t capture_len;
 
 void capture_begin(void) {
+  FILE *f = text_open(&capture_buf, &capture_len);
   capture_saved = output_file;
-  output_file = open_memstream(&capture_buf, &capture_len);
+  output_file = f;
+}
+
+// 取り込みの途中なら、捨てて戻す
+void capture_abort(void) {
+  if (!capture_saved)
+    return;
+  fclose(output_file);
+  free(capture_buf);
+  output_file = capture_saved;
+  capture_saved = NULL;
 }
 
 // 取り込んだ命令列を 1 行（"; " 区切り）にして返す。呼び出し側で free する
 static char *capture_end(void) {
-  fclose(output_file);
+  FILE *f = output_file;
   output_file = capture_saved;
+  capture_saved = NULL;
+  text_close(f);
 
   char *s = capture_buf;
   char *w = s;
