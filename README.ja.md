@@ -70,7 +70,7 @@ USB で通信し続ける間も、USB の処理はサービスのコアがする
 total = 550
 
 *** program stopped by exception: NULL pointer (address 0x10)
-  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+  at main+0x16c (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
 
@@ -122,6 +122,7 @@ PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）で�
 | **書く** | エディタ `nano FILE.c`（保存 Ctrl-O、終了 Ctrl-X） |
 | **書きながら動かす** | `run -w FILE.c`。保存するたびに、コンパイルして動かし直す |
 | **まちがいを探す** | 落ちたら、その行を表示する。`run -g` は変数の値も、`run -d` はデバッガー |
+| **まちがいを直す** | `cfix FILE.c`。`;` の忘れや名前の打ちまちがいなど、直し方のわかる誤りを直す（元のファイルは `FILE.c.orig` に残す） |
 | **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
 | **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`jq`・`tar`・`tcpdump` など |
 | **Linux 用の C を動かす** | C23 と、POSIX・ソケット・epoll・pthread・OpenMP・ncurses。Lua・SQLite・vim・QuickJS も、ソースのまま動いた（この 4 つは入っていないので、使うなら自分で入れる） |

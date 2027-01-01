@@ -72,7 +72,7 @@ Unlike real bare metal, a mistake rarely means a reset: when a program crashes, 
 total = 550
 
 *** program stopped by exception: NULL pointer (address 0x10)
-  at main+0x13c (/usr/share/samples/tutorial/crash.c:27)
+  at main+0x16c (crash.c:27)
      27 |     printf("cheese costs %d\n", found->price);   // found is NULL if not found
 ```
 
@@ -124,6 +124,7 @@ Just connect from your PC, over USB or Wi-Fi, with the terminal you already use 
 | **Write** | The editor `nano FILE.c` (save with Ctrl-O, quit with Ctrl-X) |
 | **Run as you write** | `run -w FILE.c` compiles and runs it again every time you save |
 | **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
+| **Fix mistakes** | `cfix FILE.c` repairs errors with a known fix, such as a missing `;` or a misspelled name (the old file is kept as `FILE.c.orig`) |
 | **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
 | **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `jq`, `tar`, `tcpdump` and more |
 | **Run C written for Linux** | C23 with POSIX, sockets, epoll, pthreads, OpenMP and ncurses. Lua, SQLite, vim and QuickJS have run from unmodified source too (these four are not included; add them yourself) |
