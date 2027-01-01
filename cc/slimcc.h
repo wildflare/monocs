@@ -204,6 +204,7 @@ char *arena_strdup(Arena *arena, const char *str);
 char *arena_copy_string(Arena *arena, const char *src, size_t len);
 void arena_on(Arena *arena);
 void arena_off(Arena *arena);
+size_t arena_size(Arena *arena);
 extern TLS bool ast_arena_keep;
 void *arena_calloc(Arena *a, size_t sz);
 void *arena_malloc(Arena *a, size_t sz);

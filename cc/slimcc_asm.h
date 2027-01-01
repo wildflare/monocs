@@ -12,7 +12,10 @@ void prepare_inline_asm(Node *node);
 int64_t align_to(int64_t n, int64_t align);
 bool va_arg_need_copy(Type *ty);
 bool bitint_rtn_need_copy(size_t width);
-void emit_text(Obj *fn);
+void job_push(Obj *fn);
+void job_end_decl(void);
+bool job_pending(void);
+void job_flush(void);
 
 //
 // asm_*.c（内蔵アセンブラ。コード生成が出力する GNU as 形式のアセンブリを機械語にする）

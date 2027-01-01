@@ -89,7 +89,7 @@ Node *omp_outline_region(Token *body, Token *at, char *num_threads, char *if_exp
   fnctx = saved_fnctx;
   scope = saved_scope;
   jump_ctx = saved_jump;
-  emit_text(g);
+  job_push(g);
 
   // 呼び出しのコード: { void *ctx[n]; ctx[i] = &v; …; __monocs_omp_parallel(関数, ctx, スレッドの数, if); }
   push_var_name2(name, strlen(name), at, g);

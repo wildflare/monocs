@@ -182,7 +182,7 @@ void func_definition(Token **rest, Token *tok, Obj *fn, Type *ty) {
   if (fnctx->gotos)
     resolve_gotos(fn->body);
 
-  emit_text(fn);
+  job_push(fn);
 
   free(fnctx->strlits.buckets);
   fnctx = NULL;

@@ -168,6 +168,14 @@ char *arena_copy_string(Arena *arena, const char *src, size_t slen) {
   return p;
 }
 
+// 使っている量（塊の数から）
+size_t arena_size(Arena *arena) {
+  size_t n = 0;
+  for (Pool *p = arena->head; p; p = p->next)
+    n += ARENA_POOL_SIZE;
+  return n;
+}
+
 void arena_on(Arena *arena) {
   arena->head = arena->cur = new_pool();
   arena->used = 0;

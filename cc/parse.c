@@ -140,7 +140,7 @@ Obj *parse(Token *tok) {
 
   Token *free_head = tok;
   while (tok->kind != TK_EOF) {
-    if (free_alloc)
+    if (free_alloc && !job_pending())     // 作る側が字句（位置）を見る
       free_head = free_parsed_tok(free_head, tok);
 
     if (consume_tk(&tok, tok, TK_SEMI))
@@ -188,8 +188,9 @@ Obj *parse(Token *tok) {
     }
 
     global_declaration(&tok, tok, basety, &attr);
-    arena_off(&ast_arena);
+    job_end_decl();
   }
+  job_flush();
 
   return glb_head->next;
 }

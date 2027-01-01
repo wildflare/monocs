@@ -2,7 +2,23 @@
 
 #include "ir_int.h"
 
-// emit_text が作った関数ごとの出力。構文解析の途中（関数を読み終えるたび）に作られるので、
+// 読み終えて、まだ作っていない関数（2027-01-01。docs/slimcc-compile-speed.md の 13）。構文木が GEN_BATCH を超えるか、ファイルを
+// 読み終えたら、まとめて作る。前は 1 つ読むたびに作っていた。まとめるのは、いくつかのコアで分けるため: 作る間は読み進めないので、
+// どのコアがいつ作っても、見える宣言は同じ。区切る所も構文木の量だけで決まり、出すコードは動かすたびに変わらない
+#ifndef GEN_BATCH
+#define GEN_BATCH (16 << 20)
+#endif
+
+typedef struct {
+  Obj *fn;
+  Arena arena;      // 構文木（cur が NULL なら、後ろの関数のものと一緒: OpenMP で切り出した関数）
+} GenJob;
+
+TLS static GenJob *jobs;
+TLS static int njobs, capjobs;
+TLS static size_t jobs_size;
+
+// emit_text が作った関数ごとの出力。構文解析の途中（job_flush）に作られるので、
 // エラーで中断したときは codegen_reset で解放する（ライブラリとして何度もコンパイルするため）
 TLS static FuncObj **emitted;
 TLS static int emitted_len, emitted_cap;
@@ -12,7 +28,7 @@ TLS static bool in_emit_text;
 __attribute__((weak)) void slimcc_progress(void);   // 進み具合（cc/libslimcc.h。使う側が定義していなければ NULL）
 #endif
 
-void emit_text(Obj *fn) {
+static void emit_text(Obj *fn) {
   if (emitted_len == emitted_cap) {
     emitted_cap = emitted_cap ? emitted_cap * 2 : 64;
     emitted = realloc(emitted, emitted_cap * sizeof(*emitted));
@@ -103,6 +119,50 @@ void emit_text(Obj *fn) {
   fclose(output_file);
   output_file = NULL;
   in_emit_text = false;
+}
+
+// 読み終えた関数を、作る一覧に足す
+void job_push(Obj *fn) {
+  if (njobs == capjobs) {
+    capjobs = capjobs ? capjobs * 2 : 64;
+    jobs = realloc(jobs, capjobs * sizeof(*jobs));
+  }
+  jobs[njobs++] = (GenJob){.fn = fn};
+}
+
+// 宣言を 1 つ読み終えた: その中に関数があれば、構文木（ast_arena）を作るまで残す。なければ捨てる
+void job_end_decl(void) {
+  if (!njobs || jobs[njobs - 1].arena.cur) {
+    arena_off(&ast_arena);
+    return;
+  }
+  jobs[njobs - 1].arena = ast_arena;
+  jobs_size += arena_size(&ast_arena);
+  ast_arena.cur = NULL;
+  if (jobs_size > GEN_BATCH)
+    job_flush();
+}
+
+bool job_pending(void) {
+  return njobs;
+}
+
+// 一覧の関数を、読んだ順に作る
+void job_flush(void) {
+  for (int i = 0; i < njobs; i++) {
+    int k = i;
+    while (!jobs[k].arena.cur)
+      k++;
+    ast_arena = jobs[k].arena;    // 作る間に足す節は、その関数の構文木の続きに
+    emit_text(jobs[i].fn);
+    if (k == i)
+      arena_off(&ast_arena);
+    else
+      jobs[k].arena = ast_arena;
+  }
+  ast_arena.cur = NULL;
+  njobs = 0;
+  jobs_size = 0;
 }
 
 // 関数呼び出しの引数の置き場所を決める（gen_funcall と同じ規則で）。
@@ -203,6 +263,10 @@ void codegen_reset(void) {
   for (int i = 0; i < emitted_len; i++)
     free(emitted[i]->buf);
   free(emitted);
+  free(jobs);
+  jobs = NULL;
+  njobs = capjobs = 0;
+  jobs_size = 0;
   emitted = NULL;
   emitted_len = emitted_cap = 0;
   free(bitint_fn_map.buckets);
