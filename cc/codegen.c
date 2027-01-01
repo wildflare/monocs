@@ -2,18 +2,15 @@
 
 #include "ir_int.h"
 
-// emit_text が作った関数ごとの出力。構文解析の途中（job_flush）に作られるので、
+// emit_text が作った関数ごとの出力。構文解析の途中（関数を読み終えるたび）に作られるので、
 // エラーで中断したときは codegen_reset で解放する（ライブラリとして何度もコンパイルするため）
-TLS static FuncObj *emitted;
+TLS static FuncObj **emitted;
+TLS static int emitted_len, emitted_cap;
 TLS static bool in_emit_text;
-TLS static bool in_static_data;     // 関数の static の変数を出している
 
 #ifdef SLIMCC_LIBRARY
 __attribute__((weak)) void slimcc_progress(void);   // 進み具合（cc/libslimcc.h。使う側が定義していなければ NULL）
 #endif
-
-// ラベルの番号は関数ごとに分ける（関数の番号 << LABEL_BITS から）
-#define LABEL_BITS 24
 
 static void emit_close(void) {
   FILE *f = output_file;
@@ -23,15 +20,16 @@ static void emit_close(void) {
 }
 
 void emit_text(Obj *fn) {
-  gen_begin(fn);
-  label_count = (int64_t)fn->gen_seq << LABEL_BITS;
+  if (emitted_len == emitted_cap) {
+    emitted_cap = emitted_cap ? emitted_cap * 2 : 64;
+    emitted = realloc(emitted, emitted_cap * sizeof(*emitted));
+  }
   if (!debug_file_used) {
     debug_file_used = calloc(1, display_files.len * sizeof(bool));
     debug_file_id = malloc(display_files.len * sizeof(int));
   }
   fn->output = calloc(1, sizeof(FuncObj));
-  fn->output->next = emitted;
-  emitted = fn->output;
+  emitted[emitted_len++] = fn->output;
   output_file = text_open(&fn->output->buf, &fn->output->buflen);
   in_emit_text = true;
 
@@ -85,7 +83,6 @@ void emit_text(Obj *fn) {
   Printftn(".size \"%s\", .-\"%s\"", fn_name, fn_name);
 
   {
-    in_static_data = true;
     Obj head = {.next = fn->static_lvars};
     bool has_change;
     do {
@@ -101,7 +98,6 @@ void emit_text(Obj *fn) {
       }
       cur->next = NULL;
     } while (has_change);
-    in_static_data = false;
   }
 
   if (ext_refs->buckets)
@@ -110,40 +106,6 @@ void emit_text(Obj *fn) {
   codegen_fn = NULL;
 
   emit_close();
-}
-
-// 作っている途中でやめる（手分けした間。gen_jobs.c）。作り直せない所（static の変数を出し始めた後）なら真
-bool emit_abort(void) {
-  capture_abort();
-  ir_rec_abort();
-  ir_free_all();
-  if (in_emit_text) {
-    fclose(output_file);
-    in_emit_text = false;
-  }
-  output_file = NULL;
-  codegen_fn = NULL;
-  reg_analysis = false;     // 下見（出力を捨てる回）の途中で落ちたとき。残ると、次からの出力が欠ける
-  tmp_stack.depth = 0;
-  bool hard = in_static_data;
-  in_static_data = false;
-  return hard;
-}
-
-// 手伝うコアが作ったものを、頼んだコアへ渡す
-FuncObj *emitted_take(void) {
-  FuncObj *p = emitted;
-  emitted = NULL;
-  return p;
-}
-
-void emitted_give(FuncObj *p) {
-  while (p) {
-    FuncObj *next = p->next;
-    p->next = emitted;
-    emitted = p;
-    p = next;
-  }
 }
 
 // 関数呼び出しの引数の置き場所を決める（gen_funcall と同じ規則で）。
@@ -232,13 +194,20 @@ static void mark_live(Obj *var) {
 void codegen_reset(void) {
   // 中間表現の確保（関数 1 つ分）。関数の途中でエラー・中断で抜けると残り、ir_bump がゾーンの捨てた塊を指したままになる。
   // 使い回しの塊もゾーンのものなので忘れる（Linux 用のドライバでは解放せずに残る。1 回のコンパイルで終わるため）
-  emit_abort();
+  capture_abort();
+  ir_rec_abort();
+  ir_free_all();
   ir_pool_forget();
-  ir_slot_reset();
-  for (FuncObj *p = emitted; p; p = p->next)
-    free(p->buf);
+  if (in_emit_text) {
+    fclose(output_file);
+    in_emit_text = false;
+  }
+  output_file = NULL;
+  for (int i = 0; i < emitted_len; i++)
+    free(emitted[i]->buf);
+  free(emitted);
   emitted = NULL;
-  job_reset();
+  emitted_len = emitted_cap = 0;
   free(bitint_fn_map.buckets);
   bitint_fn_map = (HashMap){0};
   free(debug_file_used);
@@ -249,13 +218,14 @@ void codegen_reset(void) {
   debug_files = (StringArray){0};
   free(tmp_stack.data);
   tmp_stack.data = NULL;
-  tmp_stack.capacity = 0;
+  tmp_stack.capacity = tmp_stack.depth = 0;
+  codegen_fn = NULL;
+  reg_analysis = false;     // 下見（出力を捨てる回）の途中で落ちたとき。残ると、次からの出力が欠ける
   label_count = 1;
 }
 
 int codegen(Obj *prog, FILE *out) {
   output_file = out;
-  label_count = (int64_t)(job_count() + 1) << LABEL_BITS;
 
   if (opt_g)
     for (int i = 0; i < debug_files.len; i++)

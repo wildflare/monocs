@@ -24,26 +24,23 @@ void ir_asm(Node *node) {
         continue;
       if (ap->kind == ASMOP_REG && ap->arg->kind == ND_VAR && ap->arg->m.var->asm_name)
         ir_unsupported(); // レジスタ変数
-      int reg = 0;
       if (k == 1 && ap->match) {
-        reg = ap->match->reg;
+        ap->reg = ap->match->reg;
       } else if (ap->kind == ASMOP_REG && ap->is_fp_reg) {
         while (nfp < 8 && clob[ASM_FP_BASE + nfp])
           nfp++;
         if (nfp == 8)
           ir_unsupported();
-        reg = ASM_FP_BASE + nfp++;
+        ap->reg = ASM_FP_BASE + nfp++;
       } else if (ap->kind == ASMOP_REG || ap->kind == ASMOP_MEM) {
         while (ngp < 8 && clob[ngp])
           ngp++;
         if (ngp == 8)
           ir_unsupported();
-        reg = ngp++;
+        ap->reg = ngp++;
       } else {
         ir_unsupported();
       }
-      if (ap->reg != reg)     // 展開した先でも同じ値になる（構文木に書くのは、その関数を作るときだけ）
-        ap->reg = reg;
       IrInst *v;
       if (ap->kind == ASMOP_MEM) {
         v = ir_addr(ap->arg); // 出力でも、場所のアドレスを渡す

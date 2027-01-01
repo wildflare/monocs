@@ -204,9 +204,6 @@ char *arena_strdup(Arena *arena, const char *str);
 char *arena_copy_string(Arena *arena, const char *src, size_t len);
 void arena_on(Arena *arena);
 void arena_off(Arena *arena);
-size_t arena_size(Arena *arena);
-Pool *pools_take(void);
-void pools_give(Pool *p);
 extern TLS bool ast_arena_keep;
 void *arena_calloc(Arena *a, size_t sz);
 void *arena_malloc(Arena *a, size_t sz);
@@ -239,12 +236,12 @@ HashEntry *hashmap_get_or_insert(HashMap *map, const char *key, int keylen);
 void *hashmap_get(HashMap *map, const char *key);
 void *hashmap_get2(HashMap *map, const char *key, int keylen);
 void hashmap_put(HashMap *map, const char *key, void *val);
+bool hashmap_try_put(HashMap *map, const char *key, void *val);
 void hashmap_put2(HashMap *map, const char *key, int keylen, void *val);
 void hashmap_delete(HashMap *map, const char *key);
 void hashmap_delete2(HashMap *map, const char *key, int keylen);
 void hashmap_test(void);
 void hashmap_reserve(HashMap *map, int cap);
-bool hashmap_try_put(HashMap *map, const char *key, void *val);
 uint64_t hashmap_hash(const char *key, int keylen);
 void *hashmap_get2h(HashMap *map, const char *key, int keylen, uint64_t hash);
 HashEntry *hashmap_get_or_insert_h(HashMap *map, const char *key, int keylen, uint64_t hash);
@@ -306,16 +303,7 @@ void run_linker(StringArray *paths, StringArray *args, const char *output);
 void zone_begin(void);
 void zone_end(void);
 size_t zone_total(void);
-typedef struct {
-  void *chunks;
-  size_t total;
-} ZoneChunks;
-void zone_take(ZoneChunks *z);
-void zone_give(ZoneChunks *z);
-void slimcc_helper_begin(ZoneChunks *z);         // libslimcc.c
-void slimcc_helper_end(ZoneChunks *z);
 void slimcc_out_of_memory(void);
-bool slimcc_retry_small(void);          // libslimcc.c
 bool slimcc_in_compile(void);           // libslimcc.c
 void *zone_malloc(size_t n);
 void *zone_calloc(size_t n, size_t sz);
@@ -326,14 +314,14 @@ char *zone_strndup(const char *s, size_t n);
 void alloc_reset(void);
 #ifdef SLIMCC_LIBRARY
 void *heap_malloc(size_t n);
-void *heap_try_malloc(size_t n);        // 足りなければ NULL
 void *heap_calloc(size_t n, size_t sz);
 void *heap_realloc(void *p, size_t n);
 char *heap_strdup(const char *s);
 void heap_free(void *p);
 #else
 # define heap_malloc(n) malloc(n)
-# define heap_try_malloc(n) malloc(n)
+# define heap_calloc(n, sz) calloc(n, sz)
+# define heap_realloc(p, n) realloc(p, n)
 # define heap_free(p) free(p)
 #endif
 void file_cache_set(bool on);
@@ -404,9 +392,6 @@ extern TLS bool opt_direct;       // 中間表現の関数をかけらで内蔵�
 const SlimccFrag *slimcc_frag_get(int id);
 int slimcc_frag_nrecs(void);
 void slimcc_frag_free_all(void);
-typedef struct SlimccFragTab SlimccFragTab;
-SlimccFragTab *slimcc_frag_tab(void);
-void slimcc_frag_share(SlimccFragTab *t);
 int ao_print(char *b, const AOp *o);
 
 #endif

@@ -22,13 +22,15 @@ struct Chunk {
   _Alignas(16) char data[];
 };
 
+// 確保したものの頭。mark は、ゾーンのものかの印（自分の番地から作る値）: 通常のヒープのものでは、同じ所に malloc の管理の値
+// （glibc も os/libc/malloc.c も、番地のすぐ前は大きさ。確保のたびに書かれる小さな数）があり、一致しない。free・realloc のたびに塊の一覧をたどると、全体の 5〜9% かかった（2027-01-01）
 typedef struct {
   size_t size;
-  size_t pad;
+  size_t mark;
 } Header;
+#define MARK(h) ((uintptr_t)(h) ^ 0x5a3cc3a5f00d1ee7)
 
 TLS static Chunk *chunks;
-TLS static Chunk *last_hit;
 TLS static bool active;
 TLS static size_t total;
 
@@ -44,42 +46,16 @@ void zone_end(void) {
     free(chunks);
     chunks = next;
   }
-  last_hit = NULL;
   total = 0;
-}
-
-// 確保したものを取り出して、ゾーンを止める（手伝うコア。gen_jobs.c）
-void zone_take(ZoneChunks *z) {
-  *z = (ZoneChunks){chunks, total};
-  active = false;
-  chunks = last_hit = NULL;
-  total = 0;
-}
-
-// 取り出したものを、このコアのゾーンに入れる
-void zone_give(ZoneChunks *z) {
-  Chunk **p = &chunks;
-  while (*p)
-    p = &(*p)->next;
-  *p = z->chunks;
-  total += z->total;
 }
 
 size_t zone_total(void) {
   return total;
 }
 
-static bool in_zone(const void *p) {
-  const char *c = p;
-  if (last_hit && c >= last_hit->data && c < last_hit->data + last_hit->size)
-    return true;
-  for (Chunk *ch = chunks; ch; ch = ch->next) {
-    if (c >= ch->data && c < ch->data + ch->size) {
-      last_hit = ch;
-      return true;
-    }
-  }
-  return false;
+static bool in_zone(void *p) {
+  Header *h = (Header *)p - 1;
+  return h->mark == MARK(h);
 }
 
 // ヒープが尽きた: コンパイルの途中なら、誤りで終える（戻らない）。NULL を返すと、呼び出し元はほとんど確かめずに書き込み、
@@ -87,12 +63,9 @@ static bool in_zone(const void *p) {
 // （中間表現から渡すかけら・内蔵アセンブラ）も同じ（2026-12-29）。ゾーンを止めてから error を呼ぶ（error が使う確保は
 // 通常のヒープから。足りなければそれまで）。コンパイルの途中でなければ（読み込み・つなぐとき）戻り、NULL を返す
 void slimcc_out_of_memory(void) {
-  gen_par_check();
   if (!slimcc_in_compile())
     return;
   active = false;
-  if (slimcc_retry_small())
-    cleanup_exit(1);
   error("out of memory (%zu KB used by this compilation)", total / 1024);
 }
 
@@ -120,12 +93,14 @@ void *zone_malloc(size_t n) {
     Header *h = (Header *)(ch->data + ch->used);
     ch->used += need;
     h->size = n;
+    h->mark = MARK(h);
     total += need;
     return h + 1;
   }
   Header *h = (Header *)(chunks->data + chunks->used);
   chunks->used += need;
   h->size = n;
+  h->mark = MARK(h);
   total += need;
   return h + 1;
 }
@@ -137,12 +112,6 @@ void *heap_malloc(size_t n) {
     slimcc_out_of_memory();
   return p;
 }
-
-#ifdef SLIMCC_LIBRARY
-void *heap_try_malloc(size_t n) {
-  return malloc(n);
-}
-#endif
 
 void *heap_calloc(size_t n, size_t sz) {
   void *p = calloc(n, sz);

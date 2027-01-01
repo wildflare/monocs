@@ -106,6 +106,7 @@ static void ir_optimize(void) {
 // 関数を新しいコード生成で出力する。扱えなければ何も出力せずに false
 bool ir_gen_fn(Obj *fn) {
   ir_cur_fn = fn->name;
+  fn->ir_done = true;
   if (!opt_ir || opt_g || fn->is_naked || fn->ty->is_variadic || fn->dealloc_vla) {
     if (opt_info && opt_ir && !opt_g && !fn->is_naked)
       ir_report_plain(fn, fn->dealloc_vla ? "it uses a variable-length array" : "it takes a variable number of arguments");

@@ -403,29 +403,6 @@ static void drop_state(void) {
   zone_end();
 }
 
-TLS static bool compile_busy;
-
-static void drop_broken(void);
-
-// ほかのコアのコンパイルを手伝う前と後（gen_jobs.c）。確保は *z のゾーンに（前に手伝ったときの続き）
-void slimcc_helper_begin(ZoneChunks *z) {
-  drop_broken();
-  compile_busy = true;
-  reset_all();
-  zone_begin();
-  zone_give(z);
-  ir_mem_reset();
-  in_compile = true;
-}
-
-void slimcc_helper_end(ZoneChunks *z) {
-  reset_all();
-  alloc_reset();
-  in_compile = false;
-  zone_take(z);
-  compile_busy = false;
-}
-
 // コンパイルして AsmObj にする。object なら slimcc -c と同じ扱い（位置独立にしない）。
 // そうでなければメモリ上の実行用（near_externs でなければ、定義していない変数は GOT 経由。memlink.c が GOT を作る。
 // 外部の変数がどれだけ離れていても届くようにするため。__PIE__ などのマクロは定義しない）
@@ -497,7 +474,6 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
   keep_line_files();
 
   // 前処理・構文解析・コード生成の状態を捨ててから、内蔵アセンブラにかける
-  job_finish();
   size_t zone_bytes = zone_total();
   drop_state();
   if (slimcc_mem_report && zone_bytes >= SLIMCC_MEM_REPORT) {
@@ -524,40 +500,20 @@ static AsmObj *compile_body(const char *path, const char *source, const SlimccOp
 // 確保（-I の表など、次のコンパイルまで使うもの）がゾーンに入り、終わりに捨てられて壊れる。
 // どこで止められても元に戻るとは限らない（状態が多い）ので、Monocs はコンパイルの途中では Ctrl-C などで
 // 止めない（os/slimcc/cmd.c の slimcc_cmd_app）。止められたコンパイルが確保したものの一部は解放されない
-static void drop_broken(void) {
-  if (!compile_busy)
-    return;
-  job_drop_helper();
-  in_compile = false;
-  set_memory_file(NULL, NULL);
-  reset_all();
-  alloc_reset();
-  zone_end();
-  opt_E = opt_cc1_asm_pp = false;
-}
-
-// メモリが足りなくなったら、関数を 1 つずつ作る形でもう一度だけコンパイルする（ふだんは構文木をためてから作る。codegen.c の
-// GEN_BATCH。2027-01-01）。ためていなかったなら、やり直しても同じなので、誤りにする
-TLS static bool small, want_small;
-
-bool slimcc_retry_small(void) {
-  if (small || !job_grouped)
-    return false;
-  return want_small = true;
-}
+TLS static bool compile_busy;
 
 static AsmObj *compile(const char *path, const char *source, const SlimccOptions *opt, bool object,
                        SrcKind kind) {
-  drop_broken();
-  compile_busy = true;
-  small = want_small = false;
-  job_start(false);
-  AsmObj *obj = compile_body(path, source, opt, object, kind);
-  if (!obj && want_small) {
-    small = true;
-    job_start(true);
-    obj = compile_body(path, source, opt, object, kind);
+  if (compile_busy) {
+    in_compile = false;
+    set_memory_file(NULL, NULL);
+    reset_all();
+    alloc_reset();
+    zone_end();
+    opt_E = opt_cc1_asm_pp = false;
   }
+  compile_busy = true;
+  AsmObj *obj = compile_body(path, source, opt, object, kind);
   compile_busy = false;
   return obj;
 }

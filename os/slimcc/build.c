@@ -17,7 +17,6 @@
 #include "../kernel/apptls.h"
 #include "../kernel/svc.h"
 #include "run_int.h"
-#include "par.h"
 
 #define CODE_ALIGN 4096
 // memlink は TLS の変数を "tls:名前" で探し、TP（TPIDR_EL0）からのオフセットを受け取る
@@ -229,7 +228,6 @@ static void compile_worker(void *arg)
         progress_tick();
     }
     slimcc_cache_files(false);
-    par_help();                 // ほかのコアのファイルを手伝う（大きな 1 つが残っているとき。par.c）
     slimcc_release();
     malloc_kernel_end();
 }
@@ -247,19 +245,12 @@ SlimccObj **run_compile_many(Sources *s, bool cached)
     if (cached)
         cache_begin();
     bool started[SMP_MAX_CORES] = {};
-    par_reset();
-    par_busy(0, true);
-    for (int c = 1; c < smp_cores() && c < n; c++) {
-        par_busy(c, true);
+    for (int c = 1; c < smp_cores() && c < n; c++)
         started[c] = smp_run(c, compile_worker, &job);
-        if (!started[c])
-            par_busy(c, false);
-    }
     compile_worker(&job);
     for (int c = 1; c < SMP_MAX_CORES; c++)
         if (started[c] && !smp_wait(c))
             atomic_store(&job.failed, true);
-    par_reset();
     if (atomic_load(&job.failed)) {
         for (int i = 0; i < n; i++)
             slimcc_free_obj(objs[i]);
@@ -322,7 +313,6 @@ SlimccObj **run_compile_program(const char *path, const char *src, const char *c
     SlimccObj *obj;
     if (f.too_many)
         return nullptr;
-    par_reset();    // 前のコンパイルが途中で止められていたら、その印が残っている
     if (path && !src && cached) {
         cache_begin();
         obj = cache_compile(path, &f.opt, f.key);

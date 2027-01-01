@@ -12,7 +12,6 @@ TLS bool has_space;
 
 // Reports an error and exit.
 void error(const char *fmt, ...) {
-  gen_par_check();
   va_list ap;
   va_start(ap, fmt);
   vfprintf(stderr, fmt, ap);
@@ -64,7 +63,6 @@ static void put_fixit(const char *filename, int line, int col, int len, const ch
 
 static void verror_at(const char *sev, const char *filename, const char *input, int line_no,
                       const char *loc, int len, const char *fmt, va_list ap) {
-  gen_par_check();
   // Find a line containing `loc`.
   const char *line = loc;
   while (input < line && line[-1] != '\n')
@@ -112,7 +110,6 @@ static void print_display_file(Token *tok, Token *tok2) {
 }
 
 static void vdiag_tok(Token *tok, const char *sev, const char *fmt, va_list ap) {
-  gen_par_check();
   if (tok->file->is_placeholder) {
     verror_at(sev, tok->file->name, tok->loc, 1, tok->loc, tok->len, fmt, ap);
   } else {

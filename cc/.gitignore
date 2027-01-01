@@ -17,6 +17,3 @@
 slimcc-san
 /slimcc-leak
 /slimcc-abort
-/slimcc-guard
-/slimcc-jit-par
-/slimcc-jit-par-monocs

@@ -74,9 +74,8 @@ static int ir_inline_limit(Obj *fn, Node *call) {
   if (!ir_in_loop())
     return base;
   // 1 か所からしか呼ばれない static の関数は、展開してもコードが増えない（元の関数は出さない。GCC の
-  // -finline-functions-called-once）。後で呼ばれるかはまだわからないので、最初の 1 か所だけにする（増えても 1 つ分。2026-12-23）。
-  // どの関数が取るかは読む側が決める（once_caller。2027-01-01）
-  if (fn->is_static && fn->ir_leaf && fn->once_caller == ir_fn && !fn->ir_once)
+  // -finline-functions-called-once）。後で呼ばれるかはまだわからないので、最初の 1 か所だけにする（増えても 1 つ分。2026-12-23）
+  if (fn->is_static && fn->ir_leaf && !fn->ir_once)
     return IR_INLINE_SIZE_ONCE;
   return fn->ir_simple ? IR_INLINE_SIZE_LOOP : base;
 }
@@ -86,7 +85,7 @@ static bool ir_can_inline(Node *node) {
   if (!is_direct_fncall(fexpr) || ir_ninlines == IR_INLINE_DEPTH)
     return false;
   Obj *fn = fexpr->m.var;
-  if (!gen_ready(fn) || !fn->ir_inlinable || fn->is_weak || fn->is_noinline)
+  if (!fn->ir_inlinable || fn == ir_fn || fn->is_weak || fn->is_noinline)
     return false;
   if (fn->ir_size > ir_inline_limit(fn, node))
     return false;
@@ -103,7 +102,7 @@ static bool ir_can_inline(Node *node) {
 
 static IrInst *ir_inline_call(Node *node) {
   Obj *fn = node->call.expr->m.var;
-  if (fn->once_caller == ir_fn && fn->ir_size > (fn->ir_simple ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE))
+  if (fn->ir_size > (fn->ir_simple ? IR_INLINE_SIZE_LOOP : IR_INLINE_SIZE))
     fn->ir_once = true;
   // 引数は呼び出し側で評価する
   int n = 0;
@@ -186,8 +185,10 @@ IrInst *ir_funcall(Node *node) {
   }
   if (opt_info && is_direct_fncall(node->call.expr))
     ir_report_noinline(node, ir_inline_limit(node->call.expr->m.var, node));
+  int gp = 0, fp = 0;
+  int stk = calling_convention(node->call.args, &gp, &fp);
   IrInst *in = ir_new(IR_CALL);
-  in->stkargs = align_to(ir_call_stk(node), 16);
+  in->stkargs = align_to(stk, 16);
   int nargs = 0;
   for (Obj *a = node->call.args; a; a = a->param_next)
     nargs++;

@@ -175,19 +175,6 @@ extern TLS int ir_line_cur, ir_file_cur;
 bool ir_set_has(IrSet *s, void *p);
 void ir_set_add(IrSet *s, void *p);
 void ir_pool_forget(void);
-// 中間表現の塊（手伝うコアのものを、次のまとまりまで覚えておく。gen_jobs.c）
-typedef struct {
-  char **pool;
-  size_t *size;
-  int n, cap;
-  size_t chunk;
-  IrRec *recs;
-  int caprecs;
-  const IrRec **order;
-  int caporder;
-} IrPool;
-void ir_pool_save(IrPool *p);
-void ir_pool_load(const IrPool *p);
 void *ir_alloc_nz(size_t sz);
 void *ir_grow(void *p, int *cap, int need, size_t elem);
 void ir_free_all(void);
@@ -202,7 +189,6 @@ void ir_branch(IrInst *cond, IrBlock *t, IrBlock *f);
 IrInst *ir_ext(IrInst *a, int size, bool sign);
 
 // ir_ssa.c
-void ir_slot_reset(void);
 extern TLS int64_t ir_slot_gen;
 extern TLS bool ir_has_div;    // この関数に割り算・余りがある（ir_div_const）
 extern TLS int ir_div_extra;   // ir_div_const で増えた命令の数
@@ -213,7 +199,6 @@ void ir_seal(IrBlock *bb);
 IrInst *ir_normalize(IrInst *v, Type *ty);
 void ir_slot_at(Obj *var, int ofs);
 int ir_slot(Obj *var);
-int ir_call_stk(Node *node);
 void ir_scan_addr(Node *node, IrSet *pinned);
 void ir_collect_vars(Scope *sc, IrSet *pinned);
 

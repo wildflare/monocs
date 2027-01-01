@@ -12,16 +12,7 @@ void prepare_inline_asm(Node *node);
 int64_t align_to(int64_t n, int64_t align);
 bool va_arg_need_copy(Type *ty);
 bool bitint_rtn_need_copy(size_t width);
-void job_start(bool one);
-extern TLS bool job_grouped;
-void job_push(Obj *fn);
-void job_note_call(Obj *caller, Node *callee, bool in_loop);
-void job_end_decl(void);
-bool job_pending(void);
-void job_flush(void);
-void job_finish(void);
-void job_drop_helper(void);     // 手伝いの途中で落ちたコアが、次に使う前に
-void gen_par_check(void);
+void emit_text(Obj *fn);
 
 //
 // asm_*.c（内蔵アセンブラ。コード生成が出力する GNU as 形式のアセンブリを機械語にする）

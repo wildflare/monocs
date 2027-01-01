@@ -154,11 +154,6 @@ bool smp_busy(int core)
     return core >= 1 && core < SMP_MAX_CORES && cores[core].state == CORE_RUNNING;
 }
 
-bool smp_is_idle(int core)
-{
-    return core >= 1 && core < SMP_MAX_CORES && !cores[core].reserved && cores[core].state == CORE_IDLE;
-}
-
 static bool run_on(int core, smp_fn fn, void *arg, bool thread);
 
 bool smp_run(int core, smp_fn fn, void *arg)

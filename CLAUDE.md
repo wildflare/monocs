@@ -1044,7 +1044,6 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
     - 書き換える静的な変数には `TLS` を付ける（3 コアで同時にコンパイルする）。
     - `os/board/rpi3/linker.ld` を変えたら、slimld の配置の表（`cc/ld_layout.c`）も。確かめは `make ld-test`。
     - `cc/rt/` にファイルを足したら、RT_SRCS と `tools/selfhost/mksrc.sh` に（ほかの cc/ のファイルは wildcard で拾われる）。
-    - オプションなど、読む側が書いて作る側が見る変数を足したら、`cc/gen_jobs.c` の GEN_SHARED に（1 つのファイルを手分けして作るコアに写す。漏れは cc-test の 19 が見つける）。
     - コンパイラの出力に効くファイルを cc/ の外に足したら、Makefile の COMPILER_ID_SRCS に（漏れると、キャッシュの古い結果を使い続ける）。
     - `_BitInt` の型ができる書き方を足したら、`cc/preprocess.c` の needs_bitint_builtins と cc-test の 8h に。
     - `cc/slimcc_headers` を変えたら verify.sh。システムのヘッダーは依存に入らないので、読んでいる .c を touch してから比べる。
@@ -1296,5 +1295,4 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - `cfix`（bin/cfix.c）: コンパイラの直し方（`-fdiagnostics-parseable-fixits`、cc/tok_diag.c）で誤りを直す。`optcheck`（bin/optcheck.c）: 最適化ありとなしで結果を比べる。試験 tools/test/ccheck/run.sh（Linux と QEMU）。
   - 解釈ループの振り分けの写し（cc/ir_dispatch.c）: 実機で vm 11%・SQLite 3.3%。
   - `/dev/tmp` のファイルは、system() の子が作ると子の終わりに消える。親が先に作っておく。
-  - 1 つのファイルを、空いているコアで手分けしてコンパイル（同じ日。ユーザーの「大きな改造でも速くなるんなら」。docs/slimcc-compile-speed.md の 11〜15）: 読んだ関数をためて cc/gen_jobs.c が分け、os/slimcc/par.c がコアを貸す。出すコードは 1 コアのときと 1 バイトも変わらない。実機の sqlite3.c 6.4 → 4.4 秒。**作る側で、後で読む関数のことや、作る順番に頼る最適化を足さない**（cc-test の 19 と tools/test/parcc/run.sh が見つける）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

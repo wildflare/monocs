@@ -4,12 +4,10 @@
 // 8 回繰り返し、使っているヒープの量が増えたら知らせる。誤りのあるファイルも同じ（エラーで抜ける道の解放もれを見る）。
 // 読み込みは、メモリが足りないとき（確保を 1 か所ずつ失敗させる）に NULL を返すかも見る
 
-#define _GNU_SOURCE
 #define SLIMCC_NO_ZONE
 #define SLIMCC_RAW_HEAP
 #include "../slimcc.h"
 #include "../libslimcc.h"
-#include "par_threads.h"
 #include <sys/mman.h>
 #include <time.h>
 
@@ -26,7 +24,6 @@ struct Live {
 };
 static Live live = {&live, &live, 0, NULL};
 static size_t total_live;
-static pthread_mutex_t live_lock = PTHREAD_MUTEX_INITIALIZER;     // SLIMCC_THREADS=N（手分け）のとき
 static long fail_at;        // 0 でなければ、これから fail_at 回目の確保を失敗させる
 
 void *malloc(size_t n) {
@@ -35,12 +32,10 @@ void *malloc(size_t n) {
   Live *l = __libc_malloc(sizeof(Live) + n);
   if (!l)
     return NULL;
-  pthread_mutex_lock(&live_lock);
   *l = (Live){live.prev, &live, n, __builtin_return_address(0)};
   live.prev->next = l;
   live.prev = l;
   total_live += n;
-  pthread_mutex_unlock(&live_lock);
   return l + 1;
 }
 
@@ -48,11 +43,9 @@ void free(void *p) {
   if (!p)
     return;
   Live *l = (Live *)p - 1;
-  pthread_mutex_lock(&live_lock);
   l->prev->next = l->next;
   l->next->prev = l->prev;
   total_live -= l->size;
-  pthread_mutex_unlock(&live_lock);
   __libc_free(l);
 }
 
@@ -165,7 +158,6 @@ static void once(const char *path, int mode) {
 }
 
 int main(int argc, char **argv) {
-  par_warm();
   argv0 = argv[0];
   if (!freopen("/dev/null", "w", stderr))
     return 2;

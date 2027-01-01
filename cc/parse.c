@@ -126,7 +126,6 @@ void parse_reset(void) {
   empty_name = NULL;
   anon_gvar_id = 0;
   static_lvar_id = 0;
-  lvar_cnt = 0;
   jump_ctx = NULL;
   free(pack_stk.data);
   pack_stk.data = NULL;
@@ -140,7 +139,7 @@ Obj *parse(Token *tok) {
 
   Token *free_head = tok;
   while (tok->kind != TK_EOF) {
-    if (free_alloc && !job_pending())     // 作る側が字句（位置）を見る
+    if (free_alloc)
       free_head = free_parsed_tok(free_head, tok);
 
     if (consume_tk(&tok, tok, TK_SEMI))
@@ -188,9 +187,8 @@ Obj *parse(Token *tok) {
     }
 
     global_declaration(&tok, tok, basety, &attr);
-    job_end_decl();
+    arena_off(&ast_arena);
   }
-  job_flush();
 
   return glb_head->next;
 }

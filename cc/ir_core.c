@@ -103,14 +103,15 @@ TLS static size_t ir_chunk_size;
 // ちょうど 1 本のキャッシュラインに入り、続けて作った命令が並ぶ
 TLS static char *ir_ibump, *ir_ibump_end;
 
+// 大きいもの: ゾーンの外（通常のヒープ）から取り、関数の終わりに本当に返す（2027-01-01。前はゾーンからで、返しても何も起きず、
+// sqlite3.c では合計 80MB がコンパイルの終わりまで残っていた）
 static void *ir_alloc_raw(size_t sz) {
-  void *p = calloc(1, sz);
   if (ir_nallocs == ir_capallocs) {
-    ir_capallocs = ir_capallocs ? ir_capallocs * 2 : 256;
-    ir_allocs = realloc(ir_allocs, ir_capallocs * sizeof(void *));
+    int cap = ir_capallocs ? ir_capallocs * 2 : 256;
+    ir_allocs = heap_realloc(ir_allocs, cap * sizeof(void *));
+    ir_capallocs = cap;
   }
-  ir_allocs[ir_nallocs++] = p;
-  return p;
+  return ir_allocs[ir_nallocs++] = heap_calloc(1, sz);
 }
 
 // 塊は関数をまたいで使い回し（ir_pool。コンパイルの終わりに忘れる: ir_pool_forget）、切り出すたびに
@@ -124,28 +125,14 @@ TLS int ir_capkeep;
 TLS const IrRec **frag_order_keep;
 TLS int capfrag_keep;
 
-void ir_pool_save(IrPool *p) {
-  *p = (IrPool){ir_pool, ir_pool_size, ir_npool, ir_cappool, ir_chunk_size, ir_recs_keep, ir_capkeep, frag_order_keep, capfrag_keep};
-}
-
-// 覚えておいた塊を使う（手伝うコア。gen_jobs.c）
-void ir_pool_load(const IrPool *p) {
-  ir_pool = p->pool;
-  ir_pool_size = p->size;
-  ir_npool = p->n;
-  ir_cappool = p->cap;
-  ir_chunk_size = p->chunk;
-  ir_recs_keep = p->recs;
-  ir_capkeep = p->caprecs;
-  frag_order_keep = p->order;
-  capfrag_keep = p->caporder;
-  ir_pool_next = 0;
-}
-
 void ir_pool_forget(void) {
-  size_t chunk = ir_chunk_size;
-  ir_pool_load(&(IrPool){0});
-  ir_chunk_size = chunk;
+  ir_recs_keep = NULL;
+  ir_capkeep = 0;
+  frag_order_keep = NULL;
+  capfrag_keep = 0;
+  ir_pool = NULL;
+  ir_pool_size = NULL;
+  ir_npool = ir_cappool = ir_pool_next = 0;
 }
 
 // 関数ごとに中間表現で確保した量（ir_alloc_nz の合計。関数の終わり ir_free_all で、いちばん多い関数を覚える。
@@ -158,13 +145,6 @@ TLS static char ir_big_fn[128];
 void ir_mem_reset(void) {
   ir_fn_bytes = ir_big_bytes = 0;
   ir_big_fn[0] = '\0';
-}
-
-void ir_mem_merge(const char *fn, size_t bytes) {
-  if (bytes <= ir_big_bytes)
-    return;
-  ir_big_bytes = bytes;
-  snprintf(ir_big_fn, sizeof ir_big_fn, "%s", fn);
 }
 
 void ir_mem_biggest(const char **fn, size_t *bytes) {
@@ -223,8 +203,8 @@ void ir_free_all(void) {
   }
   ir_fn_bytes = 0;
   for (int i = 0; i < ir_nallocs; i++)
-    free(ir_allocs[i]);
-  free(ir_allocs);
+    heap_free(ir_allocs[i]);
+  heap_free(ir_allocs);
   ir_allocs = NULL;
   ir_nallocs = ir_capallocs = 0;
   ir_bump = ir_bump_end = NULL;

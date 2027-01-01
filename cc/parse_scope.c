@@ -19,7 +19,6 @@ Scope *scope = &file_scope;
 TLS HashMap symbols;
 TLS Obj *empty_name; // __func__ を関数の外で使ったときの空文字列
 TLS int64_t anon_gvar_id;   // .L.gv.N の番号
-TLS int lvar_cnt;           // 局所変数の番号（Obj の id）
 TLS int64_t static_lvar_id; // .L.pv.N などの番号
 TLS FuncContext *fnctx;
 TLS HashMap file_strlits; // 関数の外の文字列リテラル（string_literal_var）
@@ -267,14 +266,6 @@ void push_gvar_name(Token *name, Obj *var) {
     error_tok(name, "invalid redefinition of '%.*s'", name->len, name->loc);
 }
 
-// 今の関数の中に、fn（関数を指す式）の呼び出しがあった
-void note_call(Node *fn) {
-  bool in_loop = false;
-  for (JumpContext *c = jump_ctx; c; c = c->next)
-    in_loop |= c->node && c->node->kind != ND_SWITCH;
-  job_note_call(fnctx ? fnctx->fn : NULL, fn, in_loop);
-}
-
 Obj *new_lvar(Type *ty) {
   return new_lvar2(ty, scope);
 }
@@ -287,9 +278,7 @@ static Obj *alloc_var(char *name, Type *ty) {
 }
 
 Obj *new_param(char *name, Type *ty) {
-  gen_par_check();
   Obj *var = alloc_var(name, ty);
-  var->id = ++lvar_cnt;
   var->kind = OBJ_LOCAL;
   var->next = scope->locals;
   scope->locals = var;
@@ -297,7 +286,6 @@ Obj *new_param(char *name, Type *ty) {
 }
 
 Obj *new_gvar(char *name, Type *ty) {
-  gen_par_check();
   return globals = globals->next = alloc_var(name, ty);
 }
 

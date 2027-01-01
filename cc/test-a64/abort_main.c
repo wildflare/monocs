@@ -2,12 +2,10 @@
 //   slimcc-abort [-g] [-n 回数] A.c B.c   （A.c のコンパイルを、いろいろな所で longjmp で抜けてから、B.c が最初と同じ結果か）
 //   slimcc-abort -oom …         longjmp の代わりに、そこから先のヒープの確保をすべて失敗させる（落ちずに out of memory の
 //                               誤りになるか。欠けた結果を成功として返さないか。2026-12-29）
-//   slimcc-abort -oom1 …        1 回だけ失敗させる。SLIMCC_THREADS=N（手分け）なら、残りを作り直して正しい結果になることが多い
-//                               （その回数を出す。2027-01-01）
+//   slimcc-abort -oom1 …        1 回だけ失敗させる（黙って違う結果にしないか。2027-01-01）
 // 抜ける所は、メモリの確保・アセンブリの出力・式のコード生成（ld の --wrap で数える）。コンパイル全体に均等に散らす。
 #define _GNU_SOURCE
 #include "../libslimcc.h"
-#include "par_threads.h"
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -16,11 +14,11 @@
 
 extern _Thread_local char *argv0;
 static jmp_buf out;
-static _Atomic long count;
+static long count;
 static long stop_at;            // 0 なら抜けない
 static bool debug_vars;
 static bool oom, once;          // -oom・-oom1
-static _Atomic bool dry;        // この間は確保がすべて失敗する
+static bool dry;        // この間は確保がすべて失敗する
 
 static void tick(void)
 {
@@ -83,7 +81,7 @@ static char *compile(const char *path, size_t *len)     // 結果の中身（sli
 int main(int argc, char **argv)
 {
     argv0 = argv[0];
-    static int n = 400, i, nbad, nok;             // static: longjmp の後も値が残る
+    static int n = 400, i, nbad;             // static: longjmp の後も値が残る
     for (; argc > 3; argc--, argv++) {
         if (!strcmp(argv[1], "-g")) {       // 今までのコード生成だけで（下見の途中でも抜ける）
             debug_vars = true;
@@ -119,7 +117,6 @@ int main(int argc, char **argv)
         stop_at = 0;
         if (oom && got && (len != full_len || memcmp(got, full, len)) && nbad++ < 5)
             printf("no memory at %ld of %ld: a wrong object\n", at, total);
-        nok += oom && got;
         if (oom)
             free(got);
         got = compile(argv[2], &len);
@@ -130,8 +127,6 @@ int main(int argc, char **argv)
         }
         free(got);
     }
-    if (once)
-        printf("recovered %d\n", nok);
     printf("%d of %d bad\n", nbad, n);
     return nbad != 0;
 }

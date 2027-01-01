@@ -82,7 +82,6 @@ typedef struct {
 } SlotStack;
 
 struct FuncObj {
-  FuncObj *next;
   char *buf;
   size_t buflen;
   Obj **refs;
@@ -164,22 +163,13 @@ int emit_out(const char *fmt, ...);
 long resrvln(void);
 FMTCHK(1, 3) void insrtln(const char *fmt, long loc, ...);
 void capture_begin(void);
+void capture_abort(void);
+FILE *text_open(char **buf, size_t *len);
+void text_close(FILE *f);
 void insert_captured(long loc);
 void push_ref(Obj *var);
 const char *gen_symbol(Obj *var);
 bool use_direct(Obj *var);
-void capture_abort(void);
-FILE *text_open(char **buf, size_t *len);
-void text_close(FILE *f);
-// gen_jobs.c・codegen.c
-void emit_text(Obj *fn);
-bool emit_abort(void);
-FuncObj *emitted_take(void);
-void emitted_give(FuncObj *p);
-void gen_begin(Obj *fn);
-bool gen_ready(Obj *fn);
-int job_count(void);
-void job_reset(void);
 const char *w_of(const char *x);
 void mov_imm(const char *reg, int64_t v);
 void add_imm(const char *dst, const char *src, int64_t val);
