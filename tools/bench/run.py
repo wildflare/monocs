@@ -153,8 +153,11 @@ def network():
             srv.kill(); srv.wait()
 
 def wake():
-    for name, opt in (("wake_main", ""), ("wake_thread", "-t 2")):
-        out = sh(f"cd {B}; run latency.c -i 1001 -D 4 {opt}")
+    # main の遅れの最大は、起きる時刻が OS の 10ms ごとのタイマー割り込みに重なった回で決まる（約 1µs）。間隔 1001µs なら
+    # ずれが 1µs ずつ動き、10,000 回（10 秒）ですべての位置を通る。4 秒では 4 割しか通らず、始めた位置で 0.2 か 1.2 に
+    # 分かれていた（2027-01-02 まで）。スレッドのコアにはタイマーの割り込みがないので、4 秒のまま
+    for name, opt in (("wake_main", "-D 11"), ("wake_thread", "-D 4 -t 2")):
+        out = sh(f"cd {B}; run latency.c -i 1001 {opt}", 40)
         v = [float(x) for x in re.findall(r"max\s+([\d.]+)", out)]
         if not v:
             raise RuntimeError("latency: " + out[-500:])
