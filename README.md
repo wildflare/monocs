@@ -51,6 +51,8 @@ It shows in the timing. A program that wakes up every millisecond, while a large
 | Linux, tuned (real-time priority, isolated cores) | 78 µs |
 | Linux, as installed | 5,234 µs |
 
+The numbers show how late the program woke up, in µs (millionths of a second); smaller is better. 1 ms is 1,000 µs, so 5,234 µs late is about five wake-ups.
+
 Under constant USB traffic, main was at most 1.7 µs late, because the service core handles USB.
 
 The core rests while it waits: Monocs lets it sleep about 98% of the time and watches the clock only for the last 10 µs or so. Linux watching the clock all the time, tuned, was up to 86 µs late.
