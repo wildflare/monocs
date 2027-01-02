@@ -17,7 +17,13 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 |---|---|
 | `make` | The kernel, `build/kslim/kernel8.img` |
 | `make qemu` | Run it in QEMU (quit with Ctrl-A, X) |
-| `make sdimage` | The SD card image, `build/sdcard.img` |
+| `make sdimage` | The SD card image, `build/sdcard.img` (copies the Raspberry Pi firmware from `/boot/firmware`) |
+| `make sdimage-release` | The same image as the published one, with mi, fd, postty, nano and MicroPython |
+| `make install-mdv` | Build `mdv`, the Markdown viewer, for Linux and put it in `~/.local/bin` |
+| `make mdv-pack` | Make a folder and a zip in `build/` from which `mdv` alone can be built on Linux and Windows (MSYS2) |
+
+- `sdimage-release` needs three other repositories: [miniedit](https://github.com/wildflare/miniedit), [filedeck](https://github.com/wildflare/filedeck) and [postty](https://github.com/wildflare/postty). Clone them and pass the folders as `MI_SRC=… FD_SRC=… POSTTY_SRC=…`.
+- On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
 
 ## Controlling the board (nos.py)
 

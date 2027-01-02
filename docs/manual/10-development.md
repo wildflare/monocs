@@ -17,7 +17,13 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 |---|---|
 | `make` | カーネル `build/kslim/kernel8.img` |
 | `make qemu` | QEMU で動かす（終わりは Ctrl-A、X） |
-| `make sdimage` | SD カードのイメージ `build/sdcard.img` |
+| `make sdimage` | SD カードのイメージ `build/sdcard.img`（Raspberry Pi のファームウェアを `/boot/firmware` から写す） |
+| `make sdimage-release` | 配布と同じイメージ（mi・fd・postty・nano・MicroPython 入り） |
+| `make install-mdv` | マークダウンを読む `mdv` を Linux 用に作り、`~/.local/bin` に入れる |
+| `make mdv-pack` | `mdv` だけを Linux・Windows（MSYS2）で作れるフォルダと zip を `build/` に作る |
+
+- `sdimage-release` には、別のリポジトリの [miniedit](https://github.com/wildflare/miniedit)・[filedeck](https://github.com/wildflare/filedeck)・[postty](https://github.com/wildflare/postty) が要ります。clone して、`MI_SRC=… FD_SRC=… POSTTY_SRC=…` でそのフォルダを渡します。
+- x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずですが、まだ試していません。
 
 ## 実機を操作する（nos.py）
 

@@ -29,6 +29,10 @@ An application's heap is thrown away as a whole when it ends. Code and constants
 | 1, 2 | Threads, shared compiling |
 | 3 | Services. While an application runs, also the UART and USB interrupts and Wi-Fi receiving |
 
+Each thread has a core to itself up to the number of free cores (usually 2). Beyond that, threads take turns every 10 ms on cores 1 and 2. main never takes turns.
+
+The core that receives data changes when an application starts and ends: while one is running, core 3 does it, so that main is not interrupted.
+
 A core with nothing to do sleeps. That goes for the shell waiting for a key, a program waiting in `nanosleep` or `usleep`, and the core of a thread that has no work.
 
 - In short waits the core wakes about every 7 µs to look at the clock, and keeps watching it only for the last 10 µs or so. Even a program that works every 1 ms sleeps for about 98% of the waiting time, and usually wakes less than 1 µs late (main was at most 1.7 µs late under constant USB traffic).
@@ -62,6 +66,8 @@ Applications and the OS run with the same privilege (EL1) in the same memory. Th
 - Not protected: the data of the OS, ASLR, per-user permissions. A local variable larger than 64 KB can jump over the invalid pages.
 - The memory and files of an application are cleaned up when it ends. A service that does not return for 5 seconds, or crashes, is stopped on its own.
 - Ways in: USB is trusted (only postty asks for a password); Wi-Fi needs a password or a key ([chapter 3](03-connect.md)). Connections from outside the LAN over IPv6 are not accepted. Ports opened by your own programs have no password.
+- Encryption: ssh, sftp and scp are encrypted; telnet, HTTP and postty are not. `curl` checks the certificate of an https server. The ssh server is our own and has not been audited by experts.
+- Storage: the password for getting into Monocs is stored as a hash (MD5), and the Wi-Fi password as plain text in `/etc/wpa_supplicant.conf`. The SD card is not encrypted, so look after it.
 
 A watchdog reboots the board if it hangs. A new kernel is tried once and undone if it fails. Before a reboot, the OS waits for the SD card to finish writing.
 
