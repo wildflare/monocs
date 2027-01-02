@@ -65,7 +65,7 @@ def document(r):
         else: s.append(words(r, 60))
     return '\n\n'.join(s) + '\n'
 
-KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel', 'click', 'click', 'drag', 'drag', 'drag', '\x1b']
+KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel', 'click', 'click', 'drag', 'drag', 'drag', 'esc']
 def bar(mdv):
     """スクロールバー: つまみの場所、ドラッグ、外を押す、押し続ける、ホイール"""
     with tempfile.TemporaryDirectory() as d:
@@ -156,6 +156,22 @@ def copy(mdv):
                 assert run.quit() == 0
             except (AssertionError, StopIteration) as e: return repr(e)
             finally: run.kill()
+def esc(mdv):
+    """Esc: 選択を消す → 前の文書へ → 終わる。目次・説明はすぐ閉じる。途切れて届いた矢印、続けて押した Esc"""
+    with tempfile.TemporaryDirectory() as d:
+        open(f'{d}/a.md', 'w').write('# 一つ目\n\n[次](b.md)\n' + '\n本文\n' * 40); open(f'{d}/b.md', 'w').write('# 二つ目\n\n本文\n')
+        run = screen.Run([mdv, f'{d}/a.md'], 60, 12); first = lambda: run.t.lines()[0].strip(); sel = lambda: 'Enter: ' in run.t.lines()[-1]
+        try:
+            run.start()
+            for k, name in (('t', 'Contents'), ('h', 'mdv')): run.key(k); assert first() == name; run.key('\x1b'); assert first() == '一つ目', k
+            run.key('\t'); assert sel(); run.key('\x1b'); assert not sel() and first() == '一つ目', 'リンクの選択'
+            run.key('\t'); run.key('\r'); assert first() == '二つ目'
+            run.mouse(0, 1, 0); run.mouse(32, 5, 0); run.mouse(0, 5, 0, up=True); run.key('\x1b'); assert first() == '二つ目', '文字の選択'
+            run.key('\x1b'); assert first() == '一つ目', '戻る'
+            os.write(run.fd, b'\x1b'); time.sleep(.1); run.key('[B'); assert first() != '一つ目' and run.code is None, '途切れた矢印'
+            run.key('g'); run.key('h'); os.write(run.fd, b'\x1b\x1b\x1b'); run.pump(lambda: False); assert run.code == 0 and not run.t.mouse and not run.t.alt, '続けて押して終わる'
+        except AssertionError as e: return repr(e)
+        finally: run.kill()
 def one(mdv, seed):
     r = random.Random(seed); log = []
     with tempfile.TemporaryDirectory() as d:
@@ -171,10 +187,13 @@ def one(mdv, seed):
                 elif k == 'wheel': run.mouse(r.choice([64, 65]), 3, 1)
                 elif k == 'click':
                     x, y = r.randrange(run.t.cols - 1), r.randrange(run.t.rows)
-                    if y == run.t.rows - 1 and 'q:quit' in run.t.lines()[-1][x - 5 if x > 5 else 0:x + 6]: x = 3
+                    bottom = run.t.lines()[-1]
+                    if y == run.t.rows - 1 and any(0 <= bottom.find(w) <= x < bottom.find(w) + len(w) for w in ('q:quit', '/:search')): x = 3      # 終わる・入力を待つ
                     on = [(i, j) for j, q in enumerate(run.t.cell[:-1]) for i, c in enumerate(q[:-1]) if 4 in c[1][2]]
                     if on: x, y = r.choice(on)
                     run.mouse(0, x, y); run.mouse(0, x, y, up=True)
+                elif k == 'esc':                # 戻る所がなければ終わるので、先に説明を開く
+                    run.key('h'); run.key('\x1b')
                 elif k == 'drag':
                     at = lambda: (r.randrange(run.t.cols - 1), r.randrange(run.t.rows - 1)); x, y = at(); run.mouse(0, x, y)
                     for _ in range(r.randint(1, 4)): x, y = at(); run.mouse(32, x, max(y, 1))         # いちばん上の行では、時間で送る（画面を比べられない）
@@ -196,9 +215,10 @@ def one(mdv, seed):
     return seed, None, log, None
 
 if __name__ == '__main__':
-    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); g = shapes(sys.argv[1]); p = copy(sys.argv[1]); bad = sum(x is not None for x in (e, c, g, p))
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); g = shapes(sys.argv[1]); p = copy(sys.argv[1]); q = esc(sys.argv[1]); bad = sum(x is not None for x in (e, c, g, p, q))
     print(f'NG: グラフの形: {g}' if g else 'ok: グラフの形')
     print(f'NG: リンクのクリック: {c}' if c else 'ok: リンクのクリック')
+    print(f'NG: Esc: {q}' if q else 'ok: Esc')
     print(f'NG: なぞってコピー: {p}' if p else 'ok: なぞってコピー')
     print(f'NG: スクロールバー: {e}' if e else 'ok: スクロールバー')
     with cf.ProcessPoolExecutor(4) as ex:

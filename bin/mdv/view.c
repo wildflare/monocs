@@ -330,7 +330,7 @@ static const char help[] =
     "| `j` `k` `↓` `↑` | One line down, up |\n| `g` `G` `Home` `End` | Top, bottom |\n"
     "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link (or click it) |\n"
     "| `Backspace` `←` | Go back (or click `[< Back]`) |\n| `t` | Table of contents |\n"
-    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll |\n| Drag | Copy the text (`Shift` + drag: select as the terminal does) |\n| Double-click | Copy the whole code block |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
+    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll |\n| Drag | Copy the text (`Shift` + drag: select as the terminal does) |\n| Double-click | Copy the whole code block |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `Esc` | Clear the selection, go back, or quit |\n| `q` | Quit |\n\n"
     "## Charts\n\n"
     "A code block marked `mermaid` is drawn as a chart: `pie`, or `xychart-beta` with `bar` and `line`. "
     "A program can print one and pipe it in:\n\n"
@@ -856,19 +856,36 @@ enum { UP = 256, DOWN, LEFT, RIGHT, PAGE_UP, PAGE_DOWN, HOME, END, BACKTAB, RESI
 
 static bool pending;                    // 検索の文字を打っている間に、画面の大きさが変わった
 
+enum { ESC_WAIT = 200 };                // Esc の後、矢印などの続きを待つ時間（ms）。遅い回線でも、Esc と取り違えないように
+
+static int escape(void)                 // Esc: 選択を消す、前の文書へ戻る、どちらもなければ終わる
+{
+    bool note = page[npage - 1].src->note;      // 目次では、リンクがいつも選ばれている
+    if (picked || (sel >= 0 && !note)) {
+        picked = false;
+        sel = -1;
+        return NOTHING;
+    }
+    return go_back() ? NOTHING : 'q';
+}
+
 static int read_key(void)
 {
+    static bool again;                  // Esc が続けて届いた。2 つ目の分
     bool timer = hold || edge;
     long long wait = timer ? hold_at - now_ms() : -1;
-    int c = pending ? KEY_RESIZED : tty_key(timer && wait < 0 ? 0 : wait);
+    int c = again ? 27 : pending ? KEY_RESIZED : tty_key(timer && wait < 0 ? 0 : wait);
+    again = false;
     if (c == KEY_RESIZED)
         return RESIZE;
     if (c == KEY_NONE)
         return TICK;
     if (c != 27)
         return c < 0 ? 'q' : c;                         // 端末がなくなったら終わる
-    if ((c = tty_key(50)) != '[' && c != 'O')
-        return c == KEY_NONE ? 27 : NOTHING;
+    if ((c = tty_key(ESC_WAIT)) != '[' && c != 'O') {
+        again = c == 27;
+        return c == KEY_NONE || again ? 27 : NOTHING;
+    }
     int n = 0, v[3] = {0};
     if ((c = tty_key(50)) == '<') {                    // マウス（?1006 の形）: 番号 ; 桁 ; 行、押したら M・離したら m
         while ((c = tty_key(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
@@ -909,7 +926,7 @@ static bool ask_pattern(char mark)      // いちばん下の行で 1 行を読�
         }
         if (c == '\r' || c == '\n')
             break;
-        if (c == 27 && (c = tty_key(50)) == '[') {     // マウス・矢印などは読み捨てる
+        if (c == 27 && (c = tty_key(ESC_WAIT)) == '[') {     // マウス・矢印などは読み捨てる
             while ((c = tty_key(50)) >= 0 && c < '@')
                 ;
             continue;
@@ -970,7 +987,7 @@ void view(char *path, char *text, size_t len)
         int page_rows = height() > 2 ? height() - 1 : 1;
         Source *was = page[npage - 1].src;
         int pages = npage;
-        k = k == MOUSE ? use_button() : k;
+        k = k == MOUSE ? use_button() : k == 27 ? escape() : k;
         switch (k) {
         case 'q': case 'Q': case 3:
             outs("\033[r\033[?1006l\033[?1002l\033[?25h\033[?1049l");
@@ -1011,7 +1028,6 @@ void view(char *path, char *text, size_t len)
             break;
         case 'n': search(backward); break;
         case 'N': search(!backward); break;
-        case 27: sel = -1; picked = false; break;
         case MOUSE: use_mouse(page_rows); break;
         case TICK: keep_holding(page_rows); break;
         case 'r': case 12: case RESIZE: {
