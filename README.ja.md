@@ -115,57 +115,16 @@ int main(void)
 
 ## ターミナルでいろいろできる
 
-PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）でつなぐだけです。ふつうは文字しか出ないターミナルに、Monocs はグラフィックスも出します。下のものは、どれも最初から入っています。
+PC から USB か Wi-Fi で、いつものターミナル（ssh・telnet）でつなぐだけです。[ブラウザ](#ブラウザからつなぐ)でも使えます。
 
-| したいこと | 使うもの |
-|---|---|
-| **書く** | エディタ `nano FILE.c`（保存 Ctrl-O、終了 Ctrl-X） |
-| **書きながら動かす** | `run -w FILE.c`。保存するたびに、コンパイルして動かし直す |
-| **まちがいを探す** | 落ちたら、その行を表示する。`run -g` は変数の値も、`run -d` はデバッガー |
-| **まちがいを直す** | `cfix FILE.c`。`;` の忘れや名前の打ちまちがいなど、直し方のわかる誤りを直す（元のファイルは `FILE.c.orig` に残す） |
-| **文書を読む** | `mdv FILE.md`。マークダウンを表・画像・グラフと一緒に出す。この説明書も入っている（`mdv /usr/share/doc/monocs/manual/README.md`） |
-| **Linux の道具** | bash に近いシェル、`grep`・`sed`・`awk`・`curl`・`jq`・`tar`・`tcpdump` など |
-| **Linux 用の C を動かす** | C23 と、POSIX・ソケット・epoll・pthread・OpenMP・ncurses。Lua・SQLite・vim・QuickJS も、ソースのまま動いた（この 4 つは入っていないので、使うなら自分で入れる） |
-| **Python で動かす** | MicroPython（配布のイメージに入っている）。`micropython hello.py`。ピン・I2C・SPI・PWM も使える（[使い方](docs/micropython.md)） |
-| **GPU で計算する** | ループに `#pragma omp target` を付ける。GPU と CPU のどちらで動かすかは Monocs が決める（[GPU の手引き](docs/qpu.md)） |
-| **ブラウザで** | ターミナルのソフトの代わりに [postty](#ブラウザからつなぐ)。ファイルの上げ下げもできる |
+- **書く・直す**: エディタ `nano`。`run -w FILE.c` なら、保存するたびに動かし直します。落ちたら、その行を表示します。
+- **Linux の道具とプログラム**: bash に近いシェルと、`grep`・`awk`・`curl`・`jq` など。Linux 用に書いた C も、多くはそのまま動きます。
+- **C のほかにも**: [MicroPython](docs/micropython.md)、N88-BASIC 風の [BASIC](docs/manual/basic.md)、[GPU での計算](docs/qpu.md)。
+- **グラフィックスとゲーム**: 画像やグラフ、[raylib](docs/programming-guide.md#85-絵と-3draylib) の 3D もターミナルに出ます。[Quake](docs/quake.md) も動きます。
 
-| | |
-|---|---|
-| ![マンデルブロ集合](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **グラフィックス** — `run -fopenmp /usr/share/samples/mandel.c`。GPU で計算し、この画面は 0.04 秒。矢印と + - で見て回る | **読む** — `mdv FILE.md`。`mdv` は Linux と Windows でも動く |
+![マンデルブロ集合](docs/images/mandel.png)
 
-グラフィックス（画像・グラフ・ゲームの画面など）は、Sixel に対応したターミナル（Windows Terminal 1.22 以降など）で、そのまま表示されます。対応していないターミナルでは、文字で代わりに描きます。
-
-### ゲームも
-
-ターミナルは、ゲーム機にもなります。Zero 2 W で動いているブロック崩しが、ssh でつないだターミナルに送ってくる画面です。
-
-![ブロック崩し（C と raylib）](docs/images/block.gif)
-
-```
-/root> cd /usr/share/samples
-/usr/share/samples> run -lraylib raylib/block.c     # マウスか矢印キー、M で音楽
-```
-
-- **なめらかに動く**: 1 秒に 60 コマ。変わった所だけを送るので、Wi-Fi の ssh 越しでも遊べます。
-- **3D も描ける**: C のグラフィックスのライブラリ [raylib](https://www.raylib.com/) がそのまま使えます（音の関数とシェーダーは除く。[使い方](docs/programming-guide.md#85-絵と-3draylib)）。
-- **音も鳴る**: 1 音ずつの簡単な音で、効果音と BGM が付きます（Windows Terminal など、音を鳴らす命令 DECPS のわかるターミナルと postty で）。
-- **操作はゲームらしく**: マウスで動かせます。キーを放したことも、同時押しもわかります（対応するターミナルで）。
-
-![回る立方体](docs/images/cube.gif)
-
-上は `run -lraylib raylib/cube.c` です。GPU を使わず、3 つのコアで描いています。
-
-**Quake が動きます。** コマンドを打つと、打っていたそのターミナルの中で 3D のゲームが始まります。Zero 2 W が GPU を使わずに 1 秒に約 70 コマで描き、ssh で送ってくる画面です（下の動画は 1 秒に 15 コマ）。
-
-![Quake（LibreQuake）。ssh のターミナルでコマンドから起動](docs/images/quake.webp)
-
-コンパイルも Monocs の上でします。マウスとキーで遊べ、対応するターミナルなら音も鳴ります。遊んでいるのは、自由に配れるゲームデータの [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) です。イメージには入っていないので、[1 つのコマンドで集めて入れます](docs/quake.md)。
-
-BASIC でも書けます。N88-BASIC 風の `basic` が入っていて（[使い方](docs/manual/basic.md)）、同じブロック崩しの BASIC 版が `basic basic/block.bas` で動きます。
-
-見本はソースのまま入っています。書き換えて、もう一度 `run` するだけで変わります。
+GPU で計算したマンデルブロ集合（`run -fopenmp /usr/share/samples/mandel.c`）。Sixel に対応したターミナル（Windows Terminal など）ではこのまま、ほかでは文字で描きます。
 
 ## 使い始める
 
@@ -302,7 +261,7 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 | `make` | カーネル `build/kslim/kernel8.img` を作る |
 | `make qemu` | QEMU（raspi3b）で試す |
 | `make sdimage` | SD カードのイメージ `build/sdcard.img` を作る（Raspberry Pi のファームウェアを `/boot/firmware` から写す） |
-| `make install-mdv` | `mdv` を Linux 用に作り、`~/.local/bin` に入れる |
+| `make install-mdv` | `mdv`（マークダウンを読むコマンド）を Linux 用に作り、`~/.local/bin` に入れる |
 | `make mdv-pack` | `mdv` だけを Linux・Windows（MSYS2）で作れるフォルダと zip を `build/` に作る |
 
 x86 の PC では `make CROSS_COMPILE=aarch64-linux-gnu-` で作れるはずですが、まだ試していません。

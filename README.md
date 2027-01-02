@@ -117,57 +117,16 @@ The [tutorial](docs/en/tutorial/README.md) takes you through it step by step, st
 
 ## Plenty to do in the terminal
 
-Just connect from your PC, over USB or Wi-Fi, with the terminal you already use (ssh or telnet). A terminal normally shows only text; Monocs shows graphics in it too. Everything below is already on the SD card.
+Just connect from your PC, over USB or Wi-Fi, with the terminal you already use (ssh or telnet). [A web browser](#from-a-web-browser) works too.
 
-| To | Use |
-|---|---|
-| **Write** | The editor `nano FILE.c` (save with Ctrl-O, quit with Ctrl-X) |
-| **Run as you write** | `run -w FILE.c` compiles and runs it again every time you save |
-| **Find mistakes** | A crash shows the source line. `run -g` shows the variables too, and `run -d` is a debugger |
-| **Fix mistakes** | `cfix FILE.c` repairs errors with a known fix, such as a missing `;` or a misspelled name (the old file is kept as `FILE.c.orig`) |
-| **Read documents** | `mdv FILE.md` shows Markdown with tables, pictures and charts. This documentation is included (`mdv /usr/share/doc/monocs/en/manual/README.md`) |
-| **Use Linux tools** | A bash-like shell with `grep`, `sed`, `awk`, `curl`, `jq`, `tar`, `tcpdump` and more |
-| **Run C written for Linux** | C23 with POSIX, sockets, epoll, pthreads, OpenMP and ncurses. Lua, SQLite, vim and QuickJS have run from unmodified source too (these four are not included; add them yourself) |
-| **Run Python** | MicroPython, included in the published image: `micropython hello.py`. Pins, I2C, SPI and PWM work too ([how to use it](docs/en/micropython.md)) |
-| **Compute on the GPU** | Mark a loop with `#pragma omp target`, and Monocs chooses whether to run it on the GPU or the CPU ([the GPU guide](docs/en/qpu.md)) |
-| **Use a web browser** | [postty](#from-a-web-browser), instead of a terminal program. It uploads and downloads files too |
+- **Write and fix**: the editor `nano`. `run -w FILE.c` runs your program again every time you save, and a crash shows the source line.
+- **Linux tools and programs**: a bash-like shell with `grep`, `awk`, `curl`, `jq` and more. Much of the C written for Linux runs as it is.
+- **More than C**: [MicroPython](docs/en/micropython.md), [BASIC](docs/en/manual/basic.md) in the style of N88-BASIC, and [computing on the GPU](docs/en/qpu.md).
+- **Graphics and games**: pictures, charts and [raylib](docs/en/programming-guide.md#85-graphics-and-3d-raylib) 3D appear in the terminal. It even runs [Quake](docs/en/quake.md).
 
-| | |
-|---|---|
-| ![The Mandelbrot set](docs/images/mandel.png) | ![mdv](docs/images/mdv.png) |
-| **Graphics** — `run -fopenmp /usr/share/samples/mandel.c`. Computed on the GPU, 0.04 s for this screen. Move around with the arrows, + and - | **Read** — `mdv FILE.md`. `mdv` also runs on Linux and Windows |
+![The Mandelbrot set](docs/images/mandel.png)
 
-Graphics (pictures, charts, game screens and so on) appear as they are in a terminal that supports Sixel, such as Windows Terminal 1.22 or later. In other terminals they are drawn with characters.
-
-### Games too
-
-Your terminal is a game console as well. This is the picture that Breakout, running on a Zero 2 W, sends to a terminal over ssh.
-
-![Breakout, written in C with raylib](docs/images/block.gif)
-
-```
-/root> cd /usr/share/samples
-/usr/share/samples> run -lraylib raylib/block.c     # mouse or arrow keys, M for music
-```
-
-- **Smooth**: 60 frames per second. Only the parts that changed are sent, so it is playable over ssh on Wi-Fi.
-- **3D as well**: [raylib](https://www.raylib.com/), the C graphics library, works as it is (except its sound functions and shaders; [how to use it](docs/en/programming-guide.md#85-graphics-and-3d-raylib)).
-- **Sound**: simple, one note at a time, but enough for effects and background music (in postty and in terminals that know the command for it, DECPS, such as Windows Terminal).
-- **Controls that suit a game**: play with the mouse, and hold several keys or let go of one, and the game knows (in terminals that support it).
-
-![A turning cube](docs/images/cube.gif)
-
-This is `run -lraylib raylib/cube.c`, drawn by three CPU cores without the GPU.
-
-**It runs Quake.** Type the command, and a 3D game starts in the terminal you are typing in. A Zero 2 W computes this picture without the GPU, at about 70 frames per second, and sends it over ssh (the video below shows 15 of them).
-
-![Quake (LibreQuake), started from the shell in an ssh terminal](docs/images/quake.webp)
-
-It is compiled on Monocs itself. Play with the mouse and keys, and with sound in terminals that support it. The game shown is [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), freely distributable game data. It is not in the published image; [one command collects it for you to install](docs/en/quake.md).
-
-You can write games in BASIC too. `basic`, in the style of N88-BASIC, is included ([how to use](docs/en/manual/basic.md)), and `basic basic/block.bas` is the same Breakout written in BASIC.
-
-The samples ship as source. Change one, `run` it again, and it changes.
+The Mandelbrot set, computed on the GPU (`run -fopenmp /usr/share/samples/mandel.c`). Terminals with Sixel, such as Windows Terminal, show it like this; others draw it with characters.
 
 ## Getting started
 
@@ -304,7 +263,7 @@ sudo apt install build-essential gdb qemu-system-arm qemu-user picocom \
 | `make` | Build the kernel `build/kslim/kernel8.img` |
 | `make qemu` | Try it in QEMU (raspi3b) |
 | `make sdimage` | Build the SD card image `build/sdcard.img` (copies the Raspberry Pi firmware from `/boot/firmware`) |
-| `make install-mdv` | Build `mdv` for Linux and put it in `~/.local/bin` |
+| `make install-mdv` | Build `mdv`, the Markdown viewer, for Linux and put it in `~/.local/bin` |
 | `make mdv-pack` | Make a folder and a zip in `build/` from which `mdv` alone can be built on Linux and Windows (MSYS2) |
 
 On an x86 PC, `make CROSS_COMPILE=aarch64-linux-gnu-` is meant to work, but it has not been tried yet.
