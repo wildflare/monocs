@@ -31,7 +31,7 @@
 #include "slimcc.h"
 #include "libslimcc.h"
 
-#include "elf_reloc.h"
+#include "a64/elf_reloc.h"
 
 #define STUB_SIZE 16   // 中継コード
 

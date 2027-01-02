@@ -1,10 +1,11 @@
 # ソース: slimcc（Linux のコマンド）は main*.c と共通の部分、libslimcc（カーネルに組み込む・slimcc-jit）は libslimcc.c・
-# memlink*.c・zone.c と共通の部分。ld*.c は別のコマンド slimld（カーネルには入る）
-LD_SRCS=$(sort $(wildcard ld*.c))
-LIB_ONLY=libslimcc.c zone.c $(sort $(wildcard memlink*.c))
-COMMON_SRCS=$(filter-out $(LD_SRCS) $(LIB_ONLY) $(wildcard main*.c), $(sort $(wildcard *.c)))
+# memlink*.c・zone.c と共通の部分。ld*.c は別のコマンド slimld（カーネルには入る）。
+# a64/ は AArch64 のための部分、ここにあるのはどの CPU でも使う部分（docs/slimcc-codegen.md の 0.1）
+LD_SRCS=$(sort $(wildcard ld*.c a64/ld*.c))
+LIB_ONLY=libslimcc.c zone.c $(sort $(wildcard memlink*.c a64/memlink*.c))
+COMMON_SRCS=$(filter-out $(LD_SRCS) $(LIB_ONLY) $(wildcard main*.c), $(sort $(wildcard *.c a64/*.c)))
 SRCS=$(COMMON_SRCS) $(sort $(wildcard main*.c))
-HDRS=$(wildcard *.h)
+HDRS=$(wildcard *.h a64/*.h)
 
 TEST_SRCS!=ls test/*.c
 
@@ -74,7 +75,7 @@ slimcc-monocs: $(OBJS_MONOCS)
 platform/monocs.o: $(HDRS)
 
 # Monocs のカーネル用の静的リンカ（ld.c。make ld-test で GNU ld と比べる）
-slimld: $(LD_SRCS) ld.h ld_int.h
+slimld: $(LD_SRCS) ld.h ld_int.h a64/elf_reloc.h
 	$(CC) $(CFLAGS) -o $@ $(LD_SRCS)
 
 # slimcc-a64: AArch64 向けフロントエンドのテスト（test-a64/run.sh）
@@ -146,7 +147,7 @@ format:
 
 clean:
 	rm -f slimcc slimcc-stage2 slimcc-san
-	rm -f *.o test/*.o test/*.exe test/host/*.o test/abi/*.o
+	rm -f *.o a64/*.o test/*.o test/*.exe test/host/*.o test/abi/*.o
 
 .PHONY: clean test test-stage2 test-all test-san
 

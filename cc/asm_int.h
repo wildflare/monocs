@@ -31,7 +31,7 @@
 #include "slimcc.h"
 #include <strings.h>
 
-#include "elf_reloc.h"
+#include "a64/elf_reloc.h"
 
 typedef enum {
   FX_ABS64,

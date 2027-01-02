@@ -509,4 +509,4 @@ extern TLS void (*sch_rec)(const IrRec *r);
 void sch_lines(const IrRec *recs, int nrec, FILE *out);
 
 #include "ir_inline.h"
-#include "ir_a64.h"
+#include "a64/ir_a64.h"

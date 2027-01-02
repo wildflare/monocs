@@ -16,7 +16,7 @@ cd "$T"
 head -c 1 /dev/urandom > one
 head -c 300000 /dev/urandom > rand
 head -c 5000000 /dev/zero > zeros
-cat "$R"/cc/*.c > src
+cat "$R"/cc/*.c "$R"/cc/a64/*.c > src
 cat "$R"/cc/slimcc "$R"/cc/slimcc > bin
 python3 -c "open('rep','wb').write(b'abc'*100000 + bytes(range(256))*500)"
 fail=0

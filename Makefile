@@ -58,7 +58,7 @@ LWIP_INC       := -I$(LWIP)/include -Ios/net/port
 # slimcc-a64 をライブラリ（libslimcc）としてカーネルに組み込む（cc/libslimcc.h）
 SLIMCC         := cc
 SLIMCC_SRCS    := $(patsubst $(SLIMCC)/%.c,%,$(filter-out $(SLIMCC)/main%.c $(SLIMCC)/ld_main.c $(SLIMCC)/platform.c,\
-                  $(sort $(wildcard $(SLIMCC)/*.c)))) platform/monocs
+                  $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/a64/*.c)))) platform/monocs
 SLIMCC_OBJS    := $(SLIMCC_SRCS:%=$(BUILD)/slimcc/%.o)
 
 SDIMG          := $(BUILD)/sdcard.img
@@ -129,7 +129,7 @@ $(BUILD)/lwip/%.o: $(LWIP)/%.c | $(PICOLIBC_LIB)
 
 # 第三者のコードなので警告は出さない（改造しないため）
 # slimcc-a64 は GNU C17 で書かれている。SLIMCC_LIBRARY でゾーン（cc/zone.c）を使う
-$(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(wildcard $(SLIMCC)/*.h) | $(PICOLIBC_LIB)
+$(BUILD)/slimcc/%.o: $(SLIMCC)/%.c $(wildcard $(SLIMCC)/*.h $(SLIMCC)/a64/*.h) | $(PICOLIBC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -std=c23 -Wextra,$(CFLAGS)) -std=gnu17 -Wno-switch -DSLIMCC_LIBRARY -c -o $@ $<
 
@@ -256,7 +256,7 @@ picolibc-slimcc: $(KSLIM_LIBC)
 $(KSLIM_LIBC): $(PICOLIBC_LIB) $(KSLIM_CC) tools/picolibc/build.py
 	python3 tools/picolibc/build.py
 
-$(SLIMLD): $(SLIMCC)/ld.c $(SLIMCC)/ld.h $(SLIMCC)/ld_main.c
+$(SLIMLD): $(wildcard $(SLIMCC)/ld*.c $(SLIMCC)/ld*.h $(SLIMCC)/a64/ld*.c) $(SLIMCC)/a64/elf_reloc.h
 	$(MAKE) -C cc slimld
 
 # slimld と GNU ld の結果を、GCC でビルドしたカーネルと slimcc でビルドしたカーネルで比べる
@@ -265,11 +265,11 @@ ld-test: $(ELF) $(KSLIM_OBJS) $(SLIMLD)
 	sh cc/test-a64/ld_test.sh $(BUILD)/ld-test gcc $(OBJS) $(FATFS_OBJS) $(LWIP_OBJS) $(SLIMCC_OBJS) $(PICOLIBC_LIB) $(LIBGCC)
 	sh cc/test-a64/ld_test.sh $(BUILD)/ld-test slimcc $(KSLIM_OBJS) $(KSLIM_LIBC)
 
-$(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/platform/*.c)
+$(KSLIM_CC): $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/a64/*.c $(SLIMCC)/a64/*.h $(SLIMCC)/platform/*.c)
 	$(MAKE) -C cc slimcc-monocs
 
 # 中のコンパイラの識別（run のコンパイルのキャッシュの鍵。os/slimcc/cache.c が読む）。コンパイラの出力に効くものから作る
-COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h)) $(SLIMCC)/platform/monocs.c \
+COMPILER_ID_SRCS := $(sort $(wildcard $(SLIMCC)/*.c $(SLIMCC)/*.h $(SLIMCC)/a64/*.c $(SLIMCC)/a64/*.h)) $(SLIMCC)/platform/monocs.c \
                     $(sort $(wildcard lib/qpu/qpu_asm*)) lib/qpu/monocs_qpu.h \
                     os/slimcc/cache.c os/slimcc/cache.h os/slimcc/flags.c os/slimcc/build.c os/slimcc/run_int.h
 COMPILER_ID      := $(BUILD)/gen/compiler_id.h

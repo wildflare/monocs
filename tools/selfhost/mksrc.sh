@@ -9,11 +9,12 @@ LIBC=$2
 shift 2
 
 rm -rf "$OUT"
-mkdir -p "$OUT/lib" "$OUT/cc/platform" "$OUT/cc/rt" "$OUT/build/fatfs"
+mkdir -p "$OUT/lib" "$OUT/cc/a64" "$OUT/cc/platform" "$OUT/cc/rt" "$OUT/build/fatfs"
 # OS（api.def なども含め、ディレクトリごと）
 cp -r os "$OUT/"
 # slimcc-a64 と slimld
 cp cc/*.c cc/*.h "$OUT/cc/"
+cp cc/a64/*.c cc/a64/*.h "$OUT/cc/a64/"
 # cc/qpu_asm*.c が取り込む QPU のアセンブラ（/usr/lib/qpu と共有）
 mkdir -p "$OUT/lib/qpu"
 cp lib/qpu/qpu_asm* lib/qpu/monocs_qpu.h "$OUT/lib/qpu/"

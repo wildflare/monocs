@@ -5,13 +5,13 @@
 #   3. 2 世代目でコンパイルしたベンチマーク（test-a64/bench/*.c）の実行時間（3 回の最小）
 set -eu
 TMP=${TMPDIR:-/tmp}/slimcc-bench.$$
-mkdir -p "$TMP"
+mkdir -p "$TMP/a64"
 # 2 世代目はヘッダーを自分の場所から探すので、cc/ に置く
 S2=./slimcc-bench2
 trap 'rm -rf "$TMP" "$S2"' EXIT
 srcs=$(make -s -f Makefile print-srcs | sed "s/\.c\b//g")
 for f in $srcs; do ./slimcc -O2 -c -o "$TMP/$f.o" "$f.c"; done
-./slimcc -o "$S2" $TMP/*.o -lm
+./slimcc -o "$S2" $TMP/*.o $TMP/a64/*.o -lm
 text=$(size -A "$S2" | awk '$1 == ".text" {print $2}')
 echo "text: $text bytes"
 

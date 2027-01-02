@@ -56,7 +56,7 @@ done
 ok "$pass 本が通過（x86 前提の $(echo "$expected" | grep -c .) 本を除く）"
 
 echo "5. slimcc-a64 自身のソース"
-for f in *.c; do
+for f in *.c a64/*.c; do
     $CC -fsyntax-only "$f" || ng "$f"
 done
 ok "自身のソースを解析できる"
@@ -608,12 +608,12 @@ if "$CC" -g -o "$TMP/dbg" "$TMP/dbg.c" 2> "$TMP/dbg.err" && a=$(nm "$TMP/dbg" | 
 
 echo "9. 自分自身のコンパイル（2 世代目と 3 世代目の一致）"
 srcs=$(make -s -f Makefile print-srcs | sed "s/\.c\b//g")
-mkdir -p "$TMP/s2" "$TMP/s3"
+mkdir -p "$TMP/s2/a64" "$TMP/s3/a64"
 for f in $srcs; do $CC -c -o "$TMP/s2/$f.o" "$f.c" || ng "2 世代目: $f.c"; done
-(cd "$TMP/s2" && "$OLDPWD/$CC" -o slimcc *.o) || ng "2 世代目のリンク"
+(cd "$TMP/s2" && "$OLDPWD/$CC" -o slimcc *.o a64/*.o) || ng "2 世代目のリンク"
 ln -sf "$PWD/slimcc_headers" "$TMP/s2/slimcc_headers"
 for f in $srcs; do "$TMP/s2/slimcc" -c -o "$TMP/s3/$f.o" "$f.c" || ng "3 世代目: $f.c"; done
-(cd "$TMP/s3" && "$TMP/s2/slimcc" -o slimcc *.o) || ng "3 世代目のリンク"
+(cd "$TMP/s3" && "$TMP/s2/slimcc" -o slimcc *.o a64/*.o) || ng "3 世代目のリンク"
 if cmp -s "$TMP/s2/slimcc" "$TMP/s3/slimcc"; then ok "2 世代目と 3 世代目が一致"; else ng "2 世代目と 3 世代目が異なる"; fi
 
 echo "10. 内蔵アセンブラと GNU as の比較（セクション、リロケーション、シンボル）"
@@ -622,7 +622,7 @@ for f in test/*.c; do
     $CC -S -Itest/ --tmpflagstdgnu2y -o "$TMP/asm/t_$(basename "$f" .c).s" "$f" 2>/dev/null
 done
 for f in $srcs; do
-    $CC -S -o "$TMP/asm/cc_$f.s" "$f.c"
+    $CC -S -o "$TMP/asm/cc_$(echo "$f" | tr / _).s" "$f.c"
 done
 for seed in 1 2 3; do
     python3 test-a64/asm_gen.py "$TMP/asm/gen$seed.s" $seed
