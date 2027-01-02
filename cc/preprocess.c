@@ -84,15 +84,7 @@ bool needs_bitint_builtins(Token *tok) {
 // 頭に置く字句: va_list の宣言と、要るなら bitint_builtins
 static Token *prepend_builtins(Token *tok) {
   Token *cur;
-  // AAPCS64 の va_list（Procedure Call Standard for the Arm 64-bit Architecture、
-  // 「Appendix: Variable argument lists」）。x86-64 と違い、配列ではなく構造体
-  Token *head = tokenize(new_file("slimcc_builtins", "typedef struct __va_list {"
-                                                     "  void *__stack;"
-                                                     "  void *__gr_top;"
-                                                     "  void *__vr_top;"
-                                                     "  int __gr_offs;"
-                                                     "  int __vr_offs;"
-                                                     "} __builtin_va_list;"
+  Token *head = tokenize(new_file("slimcc_builtins", TARGET_VA_LIST
                                                      "typedef __int128 __int128_t;"
                                                      "typedef unsigned __int128 __uint128_t;"),
                          NULL, &cur);

@@ -83,7 +83,6 @@ void asm_dump(AsmObj *o, FILE *out) {
 #define ELF_SHN_ABS 0xFFF1
 #define ELF_SHN_COMMON 0xFFF2
 #define ELF_STT_SECTION 3
-#define ELF_EM_AARCH64 183
 
 typedef struct {
   char *buf;
@@ -280,7 +279,7 @@ static void fill_elf_header(ElfOut *w, uint64_t shoff) {
   static const uint8_t ident[16] = {0x7F, 'E', 'L', 'F', 2, 1, 1, 0};
   buf_put(&eh, ident, 16);
   buf_le(&eh, 1, 2);              // e_type: ET_REL
-  buf_le(&eh, ELF_EM_AARCH64, 2); // e_machine
+  buf_le(&eh, ELF_MACHINE, 2); // e_machine
   buf_le(&eh, 1, 4);              // e_version
   buf_le(&eh, 0, 8);              // e_entry
   buf_le(&eh, 0, 8);              // e_phoff

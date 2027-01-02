@@ -118,7 +118,8 @@ FMTCHK(2, 3)
 void link_error(MemLink *l, const char *fmt, ...);
 void link_free_image_memory(SlimccImage *img);
 
-// memlink_reloc.c
+// a64/memlink_reloc.c
+void place_stubs(MemLink *l);
 void link_relocs(MemLink *l);
 
 // memlink_image.c

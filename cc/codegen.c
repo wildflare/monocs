@@ -135,35 +135,13 @@ void prepare_funcall(Node *node, Scope *scope) {
     var->kind = OBJ_LOCAL;
     if (var->pass_by_stack) {
       var->ofs = var->stack_offset;
-      var->ptr = "sp";
+      var->ptr = sp_reg;
       continue;
     }
     if (var->is_zero_sized_arg)
       continue;
     var->next = scope->locals;
     scope->locals = var;
-  }
-}
-
-static void peep_redunt_jmp(char *p) {
-  while ((p = strstr(p, "\n\tb "))) {
-    char *write_p = p;
-    char *name_p = p + 4;
-    p = strchr(name_p, '\n');
-    size_t write_len = p - write_p;
-    size_t name_len = p - name_p;
-
-    while (*p == '\n') {
-      char *name_p2 = p + 1;
-      size_t ins_len = strcspn(name_p2, ":;#\n");
-      if (name_p2[ins_len] != ':')
-        break;
-      p = name_p2 + ins_len + 1;
-      if (ins_len == name_len && !memcmp(name_p2, name_p, name_len)) {
-        memset(write_p, ' ', write_len);
-        break;
-      }
-    }
   }
 }
 

@@ -1,6 +1,6 @@
 // 内蔵アセンブラ: 整数の命令の符号化（Arm ARM C4 章）
 
-#include "../asm_int.h"
+#include "asm_a64.h"
 
 //
 // 命令の符号化（Arm ARM C4 章）

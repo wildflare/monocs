@@ -292,3 +292,20 @@ void link_relocs(MemLink *l) {
     }
   }
 }
+
+// 中継コードの場所を、いちばん多いときの数だけ取り、GOT の項目の数も数える
+void place_stubs(MemLink *l) {
+  int nbranch = 0;
+  for (int k = 0; k < l->nobj; k++)
+    for (int i = 0; i < l->objs[k]->nsect; i++)
+      for (int j = 0; j < l->objs[k]->sects[i]->nrel; j++) {
+        int t = l->objs[k]->sects[i]->rels[j].type;
+        if (t == R_CALL26 || t == R_JUMP26)
+          nbranch++;
+        if (t == R_ADR_GOT_PAGE)
+          l->ngot++;
+      }
+  l->size = align_to(l->size, 16);
+  l->stub_base = l->size;
+  l->size += (int64_t)nbranch * STUB_SIZE;
+}

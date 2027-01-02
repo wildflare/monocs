@@ -1,6 +1,6 @@
 // 内蔵アセンブラ: 中間表現の記録（かけら。ir_rec.c）を、文字列を経ずに読む
 
-#include "../asm_int.h"
+#include "asm_a64.h"
 
 // 型付きの記録のオペランドを Reg に（parse_reg と同じ結果）。レジスタでなければ false
 static bool ao_reg(const AOp *o, Reg *r) {

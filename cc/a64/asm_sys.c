@@ -1,6 +1,6 @@
 // 内蔵アセンブラ: システムレジスタ、SYS 命令、バリア
 
-#include "../asm_int.h"
+#include "asm_a64.h"
 
 //
 // システム命令

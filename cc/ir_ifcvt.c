@@ -431,7 +431,7 @@ static void ir_select_chain(void) {
 }
 
 bool ir_if_convert(void) {
-  if (!ir_if_convert1())
+  if (!IR_HAS_SELECT || !ir_if_convert1())
     return false;
   // 内側を変えた後の、外側（3 段まで）
   for (int round = 0; round < 3; round++) {
@@ -472,6 +472,8 @@ static bool ir_ccmp_block(IrBlock *x) {
 }
 
 bool ir_ccmp_chain(void) {
+  if (!IR_HAS_CCMP)
+    return false;
   bool changed = false;
   for (int bi = 0; bi < ir_nblocks; bi++) {
     IrBlock *b = ir_blocks[bi];

@@ -27,8 +27,8 @@ void add_object(char *name, uint8_t *buf, size_t len) {
     ld_error("%s: not a 64-bit little-endian ELF file", name);
   if (rd(buf + 16, 2) != 1)
     ld_error("%s: not a relocatable file", name);
-  if (rd(buf + 18, 2) != 183)
-    ld_error("%s: not an AArch64 file", name);
+  if (rd(buf + 18, 2) != ELF_MACHINE)
+    ld_error("%s: not an " ELF_MACHINE_NAME " file", name);
 
   uint64_t shoff = rd(buf + 0x28, 8);
   int shentsize = rd(buf + 0x3A, 2);

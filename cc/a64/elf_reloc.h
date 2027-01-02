@@ -1,11 +1,17 @@
 // AArch64 の ELF のリロケーションの番号 R_AARCH64_*（AAELF64 5.7 節）。内蔵アセンブラ・メモリの中のリンク・slimld が使う
 #pragma once
 
+#define ELF_MACHINE 183           // EM_AARCH64
+#define ELF_MACHINE_NAME "AArch64"
+#define ASM_NOP 0xD503201F        // nop（機械語の境界をそろえる詰め物）
+
+#define R_NONE 0
 #define R_ABS64 257
 #define R_ABS32 258
 #define R_ABS16 259
 #define R_PREL64 260
 #define R_PREL32 261
+#define R_PREL16 262
 #define R_LD_PREL_LO19 273
 #define R_ADR_PREL_LO21 274
 #define R_ADR_PREL_PG_HI21 275
@@ -24,8 +30,14 @@
 #define R_TLSIE_ADR_GOTTPREL_PAGE21 541
 #define R_TLSIE_LD64_GOTTPREL_LO12_NC 542
 #define R_TLSLE_ADD_TPREL_HI12 549
+#define R_TLSLE_ADD_TPREL_LO12 550
 #define R_TLSLE_ADD_TPREL_LO12_NC 551
+#define R_TLSLE_LDST8_TPREL_LO12_NC 553
+#define R_TLSLE_LDST16_TPREL_LO12_NC 555
+#define R_TLSLE_LDST32_TPREL_LO12_NC 557
+#define R_TLSLE_LDST64_TPREL_LO12_NC 559
 #define R_TLSDESC_ADR_PAGE21 562
 #define R_TLSDESC_LD64_LO12 563
 #define R_TLSDESC_ADD_LO12 564
 #define R_TLSDESC_CALL 569
+#define R_TLSLE_LDST128_TPREL_LO12_NC 571

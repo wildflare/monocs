@@ -240,10 +240,8 @@ static Type *struct_decl(Type *ty, int align, int pack_align) {
   for (Member *mem = ty->members; mem; mem = mem->next) {
     int64_t mem_align = member_align(mem, pack_align);
 
-    // AArch64 では、名前のないビットフィールド（幅 0 を含む）の型も構造体の境界に効く。
-    // x86-64 SysV では効かない。Pi 5 の GCC 14 の動作に合わせた（test-a64/layout.c で確認）。
-    // TODO: AAPCS64 の該当条項を確認して、ここに出典を書く
-    align = MAX(align, mem_align);
+    if (TARGET_UNNAMED_BITFIELD_ALIGN || !mem->is_bitfield || mem->name)
+      align = MAX(align, mem_align);
     align = MAX(align, mem->alt_align);
     if (mem->alt_align)
       if (mem->alt_align > mem->ty->align ||

@@ -114,7 +114,7 @@ static void collect_got(void) {
         uint64_t info = rd(p + 8, 8);
         int type = info & 0xFFFFFFFF;
         int symidx = info >> 32;
-        if (type != R_AARCH64_ADR_GOT_PAGE && type != R_AARCH64_LD64_GOT_LO12_NC)
+        if (!ld_uses_got(type))
           continue;
         if (rd(p + 16, 8))
           ld_error("%s: GOT relocation with an addend is not supported", o->name);
@@ -269,4 +269,24 @@ uint64_t section_addr(InObj *o, int shndx) {
   if (!s->placed)
     ld_error("%s: reference to discarded section %s", o->name, s->name);
   return s->addr;
+}
+
+// シンボルのアドレス。未定義の弱いシンボルなら *undef_weak を true にして 0
+uint64_t sym_addr(InObj *o, int symidx, bool *undef_weak) {
+  *undef_weak = false;
+  if (symidx >= o->nsym)
+    ld_error("%s: bad symbol index %d", o->name, symidx);
+  if (symidx >= o->first_global) {
+    LdSym *s = o->gsyms[symidx];
+    if (!s->defined) {
+      if (s->strong_ref)
+        ld_error("undefined reference to '%s'", s->name);
+      *undef_weak = true;
+    }
+    return ldsym_addr(s);
+  }
+  ElfSym es = get_sym(o, symidx);
+  if (es.shndx == SHN_ABS)
+    return es.value;
+  return section_addr(o, es.shndx) + es.value;
 }

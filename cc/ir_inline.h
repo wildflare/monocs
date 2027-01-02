@@ -253,3 +253,30 @@ static inline bool ir_cmp_w(IrInst *in) {
 static inline bool ir_licm_outside(IrInst *v, bool *in_loop) {
   return !v || !in_loop[v->bb->id];
 }
+
+static inline void ir_dfs_order(IrBlock *bb, bool *seen) {
+  seen[bb->id] = true;
+  for (int i = bb->nsucc - 1; i >= 0; i--)
+    if (!seen[bb->succ[i]->id])
+      ir_dfs_order(bb->succ[i], seen);
+  ir_order[ir_norder++] = bb; // 帰りがけ順（あとで逆にする）
+}
+
+// いちばん下の 1 のビットの位置（m は 0 でない。de Bruijn の数を掛けて表を引く。slimcc には __builtin_ctzll がない）
+static inline int ir_ctz(uint64_t m) {
+  static const uint8_t tab[64] = {0, 1, 48, 2, 57, 49, 28, 3, 61, 58, 50, 42, 38, 29, 17, 4, 62, 55, 59, 36, 53, 51, 43, 22, 45, 39, 33, 30, 24, 18, 12, 5, 63, 47, 56, 27, 60, 41, 37, 16, 54, 35, 52, 21, 44, 32, 23, 11, 46, 26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9, 13, 8, 7, 6};
+  return tab[((m & -m) * 0x03f79d71b4cb0a89ULL) >> 58];
+}
+
+static inline int ir_cmp_start(const void *x, const void *y) {
+  IrInst *a = *(IrInst **)x, *b = *(IrInst **)y;
+  if (a->start != b->start)
+    return a->start < b->start ? -1 : 1;
+  return a->id < b->id ? -1 : a->id > b->id;
+}
+
+static inline int ir_new_spill(IrInst *v) {
+  int sz = v->fp && v->fsz == VEC_FSZ ? VEC_FSZ : 8;
+  ir_frame = align_to(ir_frame + sz, sz);
+  return -ir_frame;
+}

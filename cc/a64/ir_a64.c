@@ -188,3 +188,12 @@ int ir_select_cset(IrInst *in) {
     return -2;
   return 0;
 }
+
+// インラインアセンブリの文字列が、フレーム・戻り番地・作業用のレジスタに頼るか（頼るものは、ほかの関数の中に展開しない）
+bool ir_asm_uses_frame(const char *s) {
+  static const char *const bad[] = {"sp", "x29", "x30", "w29", "w30", "lr", "fp", "x19", "x20", "ret", "eret"};
+  for (int k = 0; k < (int)(sizeof(bad) / sizeof(*bad)); k++)
+    if (strstr(s, bad[k]))
+      return true;
+  return false;
+}

@@ -1,22 +1,23 @@
 // コード生成（codegen.c・gen_*.c）の中だけの宣言
 //
 //   codegen.c       全体の流れ（変数・関数を順に出力する）
-//   gen_core.c      出力、後埋め、シンボル、即値とアドレスの命令
-//   gen_copy.c      メモリのコピーとゼロクリア、レジスタの部分的な読み書き
-//   gen_stack.c     一時スタック（式の途中の値）
-//   gen_abi.c       呼び出し規約（AAPCS64）
-//   gen_load.c      値の読み込みと書き込み、ビットフィールド
-//   gen_addr.c      アドレス
-//   gen_cast.c      型変換
-//   gen_cond.c      比較と条件分岐
-//   gen_arith.c     算術演算
-//   gen_call.c      関数呼び出し、可変長引数、alloca
-//   gen_atomic.c    原子的な操作
-//   gen_expr.c      式
-//   gen_stmt.c      文、defer
-//   gen_asm.c       インラインアセンブリ
+//   gen_core.c      出力、後埋め、シンボル
+//   a64/gen_reg.c   レジスタの名前、即値とアドレスの命令
+//   a64/gen_copy.c      メモリのコピーとゼロクリア、レジスタの部分的な読み書き
+//   a64/gen_stack.c     一時スタック（式の途中の値）
+//   a64/gen_abi.c       呼び出し規約（AAPCS64）
+//   a64/gen_load.c      値の読み込みと書き込み、ビットフィールド
+//   a64/gen_addr.c      アドレス
+//   a64/gen_cast.c      型変換
+//   a64/gen_cond.c      比較と条件分岐
+//   a64/gen_arith.c     算術演算
+//   a64/gen_call.c      関数呼び出し、可変長引数、alloca
+//   a64/gen_atomic.c    原子的な操作
+//   a64/gen_expr.c      式
+//   a64/gen_stmt.c      文、defer
+//   a64/gen_asm.c       インラインアセンブリ
 //   gen_data.c      データの出力
-//   gen_fn.c        関数（フレーム、レジスタを割り当てる変数選び）
+//   a64/gen_fn.c        関数（フレーム、レジスタを割り当てる変数選び）
 //   gen_debug.c     変数の表（run -g）
 //   ir_*.c          中間表現（SSA）を使うコード生成（既定。ir_int.h）
 //
@@ -134,9 +135,6 @@ typedef struct {
 
 // gen_core.c
 extern TLS FILE *output_file;
-extern const char *const xreg[];
-extern const char *const wreg[];
-extern const char x29[];
 extern TLS Obj *codegen_fn;
 extern TLS bool reg_analysis;
 extern TLS bool reg_disable;  // この関数では割り当てない（setjmp を呼ぶなど）
@@ -170,15 +168,6 @@ void insert_captured(long loc);
 void push_ref(Obj *var);
 const char *gen_symbol(Obj *var);
 bool use_direct(Obj *var);
-const char *w_of(const char *x);
-void mov_imm(const char *reg, int64_t v);
-void add_imm(const char *dst, const char *src, int64_t val);
-const char *mem_op(char *buf, int64_t ofs, const char *base, int sz, const char *scratch);
-void cmp_imm(const char *reg, int64_t val);
-const char *ld_ins(int sz, bool is_unsigned);
-const char *st_ins(int sz);
-const char *freg(int n, int sz);
-
 // gen_copy.c
 void gen_mem_copy(const char *src, const char *dst, int64_t sz);
 void gen_mem_zero(const char *dst, int64_t sz);
@@ -380,11 +369,6 @@ static inline int64_t write_size(Type *ty) {
   return ty->size;
 }
 
-// 型の大きさに合わせたレジスタ名（4 バイト以下は w）
-static inline const char *gp_of(const char *x, int sz) {
-  return sz <= 4 ? w_of(x) : x;
-}
-
 static inline void clobber_all_regs(void) {
   for (int i = 0; i < tmp_stack.depth; i++)
     tmp_stack.data[i].kind = SL_ST;
@@ -394,15 +378,6 @@ static inline bool is_mem_rtn(Type *ty) {
   if (ty->kind == TY_VOID)
     return false;
   return gen_classify(ty).cls == AC_REF;
-}
-
-static inline void gen_libcall(const char *fn) {
-  Printftn("bl %s", fn);
-  clobber_all_regs();
-}
-
-static inline void load_val(Type *ty, int64_t val) {
-  mov_imm(ty->size == 8 ? "x0" : "w0", val);
 }
 
 static inline bool is_plain_access(Node *node) {
@@ -431,15 +406,8 @@ static inline void gen_cast_to_bitint(int32_t width, Node *node) {
   gen_expr(new_cast(&expr, new_bitint(width, node->tok)));
 }
 
-// return: [x0] にある構造体を、呼び出し元が x8 で渡した領域にコピーする
-static inline void copy_struct_mem(void) {
-  Type *ty = codegen_fn->ty->return_ty;
-  char buf[STRBUF_SZ];
-  Printftn("ldr x2, %s", mem_op(buf, -rtn_ptr_ofs, lvar_ptr, 8, "x17"));
-  gen_mem_copy("x0", "x2", ty->size);
-  Printstn("mov x0, x2");
-}
-
 static inline void emit_symbol(Obj *var, const char *name) {
   emit_symbol2(var, name, var->visibility ? var->visibility : opt_visibility);
 }
+
+#include "a64/gen_a64.h"

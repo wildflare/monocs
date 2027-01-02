@@ -320,10 +320,12 @@ static bool ir_asm_inlinable(Obj *fn) {
       int n = 1;
       for (const char *p = s; *p; p++)
         n += (*p == '\n' || *p == ';') && p[1];
-      static const char *const bad[] = {"sp", "x29", "x30", "w29", "w30", "lr", "fp", "x19", "x20", "%=", ":", "\"", "ret", "eret"};
+      static const char *const bad[] = {"%=", ":", "\""};
       for (int k = 0; k < (int)(sizeof(bad) / sizeof(*bad)); k++)
         if (strstr(s, bad[k]))
           return false;
+      if (ir_asm_uses_frame(s))
+        return false;
       while (*s == ' ' || *s == '\t')
         s++;
       if (*s == '.' || strstr(s, "\n.") || strstr(s, "\t.") || strstr(s, " .") || n > IR_ASM_INLINE_MAX)

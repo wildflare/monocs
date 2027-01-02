@@ -1,25 +1,9 @@
-// リンカ: リロケーション
+// リンカ（AArch64）: リロケーション
 
 #include "../ld_int.h"
 
-// シンボルのアドレス。未定義の弱いシンボルなら *undef_weak を true にして 0
-uint64_t sym_addr(InObj *o, int symidx, bool *undef_weak) {
-  *undef_weak = false;
-  if (symidx >= o->nsym)
-    ld_error("%s: bad symbol index %d", o->name, symidx);
-  if (symidx >= o->first_global) {
-    LdSym *s = o->gsyms[symidx];
-    if (!s->defined) {
-      if (s->strong_ref)
-        ld_error("undefined reference to '%s'", s->name);
-      *undef_weak = true;
-    }
-    return ldsym_addr(s);
-  }
-  ElfSym es = get_sym(o, symidx);
-  if (es.shndx == SHN_ABS)
-    return es.value;
-  return section_addr(o, es.shndx) + es.value;
+bool ld_uses_got(int type) {
+  return type == R_ADR_GOT_PAGE || type == R_LD64_GOT_LO12_NC;
 }
 
 static uint64_t page(uint64_t v) {
@@ -43,14 +27,14 @@ static uint64_t got_addr(int idx) {
 // ロード・ストアの :lo12: の、大きさの 2 の対数
 static int ldst_scale(int type) {
   switch (type) {
-  case R_AARCH64_LDST8_ABS_LO12_NC:
-  case R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC:   return 0;
-  case R_AARCH64_LDST16_ABS_LO12_NC:
-  case R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC:  return 1;
-  case R_AARCH64_LDST32_ABS_LO12_NC:
-  case R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC:  return 2;
-  case R_AARCH64_LDST128_ABS_LO12_NC:
-  case R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC: return 4;
+  case R_LDST8_ABS_LO12_NC:
+  case R_TLSLE_LDST8_TPREL_LO12_NC:   return 0;
+  case R_LDST16_ABS_LO12_NC:
+  case R_TLSLE_LDST16_TPREL_LO12_NC:  return 1;
+  case R_LDST32_ABS_LO12_NC:
+  case R_TLSLE_LDST32_TPREL_LO12_NC:  return 2;
+  case R_LDST128_ABS_LO12_NC:
+  case R_TLSLE_LDST128_TPREL_LO12_NC: return 4;
   default:                                    return 3;
   }
 }
@@ -66,14 +50,14 @@ static void patch_lo12(InObj *o, uint8_t *loc, uint64_t v, int scale, const char
 // 未定義の弱いシンボルのとき、シンボルを自分の位置とみなすもの（GNU ld と同じ）
 static bool is_pcrel_type(int type) {
   switch (type) {
-  case R_AARCH64_PREL64:
-  case R_AARCH64_PREL32:
-  case R_AARCH64_PREL16:
-  case R_AARCH64_CONDBR19:
-  case R_AARCH64_LD_PREL_LO19:
-  case R_AARCH64_TSTBR14:
-  case R_AARCH64_ADR_PREL_LO21:
-  case R_AARCH64_ADR_PREL_PG_HI21:
+  case R_PREL64:
+  case R_PREL32:
+  case R_PREL16:
+  case R_CONDBR19:
+  case R_LD_PREL_LO19:
+  case R_TSTBR14:
+  case R_ADR_PREL_LO21:
+  case R_ADR_PREL_PG_HI21:
     return true;
   }
   return false;
@@ -84,110 +68,110 @@ static void apply_reloc(InSection *s, int type, int symidx, uint8_t *loc, uint64
   InObj *o = s->obj;
   int64_t v;
   switch (type) {
-  case R_AARCH64_ABS64:
+  case R_ABS64:
     wr(loc, S + A, 8);
     break;
-  case R_AARCH64_ABS32:
+  case R_ABS32:
     v = S + A;
-    check_range(o, "R_AARCH64_ABS32", v, INT32_MIN, UINT32_MAX);
+    check_range(o, "R_ABS32", v, INT32_MIN, UINT32_MAX);
     wr(loc, v, 4);
     break;
-  case R_AARCH64_ABS16:
+  case R_ABS16:
     v = S + A;
-    check_range(o, "R_AARCH64_ABS16", v, INT16_MIN, UINT16_MAX);
+    check_range(o, "R_ABS16", v, INT16_MIN, UINT16_MAX);
     wr(loc, v, 2);
     break;
-  case R_AARCH64_PREL64:
+  case R_PREL64:
     wr(loc, S + A - P, 8);
     break;
-  case R_AARCH64_PREL32:
+  case R_PREL32:
     v = S + A - P;
-    check_range(o, "R_AARCH64_PREL32", v, INT32_MIN, UINT32_MAX);
+    check_range(o, "R_PREL32", v, INT32_MIN, UINT32_MAX);
     wr(loc, v, 4);
     break;
-  case R_AARCH64_PREL16:
+  case R_PREL16:
     v = S + A - P;
-    check_range(o, "R_AARCH64_PREL16", v, INT16_MIN, UINT16_MAX);
+    check_range(o, "R_PREL16", v, INT16_MIN, UINT16_MAX);
     wr(loc, v, 2);
     break;
-  case R_AARCH64_CALL26:
-  case R_AARCH64_JUMP26:
+  case R_CALL26:
+  case R_JUMP26:
     v = S + A - P;
     if (v & 3)
       ld_error("%s: misaligned branch target", o->name);
     check_range(o, "branch", v, -(1LL << 27), (1LL << 27) - 1);
     patch_insn(loc, 0x03FFFFFF, v >> 2);
     break;
-  case R_AARCH64_CONDBR19:
-  case R_AARCH64_LD_PREL_LO19:
+  case R_CONDBR19:
+  case R_LD_PREL_LO19:
     v = S + A - P;
     if (v & 3)
       ld_error("%s: misaligned target", o->name);
     check_range(o, "19-bit offset", v, -(1LL << 20), (1LL << 20) - 1);
     patch_insn(loc, 0x7FFFF << 5, (uint32_t)(v >> 2) << 5);
     break;
-  case R_AARCH64_TSTBR14:
+  case R_TSTBR14:
     v = S + A - P;
     if (v & 3)
       ld_error("%s: misaligned branch target", o->name);
     check_range(o, "test-and-branch", v, -(1LL << 15), (1LL << 15) - 1);
     patch_insn(loc, 0x3FFF << 5, (uint32_t)(v >> 2) << 5);
     break;
-  case R_AARCH64_ADR_PREL_LO21:
+  case R_ADR_PREL_LO21:
     v = S + A - P;
     check_range(o, "adr", v, -(1LL << 20), (1LL << 20) - 1);
     patch_insn(loc, (3u << 29) | (0x7FFFF << 5), ((v & 3) << 29) | (((v >> 2) & 0x7FFFF) << 5));
     break;
-  case R_AARCH64_ADR_PREL_PG_HI21:
-  case R_AARCH64_ADR_GOT_PAGE:
-    if (type == R_AARCH64_ADR_GOT_PAGE)
+  case R_ADR_PREL_PG_HI21:
+  case R_ADR_GOT_PAGE:
+    if (type == R_ADR_GOT_PAGE)
       S = got_addr(*got_slot(o, symidx)), A = 0;
     v = (int64_t)(page(S + A) - page(P)) >> 12;
     check_range(o, "adrp", v, -(1LL << 20), (1LL << 20) - 1);
     patch_insn(loc, (3u << 29) | (0x7FFFF << 5), ((v & 3) << 29) | (((v >> 2) & 0x7FFFF) << 5));
     break;
-  case R_AARCH64_ADD_ABS_LO12_NC:
+  case R_ADD_ABS_LO12_NC:
     patch_insn(loc, 0xFFF << 10, ((S + A) & 0xFFF) << 10);
     break;
-  case R_AARCH64_LDST8_ABS_LO12_NC:
-  case R_AARCH64_LDST16_ABS_LO12_NC:
-  case R_AARCH64_LDST32_ABS_LO12_NC:
-  case R_AARCH64_LDST64_ABS_LO12_NC:
-  case R_AARCH64_LDST128_ABS_LO12_NC:
-  case R_AARCH64_LD64_GOT_LO12_NC:
-    if (type == R_AARCH64_LD64_GOT_LO12_NC)
+  case R_LDST8_ABS_LO12_NC:
+  case R_LDST16_ABS_LO12_NC:
+  case R_LDST32_ABS_LO12_NC:
+  case R_LDST64_ABS_LO12_NC:
+  case R_LDST128_ABS_LO12_NC:
+  case R_LD64_GOT_LO12_NC:
+    if (type == R_LD64_GOT_LO12_NC)
       S = got_addr(*got_slot(o, symidx)), A = 0;
     patch_lo12(o, loc, S + A, ldst_scale(type), "load/store");
     break;
   // TLS（local-exec）。値は TP からのオフセット
-  case R_AARCH64_TLSLE_ADD_TPREL_HI12:
+  case R_TLSLE_ADD_TPREL_HI12:
     v = S + A - tls_start + tls_tcb;
     check_range(o, "TLS offset", v, 0, (1LL << 24) - 1);
     patch_insn(loc, 0xFFF << 10, ((v >> 12) & 0xFFF) << 10);
     break;
-  case R_AARCH64_TLSLE_ADD_TPREL_LO12:
-  case R_AARCH64_TLSLE_ADD_TPREL_LO12_NC:
+  case R_TLSLE_ADD_TPREL_LO12:
+  case R_TLSLE_ADD_TPREL_LO12_NC:
     v = S + A - tls_start + tls_tcb;
-    if (type == R_AARCH64_TLSLE_ADD_TPREL_LO12)
+    if (type == R_TLSLE_ADD_TPREL_LO12)
       check_range(o, "TLS offset", v, 0, 0xFFF);
     patch_insn(loc, 0xFFF << 10, (v & 0xFFF) << 10);
     break;
-  case R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC:
-  case R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC:
-  case R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC:
-  case R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC:
-  case R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC:
+  case R_TLSLE_LDST8_TPREL_LO12_NC:
+  case R_TLSLE_LDST16_TPREL_LO12_NC:
+  case R_TLSLE_LDST32_TPREL_LO12_NC:
+  case R_TLSLE_LDST64_TPREL_LO12_NC:
+  case R_TLSLE_LDST128_TPREL_LO12_NC:
     patch_lo12(o, loc, S + A - tls_start + tls_tcb, ldst_scale(type), "TLS load/store");
     break;
   // TLS（initial-exec）。静的リンクなので GNU ld と同じく local-exec に書き換える:
   //   adrp xd, :gottprel:sym          → movz xd, #:tprel_g1:sym, lsl #16
   //   ldr  xd, [xn, :gottprel_lo12:sym] → movk xd, #:tprel_g0_nc:sym
-  case R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21:
-  case R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC: {
+  case R_TLSIE_ADR_GOTTPREL_PAGE21:
+  case R_TLSIE_LD64_GOTTPREL_LO12_NC: {
     v = S + A - tls_start + tls_tcb;
     check_range(o, "TLS offset", v, 0, UINT32_MAX);
     uint32_t reg = rd(loc, 4) & 0x1F;
-    if (type == R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21)
+    if (type == R_TLSIE_ADR_GOTTPREL_PAGE21)
       wr(loc, 0xD2A00000 | (((v >> 16) & 0xFFFF) << 5) | reg, 4);
     else
       wr(loc, 0xF2800000 | ((v & 0xFFFF) << 5) | reg, 4);
@@ -209,9 +193,9 @@ void relocate_section(InSection *s) {
     int64_t A = rd(rp + 16, 8);
     int type = info & 0xFFFFFFFF;
     int symidx = info >> 32;
-    if (type == R_AARCH64_NONE)
+    if (type == R_NONE)
       continue;
-    if (off + 4 > s->size && !(type == R_AARCH64_ABS16 || type == R_AARCH64_PREL16))
+    if (off + 4 > s->size && !(type == R_ABS16 || type == R_PREL16))
       ld_error("%s: relocation outside of %s", o->name, s->name);
     bool weak;
     uint64_t S = sym_addr(o, symidx, &weak);
@@ -219,7 +203,7 @@ void relocate_section(InSection *s) {
 
     // 未定義の弱いシンボル（GNU ld と同じ扱い）: bl・b は nop にする。
     // PC 相対のものはシンボルを自分の位置とみなす（オフセットは加数だけ）。絶対値は 0
-    if (weak && (type == R_AARCH64_CALL26 || type == R_AARCH64_JUMP26)) {
+    if (weak && (type == R_CALL26 || type == R_JUMP26)) {
       wr(base + off, 0xD503201F, 4);
       continue;
     }

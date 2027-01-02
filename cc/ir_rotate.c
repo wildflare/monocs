@@ -151,7 +151,7 @@ static void rot_early_load(IrInst *ld) {
       add->b->op != IR_CONST)
     return;
   int64_t ofs = ld->imm + add->b->imm;
-  if (ofs < -256 || ofs > 255)
+  if (!ir_addr_ofs_any(ofs))
     return;
   for (IrInst *in = add->next; in != ld; in = in->next) {
     if (in->a == add || in->b == add || in->c == add)

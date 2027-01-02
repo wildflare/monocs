@@ -227,7 +227,7 @@ void ir_fold_addresses(void) {
       if (addr->op != IR_ADD)
         continue;
       IrInst *base = addr->a, *idx = addr->b;
-      if (idx->op == IR_CONST && idx->imm >= -256 && idx->imm < 4096 * in->size) {
+      if (idx->op == IR_CONST && ir_addr_ofs_ok(idx->imm, in->size)) {
         if (base->op == IR_LADDR) {
           in->a = NULL;
           in->fp_base = true;
@@ -238,7 +238,7 @@ void ir_fold_addresses(void) {
         }
         continue;
       }
-      if (idx->op == IR_CONST)
+      if (idx->op == IR_CONST || !IR_HAS_INDEX)
         continue;
       if (idx->op == IR_LADDR && base->op != IR_LADDR) {
         IrInst *t = base;     // 局所変数の番地を土台に

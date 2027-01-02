@@ -11,6 +11,7 @@
 #pragma once
 
 #include "slimcc.h"
+#include "a64/target.h"
 
 typedef Token *macro_handler_fn(Token *);
 

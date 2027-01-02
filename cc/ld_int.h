@@ -4,7 +4,7 @@
 //   ld_core.c    エラー、確保、小さな表
 //   ld_input.c   .o と .a を読む
 //   ld_layout.c  配置と GOT
-//   ld_reloc.c   リロケーション
+//   a64/ld_reloc.c   リロケーション
 //
 // slimld: Monocs のカーネル用の静的リンカ（API は ld.h）
 //
@@ -31,6 +31,7 @@
 #endif
 
 #include "ld.h"
+#include "a64/elf_reloc.h"
 #include <errno.h>
 #include <setjmp.h>
 #include <stdarg.h>
@@ -64,38 +65,6 @@
 #define STB_GLOBAL 1
 #define STB_WEAK 2
 #define STT_FUNC 2
-#define R_AARCH64_NONE 0
-#define R_AARCH64_ABS64 257
-#define R_AARCH64_ABS32 258
-#define R_AARCH64_ABS16 259
-#define R_AARCH64_PREL64 260
-#define R_AARCH64_PREL32 261
-#define R_AARCH64_PREL16 262
-#define R_AARCH64_LD_PREL_LO19 273
-#define R_AARCH64_ADR_PREL_LO21 274
-#define R_AARCH64_ADR_PREL_PG_HI21 275
-#define R_AARCH64_ADD_ABS_LO12_NC 277
-#define R_AARCH64_LDST8_ABS_LO12_NC 278
-#define R_AARCH64_TSTBR14 279
-#define R_AARCH64_CONDBR19 280
-#define R_AARCH64_JUMP26 282
-#define R_AARCH64_CALL26 283
-#define R_AARCH64_LDST16_ABS_LO12_NC 284
-#define R_AARCH64_LDST32_ABS_LO12_NC 285
-#define R_AARCH64_LDST64_ABS_LO12_NC 286
-#define R_AARCH64_LDST128_ABS_LO12_NC 299
-#define R_AARCH64_ADR_GOT_PAGE 311
-#define R_AARCH64_LD64_GOT_LO12_NC 312
-#define R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21 541
-#define R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC 542
-#define R_AARCH64_TLSLE_ADD_TPREL_HI12 549
-#define R_AARCH64_TLSLE_ADD_TPREL_LO12 550
-#define R_AARCH64_TLSLE_ADD_TPREL_LO12_NC 551
-#define R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC 553
-#define R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC 555
-#define R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC 557
-#define R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC 559
-#define R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC 571
 
 typedef struct OutSection OutSection;
 
@@ -231,9 +200,10 @@ extern TLS OutSection *got_out, *gotplt_out;
 extern TLS uint64_t tls_start, tls_tcb;
 void layout(void);
 uint64_t section_addr(InObj *o, int shndx);
-
-// ld_reloc.c
 uint64_t sym_addr(InObj *o, int symidx, bool *undef_weak);
+
+// a64/ld_reloc.c
+bool ld_uses_got(int type);       // GOT の項目が要るリロケーションか
 void relocate_section(InSection *s);
 
 static inline void *ld_calloc(size_t n, size_t size) {

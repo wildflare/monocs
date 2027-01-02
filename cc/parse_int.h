@@ -27,6 +27,7 @@
 #pragma once
 
 #include "slimcc.h"
+#include "a64/target.h"
 
 typedef struct {
   Obj *var;

@@ -55,7 +55,7 @@ typedef struct {
 
 typedef struct {
   int64_t offset;
-  int type;        // R_AARCH64_*
+  int type;        // R_*（a64/elf_reloc.h）
   const char *sym; // シンボル名。セクションの中の位置を指すときは、セクション名
   bool is_section; // sym がセクション名
   int64_t addend;

@@ -13,7 +13,7 @@
 // ゼロ拡張した形で持つ（_Bool は 0 か 1）。演算の結果は、型の幅に合わせて拡張し直す。
 // こうすると、割り算・シフト・比較を 64 ビットの命令で正しく行える。
 //
-// ターゲット: AArch64 のことは ir_a64.h（レジスタの組・呼び出し規約・即値）と ir_emit*.c（命令を出す）、
+// ターゲット: a64/ にある。ir_a64.h（使える命令の形・レジスタの組・呼び出し規約・即値）と ir_emit*.c（命令を出す）、
 // 命令の並べ替えは sched_*.c（Cortex-A53）。ほかの ir_*.c に残っている AArch64 の前提（w レジスタの印 low32・番地の形・
 // csel・ccmp・tbz を前提にした変形など）は docs/slimcc-codegen.md の「ターゲットに依存するところ」。
 //
@@ -25,9 +25,9 @@
 // 最適化:    ir_cleanup.c（片付け）、ir_simplify.c（簡約）、ir_range.c（値の範囲・平方根）、ir_div.c（定数の割り算）、ir_cse.c（支配木・共通の式）、ir_width.c（32 ビットの値・番地の形）、
 //            ir_loadelim.c・ir_loadpre.c（読み出しの除去）、ir_mem2reg.c、ir_literal.c（構造体の複合リテラル）、ir_ifcvt.c（csel・ccmp）、ir_rotate.c（while (*p) の反転）、ir_fsm.c（状態機械の switch を飛ばす）、ir_strength.c、ir_licm.c、
 //            ir_hoist.c・ir_presched.c（小数の計算の並べ替え）
-// 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_coalesce.c（写しでつながる値をまとめる）、ir_layout.c（ブロックの並び）、ir_a64.c（レジスタの組と規約）
-// 出力:      ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c・ir_emit_int.c・ir_emit_vec.c・ir_emit_call.c（命令ごと）、
-//            ir_fuse.c（まとめる印）、ir_dispatch.c（表引きの switch に戻る分岐を写しに）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
+// 割り当て:  ir_outssa.c（SSA を抜ける）、ir_live.c（生存区間）、ir_regalloc.c（線形走査）、ir_coalesce.c（写しでつながる値をまとめる）、ir_layout.c（ブロックの並び）、a64/ir_a64.c（レジスタの組と規約）
+// 出力（a64/）: ir_rec.c（命令の記録）、ir_aop.c（オペランド）、ir_emit.c（補助）、ir_emit_inst.c・ir_emit_int.c・ir_emit_vec.c・ir_emit_call.c（命令ごと）、
+//            ir_fuse.c（まとめる印）、../ir_dispatch.c（表引きの switch に戻る分岐を写しに）、ir_emit_fn.c（フレーム）、sched_*.c（命令の並べ替え）
 //
 // レジスタ（値のレジスタの番号）
 //   x9〜x15    値（関数の呼び出しをまたがないもの）
@@ -43,11 +43,6 @@
 
 #include "gen_int.h"
 #include <setjmp.h>
-
-// 命令の並べ替え（sched_*.c）
-#define SCH_FIXED_BEGIN "\x01"
-#define SCH_FIXED_END "\x02"
-#define SCH_FREE_LABEL "\x03"   // 次の行のラベルはどこからも飛んでこない（区切りにしない）
 
 #include "ir_inst.h"
 
@@ -403,7 +398,7 @@ void ir_make_order(void);
 // ir_gen.c
 bool ir_gen_fn(Obj *fn);
 
-// ir_a64.c
+// a64/ir_a64.c
 extern TLS bool ir_reg_used[64];
 uint8_t *ir_fixed_hints(void);
 bool ir_low_ok(bool *no67);
@@ -411,8 +406,9 @@ bool ir_low_fp_ok(void);
 int ir_mul_shape(int64_t c, int *k, int *m, bool *dummy);
 bool ir_imm_operand(IrInst *user, IrInst *v);
 int ir_select_cset(IrInst *in);
+bool ir_asm_uses_frame(const char *s);
 
-// ir_rec.c
+// a64/ir_rec.c
 extern TLS int64_t ir_label_base;
 extern TLS IrRec *ir_recs;
 extern TLS int ir_nrecs, ir_caprecs;
@@ -431,12 +427,12 @@ void ir_relax_tbz(void);
 void ir_pair_stores(void);
 void ir_rec_write(FILE *out);
 
-// ir_aop.c
+// a64/ir_aop.c
 const char *ao_name(AOp o);
 int ao_putd(char *b, int64_t v);
 int ir_rec_print(char *b, const IrRec *r);
 
-// ir_emit.c
+// a64/ir_emit.c
 extern TLS AOp ir_fbase;  // 土台（ir_fbase_on のとき）
 extern TLS bool ir_fbase_on;
 extern TLS int64_t ir_fbase_frame;  // 土台は x29 - これ
@@ -464,7 +460,7 @@ IrBlock *ir_fallthrough(int i);
 bool ir_emits_nothing(IrInst *in);
 IrBlock *ir_thread(IrBlock *b);
 
-// ir_emit_call.c
+// a64/ir_emit_call.c
 void ir_emit_call(IrInst *in);
 void ir_emit_alloca(IrInst *in);
 void ir_emit_memzero(IrInst *in);
@@ -476,7 +472,7 @@ void ir_emit_asmout(IrInst *in);
 void ir_emit_param_struct(IrInst *in);
 void ir_emit_ret(IrInst *in);
 
-// ir_emit_int.c
+// a64/ir_emit_int.c
 void ir_emit_binary(IrInst *in);
 void ir_emit_rem(IrInst *in);
 void ir_emit_muladd(IrInst *in);
@@ -485,26 +481,26 @@ void ir_emit_ext(IrInst *in);
 void ir_emit_cmp(IrInst *in);
 void ir_emit_select(IrInst *in);
 
-// ir_emit_vec.c
+// a64/ir_emit_vec.c
 AOp ir_varr(AOp r, const char *arr);
 void ir_emit_vec(IrInst *in);
 void ir_emit_vld(IrInst *in);
 void ir_emit_vst(IrInst *in);
 
-// ir_emit_inst.c
+// a64/ir_emit_inst.c
 void ir_emit_inst1(IrInst *in, IrBlock *bb, IrBlock *next_bb);
 
-// ir_fuse.c
+// a64/ir_fuse.c
 int ir_tbz_bit(IrInst *c);
 void ir_fold_shifted(void);
 void ir_mark_muladd(void);
 void ir_mark_fused(void);
 
-// ir_emit_fn.c
+// a64/ir_emit_fn.c
 void ir_rec_abort(void);
 void ir_emit_fn(Obj *fn);
 
-// sched_model.c
+// a64/sched_model.c
 extern TLS void (*sch_rec)(const IrRec *r);
 void sch_lines(const IrRec *recs, int nrec, FILE *out);
 

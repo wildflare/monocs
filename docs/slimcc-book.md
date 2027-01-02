@@ -70,7 +70,8 @@ C のソース
 | OpenMP と GPU | omp\*.c・qpu_\*.c | 4,500 |
 
 どのファイルに何があるかは、**`cc/*_int.h` の頭の一覧**がいちばん正しい（ir_int.h・gen_int.h・asm_int.h・parse_int.h など）。
-関数を探すときは `grep -n "^[a-zA-Z].*関数名(" cc/*.c`。
+AArch64 のための部分は `cc/a64/`、どの CPU でも使う部分は `cc/` の直下（境目は `tools/test/board_check.sh` が見張る）。
+関数を探すときは `grep -n "^[a-zA-Z].*関数名(" cc/*.c cc/a64/*.c`。
 
 ### 1.3 知っておくとよい作り
 

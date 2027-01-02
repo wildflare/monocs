@@ -331,6 +331,8 @@ static void ir_vec_iv_start(VecPlan *P, IrInst *vv, Obj *ivo, IrInst **four, IrI
 
 // ループ node（for_init は済んでいる）の前に、ベクトルのループを置く。扱えなければ何もしないで false
 bool ir_vectorize(Node *node) {
+  if (!IR_HAS_VEC)
+    return false;
   Node *cond = node->ctrl.cond, *inc = node->ctrl.for_inc;
   Obj *var;
   int64_t step;

@@ -1,6 +1,6 @@
 // 内蔵アセンブラ: 浮動小数点・SIMD の命令と mov
 
-#include "../asm_int.h"
+#include "asm_a64.h"
 
 //
 // 浮動小数点・SIMD

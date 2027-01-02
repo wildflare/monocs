@@ -105,19 +105,30 @@ join <(awk '$3=="kernel"{print $4, $2}' slim.txt | sort) <(awk '$3=="kernel"{pri
 
 ### ファイルの分け方
 
-| ファイル | ターゲット | 中身 |
-|---|---|---|
-| cc/ir_*.c（下の 3 つの行を除く）、ir_int.h・ir_inline.h | 依存しない（下の「残る前提」を除く） | 中間表現を作る（ir_gen・ir_core・ir_ssa・ir_expr・ir_stmt・ir_call など）・最適化（ir_simplify・ir_cse・ir_loadelim・ir_mem2reg・ir_ifcvt・ir_licm・ir_strength・ir_loop・ir_vec*）・割り当て（ir_outssa・ir_live・ir_regalloc・ir_coalesce・ir_layout）。一覧は ir_int.h の頭、命令とブロックの形は ir_inst.h |
-| cc/ir_a64.c・ir_a64.h | AArch64 | レジスタの組と順・呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）・即値（ir_imm_operand・ir_mul_shape）・レジスタなしで使える定数（ir_target_free_const） |
-| cc/ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c | AArch64 | 命令の記録とかけら、tbz の書き直し、命令ごとの出力（ir_emit_inst1）、比較と分岐をまとめる印（ir_mark_fused）、フレームの入口と出口（ir_emit_fn） |
-| cc/sched_table.c・sched_ops.c・sched_model.c | Cortex-A53 | 命令の並べ替え: 命令の表、行の読み解き、模型（遅延・同時に出せる組。tools/perf/a53lat.c で測った値） |
-| cc/codegen.c・gen_*.c | AArch64 | 今までのコード生成（中間表現で扱えない関数）と、呼び出し規約の分類（classify・calling_convention）。一覧は gen_int.h の頭 |
-| cc/asm_*.c | AArch64 | 内蔵アセンブラ（命令の組み立て asm_insn など、かけらの道 asm_frag.c）。一覧は asm_int.h の頭 |
-| cc/ld*.c・cc/memlink*.c | AArch64 | ELF のリロケーション、範囲外の分岐の中継（AAPCS64 の IP0）、TLS の配置 |
-| cc/rt/ | AArch64 | long double（binary128）の演算（AAPCS64 の long double）、__clear_cache（dc・ic） |
-| cc/platform/*.c、pp_*.c の init_macros | AArch64 | ターゲットの名前・パス・予定義マクロ（`__aarch64__`・`__ARM_*`） |
-| cc/type*.c・parse*.c | AArch64 の ABI | char は符号なし、`_BitInt`・`__int128` の大きさと境界、名前のないビットフィールド、va_list の形 |
-| ほかの前処理（pp_*.c）・字句（tok_*.c）・構文解析・型・OpenMP（omp*.c） | 依存しない | |
+2027-01-02 から、**AArch64 のための部分は `cc/a64/`、どの CPU でも使う部分は `cc/` の直下**（ユーザーと合意。仮の移す相手は
+RISC-V。移植はしていない）。別の CPU を足すときは、`cc/rv64/` などを隣に作る。
+
+| ファイル | 中身 |
+|---|---|
+| a64/ir_a64.h・ir_a64.c | **中間表現の最適化が CPU に聞くこと**: 使える命令（IR_HAS_SELECT・CCMP・FMA・VEC・INDEX）、番地に書けるオフセット（ir_addr_ofs_ok）、即値（ir_imm_operand・ir_mul_shape）、レジスタの組と順、呼び出し規約で決まったレジスタ（ir_low_ok・ir_fixed_hints）、レジスタなしで使える定数 |
+| a64/ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c | 命令の記録、tbz の書き直し、命令ごとの出力、比較と分岐をまとめる印、フレームの入口と出口 |
+| a64/sched_*.c | 命令の並べ替え（Cortex-A53 の模型。tools/perf/a53lat.c で測った値） |
+| a64/gen_*.c・gen_a64.h | 今までのコード生成（中間表現で扱えない関数）、レジスタの名前（gen_reg.c）、呼び出し規約の分類（gen_abi.c） |
+| a64/asm_*.c・asm_a64.h | 内蔵アセンブラの、命令・オペランドを読む所と、番地を埋める所（asm_fixup.c） |
+| a64/ld_reloc.c・memlink_reloc.c・elf_reloc.h | リンカ（カーネル用・メモリの中）のリロケーション、範囲外の分岐の中継、ELF の機種の番号 |
+| a64/target.h・target.c | 予定義マクロ（`__aarch64__` など）、va_list の形、ビットフィールドの境界 |
+| cc/ir_*.c | 中間表現を作る・最適化・割り当て（下の「残る前提」はある）。一覧は ir_int.h の頭 |
+| cc/codegen.c・gen_core.c・gen_data.c・gen_debug.c | 出力の全体の流れ、後埋め、データと変数の表 |
+| cc/asm_*.c・ld*.c・memlink*.c | アセンブラの指示・マクロ・セクション・ELF、リンカの配置（ld_layout.c はカーネルの linker.ld と同じ）と名前の解決 |
+| cc/parse*.c・type*.c・pp_*.c・tok_*.c・omp*.c | 構文解析・型・前処理・OpenMP |
+| cc/qpu_*.c | GPU（VideoCore IV）。CPU とは別 |
+| cc/rt/ | long double（binary128）と複素数の演算は共通、clear_cache.c は AArch64（dc・ic） |
+| cc/platform/ | 動かす先（Linux・Monocs）の名前・パス・GCC の互換マクロ |
+
+確かめ: `tools/test/board_check.sh`（verify.sh の最初。約 3 秒）が、a64/ の外に AArch64 の命令・レジスタ・リロケーションの番号が
+ないことを見て、`riscv64-linux-gnu-gcc`（apt の gcc-riscv64-linux-gnu）があれば、OS とコンパイラの共通の部分を読ませる。
+IR_HAS_* を全部 0 にした slimcc（`make -f Makefile CFLAGS="-O1 -DIR_HAS_SELECT=0 …" slimcc`）でも、test・gccmatch・bench の
+161 本の結果が同じだった（2027-01-02）。
 
 **ファイルの名前（2026-12-22）**: それまでの長いファイルを役割ごとに分けた（出すコードは 1 バイトも変わらない）。この文書の
 下の記録と前のコミットに出てくる名前は、今は次のファイルにある: ir.inc → ir_*.c、ir_a64.inc → ir_a64.c・ir_a64.h、
@@ -139,11 +150,9 @@ main_opts.c → main_fopt.c、qpu_compile.c → qpu_frame.c、ir_int.h → ir_in
 - 値の表し方: 整数を 64 ビットのレジスタに型に合わせて拡張して持つ。32 ビットの計算を w レジスタでする印
   （wform・nsw の w の命令・low32・ir_cmp_w・ir_use_low32・ir_nsw_w）。RISC-V（64 ビット）も *W の命令があるので
   近いが、上位ビットの扱い（RISC-V は 32 ビットの結果を符号拡張、AArch64 の w はゼロ拡張）が違う。
-- 番地の形（ir_fold_addresses）: `[base + imm]`（-256〜4096 × 大きさ）、`[base + idx << log2(大きさ)]`。ターゲットごとに
-  使える形と範囲が違う（RISC-V は `[base + imm12]` だけ）。
-- csel（IR_SELECT・ir_if_convert）、ccmp（ir_ccmp_chain・CMP の c と ccond）、tbz（ir_tbz_bit）、cset、積和
-  （ir_fp_contract の IR_FMADD など）、fsqrt・fabs を前提にした変形。条件の番号（CC_*・cc_name・cc_inverse）は
-  AArch64 の条件の並び。ない CPU では、変形を止める印（例: ir_target_has_ccmp）をターゲットの記述に足す。
+- 番地の形・csel・ccmp・積和・ベクトルは、a64/ir_a64.h に聞く形にした（2027-01-02）。残り: 添字を w のまま渡す形
+  （ir_index_sxtw の sxtw。IR_HAS_INDEX が 0 なら起きない）、ページと下 12 ビットの番地（ir_fold_lo12。RISC-V にも似た %hi・%lo がある）、
+  tbz（ir_tbz_bit）、cset、fsqrt・fabs を前提にした変形。条件の番号（CC_*・cc_name・cc_inverse）は AArch64 の条件の並び。
 - スレッドポインタ（IR_TP = tpidr_el0）と TLS の番地（local-exec・initial-exec）。
 - フレーム: x29 から下に退避・局所変数・逃がした値（ir_frame・spill・ofs が x29 からの負のオフセット）。
   スタックで渡された引数は x29 + 16 から。インラインアセンブリのある関数は x19・x20 を [x29 - 16] に。
@@ -158,8 +167,10 @@ main_opts.c → main_fopt.c、qpu_compile.c → qpu_frame.c、ir_int.h → ir_in
 - **同じ AArch64 の別のコア**（Pi 4 の Cortex-A72、Pi 5 の A76 など）: 命令は同じ。要るのは sched_model.c の模型をコアごとに
   選べるようにする（-mcpu。表を測り直す）、使える命令の切り替え（ARMv8.1 の LSE のアトミック命令、ARMv8.2 など）、
   cc/platform と予定義マクロ。if 変換の数（IR_IFCVT_OPS）・展開の大きさなどの目安も、順不同に実行するコアでは測り直す。
-- **別の命令セット**（RISC-V・x86-64 など）: ir_a64.c・ir_a64.h と、ir_rec.c・ir_aop.c・ir_emit*.c・ir_fuse.c に当たるファイル、アセンブラ、リロケーション、
-  rt/、platform を新しく作る。ほかの ir_*.c は、上の「残る前提」をターゲットの記述に聞く形に直してから共有する。
+- **別の命令セット**（RISC-V・x86-64 など）: cc/a64/ に当たるフォルダ（約 1.2 万行）と、rt/clear_cache.c、platform を新しく作る。
+  RISC-V の Linux の約束（lp64d）で今と同じもの: char は符号なし、long double は 128 ビット。違うもの: 名前のない
+  ビットフィールドは構造体の境界に効かない（GCC 14 で確かめた。TARGET_UNNAMED_BITFIELD_ALIGN）、va_list はただのポインタ。
+ ほかの ir_*.c は、上の「残る前提」をターゲットの記述に聞く形に直してから共有する。
   codegen.c・gen_*.c（今までのコード生成）は中間表現で扱えない関数のためのものなので、新しいターゲットでは、まず中間表現で
   扱えない関数をなくす（long double・va_start のある可変長引数の関数・setjmp）か、そのターゲットの分も作る。
 - OS（Monocs）の側の CPU に依存するところ（boot.S・vectors.S・MMU・例外・SMP のスピンテーブル・PMU など）は、この文書の外。

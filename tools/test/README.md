@@ -39,7 +39,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | コマンド | 内容 | 動かす場所 |
 |---|---|---|
 | `sh tools/test/linuxapi.sh` | `linuxapi.c`: getopt・環境変数・文字列・書式・正規表現・glob・ワイド文字・ロケールと `%ls`・シグナル・popen・ファイルの関数・mmap・時計・`<endian.h>` など。`linuxapi_nest.c`: system() の子の変更が親に残らない | QEMU（先に `make sdimage`） |
-| `sh tools/test/board_check.sh` | 基板・CPU に頼らないフォルダ（os/kernel など）に、周辺機器の番地・アセンブリが入っていないか（verify.sh の最初にも流れる） | Linux |
+| `sh tools/test/board_check.sh` | 基板・CPU に頼らないフォルダ（os/kernel など）に、周辺機器の番地・アセンブリが入っていないか。コンパイラの `cc/a64/` の外に AArch64 の命令がないか。RISC-V の GCC があれば、共通の部分を読ませる（verify.sh の最初にも流れる） | Linux |
 | `sh tools/test/shell.sh` | `shell/lines.sh` の 222 行（case・関数・local・return・shift・set --・`( )`・`{ }`・`{a,b}`・`~`・`${V/a/b}`・`${V:0:5}`・ヒアドキュメント・`sh script.sh`（タブで字下げした関数・`<<-` などのスクリプトのファイル）も。変数の展開・`$?`・値の分け直し・代入・シェルの変数と export・`$(...)`・`${…}` の形・`$((式))`・if・for・while・until・break・continue・test・`[`・複数の行・ファイル名の展開・注釈）を bash と比べる（1 行ずつ打つので、続きの行を読むところも試す）。timeout（終わらないアプリ、system() の中、外の timeout が入れ子をまとめて止める）、例外・Ctrl-C の `$?`（139・130）、timeout のシグナル（TERM を関数で受ける・無視して -k・-s KILL・--preserve-status）、組み込みのコマンドだけの while を Ctrl-C で止める、dmesg（起動の表示・サービス・例外・時刻の形） | QEMU（先に `make sdimage`） |
 | `sh tools/test/openmp.sh` | `openmp/omptest.c`（parallel・for・reduction・schedule・private・firstprivate・critical・atomic・single・master・barrier・nowait・num_threads・if・入れ子・omp_lock）を GCC の -fopenmp と比べる。Linux の slimcc（+ os/libc/omp.c）でスレッド 1・2・3・既定、QEMU の Monocs | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/gpio.sh` | `gpio/gpiotest.c`（/usr/lib/gpio の機能・出力・値・まとめての読み書き・使えないピンを断る）と `pinctrl` の get・set・lev・funcs・-p。プルとエッジは実機で `nos.py push tools/test/gpio/gpiotest.c /tmp/gpiotest.c; nos.py cmd 'run -lgpio /tmp/gpiotest.c hw'`（GPIO5・6 を使う。何もつないでいないこと） | QEMU（先に `make sdimage`） |

@@ -112,7 +112,7 @@ Raspberry Pi Zero 2 W 向けのベアメタル自作OS「Monocs」（Mono + Comp
 │   ├── libc/        picolibc のつなぎ込み、POSIX の補い、ソケット、pthread、malloc など（os/ のファイルごとの一覧は docs/os-files.md）
 │   ├── slimcc/      slimcc-a64 のつなぎ込み（実行 run.c、コマンド cmd.c: シェルの cc・ld）
 │   └── api/         OS API 表（api.def、api.c）、アプリ用ヘッダー include/（monocs.h など）
-├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c（AArch64 は ir_a64.c・ir_emit*.c）、gen_*.c（今までのコード生成）、sched_*.c、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
+├── cc/              slimcc-a64（自作コンパイラ。Linux 上で開発。元は third_party/slimcc、cc/UPSTREAM.md 参照。2026-12-22 から役割ごとのファイル: parse*.c・pp_*.c・tok_*.c・type*.c、中間表現 ir_*.c、gen_*.c（今までのコード生成）、asm_*.c、ld*.c・memlink*.c、omp*.c・qpu_*.c。**AArch64 のための部分は cc/a64/**（2027-01-02 から）。一覧は *_int.h の頭。ターゲットに依存するところの一覧は docs/slimcc-codegen.md の 0.1）
 ├── lib/             SD カードの /lib に入れる共有のライブラリ（gpio: GPIO（自作）。i2c: I2C のマスター（自作）。spi: SPI のマスター（自作）。softuart: ソフトウェアの UART（自作）。pwm: ハードウェアの PWM（自作）。inflate: gzip・zlib の展開（自作）。tls: TLS でつなぐ薄い層。bearssl: BearSSL 用の compile_flags.txt と、入れるファイルの一覧）
 ├── third_party/     picolibc、FatFs、slimcc、lwIP、bearssl（TLS。/lib/bearssl に入れる）、libevent（/usr/lib/event に入れる）、ncurses（/usr/lib/ncursesw に入れる。tools/ncurses/mkncurses.sh）、xz（XZ Utils。/usr/lib/lzma・xzcli）、zstd（/usr/lib/zstd・zstdcli）、nghttp2（HTTP/2。/usr/lib/nghttp2）、jq・oniguruma（/usr/bin/jq。tools/jq/mkjq.sh）、md4c・stb_image（マークダウンと画像の読み込み。/usr/lib/md4c・stb_image。bin/mdv が使う）、raylib（/usr/lib/raylib。tools/raylib/mkraylib.sh）、libpcap・tcpdump（/usr/lib/pcap・/usr/bin/tcpdump。tools/tcpdump/mktcpdump.sh）、firmware（Wi-Fi のファームウェア）（原則として無改造。変更はパッチで管理）
 │   └── patches/     third_party に当てるパッチ（fatfs/ は作者の公式パッチ）
@@ -1038,6 +1038,7 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - MMU: RAM は 2MB ブロックの Normal・ライトバック・Inner Shareable、ページ表の参照もキャッシュ可、周辺機器は Device-nGnRnE。Device-nGnRE（Linux と同じ）にすると MMIO の書き込みが早く終わるが、SD は読み出し中心で書き込みの間に待ちを入れているので効果は小さい。GPU 用のメモリ（上端の 64MB）も Normal でマップしているが、読み書きはしていない。
 - 実機での確認状況（2026-11-04、UART なし、ACT LED の点滅で確認）: 起動、EL2→EL1、MMU とキャッシュ、メールボックス（バスアドレスの別名 `0xC0000000`）、タイマー割り込み、SD カードのマウントと書き込み（`test.txt` を PC で確認）、tinycc によるコンパイルと実行（`make sdimage-blink` の LED パターンで確認）は動作した。slimcc-a64 に切り替えた後も、`make sdimage-blink` で同じ LED パターンになった（2026-11-04）。`CPUECTLR_EL1.SMPEN` は自前で立てていないが、問題は出ていない。UART の入出力は未確認。
 - slimcc-a64（`cc/`）の要点（2026-12-29 に短くした。ノウハウは `docs/slimcc-book.md`、前の細かい経緯は `docs/slimcc-history.md`）:
+  - **AArch64 のための部分は `cc/a64/`、どの CPU でも使う部分は `cc/` の直下**（2027-01-02、ユーザーの希望。仮の移す相手は RISC-V で、移植はしない）。最適化が CPU に頼るときは `cc/a64/ir_a64.h` に聞く（IR_HAS_SELECT・ir_addr_ofs_ok など）。境目は `tools/test/board_check.sh`（verify.sh の最初）が見張り、RISC-V の GCC（apt の gcc-riscv64-linux-gnu）に共通の部分を読ませる。詳しくは `docs/slimcc-codegen.md` の 0.1。この文書の前の記録にある `cc/ir_emit.c` などは、今は `cc/a64/` にある。使わない切り替えの仕組みや、RISC-V の空のファイルは作らない。
   - 元の slimcc は `cc/UPSTREAM.md`。`third_party/slimcc` は無改造で残し、`cc/` を直接書き換える。どのファイルに何があるかは `cc/*_int.h` の頭。
   - 確かめ: 出すコードを変えたら `make cc-test` と `sh tools/test/verify.sh`（quick なし）の両方。片方だけで見つかる不具合があった。新しい最適化には乱数の試験を足し、わざと誤りを入れて見つかるかを見る。
   - 一緒に直すもの:

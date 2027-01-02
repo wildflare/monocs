@@ -73,7 +73,8 @@ it runs
 | OpenMP and the GPU | omp\*.c, qpu_\*.c | 4,500 |
 
 The most accurate guide to what is in which file is **the list at the top of each `cc/*_int.h`** (ir_int.h, gen_int.h, asm_int.h, parse_int.h
-and so on). To find a function: `grep -n "^[a-zA-Z].*function_name(" cc/*.c`.
+and so on). The parts for AArch64 are in `cc/a64/`, the parts shared by every CPU directly in `cc/` (`tools/test/board_check.sh` watches the
+border). To find a function: `grep -n "^[a-zA-Z].*function_name(" cc/*.c cc/a64/*.c`.
 
 ### 1.3 Design points worth knowing
 

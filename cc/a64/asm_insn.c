@@ -1,6 +1,6 @@
 // 内蔵アセンブラ: 命令の名前からの振り分け
 
-#include "../asm_int.h"
+#include "asm_a64.h"
 
 static const LdStName ldst_names[] = {
   {"ldr", "", true, false},     {"str", "", false, false},     {"ldrb", "b", true, false},

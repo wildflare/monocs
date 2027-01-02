@@ -4,7 +4,7 @@
 # 2026-12-22 までの parse.c・codegen.c の数字とは比べられない（ファイルを分けた）。
 #   sh tools/slimcc/devbench.sh [KERNEL...]   （既定は標準の build/kslim/kernel8.img。リポジトリの一番上で）
 # カーネルを送って再起動し、25 秒待って（起動直後は CPU のクロックがそろわないことがある）から測る。
-# 比べるときは、実機の /usr/src/kernel/cc/*.c が同じであること（nos.py pushdir build/selfsrc /usr/src/kernel で変わる）。
+# 比べるときは、実機の /usr/src/kernel/cc/（a64/ も）が同じであること（nos.py pushdir build/selfsrc /usr/src/kernel で変わる）。
 # 最後に送ったカーネルが実機に残る（標準に戻すときは最後に build/kslim/kernel8.img を）。
 set -u
 cd "$(dirname "$0")/../.."

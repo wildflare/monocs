@@ -16,42 +16,47 @@
 //   浮動小数点は 32 + 番号（v16〜v29 は呼び出し元保存、v8〜v15 は呼び出し先保存（下位 64 ビット）、
 //   v0〜v7 は引数・戻り値、v30・v31 は作業用）
 
-// レジスタなしで使える定数（AArch64 では 0 = xzr・wzr）
 #pragma once
 
+// 命令の並べ替え（sched_*.c）
+#define SCH_FIXED_BEGIN "\x01"
+#define SCH_FIXED_END "\x02"
+#define SCH_FREE_LABEL "\x03"   // 次の行のラベルはどこからも飛んでこない（区切りにしない）
+
+// この CPU の命令でできること。中間表現の最適化（cc/ir_*.c）は、CPU を直接は見ずにここを見る。0 にすると、その
+// 最適化をしないだけ（CFLAGS で -DIR_HAS_SELECT=0 などとして、正しく動くことを確かめられる）
+#ifndef IR_HAS_SELECT
+#define IR_HAS_SELECT 1       // 条件で値を選ぶ命令（csel。ir_ifcvt.c）
+#endif
+#ifndef IR_HAS_CCMP
+#define IR_HAS_CCMP 1         // 比べを続ける命令（ccmp。ir_ifcvt.c）
+#endif
+#ifndef IR_HAS_FMA
+#define IR_HAS_FMA 1          // 小数の積和（fmadd。ir_arith.c）
+#endif
+#ifndef IR_HAS_VEC
+#define IR_HAS_VEC 1          // 16 バイトのベクトル（NEON。ir_vec*.c）
+#endif
+#ifndef IR_HAS_INDEX
+#define IR_HAS_INDEX 1        // [番地 + 添字 << k] の読み書き（ir_width.c）
+#endif
+
+// size バイトの読み書きの命令に、ofs をそのまま書けるか（ldr の 0〜4095 倍と、ldur の -256〜255）
+static inline bool ir_addr_ofs_ok(int64_t ofs, int size) { return ofs >= -256 && ofs < 4096 * size; }
+
+// どの大きさの読み書きにも書けるか
+static inline bool ir_addr_ofs_any(int64_t ofs) { return ofs >= -256 && ofs <= 255; }
+
+// 足し算・引き算の即値の大きさの上限
+#define IR_ADD_IMM_MAX 4096
+
+// レジスタなしで使える定数（AArch64 では 0 = xzr・wzr）
 static inline bool ir_target_free_const(IrInst *v) { return v->op == IR_CONST && v->imm == 0; }
 
 // 値にレジスタが要るか（使われない値、条件分岐とまとめた比較、即値として埋め込んだ定数、レジスタなしで使える
 // 定数（ir_target_free_const）は要らない）
 static inline bool ir_needs_reg(IrInst *v) {
   return v && v->uses > 0 && !ir_fused[v->id] && !ir_target_free_const(v);
-}
-
-static inline void ir_dfs_order(IrBlock *bb, bool *seen) {
-  seen[bb->id] = true;
-  for (int i = bb->nsucc - 1; i >= 0; i--)
-    if (!seen[bb->succ[i]->id])
-      ir_dfs_order(bb->succ[i], seen);
-  ir_order[ir_norder++] = bb; // 帰りがけ順（あとで逆にする）
-}
-
-// いちばん下の 1 のビットの位置（m は 0 でない。de Bruijn の数を掛けて表を引く。slimcc には __builtin_ctzll がない）
-static inline int ir_ctz(uint64_t m) {
-  static const uint8_t tab[64] = {0, 1, 48, 2, 57, 49, 28, 3, 61, 58, 50, 42, 38, 29, 17, 4, 62, 55, 59, 36, 53, 51, 43, 22, 45, 39, 33, 30, 24, 18, 12, 5, 63, 47, 56, 27, 60, 41, 37, 16, 54, 35, 52, 21, 44, 32, 23, 11, 46, 26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9, 13, 8, 7, 6};
-  return tab[((m & -m) * 0x03f79d71b4cb0a89ULL) >> 58];
-}
-
-static inline int ir_cmp_start(const void *x, const void *y) {
-  IrInst *a = *(IrInst **)x, *b = *(IrInst **)y;
-  if (a->start != b->start)
-    return a->start < b->start ? -1 : 1;
-  return a->id < b->id ? -1 : a->id > b->id;
-}
-
-static inline int ir_new_spill(IrInst *v) {
-  int sz = v->fp && v->fsz == VEC_FSZ ? VEC_FSZ : 8;
-  ir_frame = align_to(ir_frame + sz, sz);
-  return -ir_frame;
 }
 
 // 引数のレジスタ x0〜x7 か（値のレジスタの番号で）

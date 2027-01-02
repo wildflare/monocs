@@ -245,10 +245,10 @@ static void ir_sr_offsets(IrSr *S) {
         continue;
       if (n && (m->a != ref[0]->a || m->shift != ref[0]->shift || phi != phi0))
         continue;
-      if (c < -4096 || c > 4096)
+      if (c < -IR_ADD_IMM_MAX || c > IR_ADD_IMM_MAX)
         continue;
       int64_t o = m->imm + c * (1LL << m->shift);
-      if (o < -256 || o > 255)      // どの大きさの読み書きにも書ける範囲
+      if (!ir_addr_ofs_any(o))
         continue;
       bool dup = c == 0;
       for (int j = 0; j < n; j++)

@@ -154,7 +154,7 @@ static bool ir_fp_mul_of(Node *n, Type *ty) {
 bool ir_fp_contract_match(Node *node, IrOp *op, Node *n[3]) {
   Type *ty = node->ty;
   bool on = opt_fp_contract >= 0 ? opt_fp_contract : !is_iso_std;
-  if (!on || (node->kind != ND_ADD && node->kind != ND_SUB) ||
+  if (!IR_HAS_FMA || !on || (node->kind != ND_ADD && node->kind != ND_SUB) ||
       (ty->kind != TY_DOUBLE && ty->kind != TY_FLOAT) || node->m.lhs->ty->kind != ty->kind ||
       node->m.rhs->ty->kind != ty->kind)
     return false;
