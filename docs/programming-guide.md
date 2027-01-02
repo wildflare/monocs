@@ -241,7 +241,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 - **stdio**: printf 系（`printf` `fprintf` `sprintf` `snprintf` と v 版）、scanf 系、`puts` `fputs` `putchar` `fputc` `getchar` `fgetc` `fgets` `ungetc`、`fopen` `fdopen` `freopen` `fclose` `fread` `fwrite` `fflush` `fseek` `ftell` `rewind` `fgetpos` `fsetpos` `feof` `ferror` `clearerr` `fileno`、`remove` `rename` `perror` `setvbuf` `setbuf`、`getline` `getdelim`
 - **stdlib**: `malloc` `calloc` `realloc` `free` `aligned_alloc` `posix_memalign`、`atoi` 系、`strto*`（`strtold` まで）、`abs` 系、`div` 系、`qsort` `bsearch` `rand` `srand`、`exit` `_Exit` `abort` `atexit`（32 個まで） `quick_exit` `at_quick_exit` `getenv`
 - **string**: `mem*`、`str*`（`strdup` `strndup` `strcasecmp` `strtok_r` を含む）
-- **ctype**、**math**（C の規格にある関数のすべて。double・float・long double。ほかに `sincos` `exp10` `j0` `lgamma_r` などの拡張。C23 で増えた `roundeven`・`sinpi`・`fmaximum` などは、既定の規格（gnu23）か `_GNU_SOURCE` で。狭い型に丸める `fadd`・`fmul` などは `-std=c23` か `_GNU_SOURCE` のときだけ宣言が見える）、`isnan` などのマクロ
+- **ctype**、**math**（C の規格にある関数のすべて。double・float・long double。ほかに `sincos` `exp10` `j0` `lgamma_r` などの拡張。C23 で増えた `roundeven`・`sinpi`・`fmaximum` などは、既定の規格（gnu23）か `_GNU_SOURCE` で。狭い型に丸める `fadd`・`fmul` などは `-std=c23` か `_GNU_SOURCE` のときだけ宣言が見える。引数の型で関数を選ぶ `<tgmath.h>` も）、**ビットの操作**（C23 の `<stdbit.h>`。`stdc_count_ones`・`stdc_bit_width`・`stdc_bit_ceil` など）、`isnan` などのマクロ
 - **fenv**（2026-12-27）: 丸めの向き `fesetround`、例外の印 `fetestexcept`、`feholdexcept` など。スレッドは作ったスレッドの向きを受け継ぎ、アプリが終わると元に戻る。例外で止める `feenableexcept` は、CPU にないのでいつも失敗する。`printf`・`strtod` は丸めの向きを見ない（いつもいちばん近い値。glibc は見る）
 - **time**: `time` `clock` `difftime` `localtime(_r)` `gmtime(_r)` `mktime` `tzset` `strftime` `gettimeofday` `clock_gettime` `clock_getres` `clock_settime` `settimeofday` `nanosleep` `clock_nanosleep`
 - **ファイル**: `open` `close` `read` `write` `pread` `pwrite` `lseek` `unlink` `rmdir` `mkdir` `chdir` `getcwd` `stat` `lstat`（`stat` と同じ。シンボリックリンクはない） `fstat` `isatty` `access` `realpath` `utime` `utimes` `statvfs` `ftruncate` `truncate` `fsync` `fdatasync`、`fcntl` のレコードのロック（`F_SETLK` など。いつも取れる → 9.1）、`chmod` `fchmod` `chown` `fchown`（何もしない → 9.1）、`readlink`（いつも EINVAL）、`symlink` `link`（EPERM）、`opendir` `readdir` `closedir`（readdir は Linux と同じく最初に `.` と `..` を返す。2026-11-14 から）、`nftw` `ftw`（`<ftw.h>`。glibc と同じ。2026-11-27 から）、`fstatat`（`dirfd` の値か `AT_FDCWD` から。`dirfd` の値は `*at` の関数にだけ使える）、`futimens` `utimensat`（FAT が持つのは書き換えた日時だけ）、`lchown`（何もしない）、`mkfifo`（EPERM）、`scandir` `alphasort` `versionsort`（2026-12-13）、フォルダを `open(DIR, O_RDONLY)` で開ける（Linux と同じ。fstat・fsync・fchdir・`openat` などの土台に使える。read は EISDIR、書き込みで開くと EISDIR、フォルダでないものに `O_DIRECTORY` は ENOTDIR。2026-12-18）、`mkdirat`、`unlinkat`（`AT_REMOVEDIR`。フォルダに付けないと EISDIR。Monocs の `unlink`・`rmdir` はファイルとフォルダのどちらも消す）、`getpriority` `setpriority`（覚えるだけ）
@@ -285,7 +285,7 @@ Monocs かどうかを見分けるなら `#ifdef __MONOCS__`。
 
 ### 5.2 ない（よく使うのに無いもの）
 
-`ualarm`、本物の `fork`・`exec*`（形だけ。→ 5.1）、`<tgmath.h>`、`<stdbit.h>`、`memalign`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（→ 11.1）。
+`ualarm`、本物の `fork`・`exec*`（形だけ。→ 5.1）、`memalign`、`iconv` の中国語・韓国語の符号、共有ライブラリの読み込み（`dlopen` は形だけ。→ 5.1）、AF_UNIX の `SOCK_DGRAM`・`SOCK_SEQPACKET`（→ 11.1）。
 
 対処: 小さなものは自分で書く。どうしても OS 側に要るなら、カーネルの `os/api/api.def` に足してカーネルを作り直す（picolibc にあるものなら 1 行。OS の変更なので相談のうえで）。
 

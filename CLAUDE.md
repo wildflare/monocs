@@ -1306,4 +1306,5 @@ SD カードを差し替えずに試すときは、Pi 5 から `rpiboot` で USB
   - **シリアルの端末の大きさ**（os/kernel/term.c の term_poll）: SIGWINCH の関数があるアプリが待っている間だけ、`ESC [ 18 t` で 1 秒ごとに聞く。答えは入力の途中から抜く（os/board/rpi3/uart_rx.c の size_match。途中の分は読む側に見せない）。
   - **telnet から telnet を引き継ぐ**: telnetd の状態を接続ごと（Session。3 つまで）にした。
   - 試験: tools/test/c23・sersize・telnet。
+- `<tgmath.h>`・`<stdbit.h>`（2027-01-02。ユーザーと合意）: cc/slimcc_headers/include のヘッダーだけ（`_Generic` と static inline）。コンパイラ自身の cc/slimcc.h は、`<stdbit.h>` があればそれを使う。**ヘッダーを足すときは、`__has_include` で見ている所がないかを確かめ、読む .c を touch して作り直す**。試験は tools/test/c23/run.sh（Linux と同じ 510 行）。
 - 不明な点や資料で確認できない仕様は、推測で実装せず、その旨を報告する。

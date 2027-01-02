@@ -54,7 +54,7 @@ Linux のプログラムとの互換（同じソースを Linux と Monocs で�
 | `sh tools/test/runn/run.sh` | `run -n`（コンパイルだけ）: 動かないこと、オプション、終了の値、結果が `run` と同じキャッシュに残ること | QEMU（先に `make sdimage`） |
 | `sh tools/test/ccheck/run.sh` | `cfix`（誤りを直す）・`optcheck`（最適化ありとなしの比べ）・`-fopt-info` が、決まった出力と同じか。Linux（GCC・slimcc）と Monocs。`UPDATE=1` で作り直す（中身は目で見て確かめる） | Linux と QEMU（先に `make sdimage`） |
 | `sh tools/test/cstd/run.sh` | C の規格・POSIX の関数の抜けを埋めたもの（`<math.h>` の残り、`<fenv.h>`、`pthread_cleanup_push`、`pathconf`、ワイド文字の printf など）が Linux と同じか。丸めの向きと pthread のキーが次のアプリに残らないか | QEMU（先に `make sdimage`）、`hw` で実機 |
-| `sh tools/test/c23/run.sh` | `<threads.h>`・`quick_exit`・C23 の数学関数・`pthread_cancel`・待っている recv・accept が `shutdown` で起きるか（Linux と比べる）。malloc の途中の取り消しでロックが残らないか（`async.c`） | QEMU（先に `make sdimage`）、`hw` で実機 |
+| `sh tools/test/c23/run.sh` | `<threads.h>`・`quick_exit`・C23 の数学関数・`<tgmath.h>`・`<stdbit.h>`・`pthread_cancel`・待っている recv・accept が `shutdown` で起きるか（Linux と比べる）。malloc の途中の取り消しでロックが残らないか（`async.c`） | QEMU（先に `make sdimage`）、`hw` で実機 |
 | `sh tools/libc/test_math23.sh` | C23 の数学関数の正しさ（glibc と、128 ビット以上の計算。mpmath が要る） | Linux、約 20 秒 |
 | `sh tools/test/sersize/run.sh` | シリアルの端末の大きさの変更が SIGWINCH と `ls` の幅に伝わるか。キーが混ざらないか | QEMU（先に `make sdimage`） |
 | `sh tools/test/telnet/run.sh` | telnet の画面を別の telnet が引き継ぐ | QEMU（先に `make sdimage`） |

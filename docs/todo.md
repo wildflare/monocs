@@ -34,7 +34,7 @@ Linux のプログラムで当たりやすい順に並べています。
   - （済み、2026-12-18）サービスが定義する `_Thread_local` の変数（コア 3 の TLS の中にサービスごとの場所。os/kernel/svc.c）
   - `long double` を中間表現で扱う（2026-12-18 に保留。カーネルで中間表現を通らない 70 関数のうち約 50 が long double のため（softfp128・ldtoa・strtold・コンパイラの定数の計算）。速くなるのは long double を使うところだけ。進めるなら先に printf などの速さを測る）
   - （済み、2027-01-01）`<threads.h>`、`quick_exit`・`at_quick_exit`、C23 で増えた数学関数（os/libc/math23.c）。試験 tools/test/c23・tools/libc/test_math23.sh
-  - まだないヘッダー: `<tgmath.h>`（型で関数を選ぶマクロ）、`<stdbit.h>`（C23 のビット操作）
+  - （済み、2027-01-02）`<tgmath.h>`（型で関数を選ぶマクロ）、`<stdbit.h>`（C23 のビット操作）。中身は cc/slimcc_headers/include のヘッダーだけで、カーネルは変わらない
   - （済み、2027-01-01）iperf3 を動かして見つけた小さな違い: `__VERSION__`、`pthread_cancel`、`setsid`・`getpgrp` など、待っている `recv`・`accept` が別のスレッドの `shutdown` で起きる
   - 整数の複素数（`_Complex int`。GCC の拡張、使うプログラムをほとんど見ない。2026-12-18 に保留）。`_Imaginary` は GCC も受け付けないので作らない
 - **そのほか**:

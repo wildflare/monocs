@@ -44,7 +44,7 @@ Not available: `&`, `[[ ]]`, arrays, `set -e`, `trap`, `read`.
 
 ## Scripts
 
-`sh` alone opens a new shell; `exit` or Ctrl-D at the start of a line takes you back (typing `sh` at the `!` prompt of the file manager fd gives you a shell while fd stays open). `sh FILE ARGS…` runs a script in another shell, `source FILE` in this one. `/root/.profile` runs at boot.
+`sh` alone opens a new shell; `exit` or Ctrl-D at the start of a line takes you back (typing `sh` at the `!` prompt of the file manager fd gives you a shell while fd stays open). `sh FILE ARGS…` runs a script in another shell, `source FILE` in this one. `/root/.profile` runs at boot. The editor mi and fd are in English by default; write `export LANG=ja_JP.UTF-8` there to get them in Japanese.
 
 ## How a command is found
 
