@@ -10,7 +10,7 @@ Commands that share a name with a Linux command work almost the same way. `help 
 |---|---|
 | `ls` `cat` `cp` `mv` `rm` `mkdir` `rmdir` `touch` | Work with files |
 | `less` `head` `tail` `wc` | Read, count |
-| `mdv FILE.md` | Read Markdown (with pictures and charts; `h` shows help) |
+| `mdv FILE.md` | Read Markdown (with pictures and charts; drag to copy, double-click a code block to copy all of it; `h` shows help) |
 | `grep` `find` `sed` `awk` `sort` `uniq` `cut` `tr` `xargs` `tee` | Search, edit, sort |
 | `diff` `cmp` `xxd` `sha256sum` | Compare, hex, hash |
 | `tar x\|t` `gunzip` `zcat` `xz` `unxz` `xzcat` `zstd` `unzstd` `zstdcat` | Extract (`xz` and `zstd` also compress) |

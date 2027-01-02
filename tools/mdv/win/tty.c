@@ -3,6 +3,7 @@
 // マウスも、mdv が出す ?1002・?1006 で、キーと同じ列に届く
 #include <windows.h>
 #include <io.h>
+#include <stdlib.h>
 #include "../src/mdv.h"
 
 static HANDLE in = INVALID_HANDLE_VALUE, con;
@@ -59,6 +60,31 @@ void tty_write(const char *s, size_t n)
         s += done;
         n -= done;
     }
+}
+
+void tty_copy(const char *s, size_t n)
+{
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (n * 2 + 1) * sizeof(wchar_t));      // 改行は 2 文字になる
+    if (!h)
+        return;
+    wchar_t *all = malloc((n + 1) * sizeof(wchar_t)), *w = GlobalLock(h);
+    int k = all ? MultiByteToWideChar(CP_UTF8, 0, s, n, all, n) : 0;
+    for (int i = 0; i < k; i++) {
+        if (all[i] == L'\n')
+            *w++ = L'\r';
+        *w++ = all[i];
+    }
+    *w = 0;
+    GlobalUnlock(h);
+    free(all);
+    bool ok = OpenClipboard(nullptr);
+    if (ok) {
+        EmptyClipboard();
+        ok = SetClipboardData(CF_UNICODETEXT, h);
+        CloseClipboard();
+    }
+    if (!ok)
+        GlobalFree(h);
 }
 
 void tty_watch_size(void) { watching = true; }

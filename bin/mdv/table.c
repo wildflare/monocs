@@ -30,7 +30,7 @@ void table_cell(const Ch *s, int n, int align, bool head)
     cell[ncell++] = (Cell){.s = c, .n = k, .align = align, .head = head};
 }
 
-static void add_piece(const Ch *s, int n, bool)
+static void add_piece(const Ch *s, int n, int)
 {
     now->piece = grow(now->piece, now->npiece, sizeof(Piece));
     now->piece[now->npiece++] = (Piece){s, n};
@@ -75,9 +75,9 @@ static void border(const int *w, int total, uint32_t line, uint32_t cross, int c
 {
     Ch *l = malloc(total * sizeof(Ch)), *o = l;
     for (int c = 0; c < cols; c++) {
-        o = fill(o, line, w[c] + (c > 0) + (c < cols - 1), color);
+        o = fill(o, line, w[c] + (c > 0) + (c < cols - 1), color | NOCOPY);
         if (c < cols - 1)
-            o = fill(o, cross, 1, color);
+            o = fill(o, cross, 1, color | NOCOPY);
     }
     put_line(l, o - l, false);
     free(l);
@@ -123,14 +123,14 @@ void table_end(void)
                 int space = w[c] - width_of(p.s, p.n);
                 space = space < 0 ? 0 : space;
                 int before = row[c].align == 3 ? space : row[c].align == 2 ? space / 2 : 0;     // MD_ALIGN_RIGHT・CENTER
-                o = fill(o, ' ', before, 0);
+                o = fill(o, ' ', before, NOCOPY);
                 if (p.n)
                     memcpy(o, p.s, p.n * sizeof(Ch));
-                o = fill(o + p.n, ' ', c < cols - 1 ? space - before : 0, 0);
+                o = fill(o + p.n, ' ', c < cols - 1 ? space - before : 0, NOCOPY);
                 if (c < cols - 1) {
-                    o = fill(o, ' ', 1, 0);
-                    o = fill(o, L'│', 1, C_DIM);
-                    o = fill(o, ' ', 1, 0);
+                    o = fill(o, ' ', 1, NOCOPY);
+                    o = fill(o, L'│', 1, C_DIM | TAB);
+                    o = fill(o, ' ', 1, NOCOPY);
                 }
             }
             put_line(l, o - l, false);

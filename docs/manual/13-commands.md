@@ -10,7 +10,7 @@ Linux と同じ名前のものは、使い方もほぼ同じです。`help 名�
 |---|---|
 | `ls` `cat` `cp` `mv` `rm` `mkdir` `rmdir` `touch` | ファイルの操作 |
 | `less` `head` `tail` `wc` | 読む・数える |
-| `mdv FILE.md` | マークダウンを読む（画像・グラフも。`h` で説明） |
+| `mdv FILE.md` | マークダウンを読む（画像・グラフも。なぞるとコピー、コードはダブルクリックで全部。`h` で説明） |
 | `grep` `find` `sed` `awk` `sort` `uniq` `cut` `tr` `xargs` `tee` | 探す・直す・並べる |
 | `diff` `cmp` `xxd` `sha256sum` | 比べる・16 進・ハッシュ |
 | `tar x\|t` `gunzip` `zcat` `xz` `unxz` `xzcat` `zstd` `unzstd` `zstdcat` | 展開（圧縮は `xz`・`zstd`） |

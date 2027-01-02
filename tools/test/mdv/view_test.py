@@ -65,7 +65,7 @@ def document(r):
         else: s.append(words(r, 60))
     return '\n\n'.join(s) + '\n'
 
-KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel', 'click', 'click']
+KEYS = ['j'] * 6 + ['k'] * 4 + [' ', 'b', 'd', 'u', 'g', 'G', '\t', '\t', '\t', '\x1b[Z', '\r', '\r', '\x7f', '\x7f', 't', 'h', 'n', 'N', 'r', '\x1b[B', '\x1b[A', '\x1b[6~', '\x1b[5~', '\x1b[H', '\x1b[F', 'size', 'find', 'bar', 'bar', 'bar', 'wheel', 'wheel', 'click', 'click', 'drag', 'drag', 'drag', '\x1b']
 def bar(mdv):
     """スクロールバー: つまみの場所、ドラッグ、外を押す、押し続ける、ホイール"""
     with tempfile.TemporaryDirectory() as d:
@@ -115,6 +115,47 @@ def click(mdv):
             q = at('q:quit'); run.mouse(0, q, 19); os.write(run.fd, b'\x1b[<0;%d;20m' % (q + 1)); run.pump(lambda: False); assert run.code == 0 and not run.t.mouse, '終わる'
         except AssertionError as e: return str(e) or 'assert'
         finally: run.kill()
+def copy(mdv):
+    """なぞってコピー: 折り返す前の文に戻る、飾りは入らない、コードはタブも元のまま、画面の端で送る、どの幅でも同じ"""
+    long = 'これは折り返す長い文章です。' * 9; eng = ' '.join('word%d' % i for i in range(60)); code = 'int main(void)\n{\n\treturn 0;\n\n\t\t// ' + 'x' * 150 + '\n}'
+    text = f'# 題\n\n{long}\n\n### 小さい題\n\n{eng}\n\n- 一つ目 [リンク](b.md)\n- {long}\n  - 中\n\n> 引用 {eng}\n\n| a | b |\n|---|---|\n| 1 | 二 |\n\n- x\n\n```\n' + code + '\n```\n\n終わり\n'
+    want = None
+    with tempfile.TemporaryDirectory() as d:
+        open(f'{d}/a.md', 'w').write(text); open(f'{d}/b.md', 'w').write('# 二つ目\n')
+        for raw, plain in (('```\nall:\n\tcc\n  \tx\n\t  y\tz\n```', 'all:\n\tcc\n  \tx\n\t  y\tz'), ('- a\n\n  ```\n  p\n  \t\tq\n  ```', 'p\n\t\tq'), ('> ```\n> p\n> \t\tq\n> ```', None), ('\ti\n\t\tj\n\n\tk', 'i\n\tj\n\nk')):
+            open(f'{d}/c.md', 'w').write(raw + '\n'); run = screen.Run([mdv, f'{d}/c.md'], 50, 12)
+            try:
+                run.start(); y = next(y for y, r in enumerate(run.t.cell) if r[4][1][1] is not None and any(c.strip() for c, _ in r[:-1]))
+                for _ in range(2): run.mouse(0, 6, y); run.mouse(0, 6, y, up=True)
+                assert plain is None or run.t.copied == [plain], ('タブ', raw, run.t.copied)
+                assert run.quit() == 0
+            except AssertionError as e: return repr(e)
+            finally: run.kill()
+        for cols in (40, 73, 120):
+            run = screen.Run([mdv, f'{d}/a.md'], cols, 16); text_at = lambda w: next((l.index(w), y) for y, l in enumerate(run.t.lines()[:-1]) if w in l)
+            def drag(x, y, x2, y2): run.mouse(0, x, y); run.mouse(32, x2, y2); run.mouse(0, x2, y2, up=True); return run.t.copied[-1]
+            try:
+                run.start(); assert drag(0, 0, cols - 2, 3).startswith('題\n\nこれは'), ('題', run.t.copied, run.t.lines()[:4])
+                assert 'Copied' in run.t.lines()[-1] and any(7 in c[1][2] for c in run.t.cell[0][:-1]), '知らせ・反転'
+                run.key('\x1b'); assert not any(7 in c[1][2] for q in run.t.cell[:-1] for c in q[:-1]), 'Esc で消える'
+                n = len(run.t.copied); run.mouse(0, 0, 0); run.mouse(32, cols - 2, 15); end = time.time() + 30       # いちばん下の行で待つと、終わりまで送る
+                while '終わり' not in run.t.lines()[14] and time.time() < end: f = run.t.frames; run.pump(lambda: run.t.frames > f)
+                run.mouse(0, cols - 2, 15, up=True); run.pump(lambda: len(run.t.copied) > n); run.key('\x0c'); all_ = run.t.copied[-1]; assert len(run.t.copied) == n + 1
+                good = f'題\n\n{long}\n\n小さい題\n\n{eng}\n\n• 一つ目 リンク\n• {long}\n  - 中\n\n引用 {eng}\n\na\tb\n1\t二\n\n• x\n\n{code}\n\n終わり'
+                assert all_ == good, ('全部', cols, [p for p in zip(all_.split('\n'), good.split('\n')) if p[0] != p[1]][:2])
+                run.key('G'); x, y = text_at('return'); run.mouse(0, x, y); run.mouse(0, x, y, up=True); run.mouse(0, x, y); run.mouse(0, x, y, up=True); assert run.t.copied[-1] == code, ('コード', cols, run.t.copied[-1])
+                run.mouse(0, 0, 10); run.mouse(32, 0, 0); end = time.time() + 30                                    # いちばん上の行で待つと、頭まで戻る
+                while run.t.lines()[0].strip() != '題' and time.time() < end: f = run.t.frames; run.pump(lambda: run.t.frames > f)
+                n = len(run.t.copied); run.mouse(0, 0, 0, up=True); run.pump(lambda: len(run.t.copied) > n); run.key('\x0c'); assert good.startswith(run.t.copied[-1][:400]) and len(run.t.copied[-1]) > 400, ('上へ', cols, run.thumb(), run.t.copied[-1])
+                run.key('g'); run.key(' '); x, y = text_at('リンク') if any('リンク' in l for l in run.t.lines()[:-1]) else (None, None)
+                n = len(run.t.copied)
+                if x is not None:
+                    x = sum(2 if screen.unicodedata.east_asian_width(c) in 'WF' else 1 for c in run.t.lines()[y][:x])
+                    run.mouse(0, x, y); run.mouse(32, x + 4, y); run.mouse(0, x + 4, y, up=True); assert run.t.copied[n:] == ['リンク'], ('リンクの文字', run.t.copied[n:])
+                    run.mouse(0, x, y); run.mouse(32, x + 1, y); run.mouse(0, x + 1, y, up=True); assert run.t.lines()[0].strip() == '二つ目' and len(run.t.copied) == n + 1, '手のぶれ'
+                assert run.quit() == 0
+            except (AssertionError, StopIteration) as e: return repr(e)
+            finally: run.kill()
 def one(mdv, seed):
     r = random.Random(seed); log = []
     with tempfile.TemporaryDirectory() as d:
@@ -134,6 +175,10 @@ def one(mdv, seed):
                     on = [(i, j) for j, q in enumerate(run.t.cell[:-1]) for i, c in enumerate(q[:-1]) if 4 in c[1][2]]
                     if on: x, y = r.choice(on)
                     run.mouse(0, x, y); run.mouse(0, x, y, up=True)
+                elif k == 'drag':
+                    at = lambda: (r.randrange(run.t.cols - 1), r.randrange(run.t.rows - 1)); x, y = at(); run.mouse(0, x, y)
+                    for _ in range(r.randint(1, 4)): x, y = at(); run.mouse(32, x, max(y, 1))         # いちばん上の行では、時間で送る（画面を比べられない）
+                    if r.random() < .8: run.mouse(0, x, max(y, 1), up=True)
                 elif k == 'bar':
                     b = run.thumb(); assert b == list(range(b[0], b[-1] + 1)), 'つまみが切れている'
                     run.mouse(0, run.t.cols - 1, r.randrange(run.t.rows - 1))
@@ -142,7 +187,7 @@ def one(mdv, seed):
                 else: run.key(k)
                 a = (run.t.lines()[:-1], [[c for c in q] for q in run.t.cell[:-1]], run.t.img.copy())
                 run.key('\x0c'); b = (run.t.lines()[:-1], run.t.cell[:-1], run.t.img)
-                assert a[0] == b[0], '文字が違う'
+                assert a[0] == b[0], ('文字が違う', [p for p in zip(a[0], b[0]) if p[0] != p[1]][:3])
                 assert a[1] == b[1], '色が違う'
                 assert np.array_equal(a[2], b[2]), '絵が違う'
             assert run.quit() == 0 and not run.t.alt and run.t.cursor, '終わり方'
@@ -151,9 +196,10 @@ def one(mdv, seed):
     return seed, None, log, None
 
 if __name__ == '__main__':
-    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); g = shapes(sys.argv[1]); bad = sum(x is not None for x in (e, c, g))
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 40; first = int(sys.argv[3]) if len(sys.argv) > 3 else 1; e = bar(sys.argv[1]); c = click(sys.argv[1]); g = shapes(sys.argv[1]); p = copy(sys.argv[1]); bad = sum(x is not None for x in (e, c, g, p))
     print(f'NG: グラフの形: {g}' if g else 'ok: グラフの形')
     print(f'NG: リンクのクリック: {c}' if c else 'ok: リンクのクリック')
+    print(f'NG: なぞってコピー: {p}' if p else 'ok: なぞってコピー')
     print(f'NG: スクロールバー: {e}' if e else 'ok: スクロールバー')
     with cf.ProcessPoolExecutor(4) as ex:
         for seed, e, log, lines in ex.map(one, [sys.argv[1]] * n, range(first, first + n)):

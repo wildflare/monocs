@@ -1,4 +1,4 @@
-// 画面: 行を出す、キーで動かす、リンクをたどる、探す。画面は curses を使わず、直接書く（画像の Sixel と一緒に送るため）
+// 画面: 行を出す、キーで動かす、リンクをたどる、探す、なぞってコピーする。画面は curses を使わず、直接書く（画像の Sixel と一緒に送るため）
 #include "mdv.h"
 #include <errno.h>
 #include <limits.h>
@@ -142,7 +142,7 @@ static void put_chars(const Doc *d, const Line *l, const bool *mark, int sel, bo
     for (int i = 0; i < l->n && (room -= l->ch[i].w) >= 0; i++) {
         Ch c = l->ch[i];
         if (color) {
-            int a = c.attr ^ ((mark && mark[i]) || (sel >= 0 && c.link == sel) ? REVERSE : 0);
+            int a = (c.attr & ~(TAB | NOCOPY)) ^ ((mark && mark[i]) || (sel >= 0 && c.link == sel) ? REVERSE : 0);
             if (c.link != link) {               // 端末が Ctrl+クリックなどで開けるように（OSC 8）
                 bool was = link >= 0 && web(d->link[link]), now = c.link >= 0 && web(d->link[c.link]);
                 if (was || now) {
@@ -197,6 +197,9 @@ static Page *page;
 static int npage;
 static Doc *doc;
 static int top, sel = -1;
+static bool picked, picking;         // 選んだ文字がある、マウスでなぞっている
+static Range pick;
+static int edge;                    // なぞったまま、画面の端で止まっている向き（-1・1）。送る時刻は hold_at
 static char message[200];
 static uint32_t pattern[128];
 static bool backward;
@@ -210,6 +213,8 @@ static void layout(void)            // 今の文書を、今の幅で組み直�
     if (doc)
         doc_free(doc);
     doc = render(s->text, s->len, s->path);
+    picked = picking = false;
+    edge = 0;
 }
 
 static int line_at(int pos)         // pos 文字目のある行
@@ -325,7 +330,7 @@ static const char help[] =
     "| `j` `k` `↓` `↑` | One line down, up |\n| `g` `G` `Home` `End` | Top, bottom |\n"
     "| `Tab` `Shift-Tab` | Select the next, previous link |\n| `Enter` | Open the selected link (or click it) |\n"
     "| `Backspace` `←` | Go back (or click `[< Back]`) |\n| `t` | Table of contents |\n"
-    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll (`Shift` + drag selects text) |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
+    "| `/` `?` `n` `N` | Search forward, backward, next, previous |\n| Wheel, scroll bar | Scroll |\n| Drag | Copy the text (`Shift` + drag: select as the terminal does) |\n| Double-click | Copy the whole code block |\n| `r` `Ctrl-L` | Reload the file, redraw |\n| `q` | Quit |\n\n"
     "## Charts\n\n"
     "A code block marked `mermaid` is drawn as a chart: `pie`, or `xychart-beta` with `bar` and `line`. "
     "A program can print one and pipe it in:\n\n"
@@ -450,14 +455,16 @@ static void search(bool back)
     strcpy(message, "Pattern not found");
 }
 
-// 行 y の、見つかった文字の印。なければ NULL
+// 行 y の、見つかった文字と選んだ文字の印。なければ NULL
 static bool *marks(int y)
 {
     static bool *mark;
     static int cap;
     const Line *l = &doc->line[y];
     bool any = false;
-    if (!*pattern || !l->n)
+    int first, end;
+    bool chosen = picked && range_on(doc, pick, y, &first, &end);
+    if ((!*pattern && !chosen) || !l->n)
         return nullptr;
     if (l->n > cap)
         mark = realloc(mark, (cap = l->n * 2));
@@ -474,6 +481,8 @@ static bool *marks(int y)
                 mark[a] = any = true;
         }
     }
+    for (; chosen && first < end; first++)
+        mark[first] = any = true;
     return any ? mark : nullptr;
 }
 
@@ -529,6 +538,70 @@ static void follow(int link)
     free(url);
 }
 
+// ---- なぞってコピー ----
+
+static Spot press;                  // 押し始めた文字
+static int press_x, press_y;        // その場所（画面の桁と行）
+static bool left_top;               // いちばん上の行から離れた。その後で戻ったら、上へ送る
+
+static Spot spot_at(int x, int y)   // 画面の x 桁 y 行の文字
+{
+    y = top + (y < 0 ? 0 : y >= height() ? height() - 1 : y);
+    if (y >= doc->nline)
+        return (Spot){doc->nline - 1, doc->nline ? doc->line[doc->nline - 1].n : 0};
+    const Line *l = &doc->line[y];
+    int i = 0;
+    if ((x -= term.margin) < 0)
+        return (Spot){y, -1};
+    while (i < l->n && (x -= l->ch[i].w) >= 0)
+        i++;
+    return (Spot){y, i};
+}
+
+static void copy_pick(void)
+{
+    size_t len;
+    char *s = range_text(doc, pick, &len);
+    int n = 0;
+    for (size_t i = 0; i < len; i++)
+        n += (s[i] & 0xC0) != 0x80;
+    if (n) {
+        tty_copy(s, len);
+        snprintf(message, sizeof(message), "Copied %d character%s", n, n == 1 ? "" : "s");
+    }
+    picked = n;
+    free(s);
+}
+
+static void begin_pick(void)
+{
+    static long long last;          // 前に押した時刻。続けて同じ所を押すと、コードのかたまりの全部
+    static int last_top;
+    bool twice = now_ms() - last < 500 && last_top == top && mouse.x == press_x && mouse.y == press_y;
+    picked = false;
+    edge = 0;
+    press = spot_at(mouse.x, mouse.y);
+    press_x = mouse.x, press_y = mouse.y;
+    last = twice ? 0 : now_ms();
+    last_top = top;
+    left_top = mouse.y > 0;
+    picking = doc->nline > 0;
+    if (twice && top + mouse.y < doc->nline && code_range(doc, top + mouse.y, &pick)) {
+        picking = false;
+        copy_pick();
+    }
+}
+
+static void move_pick(void)
+{
+    int was = edge;
+    left_top |= mouse.y > 0;
+    edge = mouse.y >= height() ? 1 : !mouse.y && left_top ? -1 : 0;
+    hold_at = edge && !was ? now_ms() : hold_at;
+    pick = range_of(press, spot_at(mouse.x, mouse.y));
+    picked = true;
+}
+
 static void use_mouse(int page_rows)
 {
     static int pressed = -1;                                // 押したリンク。同じリンクの上で離したら開く
@@ -538,12 +611,20 @@ static void use_mouse(int page_rows)
     } else if (!mouse.press) {
         int link = pressed;
         grab = pressed = -1;
-        hold = 0;
-        if (link >= 0 && link == link_at(mouse.x, mouse.y))
+        hold = edge = 0;
+        bool still = !picked || (mouse.y == press_y && abs(mouse.x - press_x) < 2);     // 1 桁のずれは、手のぶれ
+        if (link >= 0 && link == link_at(mouse.x, mouse.y) && still) {
+            picked = picking = false;
             follow(link);
+        } else if (picking && picked) {
+            copy_pick();
+        }
+        picking = false;
     } else if (mouse.button & 32) {                         // 押したまま動かした
         if (grab >= 0)
             top = top_for(mouse.y - grab);
+        else if (picking)
+            move_pick();
         hold_y = mouse.y;
     } else if (!(mouse.button & 3) && mouse.x == term.cols - 1 && mouse.y < height()) {
         int pos = bar_pos();
@@ -557,6 +638,8 @@ static void use_mouse(int page_rows)
         top += hold * page_rows;
     } else if (!(mouse.button & 3)) {
         pressed = link_at(mouse.x, mouse.y);
+        if (mouse.y < height())
+            begin_pick();
         sel = pressed >= 0 ? pressed : sel;
     }
 }
@@ -566,6 +649,14 @@ static void keep_holding(int page_rows)                     // つまみがマ�
     int was = top;
     if (now_ms() < hold_at)
         return;
+    if (edge) {                                             // なぞったまま、画面の端にいる
+        top += edge;
+        top = top < 0 ? 0 : top > max_top() ? max_top() : top;
+        pick = range_of(press, spot_at(mouse.x, mouse.y));
+        edge = top == was ? 0 : edge;
+        hold_at = now_ms() + 40;
+        return;
+    }
     if (hold > 0 ? hold_y >= bar_pos() + bar_size() : hold_y < bar_pos())
         top += hold * page_rows;
     top = top < 0 ? 0 : top > max_top() ? max_top() : top;
@@ -576,6 +667,8 @@ static void keep_holding(int page_rows)                     // つまみがマ�
 // ---- 描く ----
 
 static int shown_top, shown_sel;
+static bool shown_picked;
+static Range shown_pick;
 static bool all = true;             // 次は全部を描き直す
 
 static void draw_rows(int from, int to)     // 画面の from 行目から to 行目の手前まで
@@ -686,6 +779,7 @@ static void draw(void)
     top = top > max_top() ? max_top() : top;
     top = top < 0 ? 0 : top;
     int d = top - shown_top, h = height();
+    bool bar = all || d || sel != shown_sel;
     outs("\033[?2026h");                                // 終わるまで画面を変えない（知らない端末は無視する）
     if (all || abs(d) > h * 2 / 3) {
         draw_rows(0, h);
@@ -703,8 +797,18 @@ static void draw(void)
                 }
             }
         }
+        for (int y = 0; (picked || shown_picked) && y < h && top + y < doc->nline; y++) {       // 選んだ範囲が変わった行
+            int a = 0, b = 0, c = 0, e = 0;
+            bool now = picked && range_on(doc, pick, top + y, &a, &b), old = shown_picked && range_on(doc, shown_pick, top + y, &c, &e);
+            if (now != old || (now && (a != c || b != e))) {
+                draw_rows(y, y + 1);
+                bar = true;                             // 行を消すと、バーも消える
+            }
+        }
     }
-    if (all || d || sel != shown_sel)
+    shown_picked = picked;
+    shown_pick = pick;
+    if (bar)
         draw_bar();
     draw_status();
     outs("\033[?2026l");
@@ -754,8 +858,9 @@ static bool pending;                    // 検索の文字を打っている間�
 
 static int read_key(void)
 {
-    long long wait = hold ? hold_at - now_ms() : -1;
-    int c = pending ? KEY_RESIZED : tty_key(hold && wait < 0 ? 0 : wait);
+    bool timer = hold || edge;
+    long long wait = timer ? hold_at - now_ms() : -1;
+    int c = pending ? KEY_RESIZED : tty_key(timer && wait < 0 ? 0 : wait);
     if (c == KEY_RESIZED)
         return RESIZE;
     if (c == KEY_NONE)
@@ -763,7 +868,7 @@ static int read_key(void)
     if (c != 27)
         return c < 0 ? 'q' : c;                         // 端末がなくなったら終わる
     if ((c = tty_key(50)) != '[' && c != 'O')
-        return NOTHING;
+        return c == KEY_NONE ? 27 : NOTHING;
     int n = 0, v[3] = {0};
     if ((c = tty_key(50)) == '<') {                    // マウス（?1006 の形）: 番号 ; 桁 ; 行、押したら M・離したら m
         while ((c = tty_key(50)) >= 0 && (c == ';' || (c >= '0' && c <= '9')))
@@ -906,16 +1011,17 @@ void view(char *path, char *text, size_t len)
             break;
         case 'n': search(backward); break;
         case 'N': search(!backward); break;
-        case 27: sel = -1; break;
+        case 27: sel = -1; picked = false; break;
         case MOUSE: use_mouse(page_rows); break;
         case TICK: keep_holding(page_rows); break;
         case 'r': case 12: case RESIZE: {
-            int pos = top < doc->nline ? doc->line[top].pos : 0, old = term.width, cols = term.cols;
+            int pos = top < doc->nline ? doc->line[top].pos : 0, old = term.width, cols = term.cols, rows = term.rows;
             pending = false;
             term_size();
             if (k == 'r')
                 reload();
-            layout();
+            if (k == 'r' || cols != term.cols || rows != term.rows)     // Ctrl-L だけなら、選んだ文字も残す
+                layout();
             top = old == term.width && cols == term.cols ? top : line_at(pos);
             sel = sel < doc->nlink ? sel : -1;
             outs("\033[0m\033[2J");

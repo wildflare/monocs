@@ -3,7 +3,7 @@
 #   screen.py OUT.png COLSxROWS [-e NAME=VALUE]… KEYS PROG [ARG…]     KEYS は Python の文字列の書き方（"\t\r" など。1 つずつ打つ）
 # 端末の決まり（Windows Terminal と同じ）: 文字を書いた・消したますの絵は消える。送ると絵も一緒に動く。
 # Sixel の帯（縦 6 点）が画面の下に収まらないと、画面が送られる → ここでは誤りにする
-import sys, os, pty, select, time, re, struct, fcntl, termios, codecs, unicodedata, signal
+import sys, os, base64, pty, select, time, re, struct, fcntl, termios, codecs, unicodedata, signal
 import numpy as np
 
 BASE = [0x0c0c0c, 0xc50f1f, 0x13a10e, 0xc19c00, 0x0037da, 0x881798, 0x3a96dd, 0xcccccc, 0x767676, 0xe74856, 0x16c60c, 0xf9f1a5, 0x3b78ff, 0xb4009e, 0x61d6d6, 0xf2f2f2]
@@ -21,7 +21,7 @@ class Term:
         s.cell = [[(' ', PLAIN)] * cols for _ in range(rows)]
         s.img = np.full((rows * ch, cols * cw), -1, np.int32)
         s.x = s.y = 0; s.pen = PLAIN; s.save = (0, 0, PLAIN); s.top, s.bottom = 0, rows
-        s.reply = b''; s.buf = ''; s.bytes = s.images = s.frames = 0; s.links = []; s.alt = False; s.cursor = True; s.mouse = False
+        s.reply = b''; s.buf = ''; s.bytes = s.images = s.frames = 0; s.links = []; s.alt = False; s.cursor = True; s.mouse = False; s.copied = []
     def scroll(s, n):                   # 送る範囲の中を、上へ n 行（負なら下へ）
         a, b, blank = s.top, s.bottom, [(' ', PLAIN)] * s.cols; h = b - a; n = max(-h, min(h, n))
         part, im = s.cell[a:b], s.img[a * s.ch:b * s.ch].copy(); new = np.full_like(im, -1); k = abs(n) * s.ch
@@ -59,6 +59,7 @@ class Term:
                 if b[1] == 'P': s.do_sixel(b[2:e])
                 elif b.startswith('\x1b]11;?') and s.back is not None: s.reply += ('\x1b]11;rgb:%02x%02x/%02x%02x/%02x%02x\x1b\\' % tuple(s.back >> k & 255 for k in (16, 16, 8, 8, 0, 0))).encode()
                 elif b.startswith('\x1b]8;;') and e > 5: s.links.append(b[5:e])
+                elif b.startswith('\x1b]52;c;'): s.copied.append(base64.b64decode(b[7:e], validate=True).decode())
                 s.buf = b[e + 2:]
             elif b[1] == '[':
                 m = re.match(r'\x1b\[([?>=]?)([0-9;:]*)([@-~])', b)

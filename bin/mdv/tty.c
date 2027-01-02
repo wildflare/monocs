@@ -47,6 +47,20 @@ void tty_write(const char *s, size_t n)
     }
 }
 
+// OSC 52。ssh 越しでも、手元の端末のクリップボードに入る（受け付けない端末もある）
+void tty_copy(const char *s, size_t n)
+{
+    static const char digit[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const unsigned char *p = (const unsigned char *)s;
+    outs("\033]52;c;");
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = p[i] << 16 | (i + 1 < n ? p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
+        char q[4] = {digit[v >> 18], digit[v >> 12 & 63], i + 1 < n ? digit[v >> 6 & 63] : '=', i + 2 < n ? digit[v & 63] : '='};
+        out(q, 4);
+    }
+    outs("\033\\");
+}
+
 static void on_resize(int) { resized = 1; }
 
 void tty_watch_size(void)

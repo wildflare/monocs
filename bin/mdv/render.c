@@ -20,6 +20,8 @@ static bool soft;                   // 直前が、書く人の都合の改行
 static bool gap;                    // 次のかたまりの前を空ける
 static int pos;
 static int heading;                 // 見出しの中なら 1〜6
+static const char *source;          // 読んでいる文書
+static size_t source_len;
 static MD_BLOCKTYPE verbatim;       // コード・HTML のかたまりの中
 static bool in_table;
 
@@ -114,14 +116,42 @@ static void push_char(uint32_t c)
     push(ch);
 }
 
+// MD4C は、コードの行の頭のタブを空白に直して渡す。コピーしたときにタブに戻るよう、元の文（行の中身の直前）を見て印を付ける
+static void mark_tabs(const char *s)
+{
+    if (verbatim != MD_BLOCK_CODE || s <= source || s > source + source_len || (s[-1] != '\t' && s[-1] != ' '))
+        return;
+    int k = 0, col = 0;
+    while (k < nbuf && buf[nbuf - 1 - k].c == ' ')
+        k++;
+    if (k < nbuf && buf[nbuf - 1 - k].c != '\n')
+        return;
+    const char *p = s, *t = s;
+    while (p > source && p[-1] != '\n')
+        p--;
+    while (t > p && (t[-1] == '\t' || t[-1] == ' '))
+        t--;
+    for (int pass = 0, start = 0; pass < 2; pass++, start = col - k, col = 0) {     // 初めに全体の桁を数え、次に印を付ける
+        for (const char *q = p; q < s; q++) {
+            int next = *q == '\t' ? (col / 4 + 1) * 4 : col + 1;
+            for (int i = col; pass && *q == '\t' && q >= t && col >= start && i < next; i++)
+                buf[nbuf - k + i - start].attr |= i == col ? TAB : NOCOPY;
+            col = next;
+        }
+    }
+}
+
 static void push_text(const char *s, size_t len)
 {
+    mark_tabs(s);
     int n;
     Ch *c = decode(s, len, 0, &n);
     for (int i = 0; i < n; i++) {
         if (c[i].c == '\t')
-            for (int k = verbatim ? 4 : 1; k; k--)
+            for (int k = 0; k < (verbatim ? 4 : 1); k++) {
                 push_char(' ');
+                buf[nbuf - 1].attr |= !verbatim ? 0 : k ? NOCOPY : TAB;
+            }
         else if (c[i].c == '\n')
             push((Ch){'\n', 0, -1, 0});
         else
@@ -194,7 +224,8 @@ void wrap(const Ch *s, int n, int width, Emit *emit)
         int next = end ? i + 1 : at > from ? at : i, to = end ? i : next;
         while (to > from && s[to - 1].c == ' ')
             to--;
-        emit(s + from, to - from, !end);
+        bool space = !end && (to < next || (next < n && s[next].c == ' '));
+        emit(s + from, to - from, end ? 0 : space ? MORE_SPACE : MORE);
         from = next;
         while (!end && from < n && s[from].c == ' ')
             from++;
@@ -216,8 +247,8 @@ static void add_prefix(Line *l, bool blank)
     for (int i = 0; i < nbox; i++) {
         Box *b = &box[i];
         if (b->kind == QUOTE) {
-            l->ch[l->n++] = (Ch){L'▌', C_QUOTE, -1, 1};
-            l->ch[l->n++] = (Ch){' ', 0, -1, 1};
+            l->ch[l->n++] = (Ch){L'▌', C_QUOTE | NOCOPY, -1, 1};
+            l->ch[l->n++] = (Ch){' ', NOCOPY, -1, 1};
         } else if (b->kind == ITEM) {
             bool mark = !b->used && !blank;
             for (int k = 0; k < (mark ? b->nmark : b->w); k++)
@@ -228,7 +259,7 @@ static void add_prefix(Line *l, bool blank)
     l->prefix = l->n;
 }
 
-void put_line(const Ch *s, int n, bool more)
+void put_line(const Ch *s, int n, int more)
 {
     Line *l = add_line(n);
     add_prefix(l, false);
@@ -258,7 +289,7 @@ static void rule(uint32_t c, int color, int width)
 {
     Ch *s = malloc(width * sizeof(Ch));
     for (int i = 0; i < width; i++)
-        s[i] = (Ch){c, color, -1, 1};
+        s[i] = (Ch){c, color | NOCOPY, -1, 1};
     int keep = pos;
     put_line(s, width, false);
     pos = keep;
@@ -440,8 +471,8 @@ static void put_heading(void)
         nbuf ? push(buf[nbuf - 1]), push(buf[nbuf - 1]) : (void)0;      // 頭に印を入れる場所
         if (nbuf) {
             memmove(buf + 2, buf, (nbuf - 2) * sizeof(Ch));
-            buf[0] = (Ch){level == 3 ? L'■' : L'▪', C_HEAD | BOLD, -1, 1};
-            buf[1] = (Ch){' ', 0, -1, 1};
+            buf[0] = (Ch){level == 3 ? L'■' : L'▪', C_HEAD | BOLD | NOCOPY, -1, 1};
+            buf[1] = (Ch){' ', NOCOPY, -1, 1};
         }
     }
     flush_inline();
@@ -455,11 +486,11 @@ static void code_line(const Ch *s, int n, bool more)    // 右の端まで地の
     int width = room_left(term.width), w = width_of(s, n) + 1;
     Ch *l = malloc((n + width + 2) * sizeof(Ch));
     int k = 0;
-    l[k++] = (Ch){' ', C_BLOCK, -1, 1};
+    l[k++] = (Ch){' ', C_BLOCK | NOCOPY, -1, 1};
     for (int i = 0; i < n; i++)
-        l[k] = s[i], l[k++].attr = C_BLOCK;
+        l[k] = s[i], l[k++].attr = C_BLOCK | (s[i].attr & (TAB | NOCOPY));
     for (; w < width; w++)
-        l[k++] = (Ch){' ', C_BLOCK, -1, 1};
+        l[k++] = (Ch){' ', C_BLOCK | NOCOPY, -1, 1};
     put_line(l, k, more);
     free(l);
 }
@@ -777,6 +808,8 @@ Doc *render(const char *src, size_t len, const char *path)
     verbatim = 0;
     if (len >= 3 && !memcmp(src, "\xEF\xBB\xBF", 3))
         src += 3, len -= 3;
+    source = src;
+    source_len = len;
     MD_PARSER p = {.flags = MD_DIALECT_GITHUB, .enter_block = enter_block, .leave_block = leave_block,
                    .enter_span = enter_span, .leave_span = leave_span, .text = text};
     md_parse(src, len, &p, nullptr);
